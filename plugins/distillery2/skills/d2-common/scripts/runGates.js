@@ -195,6 +195,12 @@ async function runGate(gate, config, ctx) {
       const summary = summarize(fs.readFileSync(job.raw_report, 'utf8'), job.report_format);
       if (summary) fs.writeFileSync(job.report, JSON.stringify(toVitestJson(summary), null, 2) + '\n');
     }
+    // 必須の契約テストが 0 件で通るのを認めない (テストのファイルが 1 つも無くても exit 0 を返すランナーがある。
+    // 提供する契約を何も確かめないまま通さない。0.5.0)
+    if (out.status === 'pass' && job.required && job.name === 'contract' && job.report && fs.existsSync(job.report)) {
+      const s = summarizeJson(safeJson(fs.readFileSync(job.report, 'utf8')));
+      if (s && s.total === 0) { out.status = 'fail'; out.note = 'contract tests ran 0 tests (提供する契約のテストが 1 件も無い)'; }
+    }
     if (out.status === 'fail' && job.report && fs.existsSync(job.report)) {
       const names = failedTestNames(safeJson(fs.readFileSync(job.report, 'utf8')));
       if (names.length) { out.failed_tests = names.slice(0, MAX_FAILED_TESTS); if (names.length > MAX_FAILED_TESTS) out.failed_tests_truncated = names.length; }

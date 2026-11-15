@@ -78,6 +78,18 @@ test('0.5.0 runGates: TAP のレポートを書くコマンドでも、落ちた
   assert.equal(normalized.numTotalTests, 4);
 });
 
+test('0.5.0 runGates: 必須の契約テストが 0 件で exit 0 を返しても通さない (単体テストの 0 件は今までどおり)', async () => {
+  const { cwd, reportsDir } = tmpRun();
+  const empty = 'TAP version 13\n1..0\n';
+  fs.writeFileSync(path.join(cwd, 'empty.tap'), empty);
+  const config = { tiers: [{ id: 'ops', dir: 'ops', provides: ['management-db'], commands: { contract: 'cp empty.tap {report}', unit: 'cp empty.tap {report}' }, reports: { contract: 'tap', unit: 'tap' } }], contracts: [{ id: 'management-db', provider: 'ops' }], commands: {} };
+  const c = await runGate('contract', config, { cwd, slug: 'x', reportsDir, tiers: null });
+  assert.equal(c.jobs[0].status, 'fail');
+  assert.match(c.jobs[0].note, /ran 0 tests/);
+  const u = await runGate('unit', config, { cwd, slug: 'x', reportsDir, tiers: null });
+  assert.equal(u.jobs[0].status, 'pass');
+});
+
 test('0.5.0 runGates: --expect-red は TAP と JUnit のレポートでも「テストが落ちた」ことを確かめられる。読めないレポートは red と認めない', async () => {
   for (const [format, body, ext] of [['tap', TAP, 'tap'], ['junit-xml', JUNIT, 'xml']]) {
     const { cwd, reportsDir } = tmpRun();
