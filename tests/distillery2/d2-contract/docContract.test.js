@@ -109,6 +109,6 @@ test('結線の契約: 基盤の test-support の README と、ティア実装�
     assert.match(t, /省略された `clock` を、?その時刻の固定の時計で埋める/, name);
   }
   // 生成器が出す名前と同じ
-  const gen = fs.readFileSync(path.join(SKILL_DIR, 'scripts/genContractTests.js'), 'utf8');
+  const gen = fs.readFileSync(path.join(SKILL_DIR, 'scripts/lib/kinds/openapi.js'), 'utf8');
   assert.match(gen, /await closeTestApps\(\);/);
 });

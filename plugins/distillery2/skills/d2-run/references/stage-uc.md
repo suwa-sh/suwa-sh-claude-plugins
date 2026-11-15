@@ -266,7 +266,8 @@ attempt++ は `runState.js rewind <run> implementation` で行う (`tier` 以降
 **関与ティアの決め方** (scaffold / tier / contract-gate / integrate / 全段の証跡の `--tiers` と派遣先に使う。正は 1 か所。`--tiers` にはカンマ区切りで渡す。例 `--tiers frontend,backend-api`):
 
 - contract 段階の完了時に、`node runState.js uc-tiers . <slug>` で関与ティアを確定し、`use-cases.yaml` の該当行の `tiers` に書き戻す (d2-run の write-set)。以後はこの `tiers` だけを読む。
-  決め方: `contracts/uc-index.yaml` のその UC の operations / messages / tables が空でない種別の契約について、`contracts.json` の provider と consumers を集め、config の tiers の順に並べる。
+  決め方: `contracts/uc-index.yaml` のその UC の operations / messages / tables / commands が空でない種別の契約について、提供するティアと使うティアを集め、config の tiers の順に並べる。
+  operations / messages / tables は `contracts.json` の provider と consumers、commands はその UC が使うコマンドの `tier` と `consumers` から引く。
   結果に `ambiguous` (同じ種別の契約が 2 つ以上ある) が出たら、contract の担当の報告と照らして `tiers` を確かめ、違えば手で直す
 - `tiers_hint` (要求段階の推定) は slice が無い間の仮値であり、slice と食い違えば slice を優先する
 - red baseline は関与する全ティアが落ちなければ成立しない (unit コマンド未定義のティアがあれば fail)
