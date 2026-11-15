@@ -28,12 +28,12 @@
 |---|---|---|---|
 | `openapi` | typescript: `<operationId>.test.ts` (vitest + supertest + ajv) | typescript: `types.ts`、`client.ts`、`server.ts`、`test-headers.json` | `stubs/<operationId>.<status>.json` |
 | `asyncapi` | typescript: `messages.test.ts` | typescript: `validators.ts` | — |
-| `rdb-schema` | typescript: `db-schema.test.ts` (vitest + pglite) | typescript: `tables.ts` / bash: `<id>.sh`、`schema.json`、`README.md` | `<提供するティア>/migrations/0001_schema.sql` |
+| `rdb-schema` | typescript: `db-schema.test.ts` (vitest + pglite) / ほかの組と組なし: `db-schema.test.mjs` (node:test + 一時の PostgreSQL) | typescript: `tables.ts` / bash: `<id>.sh`、`schema.json`、`README.md` | `<提供するティア>/migrations/0001_schema.sql` |
 | `cli-command` | typescript: `<コマンドの ID>.test.ts` (vitest) / ほかの組と組なし: `<コマンドの ID>.test.mjs` (node:test) | — | — |
 
 作り方を持たない組のティアには、その生成物を作らない。
-作らなかったものは、生成のスクリプトの結果の `unsupported` に出る (契約の id、種類、`tests` か `codegen`、組の名前)。
-DB の契約テストは typescript の版だけがある。
+作らなかったものは、生成のスクリプトの結果の `unsupported` に出る (契約の id、種類、`tests` か `codegen`、組の名前、何が足りないかを言う `message`)。
+openapi と asyncapi の契約テストは typescript の版だけがある。ほかの組のティアが提供すると、契約テストが 1 件も作られず、契約テストのゲートが「0 件」で落ちる。原因は `unsupported` の `message` に出る。
 
 ## type: openapi
 
@@ -56,7 +56,8 @@ DB の契約テストは typescript の版だけがある。
 - **正本**: 入口 `contracts/db/rdb-schema.yaml` (domains の一覧) と `db/domains/<id>.yaml`。`compileRdbSchema.js` がまとめ、列、型、外部キーを確かめる。
 - **切り出し**: `rdb-slice.yaml` に、機能の表の全文と、外部キーの参照先 (キーの列だけ。読み取り専用) を入れる。
 - **検査**: 機能が使う表が、まとめにあること。
-- **契約テスト** (typescript): pglite に migration を当て、`information_schema` とまとめを突き合わせる。一意制約 (主キーと UNIQUE) が 2 件目の行を弾くことも確かめる。
+- **契約テスト**: テスト用の DB に migration を当て、`information_schema` とまとめを突き合わせる。一意制約 (主キーと UNIQUE) が 2 件目の行を弾くことも確かめる。
+  typescript の組は vitest と pglite、ほかの組と組なしは node:test と一時の PostgreSQL で回す ([contract-tests.md](contract-tests.md) の「DB 契約テスト」)。
 - **契約からのコード**: `genRdbDdl.js` が作る。
   - typescript: `tables.ts` (row 型と、表と列の名前の定数)。
   - bash: `<id>.sh` (source して使う定数)、`schema.json` (表の定義の写し)、`README.md`。

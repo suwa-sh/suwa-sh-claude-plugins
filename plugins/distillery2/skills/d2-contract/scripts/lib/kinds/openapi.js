@@ -208,7 +208,7 @@ function generate(ctx) {
   const index = indexOf(bundle);
   const providerDir = U.tierDir(config, contract.provider);
   const test = P.testsFor(module.exports, config, contract.provider);
-  if (!test) ctx.unsupported.push({ contract: contract.id, type: 'openapi', what: 'tests', profile: P.profileNameOfTier(config, contract.provider) });
+  if (!test) ctx.unsupported.push(P.unsupportedEntry(module.exports, contract, 'tests', P.profileNameOfTier(config, contract.provider)));
   const componentsJson = json({ schemas: bundle.components?.schemas || {} });
   let ops = [...index.keys()];
   // UC 指定でも、すでに生成済みの他 UC の契約テストは作り直す: テストは共有の型 (components) と契約の版 (basis) を埋め込むので、

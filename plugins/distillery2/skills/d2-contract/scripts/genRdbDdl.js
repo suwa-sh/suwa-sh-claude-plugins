@@ -11,7 +11,9 @@
  * 契約テスト・契約からのコードを生成する。作り方は契約の種類の表 (lib/contractKinds.js の rdb-schema = lib/kinds/rdbSchema.js) が持つ。
  *  - migration (`<datastore_owner のフォルダ>/migrations/0001_schema.sql`): 言語を問わない
  *  - 契約テスト: datastore_owner の組が typescript のとき、pglite による db-schema.test.ts
- *    (列・型・NULL 可否・主キーの突合と、一意制約 (主キーと UNIQUE) が 2 件目の行を弾くこと)。ほかの組の版はまだ無く、結果の unsupported に出す
+ *    (列・型・NULL 可否・主キーの突合と、一意制約 (主キーと UNIQUE) が 2 件目の行を弾くこと)。
+ *    ほかの組と組なしでは、同じ項目を node:test と一時の PostgreSQL (features/support/db/postgres-temp.cjs) で確かめる db-schema.test.mjs。
+ *    実行設定のテスト用の DB の起こし方 (testing.db) が版と合わなければ誤りにする (none、typescript 以外の組での pglite)
  *  - 契約からのコード: 提供するティアと使うティアの組ごと。typescript = packages/contracts/<id>/tables.ts (row 型 + 名前定数) /
  *    bash = packages/contracts/<id>/<id>.sh (定数)・schema.json (定義の写し)・README.md
  * v1 の RDB codegen 案 (row 型 + テーブル/列名定数) を踏襲。生成物は決定論的。
@@ -24,6 +26,7 @@ const U = require('./lib/genUtil');
 const K = require('./lib/contractKinds');
 const P = require('./lib/kindProfiles');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
+const { testingOf } = require('../../d2-common/scripts/lib/testing');
 
 const kind = K.kindOf('rdb-schema');
 
@@ -60,8 +63,10 @@ function run(contractsDir, { configPath, outRoot, check = false, skipIfUnused = 
   const files = new Map();
   files.set(kind.migration.file(ownerDir), kind.migration.build(tables));
   const test = P.testsFor(kind, config, owner);
+  // 契約テストの版が使うテスト用の DB と、実行設定のテストの方式 (testing.db) が合うか (合わなければ、下で誤りにする)
+  const dbProblem = test ? kind.testDbProblem(test, testingOf(config).db, { owner, profile: P.profileNameOfTier(config, owner) }) : null;
   if (test) files.set(test.file(ownerDir), test.build({ tables, ownerDir, head }));
-  else unsupported.push({ contract: rdbContract.id, type: kind.type, what: 'tests', profile: P.profileNameOfTier(config, owner) });
+  else unsupported.push(P.unsupportedEntry(kind, rdbContract, 'tests', P.profileNameOfTier(config, owner)));
   const entry = catalogEntry(dir, rdbContract.id);
   const contract = { ...rdbContract, ...(entry && entry.const_prefix !== undefined ? { const_prefix: entry.const_prefix } : {}) };
   const provider = rdbContract.provider || owner;
@@ -80,6 +85,7 @@ function run(contractsDir, { configPath, outRoot, check = false, skipIfUnused = 
     return { status: 'skipped', reason: '表を使う UC が無い', written: [], files: [] };
   }
 
+  if (dbProblem) throw new Error(dbProblem);
   const stale = [], written = [];
   for (const [rel, text] of files) U.writeFileDet(path.join(outRoot, rel), text, check, stale, written, rel);
   if (check && stale.length) throw new Error(`Stale generated files: ${stale.join(', ')}`);
