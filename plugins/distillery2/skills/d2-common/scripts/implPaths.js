@@ -9,6 +9,8 @@
  *
  *   node implPaths.js list    [--cwd <repo>]                 実装のフォルダを 1 行 1 パスで出す (在るものだけ)
  *   node implPaths.js add     --slug <slug> [--cwd <repo>]    実装のフォルダと docs と機能の実行状態 (.distillery/runs/<slug>) を git add -A する
+ *   node implPaths.js add-upstream [--cwd <repo>]             上流の段の成果物 (docs・.distillery・依存の向きの検査の生成物) を git add -A する
+ *                                                           (依存の検査の生成物は道具で変わるので、在るものだけを入れる)
  *   node implPaths.js changed --since <ref> [--cwd <repo>]    <ref>..HEAD で変わった実装のファイルを 1 行 1 パスで出す
  *                                                           (依存の一覧 package.json / package-lock.json だけの変更は数えない)
  * 終了コード: 0 = できた (changed は 0 件でも 0) / 2 = 引数・読み込みの誤り / 1 = git が失敗
@@ -23,6 +25,8 @@ function implDirs(root) {
   return [...new Set([...tierTopDirs(loadTiers(root)), 'packages', 'contracts', 'features'])];
 }
 const existing = (root, dirs) => dirs.filter((d) => fs.existsSync(path.join(root, d)));
+/** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、選んだ道具のものだけが在る */
+const UPSTREAM_PATHS = ['docs', '.distillery', '.dependency-cruiser.cjs', 'scripts/arch-text-check.mjs'];
 
 function parseArgs(argv) {
   const o = { cmd: argv[0], cwd: process.cwd(), slug: null, since: null };
@@ -49,6 +53,12 @@ function main(argv) {
       for (const p of paths) console.log(p);
       return 0;
     }
+    if (o.cmd === 'add-upstream') {
+      const paths = existing(o.cwd, UPSTREAM_PATHS);
+      if (paths.length) execFileSync('git', ['add', '-A', '--', ...paths], { cwd: o.cwd, stdio: ['ignore', 'inherit', 'inherit'] });
+      for (const p of paths) console.log(p);
+      return 0;
+    }
     if (o.cmd === 'changed') {
       if (!/^[0-9a-f]{7,64}$/.test(String(o.since || ''))) { console.error('--since <commit の ID> が要る'); return 2; }
       if (!dirs.length) return 0;
@@ -60,9 +70,9 @@ function main(argv) {
     console.error(e.message);
     return 1;
   }
-  console.error('Usage: implPaths.js list | add --slug <slug> | changed --since <commit> [--cwd <repo>]');
+  console.error('Usage: implPaths.js list | add --slug <slug> | add-upstream | changed --since <commit> [--cwd <repo>]');
   return 2;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { implDirs, main };
+module.exports = { implDirs, UPSTREAM_PATHS, main };
