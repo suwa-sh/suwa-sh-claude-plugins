@@ -11,6 +11,9 @@
  *   `npm install -w <tier の dir> <名前...>` (dev は `--save-dev`) で入れる。版は npm が解決する (推測で書かない)。
  * - packages は dependencies に、dev_packages は devDependencies (か dependencies) に既にある名前を入れない (冪等。手で固定した版を変えない)。
  *   packages が devDependencies にだけあるときは入れ直す (npm install --save が dependencies へ移す)。
+ * - 対象は、言語ごとの組が npm を使うティアだけ (d2-common/profiles/<名前>/profile.json の package_manager が npm)。
+ *   ほかのティア (bash の組、組が無い言語) に packages / dev_packages が書いてあれば誤りにする (入れる道具が決まっていない)。
+ * - ティアのフォルダはティア構成の ADR の dir そのまま (無ければ apps/<id>)。
  * - lockfile の書き手は F7 だけなので、`npm install` の後 (F7 の中) に回す。
  * - 骨格がティアの依存を入れず、実装の段で毎回止まって基盤に戻っていた (会議室の予約の実地確認で実測)。
  *
@@ -20,6 +23,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { loadAdrs, collectTiers } = require('./adr');
+const { profileOf, tierDir } = require('../../d2-common/scripts/lib/profiles');
 
 function parseArgs(argv) {
   const o = { cwd: process.cwd(), dryRun: false, npm: 'npm' };
@@ -41,11 +45,17 @@ const names = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' &
 function plan(cwd, tiers) {
   const out = [];
   for (const t of tiers) {
-    // 骨格 (genSkeleton) と同じ解決: dir の先頭の apps/ を外して apps/<dir> (dir が無ければ id)
-    const dir = `apps/${String(t.dir || t.id).replace(/^apps\//, '')}`;
+    // 骨格 (genSkeleton) と同じ解決: ADR の dir そのまま (無ければ apps/<id>)
+    const dir = tierDir(t);
+    const wants = names(t.packages).length || names(t.dev_packages).length;
+    const prof = profileOf(t);
+    if (!prof || prof.package_manager !== 'npm') {
+      if (wants) throw new Error(`ティア ${t.id} (言語 ${t.lang || t.profile || '未指定'}) の packages / dev_packages は入れられない (npm を使う組のティアだけ。${prof ? `${prof.name} の組` : '組が無い言語'}の依存は、機械チェックの ADR の checks.ci.setup と手元の導入手順で入れる)`);
+      continue;
+    }
     const pkgPath = path.join(cwd, dir, 'package.json');
     if (!fs.existsSync(pkgPath)) {
-      if (names(t.packages).length || names(t.dev_packages).length) throw new Error(`${dir}/package.json が無い (ティア ${t.id} の packages を入れられない。骨格 F5 を先に回す)`);
+      if (wants) throw new Error(`${dir}/package.json が無い (ティア ${t.id} の packages を入れられない。骨格 F5 を先に回す)`);
       continue;
     }
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));

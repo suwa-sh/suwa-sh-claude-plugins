@@ -8,8 +8,11 @@
  *      qlty init は git で追跡済み (index にある) ファイルしか見ないので、未追跡ファイルを `git add -N` (intent-to-add) で
  *      一時的に index へ載せ、終わったら保存しておいた index ファイルをそのまま書き戻す (実測: 未追跡のままだと trufflehog しか提案されない)。
  *   2. qlty CLI が無い / git 外 / 出力が取れないときは固定リスト (フォールバック) を土台にする。
+ *      固定リストは、使っている言語ごとの組の予備の検査器 (profile.json の qlty.plugins) と、どの言語でも入れる検査器 (COMMON_PLUGINS)。
+ *      使っている組は .distillery/config.yaml のティアから引く (無ければ TypeScript の組)。
  *   3. 土台に distillery2 の上乗せをする (overlay。同じ入力に 2 回当てても同じ結果):
- *      - biome の版を lockfile / package.json の版に固定 (qlty の既定 1.9.4 は biome 2 系の設定を読めない)
+ *      - 組が決めた検査器の版を固定 (組のモジュールの qltyPins。TypeScript の組は biome を lockfile / package.json の版に固定する。
+ *        qlty の既定 1.9.4 は biome 2 系の設定を読めない)
  *      - インストールとビルドの場所 (node_modules、dist、build) を exclude_patterns に追加
  *      - 生成物・流用物 (packages/ui、packages/contracts、contracts/generated、Storybook、契約テスト、.distillery と、qlty の既定の除外のうちリポに入る場所) は
  *        末尾の [[exclude]] に書き、plugins に秘密の検出 (trufflehog) を入れない (exclude_patterns は秘密の検出にも効き、リポ全体の検査に穴が開く)。
@@ -30,7 +33,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { BIOME_VERSION, existingBiomeVersion } = require('./genSkeleton');
+const { loadProfiles, groupByProfile, profileModule } = require('../../d2-common/scripts/lib/profiles');
+const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 
 function parseArgs(argv) {
   const o = { cwd: process.cwd(), fallback: false, force: false, refresh: false };
@@ -99,8 +103,13 @@ const PRUNE_EXCLUDES = ['**/db/**', '**/config/**'];
 const D2_TEST_PATTERNS = ['features/**'];
 const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'];
 
-/** qlty CLI が使えないときの土台 (0.1.11 までの固定リスト)。 */
-const FALLBACK_TOML = `config_version = "0"
+/** どの言語でも入れる予備の検査器 (CI の定義・秘密の検出・依存の脆弱性) */
+const COMMON_PLUGINS = ['actionlint', 'zizmor', 'trufflehog', 'osv-scanner'];
+
+/** qlty CLI が使えないときの土台。plugins は、使っている組の予備の検査器 (profile.json の qlty.plugins) と COMMON_PLUGINS */
+function fallbackToml(profiles) {
+  const names = [...new Set([...profiles.flatMap((p) => (p.qlty && p.qlty.plugins) || []), ...COMMON_PLUGINS])];
+  return `config_version = "0"
 
 exclude_patterns = [
 ]
@@ -115,24 +124,21 @@ test_patterns = [
 name = "default"
 default = true
 
-[[plugin]]
-name = "biome"
+${names.map((n) => `[[plugin]]\nname = "${n}"\n`).join('\n')}`;
+}
 
-[[plugin]]
-name = "radarlint-js"
+/** 使っている組 (設定のティアから。設定が無いか、ティアが無ければ TypeScript の組 = 0.4.0 までと同じ) */
+function profilesInUse(cwd) {
+  // ティアの言語と組の名前が要るので、設定をそのまま読む (tierPaths.js の loadTiers は id と dir だけを返す)
+  let tiers = [];
+  try { tiers = ((parseYaml(fs.readFileSync(path.join(cwd, '.distillery/config.yaml'), 'utf8')) || {}).tiers || []).filter((t) => t && t.id); } catch { tiers = []; }
+  const used = groupByProfile(tiers).filter((g) => g.profile).map((g) => g.profile);
+  if (tiers.length) return used;
+  return [loadProfiles().typescript].filter(Boolean);
+}
 
-[[plugin]]
-name = "actionlint"
-
-[[plugin]]
-name = "zizmor"
-
-[[plugin]]
-name = "trufflehog"
-
-[[plugin]]
-name = "osv-scanner"
-`;
+/** 0.4.0 までの固定リスト (TypeScript の組) */
+const FALLBACK_TOML = fallbackToml([loadProfiles().typescript].filter(Boolean));
 
 // ---- 土台の取得 -------------------------------------------------------------
 
@@ -225,10 +231,10 @@ function pluginNames(lines) {
   return names;
 }
 
-/** [[plugin]] name = "biome" のブロック内の version を置き換える (無ければ name の直後に置く。ブロックは次のセクション見出しまで)。 */
-function pinBiome(lines, version) {
-  const i = lines.findIndex((l, k) => /^\[\[plugin\]\]/.test(l) && /^name\s*=\s*"biome"/.test(lines[k + 1] || ''));
-  if (i < 0) return [...lines, '', '[[plugin]]', 'name = "biome"', `version = "${version}"`];
+/** [[plugin]] name = "<plugin>" のブロック内の version を置き換える (無ければ name の直後に置く。ブロックは次のセクション見出しまで)。 */
+function pinPlugin(lines, plugin, version) {
+  const i = lines.findIndex((l, k) => /^\[\[plugin\]\]/.test(l) && (lines[k + 1] || '').match(/^name\s*=\s*"([^"]+)"/)?.[1] === plugin);
+  if (i < 0) return [...lines, '', '[[plugin]]', `name = "${plugin}"`, `version = "${version}"`];
   const out = lines.slice();
   let end = i + 1;
   while (end + 1 < out.length && !/^\[/.test(out[end + 1])) end++;
@@ -292,9 +298,11 @@ function takeScopedExclude(lines) {
 /**
  * 土台の TOML に distillery2 の上乗せをする。同じ入力に 2 回当てても同じ結果。
  * @param {string} toml 土台
- * @param {{biomeVersion: string, source: 'suggest'|'fallback', hasBiomeDep: boolean}} opt
+ * @param {{source: 'suggest'|'fallback', pins?: {plugin: string, version: string, add: boolean}[], biomeVersion?: string, hasBiomeDep?: boolean}} opt
+ *   pins は版を固定する検査器 (add: 提案に無くても足す)。biomeVersion / hasBiomeDep は 0.4.0 までの渡し方 (biome の pin 1 つと同じ)
  */
 function overlay(toml, opt) {
+  const pins = opt.pins || (opt.biomeVersion ? [{ plugin: 'biome', version: opt.biomeVersion, add: Boolean(opt.hasBiomeDep) }] : []);
   let lines = stripHeader(toml.replace(/\r\n/g, '\n').split('\n'));
   // 管理している [[exclude]] は作り直す (プラグインが増えたら plugins に足すため)。手で足した file_patterns は引き継ぐ
   const taken = takeScopedExclude(lines);
@@ -314,9 +322,8 @@ function overlay(toml, opt) {
   lines = writeArray(lines, 'test_patterns', tp);
   // [smells] mode = "comment"
   if (!lines.some((l) => /^\[smells\]/.test(l))) lines.push('', '[smells]', 'mode = "comment"');
-  // biome: 版を固定 (提案に無くても package.json に biome があれば足す)
-  const plugins = pluginNames(lines);
-  if (plugins.includes('biome') || opt.hasBiomeDep) lines = pinBiome(lines, opt.biomeVersion);
+  // 組が決めた検査器の版を固定 (提案に無くても、組が足すと言えば足す。例: package.json に biome があるとき)
+  for (const pin of pins) if (pluginNames(lines).includes(pin.plugin) || pin.add) lines = pinPlugin(lines, pin.plugin, pin.version);
   // radarlint-* (コードスメル) は助言扱い
   const radar = pluginNames(lines).filter((n) => n.startsWith('radarlint-')).filter((n) => !hasTriageFor(lines, n));
   if (radar.length) lines.push('', '# コードスメルは助言 (ゲートを止めない)', '[[triage]]', `match.plugins = [${radar.map((n) => `"${n}"`).join(', ')}]`, 'set.level = "low"');
@@ -329,7 +336,7 @@ function overlay(toml, opt) {
   }
   const header = [
     `# distillery2 genQlty.js が生成した qlty の設定 (土台: ${opt.source === 'suggest' ? '`qlty init` の提案' : '固定リスト (qlty CLI が無いときのフォールバック)'})。`,
-    '# 上乗せ: biome の版固定 / 生成物・流用物の除外は秘密の検出を除くプラグインだけ (末尾の [[exclude]]) / `**/db/**` `**/config/**` は除外しない / lockfile は除外しない / features は test / radarlint は low。',
+    '# 上乗せ: ' + (pins.length ? pins.map((x) => x.plugin).join('・') + ' の版固定 / ' : '') + '生成物・流用物の除外は秘密の検出を除くプラグインだけ (末尾の [[exclude]]) / `**/db/**` `**/config/**` は除外しない / lockfile は除外しない / features は test / radarlint は low。',
     '# ゲートは commands.quality (.distillery/config.yaml)。整形は `qlty fmt --all`。`qlty check --fix` は使わない。',
     '# 無視は [[ignore]] / [[triage]] で書く ([[exclude]] に rules は書けない)。仕様: https://docs.qlty.sh/cli/qlty-toml',
   ];
@@ -377,16 +384,18 @@ function refresh(cwd, target, opt) {
 
 // ---- 実行 -------------------------------------------------------------------
 
-function biomeOpt(cwd) {
-  const pkg = (() => { try { return JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8')); } catch { return null; } })();
-  const hasBiomeDep = Boolean(pkg?.devDependencies?.['@biomejs/biome'] || pkg?.dependencies?.['@biomejs/biome']);
-  return { hasBiomeDep, biomeVersion: existingBiomeVersion(cwd) ?? BIOME_VERSION };
+/** 上乗せに渡す、検査器の版の固定 (使っている組のモジュールの qltyPins) と、使っている組 */
+function profileOpt(cwd) {
+  const profiles = profilesInUse(cwd);
+  const pins = profiles.flatMap((p) => { const m = profileModule(p); return m && m.qltyPins ? m.qltyPins(cwd) : []; });
+  return { profiles, pins };
 }
 
 function run(o) {
   const cwd = path.resolve(o.cwd);
   const target = path.join(cwd, '.qlty/qlty.toml');
-  if (fs.existsSync(target) && o.refresh && !o.force) return { ...refresh(cwd, target, biomeOpt(cwd)), mode: 'refresh' };
+  const { profiles, pins } = profileOpt(cwd);
+  if (fs.existsSync(target) && o.refresh && !o.force) return { ...refresh(cwd, target, { pins }), mode: 'refresh' };
   if (fs.existsSync(target) && !o.force) return { code: 0, skipped: true, source: null, plugins: [], reason: '既存 (--force で作り直す、--refresh で提案の差分だけ足す)' };
   let base = null, source = 'fallback', reason = null;
   if (!o.fallback) {
@@ -394,12 +403,11 @@ function run(o) {
     else ({ toml: base, reason } = suggestToml(cwd));
     if (base) source = 'suggest';
   } else reason = '--fallback';
-  if (!base) base = FALLBACK_TOML;
-  const { hasBiomeDep, biomeVersion } = biomeOpt(cwd);
-  const toml = overlay(base, { biomeVersion, source, hasBiomeDep });
+  if (!base) base = fallbackToml(profiles);
+  const toml = overlay(base, { pins, source });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, toml);
-  return { code: 0, skipped: false, source, reason, biomeVersion, plugins: pluginNames(toml.split('\n')) };
+  return { code: 0, skipped: false, source, reason, pins, plugins: pluginNames(toml.split('\n')) };
 }
 
 function main(argv) {
@@ -411,10 +419,10 @@ function main(argv) {
     return r.code;
   }
   if (r.skipped) { console.log(`genQlty: skip (${r.reason}): .qlty/qlty.toml`); return 0; }
-  console.log(`genQlty: .qlty/qlty.toml (土台: ${r.source}${r.reason ? `, ${r.reason}` : ''}, biome ${r.biomeVersion})`);
+  console.log(`genQlty: .qlty/qlty.toml (土台: ${r.source}${r.reason ? `, ${r.reason}` : ''}${r.pins.map((x) => `, ${x.plugin} ${x.version}`).join('')})`);
   console.log(`  plugins: ${r.plugins.join(', ')}`);
   return r.code;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, run, overlay, suggestToml, refresh, FALLBACK_TOML, D2_GLOBAL_EXCLUDES, D2_SCOPED_EXCLUDES, QLTY_DEFAULT_SCOPED_EXCLUDES, SECRET_PLUGINS, PRUNE_EXCLUDES };
+module.exports = { parseArgs, run, overlay, suggestToml, refresh, fallbackToml, profilesInUse, COMMON_PLUGINS, FALLBACK_TOML, D2_GLOBAL_EXCLUDES, D2_SCOPED_EXCLUDES, QLTY_DEFAULT_SCOPED_EXCLUDES, SECRET_PLUGINS, PRUNE_EXCLUDES };

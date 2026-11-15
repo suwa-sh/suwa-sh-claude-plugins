@@ -84,6 +84,13 @@ F9 で、止めない扱い (advisory) のジョブだけが落ちたときは e
 
 `.qlty/qlty.toml` の作り方と、順番の理由は [references/phases.md](references/phases.md) にある。
 
+## 言語ごとの組
+
+骨格、CI、一括チェック、qlty の予備の検査器、依存の導入は、ティアの言語ごとの組 (同梱は typescript と bash) に従って作る。
+ティアのフォルダは、ADR の `dir` をそのまま使う (上の表の `apps/*/` はこのフォルダを指す)。
+`tsconfig.base.json`、`biome.json`、`packages/*/` は、TypeScript のティアがあるときだけ作る。
+細目は [references/profiles.md](references/profiles.md) にある。
+
 ## phase=all の手順
 
 順番は F1 → F2 → F3 → F5 → F7 である。
@@ -183,7 +190,8 @@ skip されるのは、コマンド定義そのものが無いゲートだけで
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を確かめるとき | 実行設定の形 |
 | [references/rule-templates/](references/rule-templates/) | 開発ルールの土台を確かめるとき | 開発ルールの土台 |
 | [references/test-infra.md](references/test-infra.md) | テスト基盤を確かめるとき | 検証済みライブラリの版と API |
+| [references/profiles.md](references/profiles.md) | TypeScript 以外のティアがあるとき | 言語ごとの組から取るもの、組が無い言語の扱い |
 | [references/repo-layout.md](references/repo-layout.md) | 配置を確かめるとき | 対象リポのレイアウト |
-| [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成 |
+| [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成と準備の手順 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | qlty と biome で踏んだ問題と回避策 |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |

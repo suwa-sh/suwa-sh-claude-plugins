@@ -17,6 +17,15 @@
  *   - 道具の名前。ティアの道具は、そのティアの言語の組 (d2-common/profiles/<名前>/profile.json) にあるもの
  *   - {cmd: "<コマンド>", report: "<レポートの形>"}。{dir} はティアのフォルダ、{name} はその末尾の名前、{report} はレポートの出力先
  *   - none (その観点を回さない。security は none にできない)
+ * CI の準備の手順 (言語の実行環境と道具の導入。DB などリポに固有の準備もここ) は checks.ci.setup に書く:
+ *   checks:
+ *     ci:
+ *       setup:
+ *         - {name: "Go を入れる", uses: "actions/setup-go@v5", with: {go-version: "1.23"}}
+ *         - {run: "sudo apt-get install -y -qq postgresql"}
+ * 同梱の組がある言語の手順は組が持つ (profile.json の ci.setup) ので、書くのは足す分だけ。
+ * 組が無い言語のティアがあるときは必ず書く (準備が要らなければ空の並び [])。genConfig が設定の ci.setup に写し、genCi.js が CI に並べる。
+ *
  * 書かなかった観点は、ティアの組の既定を使う。組が無い言語 (同梱していない言語) には既定が無いので、
  * 全部の観点を書く (書き忘れは誤り。黙って別の言語の道具に落とさない)。
  */
@@ -179,13 +188,40 @@ function repoCheckReports(checks, tiers = null) {
   return out;
 }
 
+/** 機械チェックの ADR が決めた CI の準備の手順 (checks.ci.setup)。書いていなければ null */
+function collectCiSetup(checks) {
+  const setup = checks && checks.ci && checks.ci.setup;
+  return Array.isArray(setup) ? setup : null;
+}
+
+/** checks.ci の形の検査。組が無い言語のティアがあるのに setup が無ければ誤り (CI を作れない) */
+function ciSetupErrors(checks, tiers) {
+  const errors = [];
+  const ci = checks.ci;
+  if (ci !== undefined && (!ci || typeof ci !== 'object' || Array.isArray(ci))) return ['checks.ci はオブジェクト ({setup: [...]})'];
+  for (const k of Object.keys(ci || {})) if (k !== 'setup') errors.push(`checks.ci.${k}: setup だけ`);
+  const setup = ci && ci.setup;
+  if (setup !== undefined && !Array.isArray(setup)) errors.push('checks.ci.setup は並び ([{run: "..."} か {uses: "...", with: {...}}])');
+  // 手順 1 つの形は、CI を作る側 (genCi.js) と同じ検査を使う
+  if (Array.isArray(setup)) {
+    const { setupStepError } = require('./genCi');
+    setup.forEach((st, i) => { const e = setupStepError(st); if (e) errors.push(`checks.ci.setup[${i}]: ${e}`); });
+  }
+  const noProfile = (tiers || []).filter((t) => t.id !== '*' && !profileNameOf(t));
+  if (noProfile.length && !Array.isArray(setup)) {
+    errors.push(`checks.ci.setup: 言語 ${[...new Set(noProfile.map((t) => JSON.stringify(t.lang || t.profile || null)))].join(', ')} (ティア ${noProfile.map((t) => t.id).join(', ')}) に同梱の組が無く、CI の準備の手順が決まっていない ({run: "..."} か {uses: "..."} の並びで書く。準備が要らなければ空の並び [])`);
+  }
+  return errors;
+}
+
 /** checks の形の検査 (validateAdr が使う)。エラーの文の配列。tiers はティア構成 ([{id, dir, lang}]) かティア id の配列 */
 function validateChecks(checks, tiersIn = null) {
   const errors = [];
   if (!checks || typeof checks !== 'object') return ['checks はオブジェクト ({repo, tiers})'];
   const tiers = tiersIn ? tiersIn.map(asTier) : null;
   const tierIds = tiers ? tiers.map((t) => t.id) : null;
-  for (const k of Object.keys(checks)) if (!['repo', 'tiers'].includes(k)) errors.push(`checks.${k}: repo と tiers だけ`);
+  for (const k of Object.keys(checks)) if (!['repo', 'tiers', 'ci'].includes(k)) errors.push(`checks.${k}: repo と tiers と ci だけ`);
+  errors.push(...ciSetupErrors(checks, tiers));
   // security を空にして検査を消さない (適用しないなら理由を ADR の本文に書き、{cmd} で代わりの検査を書く)
   const emptySec = (v) => v !== undefined && !list(v).filter((x) => !isNone(x)).length;
   if (checks.repo && emptySec(checks.repo.security)) errors.push('checks.repo.security: 空にしない (秘密情報の検出を外すなら代わりの検査を {cmd} で書く)');
@@ -205,5 +241,5 @@ function validateChecks(checks, tiersIn = null) {
 
 module.exports = {
   TIER_ASPECTS, REPO_ASPECTS, REPORT_FORMATS, DEFAULTS, COMMON_TIER_TOOLS, COMMON_REPO_TOOLS,
-  collectChecks, tierCheckSpecs, tierCheckCommands, tierCheckReports, repoCheckSpecs, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
+  collectChecks, collectCiSetup, tierCheckSpecs, tierCheckCommands, tierCheckReports, repoCheckSpecs, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
 };

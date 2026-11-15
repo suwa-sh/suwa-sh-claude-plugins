@@ -39,9 +39,10 @@ test('validateAdr: tiers[].packages / dev_packages は npm のパッケージ名
   assert.ok(tierStructureErrors([{ file: 'a.md', fm: fm('express') }]).some((e) => /配列/.test(e.message)));
 });
 
-test('installTierPackages: dir は骨格と同じく apps/ を外して apps/<dir> に解決し、入れるものがあるのに package.json が無ければ失敗する', () => {
+test('installTierPackages: dir は骨格と同じく ADR の dir そのまま (無ければ apps/<id>) に解決し、入れるものがあるのに package.json が無ければ失敗する', () => {
   const root = repo();
-  assert.deepEqual(plan(root, [{ id: 'b', dir: 'backend-api', packages: ['hono'] }]).map((s) => s.dir), ['apps/backend-api']);
+  assert.deepEqual(plan(root, [{ id: 'b', dir: 'apps/backend-api', packages: ['hono'] }]).map((s) => s.dir), ['apps/backend-api']);
+  assert.throws(() => plan(root, [{ id: 'b', dir: 'backend-api', packages: ['hono'] }]), /^Error: backend-api\/package\.json が無い/, 'apps/ を付け足さない');
   assert.deepEqual(plan(root, [{ id: 'backend-api', packages: ['hono'] }]).map((s) => s.dir), ['apps/backend-api'], 'dir が無ければ id');
   assert.throws(() => plan(root, [{ id: 'x', dir: 'apps/none', packages: ['a'] }]), /apps\/none\/package\.json が無い/);
   assert.deepEqual(plan(root, [{ id: 'x', dir: 'apps/none', packages: [] }]), [], '入れるものが無ければ飛ばす');
