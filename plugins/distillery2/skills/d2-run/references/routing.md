@@ -72,7 +72,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | requirements / decide / foundation | **機能を止める**: 下書きを「上流で止めるとき」の手順で課題ファイルにして main に入れ、`blocked_on_upstream {issues}` を記録して feature に commit する (feature は消さない。上流の差分の後に写し直す) | 課題ファイルのまま。自動選択が上流の差分を選ぶ |
 
 - 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)。as-built からの差し戻しは `return-to-integrate` (同じく数える)
-- **巻き戻しの commit**: 巻き戻したら (`rewind` と `return-to-integrate` の直後に)、その時点の feature の変更をすべて commit する: `git add -A -- apps packages contracts features docs .distillery/runs/<slug>` (無いパスは名指ししない) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば (結合の段の `genQlty.js --refresh` が足した分) それも入れる。
+- **巻き戻しの commit**: 巻き戻したら (`rewind` と `return-to-integrate` の直後に)、その時点の feature の変更をすべて commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` (実装のフォルダと docs と機能の実行状態を `git add -A` する。ティアのフォルダは実行設定から引く) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば (結合の段の `genQlty.js --refresh` が足した分) それも入れる。
   実装の途中のコードも入れる (戻った段の担当が、今のコードの続きから直す)。commit の後に起動シーケンス 5 の clean 判定の対象が空であることを確かめる
 - 巻き戻しも開き直しも写し直しも 3 回まで。超えたら `runState.js` / `resumeAfterUpstream.js` が exit 3 を返すので、人に返す (`page:limit:<slug>`)。人が続けると答えたら `--override-limit` を付けて回し直す
 
@@ -90,7 +90,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 6. `git worktree remove <wt>` → `git merge-base --is-ancestor feedback-req/<slug>/<issue> main` が exit 0 なら `git branch -D feedback-req/<slug>/<issue>`
 7. remote `origin` があれば `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'` (拒否されたら止まって報告する。force push はしない)
 8. `<RS> event <run> blocked_on_upstream --data-file <json>` (`{"issues": [{"id": "<課題ファイルの名前 (.md を除く)>", "target": "<戻し先>", "resume_from": "<課題の resume_from。無ければ書かない>"}]}`。2 で課題ファイルにした上流の課題ごとに 1 件)
-9. feature の**変更をすべて** commit する: `git add -A -- apps packages contracts features docs .distillery/runs/<slug>` (無いパスは名指ししない) → `impl(<slug>): <段> (blocked)`。commit の後に起動シーケンス 5 の clean 判定の対象が空であることを確かめる (実装の途中のコードも残す。写し直しで新しい main の上へ運ぶ)
+9. feature の**変更をすべて** commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` → `impl(<slug>): <段> (blocked)`。commit の後に起動シーケンス 5 の clean 判定の対象が空であることを確かめる (実装の途中のコードも残す。写し直しで新しい main の上へ運ぶ)
 10. 自動選択をもう一度呼んで続ける (上流の差分が選ばれ、直した後に写し直して同じ機能へ戻る)
 
 上流で止めると、同じ run の機能の中の課題 (戻し先が scenario / contract / implementation の下書き) も課題ファイルになる (失わないため)。これは `FB scan` の `carried` に出る: その UC を写し直した後 (と、課題だけが残った UC を新しく始めるとき)、`carried_issues {issues}` を記録し、`items` の課題ごとの戻し先 (`target_step`) の段の派遣文に課題ファイルの絶対パスを添える (戻し先が違う課題を 1 つの段にまとめて渡さない)。その UC の main マージで消す (下の「課題の消し方」)。
@@ -193,7 +193,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
    統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・契約テスト・開発ルール・アーキテスト・README) は作り直す (`regenerated`)
 2. exit 3 (写し直しが 3 回) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)
 3. `runState.js status <run>` の `next_stage` (= `from_stage`) から ④ を続ける。`<base_head>` は写し直した先の main になる (`status` の `base_head`)
-4. `diffs` があれば、差分のファイルを書く段の派遣文に差分ファイルの絶対パスを添える (`features/**/*.feature` は scenario、`contracts/**`・`use-cases.yaml`・`apps/<tier>/migrations/**`・`apps/<tier>/test/contract/**`・`packages/contracts/**` は contract、`features/step_definitions/**`・`features/support/**` は integrate、ほかは tier の担当。ティアはパスの `apps/<tier>/`)。
+4. `diffs` があれば、差分のファイルを書く段の派遣文に差分ファイルの絶対パスを添える (`features/**/*.feature` は scenario、`contracts/**`・`use-cases.yaml`・`<ティアのフォルダ>/migrations/**`・`<ティアのフォルダ>/test/contract/**`・`packages/contracts/**` は contract、`features/step_definitions/**`・`features/support/**` は integrate、ほかは tier の担当。ティアはパスの先頭のティアのフォルダ)。
    担当は引き継ぎファイルの `resume_diffs` に差分ごとの扱い (`applied` は反映したファイルを `where` に、`dropped` は理由) を書く。受理の検査に `node <skills>/d2-common/scripts/resumeAfterUpstream.js check-diffs <run> --handoff <その担当の引き継ぎファイル> --stage <scenario|contract|tier|integrate> [--tier <tier>]` が exit 0 を足す (その段とティアが受け持つ差分だけを見る。足りない行があれば差し戻す)。verify の派遣の前に、差分を渡したすべての担当の引き継ぎファイルを `--handoff` で並べて `--stage` なしで回し、全件が扱われたことを確かめる。
    `dropped` の差分は、人レビューの確認ページと最後のまとめに「写し直しで取り下げた変更」として載せる
 

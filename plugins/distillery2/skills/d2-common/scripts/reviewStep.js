@@ -9,7 +9,8 @@
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
  * --targets-file <一覧> [--prefix <前方一致>]: 対象を一覧のファイルから読む (1 行に 1 パス。最初の空行まで)。--prefix があれば、それで始まるパスだけを対象にする。
- *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分 (--prefix apps/<tier>/) を対象にするために使う。--target と併用できる
+ *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分を対象にするために使う。--target と併用できる
+ * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)
  * --known: 課題にした指摘 (課題ファイル) を依頼文の「既知 (報告不要)」に載せる (課題にした既存の欠陥が次のラウンドで出直さない)。
  * runner のロック (同じ workspace の別のジョブ) で起動できないときは、unavailable にせず締め切りまで待って起動し直す (ティアごとのレビューを順に回す)。
  *
@@ -27,6 +28,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
+const { loadTiers } = require('./lib/tierPaths');
 
 const POINTS_DOC = path.join(__dirname, '..', 'references', 'review-points.md');
 
@@ -47,6 +49,7 @@ function parseArgs(argv) {
     else if (a === '--target') o.targets.push(v());
     else if (a === '--targets-file') o.targetsFile = v();
     else if (a === '--prefix') o.prefix = v();
+    else if (a === '--tier') o.tier = v();
     else if (a === '--known') o.known.push(v());
     else if (a === '--out') o.out = v();
     else if (a === '--cwd') o.cwd = path.resolve(v());
@@ -57,7 +60,12 @@ function parseArgs(argv) {
     else if (a === '--poll') o.poll = Number(v());
     else throw new Fail(`不明な引数: ${a}`);
   }
-  if (o.prefix && !o.targetsFile) throw new Fail('--prefix は --targets-file と一緒に使う');
+  if (o.tier) {
+    if (o.prefix) throw new Fail('--tier と --prefix は一緒に使えない');
+    const t = (loadTiers(o.cwd) || []).find((x) => x.id === o.tier);
+    o.prefix = `${t ? t.dir : `apps/${o.tier}`}/`;
+  }
+  if (o.prefix && !o.targetsFile) throw new Fail('--prefix (--tier) は --targets-file と一緒に使う');
   if (o.targetsFile) {
     const f = path.resolve(o.cwd, o.targetsFile);
     if (!fs.existsSync(f)) throw new Fail(`--targets-file が無い: ${o.targetsFile}`);

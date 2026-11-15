@@ -35,7 +35,7 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 2〜5 の細
 `git status --porcelain` のうち、次のものだけを対象にする。
 
 - **追跡済みの変更**
-- **未追跡でも `docs/` `apps/` `packages/` `contracts/` `features/` `.distillery/` 配下のファイル**
+- **未追跡でも `docs/` `packages/` `contracts/` `features/` `.distillery/` とティアのフォルダ (`node <skills>/d2-common/scripts/implPaths.js list` が出すフォルダ) の配下のファイル**
 
 これらがあれば勝手に stash / commit せず整理を依頼して停止する。
 

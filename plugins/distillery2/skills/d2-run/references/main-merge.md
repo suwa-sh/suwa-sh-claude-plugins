@@ -28,7 +28,7 @@ main マージ 1 は 3 つの作業をこの順で行う。
 2. **gates.json の作り直し**: 先に**人の修正**を判定する。次に、全段を通して記録を作り直す。
 
 人の修正の判定:
-最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば (`git diff --name-only <head>..HEAD -- apps packages contracts features ':!**/package.json' ':!**/package-lock.json'` が空でない)、
+最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば (`node <skills>/d2-common/scripts/implPaths.js changed --since <head>` の出力が空でない。ティアのフォルダは実行設定から引く)、
 承認の後に人がコードを直したので `node runState.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates.js --uc <slug> --tiers <tiers>` で全段 (トレースも) を作り直してから verify からやり直す (検証・人レビュー・as-built が直した後のコードの記録を読む。依存の一覧と検査の設定だけなら次のゲートで見る)。
 `head` が無い承認 (0.1.34 まで) は判定せず、完了報告に「判定できない」と書く。
 

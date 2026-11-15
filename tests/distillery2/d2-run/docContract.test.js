@@ -365,7 +365,7 @@ test('0.1.27 / 0.2.0: 上流で止めるときは課題ファイルを一時の 
   assert.match(up, /`git fetch \. feedback-req\/<slug>\/<issue>:main`/);
   assert.match(up, /remote `origin` があれば `git push origin main`/);
   assert.match(up, /`<RS> event <run> blocked_on_upstream --data-file <json>` \(`\{"issues": \[\{"id": "<課題ファイルの名前 \(\.md を除く\)>", "target": "<戻し先>", "resume_from": /);
-  assert.match(up, /feature の\*\*変更をすべて\*\* commit する: `git add -A -- apps packages contracts features docs \.distillery\/runs\/<slug>`/, '実装の途中のコードも残す (写し直しで運ぶ)');
+  assert.match(up, /feature の\*\*変更をすべて\*\* commit する: `node <skills>\/d2-common\/scripts\/implPaths\.js add --slug <slug>`/, '実装の途中のコードも残す (写し直しで運ぶ。ティアのフォルダは実行設定から引く。0.5.0)');
   assert.doesNotMatch(up, /git fetch \. feedback\/<slug>/);
   assert.match(section(SKILL, '## 課題ファイル', '## 完了報告'), /一覧 `docs\/feedback\/README\.md` は genDocsReadme が生成する/);
 });
@@ -788,7 +788,7 @@ test('0.1.35 R18/R19: 承認に head を残し、main マージ 1 の 2 で人�
   const s = read(SKILL);
   assert.match(s, /`review_approved \{assumption_decisions\[\], assumption_evidence_sha256, gates_result, head\}` を記録する[\s\S]{0,200}\| `head` \| 承認した時点の `git rev-parse HEAD`/);
   const d = deliverSection();
-  assert.match(d, /最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば \(`git diff --name-only <head>\.\.HEAD -- apps packages contracts features ':!\*\*\/package\.json' ':!\*\*\/package-lock\.json'` が空でない\)/);
+  assert.match(d, /最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば \(`node <skills>\/d2-common\/scripts\/implPaths\.js changed --since <head>` の出力が空でない。ティアのフォルダは実行設定から引く\)/);
   assert.match(d, /`node runState\.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates\.js --uc <slug> --tiers <tiers>` で全段 \(トレースも\) を作り直してから verify からやり直す/);
   assert.match(d, /`head` が無い承認 \(0\.1\.34 まで\) は判定せず、完了報告に「判定できない」と書く/);
   assert.match(d, /古さは比べず、\*\*常に\*\*/);
