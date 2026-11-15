@@ -199,7 +199,7 @@ async function runGate(gate, config, ctx) {
     // 提供する契約を何も確かめないまま通さない。0.5.0)
     if (out.status === 'pass' && job.required && job.name === 'contract' && job.report && fs.existsSync(job.report)) {
       const s = summarizeJson(safeJson(fs.readFileSync(job.report, 'utf8')));
-      if (s && s.total === 0) { out.status = 'fail'; out.note = 'contract tests ran 0 tests (提供する契約のテストが 1 件も無い)'; }
+      if (s && s.total === 0) { out.status = 'fail'; out.note = 'contract tests ran 0 tests (提供する契約のテストが 1 件も無い。契約テストの生成の結果の unsupported に、作り方の無い契約と言語の組が出る)'; }
     }
     if (out.status === 'fail' && job.report && fs.existsSync(job.report)) {
       const names = failedTestNames(safeJson(fs.readFileSync(job.report, 'utf8')));
