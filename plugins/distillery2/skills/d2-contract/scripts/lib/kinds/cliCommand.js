@@ -10,12 +10,15 @@
  *   (カタログにこの種類の契約があるときだけキーを出す)。
  * 契約テスト: <コマンドの tier のフォルダ>/test/contract/<コマンドの ID>.test.mjs。Node の標準のテストランナー (node:test) が
  *   コマンドを子プロセスで起動し、例 (`x-test-examples`) の終了コード・標準出力・標準エラーを照合する (提供するティアの言語を問わない)。
+ *   提供するティアの組が typescript のときは、その組の契約テストのコマンド (vitest) が拾う <コマンドの ID>.test.ts にする。
+ *   照合の本文は 2 つの版で同じもの (testText) を使い、テストランナーの違いは先頭の数行 (RUNNERS) だけに置く。
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('../contractsDir');
 const U = require('../genUtil');
+const P = require('../kindProfiles');
 const { parseYaml } = require('../../../../d2-common/scripts/lib/yaml');
 
 const BUNDLE = 'cli-command.bundle.yaml';
@@ -204,24 +207,54 @@ function tiers(contract, ids, { contractsDir }) {
   return out;
 }
 
-/** 契約テストの本文 (node:test)。例が無いコマンドは todo にする */
-function nodeTest({ cmd, tierDir, head }) {
+/**
+ * テストランナーごとの違い。本文 (testText) は、ここが定義する test / each / equal / ok だけを使う。
+ *  - each(名前, 打ち切りのミリ秒, 本体): 例 1 つ分のテストを登録する
+ *  - equal(実際, 期待, 説明) / ok(真偽, 説明): 照合
+ */
+const RUNNERS = {
+  node: {
+    prelude: '',
+    module: 'node:test',
+    imports: "import assert from 'node:assert/strict';\nimport { test } from 'node:test';",
+    adapter: [
+      'const each = (name, timeoutMs, fn) => test(name, { timeout: timeoutMs }, fn);',
+      'const equal = (actual, expected, message) => assert.equal(actual, expected, message);',
+      'const ok = (value, message) => assert.ok(value, message);',
+    ].join('\n'),
+  },
+  vitest: {
+    // 生成した本文は型の注記を持たない (node:test の版と同じ本文を使うため)。型の検査から外す
+    prelude: '// @ts-nocheck\n',
+    module: 'vitest',
+    imports: "import { expect, test } from 'vitest';",
+    adapter: [
+      'const each = (name, timeoutMs, fn) => test(name, fn, timeoutMs);',
+      'const equal = (actual, expected, message) => expect(actual, message).toBe(expected);',
+      'const ok = (value, message) => expect(Boolean(value), message).toBe(true);',
+    ].join('\n'),
+  },
+};
+
+/** 契約テストの本文。例が無いコマンドは todo にする。runner は RUNNERS の 1 つ */
+function testText({ cmd, tierDir, head }, runner) {
   const id = idOf(cmd);
   const examples = object(cmd['x-test-examples']) ? cmd['x-test-examples'] : {};
   const tc = cmd['x-test-command'];
   const todo = tc === undefined ? 'x-test-command (契約テストが起動するコマンド) を追加する'
     : !Object.keys(examples).length ? 'x-test-examples (例) を追加する' : null;
-  if (todo) return `${head}\nimport { test } from 'node:test';\n\ntest.todo(${json(`${id} — ${todo}`)});\n`;
+  if (todo) return `${head}\n${runner.prelude}import { test } from '${runner.module}';\n\ntest.todo(${json(`${id} — ${todo}`)});\n`;
   const command = Array.isArray(tc) ? tc : [tc];
   const rootRel = path.posix.relative(path.posix.join(tierDir, 'test', 'contract'), '.') || '.';
   return `${head}
-import assert from 'node:assert/strict';
+${runner.prelude}${runner.imports}
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+${runner.adapter}
 
 // リポのルート (このファイルは <ティアのフォルダ>/test/contract/ にある)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), ${json(rootRel)});
@@ -236,16 +269,17 @@ const fill = (s, vars, map = (v) => v) => String(s).replace(/\\{(root|workdir)\\
 function check(label, actual, expected, vars) {
   if (expected === undefined) return;
   const e = typeof expected === 'string' ? { equals: expected } : expected;
-  if (e.equals !== undefined) assert.equal(actual, fill(e.equals, vars), label);
+  if (e.equals !== undefined) equal(actual, fill(e.equals, vars), label);
   if (e.contains_lines !== undefined) {
     const lines = actual.split('\\n');
-    for (const line of e.contains_lines) assert.ok(lines.includes(fill(line, vars)), label + ': 行が無い: ' + fill(line, vars) + '\\n--- 実際\\n' + actual);
+    for (const line of e.contains_lines) ok(lines.includes(fill(line, vars)), label + ': 行が無い: ' + fill(line, vars) + '\\n--- 実際\\n' + actual);
   }
-  if (e.matches !== undefined) assert.match(actual, new RegExp(fill(e.matches, vars, escapeRe), 'm'), label);
+  if (e.matches !== undefined) ok(new RegExp(fill(e.matches, vars, escapeRe), 'm').test(actual), label + ': 正規表現に合わない: ' + e.matches + '\\n--- 実際\\n' + actual);
 }
 
 for (const [name, ex] of Object.entries(examples)) {
-  test(id + ' (example: ' + name + ')', () => {
+  // 打ち切りは、コマンドの打ち切り (例の timeout_seconds。既定 60 秒) に後始末の分を足す
+  each(id + ' (example: ' + name + ')', (ex.timeout_seconds ?? 60) * 1000 + 10000, () => {
     const workdir = realpathSync(mkdtempSync(join(tmpdir(), 'd2-cli-')));
     const vars = { root, workdir };
     try {
@@ -271,9 +305,9 @@ for (const [name, ex] of Object.entries(examples)) {
         encoding: 'utf8',
         timeout: (ex.timeout_seconds ?? 60) * 1000,
       });
-      assert.equal(r.error, undefined, '起動できない: ' + bin);
+      equal(r.error, undefined, '起動できない: ' + bin);
       const shown = '\\n--- stdout\\n' + r.stdout + '\\n--- stderr\\n' + r.stderr;
-      assert.equal(r.status, ex.expect.exit_code, '終了コード' + shown);
+      equal(r.status, ex.expect.exit_code, '終了コード' + shown);
       check('stdout', r.stdout, ex.expect.stdout, vars);
       check('stderr', r.stderr, ex.expect.stderr, vars);
     } finally {
@@ -284,21 +318,44 @@ for (const [name, ex] of Object.entries(examples)) {
 `;
 }
 
-/** 契約テスト。提供するティアの言語を問わない ('*') */
+const nodeTest = ctx => testText(ctx, RUNNERS.node);
+const vitestTest = ctx => testText(ctx, RUNNERS.vitest);
+
+/**
+ * 契約テスト (提供するティアの組ごと)。
+ *  - '*': 言語を問わない。node:test の .test.mjs (bash の組は、これを回すコマンドを既定に持つ。組なしの言語は機械チェックの ADR に書く)
+ *  - typescript: その組の契約テストのコマンド (vitest。test/contract の .test.ts を拾う) で回る形
+ */
 const tests = {
   '*': {
     file: (tierDir, id) => path.posix.join(tierDir, 'test', 'contract', `${id}.test.mjs`),
     build: nodeTest,
   },
+  typescript: {
+    file: (tierDir, id) => path.posix.join(tierDir, 'test', 'contract', `${id}.test.ts`),
+    build: vitestTest,
+  },
 };
+
+/**
+ * 契約の要素を提供するティアの一覧: カタログの provider と、コマンドごとの tier。
+ * まとめ (generated) があればそれを、無ければ正本を読む。どちらも読めなければカタログの provider だけ (骨格の前)
+ */
+function providerTiers(contract, { contractsDir }) {
+  let bundle = null;
+  try { bundle = C.readBundle(contractsDir, BUNDLE) || load(contractsDir, contract); } catch { bundle = null; }
+  const tiers = [contract.provider, ...((bundle && bundle.commands) || []).map(c => c && c.tier)];
+  return [...new Set(tiers.filter(text))];
+}
 
 /** 契約テストを ctx.files に足す (genContractTests.js が回す)。提供するティアはコマンドごとの tier */
 function generate(ctx) {
   const { dir, config, head, outRoot, ucRow, files } = ctx;
   const bundle = C.readBundle(dir, BUNDLE);
   if (!bundle) throw new Error(`${BUNDLE} が無い。compileContracts を先に実行`);
-  const test = tests['*'];
-  const fileOf = cmd => test.file(U.tierDir(config, cmd.tier), idOf(cmd));
+  // 契約テストの版は、コマンドを提供するティアの組で決まる
+  const testOf = cmd => P.testsFor(module.exports, config, cmd.tier);
+  const fileOf = cmd => testOf(cmd).file(U.tierDir(config, cmd.tier), idOf(cmd));
   let commands = [...bundle.commands];
   // UC 指定では、その UC のコマンドと、すでに生成済みのコマンドの契約テストだけを作る (openapi と同じ決まり)
   if (ucRow) commands = commands.filter(c => ucRow.commands.includes(idOf(c)) || ctx.owns(path.join(outRoot, fileOf(c))));
@@ -306,7 +363,7 @@ function generate(ctx) {
   for (const cmd of commands) {
     const problems = exampleProblems(cmd);
     if (problems.length) throw new Error(`command ${idOf(cmd)} の x-test-examples の誤り: ${problems.join(' / ')}`);
-    files.set(fileOf(cmd), test.build({ cmd, tierDir: U.tierDir(config, cmd.tier), head }));
+    files.set(fileOf(cmd), testOf(cmd).build({ cmd, tierDir: U.tierDir(config, cmd.tier), head }));
   }
 }
 
@@ -327,10 +384,11 @@ module.exports = {
   checkUse,
   slice: { file: 'contract-slice.json', always: false, build: sliceOf },
   tiers,
+  providerTiers,
   outputs: { tier: ['test\\/contract\\/'] },
   testPerElement: true, // 契約テストはコマンドごとに 1 ファイル
   tests,
   codegen: {},
   generate,
-  ENTRY_VERSION, idOf, validateCommands, exampleProblems, nodeTest,
+  ENTRY_VERSION, idOf, validateCommands, exampleProblems, nodeTest, vitestTest,
 };

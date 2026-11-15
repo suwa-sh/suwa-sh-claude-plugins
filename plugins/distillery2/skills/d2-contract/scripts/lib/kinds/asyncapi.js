@@ -175,6 +175,8 @@ module.exports = {
   },
   // 関与ティア: カタログの提供するティアと使うティア
   tiers: contract => [contract.provider, ...(contract.consumers || [])],
+  // 契約の要素を提供するティア: カタログの provider
+  providerTiers: contract => [contract.provider].filter(Boolean),
   outputs: { tier: ['test\\/contract\\/'] },
   tests,
   codegen,

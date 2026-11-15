@@ -29,7 +29,7 @@
 | `openapi` | typescript: `<operationId>.test.ts` (vitest + supertest + ajv) | typescript: `types.ts`、`client.ts`、`server.ts`、`test-headers.json` | `stubs/<operationId>.<status>.json` |
 | `asyncapi` | typescript: `messages.test.ts` | typescript: `validators.ts` | — |
 | `rdb-schema` | typescript: `db-schema.test.ts` (vitest + pglite) | typescript: `tables.ts` / bash: `<id>.sh`、`schema.json`、`README.md` | `<提供するティア>/migrations/0001_schema.sql` |
-| `cli-command` | どの組でも: `<コマンドの ID>.test.mjs` (node:test) | — | — |
+| `cli-command` | typescript: `<コマンドの ID>.test.ts` (vitest) / ほかの組と組なし: `<コマンドの ID>.test.mjs` (node:test) | — | — |
 
 作り方を持たない組のティアには、その生成物を作らない。
 作らなかったものは、生成のスクリプトの結果の `unsupported` に出る (契約の id、種類、`tests` か `codegen`、組の名前)。
@@ -84,9 +84,10 @@ DB の契約テストは typescript の版だけがある。
   カタログにこの種類の契約があるプロジェクトだけ、このキーが出る。
 - **検査**: 機能が使うコマンドがまとめにあること。起動するコマンドと例の必須、例の形、区別できない例 ([uc-index.md](uc-index.md))。
 - **契約テスト**: `<コマンドの tier のフォルダ>/test/contract/<コマンドの ID>.test.mjs`。Node の標準のテストランナー (node:test) がコマンドを子プロセスで起動し、例の終了コード、標準出力、標準エラーを照合する。
-  提供するティアの言語を問わない。書き方は [contract-tests.md](contract-tests.md) の「コマンドの契約テスト」。
+  提供するティアの言語を問わない (typescript の組のティアだけ、同じ照合を vitest で回る `.test.ts` にする)。書き方は [contract-tests.md](contract-tests.md) の「コマンドの契約テスト」。
 - **関与ティア**: 機能が使うコマンドの `tier` (提供するティア) と、コマンドの `consumers` (そのコマンドを呼ぶティア)。カタログの provider と consumers は使わない。
 - **カタログの provider**: コマンドを提供するティアのうち 1 つを書く。
+- **提供するティア**: カタログの provider と、コマンドごとの `tier`。どのティアも、実行設定の `provides` にこの契約の id が入り、契約テストのコマンドを持つ。
 
 ### コマンドの契約の形
 
@@ -154,6 +155,7 @@ commands:
 | `definition(bundle, id)` | 要素の定義 (回し直しで変えていないかを比べる) | `validateUcIndex.js --keep-from` |
 | `slice` | 切り出しのファイル名と、切り出す値の作り方 | `compileContracts.js` |
 | `tiers(contract, ids, { contractsDir })` | 機能が使う要素から、提供するティアと使うティアを返す | `runState.js uc-tiers` |
+| `providerTiers(contract, { contractsDir })` | 契約の要素を提供するティアの一覧 (実行設定の `provides` と、契約テストのコマンドを出すティアの元) | `genConfig.js` |
 | `tests[<組>]` | 契約テストの作り方 (提供するティアの組ごと。`'*'` は言語を問わない) | `genContractTests.js` / `genRdbDdl.js` |
 | `codegen[<組>]` | 契約からのコードの作り方 (使うティアの組ごと)。`outputs` に生成物のパターンを書く | 同上、`generators.js` |
 | `outputs` | 言語を問わない生成物のパターン | `generators.js` |

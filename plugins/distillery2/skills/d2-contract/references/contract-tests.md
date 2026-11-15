@@ -106,7 +106,7 @@
 
 ## コマンドの契約テスト
 
-コマンドの契約 (`cli-command`) の契約テストは、コマンドごとに `<コマンドの tier のフォルダ>/test/contract/<コマンドの ID>.test.mjs` を作る。
+コマンドの契約 (`cli-command`) の契約テストは、コマンドごとに `<コマンドの tier のフォルダ>/test/contract/<コマンドの ID>.test.mjs` を作る (typescript の組のティアでは `.test.ts`。下の「提供するティアの組ごとの版」)。
 Node の標準のテストランナー (`node:test`) が、例ごとにコマンドを子プロセスで起動し、終了コード、標準出力、標準エラーを照合する。
 コマンドを書いた言語を問わない。
 
@@ -170,6 +170,15 @@ commands:
   例の無いコマンドの契約テストは、`test.todo` の 1 件になる。
 - **回し方**: `node --test --test-reporter=tap <ティアのフォルダ>/test/contract/*.test.mjs` で回す。レポートは TAP である。
   bash の組は、これを契約テストの既定のコマンドに持つ (`d2-common/profiles/bash/profile.json` の `node-test`)。
+- **提供するティアの組ごとの版**: 照合の中身は同じで、テストランナーだけが違う。
+
+  | 提供するティアの組 | 生成するファイル | 回すコマンド |
+  |---|---|---|
+  | typescript | `<コマンドの ID>.test.ts` (vitest の `test` と `expect`) | 組の契約テストのコマンド (`npm run test:contract`) |
+  | bash | `<コマンドの ID>.test.mjs` (node:test) | 組の既定 (`node-test`) |
+  | 同梱の組が無い言語 | `<コマンドの ID>.test.mjs` (node:test) | 機械チェックの ADR の `checks` に、そのティアの `contract` として上の `node --test` のコマンドを書く (組が無い言語は全部の観点を書く決まり) |
+
+- **提供するティア**: コマンドを提供するティアは、どれも実行設定の `provides` にコマンドの契約の id が入り、契約テストのコマンドを持つ (`genConfig.js` が、コマンドごとの `tier` から決める)。
   フォルダを引数に渡す形 (`node --test <フォルダ>/`) は Node 22 で失敗するので、ファイルの並びで渡す (Node 22.17.0 で実測)。
 
 ## DB 契約テスト (pglite)
