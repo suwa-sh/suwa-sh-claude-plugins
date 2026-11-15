@@ -8,7 +8,7 @@
  * 導出できない項目: slug (英語 kebab-case)。暫定で `uc-<uc_id>` を置き、LLM が意味のある英名へ差し替える。
  * spec_ids はフロー (BUC) 単位で当てた候補。LLM が UC が実現する SPEC へ絞り込む。
  *
- * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers_hint / tiers / spec_ids_rejected / no_spec_reason を引き継ぐ
+ * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers_hint / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids を引き継ぐ
  * (LLM が編集した値を再生成で上書きしない。tiers は contract 段階で d2-run が書き戻す関与ティアで、以後のゲートが読む。0.1.28)。
  * spec_ids の再生成は却下済みを尊重する:
  *   candidates   = 今回の推定 − 既存 spec_ids − 既存 spec_ids_rejected (今回はじめて出た候補だけ)
@@ -181,6 +181,9 @@ function generate(reqData, bucText, existingById) {
     };
     // blocked の理由 (LLM が書いた値) を引き継ぐ (無いと再生成で validateUseCases が落ちる。0.1.13 実走 ①)
     if (typeof prev.no_spec_reason === 'string' && prev.no_spec_reason) uc.no_spec_reason = prev.no_spec_reason;
+    // 受入基準の単位の割り当て (acceptance_ids。人か LLM が書いた値) を引き継ぐ。空の配列も「欄がある」ので残す
+    // (新しい候補が spec_ids に増えると、その仕様の ID が無いので validateUseCases が食い違いとして止める。採否を決めて直す)
+    if (Array.isArray(prev.acceptance_ids)) uc.acceptance_ids = prev.acceptance_ids.slice();
     // 関与ティア (contract 段階で d2-run が書き戻す) を引き継ぐ。要求の差分のたびに消えると、main マージ済み UC のゲートが関与ティアを失う (0.1.27 実走 K8)
     if (Array.isArray(prev.tiers) && prev.tiers.length) uc.tiers = prev.tiers.slice();
     // 0.1.30〜0.1.31 の carry_over (UC への持ち越し) は引き継がない (0.1.32 で仕組みを外した。残った行は要求の差分が宛先へ流した後、この再生成で消える)

@@ -172,3 +172,17 @@ test('0.1.32 J2: 0.1.30〜0.1.31 の carry_over (UC への持ち越し) は引�
   assert.ok(!schema.$defs.use_case.properties.carry_over, 'スキーマから carry_over を外した');
   assert.ok(schema.$defs.use_case.properties.tiers);
 });
+
+test('既存 use-cases の acceptance_ids (受入基準の単位の割り当て) を uc_id で引き継ぐ。無い UC には足さない', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'done', acceptance_ids: ['SPEC-001-02-1', 'SPEC-001-01-1'] }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].acceptance_ids, ['SPEC-001-02-1', 'SPEC-001-01-1'], '並びも変えない');
+  const other = Object.values(byUc).find(u => u.uc !== '貸出を登録する');
+  assert.ok(other && !('acceptance_ids' in other), '既存に無ければキーごと出さない');
+  // 2 回目の再生成でも消えない
+  const again = generate(reqData, bucText, new Map(Object.values(byUc).map(u => [u.uc_id, u])));
+  assert.deepEqual(again.use_cases.find(u => u.uc_id === LOAN).acceptance_ids, ['SPEC-001-02-1', 'SPEC-001-01-1']);
+  const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
+  assert.ok(schema.$defs.use_case.properties.acceptance_ids);
+  assert.ok(!schema.$defs.use_case.required.includes('acceptance_ids'), '任意の欄');
+});

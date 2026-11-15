@@ -5,7 +5,9 @@
  * use-cases.yaml を検証する。
  *   - 構造: schema-use-cases.json
  *   - 意味: uc_id 一意 / slug 一意 / slug パターン / spec_ids が requirements.yaml に実在 /
- *     spec_ids は原則 1 件以上 (空は no_spec_reason + status: blocked の UC だけ許す)
+ *     spec_ids は原則 1 件以上 (空は no_spec_reason + status: blocked の UC だけ許す) /
+ *     acceptance_ids (受入基準の単位の割り当て。任意の欄) は、各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、
+ *     ID の仕様がその UC の spec_ids に入り、重複が無く、spec_ids のどの仕様にも 1 件以上の ID がある
  *
  * Usage:
  *   node validateUseCases.js <use-cases.yaml> [requirements.yaml] [--json]
@@ -20,6 +22,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { validateWithSchema, loadDataFile } = require('../../d2-common/scripts/lib/schemaValidate');
+const { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds } = require('../../d2-common/scripts/lib/acceptance');
 
 function collectSpecIds(reqData) {
   const ids = new Set();
@@ -29,7 +32,39 @@ function collectSpecIds(reqData) {
   return ids;
 }
 
-function validateSemantics(data, specIdSet) {
+/**
+ * acceptance_ids (受入基準の単位の割り当て) の検査。欄が無い UC は何も見ない。
+ * criteriaIdx (acceptanceIndex の戻り値) が無いときは、実在の検査だけ省く。
+ */
+function validateAcceptanceIds(uc, p, criteriaIdx) {
+  const errors = [];
+  if (!hasAcceptanceIds(uc)) return errors;
+  const at = `${p}.acceptance_ids`;
+  const specIds = Array.isArray(uc.spec_ids) ? uc.spec_ids : [];
+  const specSet = new Set(specIds);
+  const seen = new Set();
+  const assignedSpecs = new Set();
+  for (const raw of uc.acceptance_ids) {
+    const a = parseAcceptanceId(raw);
+    if (!a) { errors.push({ path: at, message: `acceptance_id ${JSON.stringify(raw)} の形が <SPEC-ID>-<連番> でない` }); continue; }
+    if (seen.has(a.id)) { errors.push({ path: at, message: `acceptance_id ${a.id} が重複している` }); continue; }
+    seen.add(a.id);
+    assignedSpecs.add(a.spec);
+    if (!specSet.has(a.spec)) errors.push({ path: at, message: `acceptance_id ${a.id} の仕様 ${a.spec} がこの UC の spec_ids に無い` });
+    if (criteriaIdx) {
+      const list = criteriaIdx[a.spec];
+      if (!list) errors.push({ path: at, message: `acceptance_id ${a.id} の仕様 ${a.spec} は requirements.yaml に存在しない` });
+      else if (a.n < 1 || a.n > list.length) errors.push({ path: at, message: `acceptance_id ${a.id} の連番が範囲外 (${a.spec} の受入基準は ${list.length} 件)` });
+    }
+  }
+  // 割り当ての食い違い: spec_ids に置いた仕様の受入基準を 1 件も割り当てていない
+  for (const sid of specIds) {
+    if (!assignedSpecs.has(sid)) errors.push({ path: at, message: `spec_ids の ${sid} の受入基準が acceptance_ids に 1 件も無い (受入基準の ID を足すか、${sid} を spec_ids から外す)` });
+  }
+  return errors;
+}
+
+function validateSemantics(data, specIdSet, criteriaIdx) {
   const errors = [];
   const ucIds = new Map();
   const slugs = new Map();
@@ -68,6 +103,7 @@ function validateSemantics(data, specIdSet) {
       if (specSet.has(rid)) errors.push({ path: `${p}.spec_ids_rejected`, message: `spec_id ${rid} は spec_ids と重複している (採用と却下は排他)` });
       if (specIdSet && !specIdSet.has(rid)) errors.push({ path: `${p}.spec_ids_rejected`, message: `spec_id ${rid} は requirements.yaml に存在しない` });
     }
+    errors.push(...validateAcceptanceIds(uc, p, criteriaIdx));
   }
   return errors;
 }
@@ -91,11 +127,16 @@ function main() {
     process.exit(2);
   }
   let specIdSet;
-  try { specIdSet = collectSpecIds(loadDataFile(reqPath)); }
+  let criteriaIdx;
+  try {
+    const reqData = loadDataFile(reqPath);
+    specIdSet = collectSpecIds(reqData);
+    criteriaIdx = acceptanceIndex(reqData);
+  }
   catch (e) { console.error(`requirements.yaml parse error (${reqPath}): ${e.message}`); process.exit(2); }
 
   const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'schema-use-cases.json'), 'utf8'));
-  const errors = [...validateWithSchema(data, schema), ...validateSemantics(data, specIdSet)];
+  const errors = [...validateWithSchema(data, schema), ...validateSemantics(data, specIdSet, criteriaIdx)];
 
   if (!errors.length) {
     console.log(`PASS: ${ucPath}`);
@@ -112,4 +153,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { collectSpecIds, validateSemantics };
+module.exports = { collectSpecIds, validateSemantics, validateAcceptanceIds };

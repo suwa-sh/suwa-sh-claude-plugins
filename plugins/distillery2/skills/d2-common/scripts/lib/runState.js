@@ -45,6 +45,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
+const { hasAcceptanceIds, ucAcceptance } = require('./acceptance');
 
 // 0.1.27: UC は main マージで終わる。還流は UC の外の独立した段階 (scripts/feedbackBatch.js) で、溜まった課題ファイルをまとめて直す。
 // 0.1.25 までの run (還流 → main マージの順) と 0.1.26 の run が持つ feedback の done は、旧形式の判定 (isLegacyOrder) でだけ読む
@@ -136,6 +137,8 @@ function readDone(runDir, stage) {
 /**
  * UC の受入基準の指紋 (0.1.35 R3)。use-cases.yaml の spec_ids (昇順) ごとに、requirements.yaml の受入基準の文面を並べた sha256。
  * main マージの done に残し、要求の差分で受入基準の文面だけが変わった main マージ済みの UC を見つける (checkScenario は番号しか見ない)。
+ * UC に acceptance_ids の欄 (受入基準の単位の割り当て) があれば、その ID (昇順) と文面だけから計算する
+ * (割り当てていない受入基準が変わっても指紋は変わらない。欄が無い UC の計算は従来のまま)。
  * root は対象リポのルート。読めなければ null
  */
 function acceptanceSha256(root, slug) {
@@ -145,6 +148,12 @@ function acceptanceSha256(root, slug) {
     const idx = {};
     for (const r of parseYaml(fs.readFileSync(path.join(root, 'docs', 'requirements', 'requirements.yaml'), 'utf8')).requirements || []) {
       for (const s of r.specifications || []) idx[s.id] = (s.acceptance_criteria || []).map(String);
+    }
+    if (hasAcceptanceIds(uc)) {
+      // 先頭の見出し行で、仕様単位の本文 (SPEC の ID で始まる) と同じ bytes にならないようにする。requirements.yaml に無い ID の文面は空
+      const items = ucAcceptance(uc, idx).items.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const byIds = ['acceptance_ids', ...items.map(it => `${it.id}\n${it.text === null ? '' : it.text}`)].join('\n\n');
+      return crypto.createHash('sha256').update(byIds).digest('hex');
     }
     const body = [...uc.spec_ids].map(String).sort().map(id => `${id}\n${(idx[id] || []).join('\n')}`).join('\n\n');
     return crypto.createHash('sha256').update(body).digest('hex');

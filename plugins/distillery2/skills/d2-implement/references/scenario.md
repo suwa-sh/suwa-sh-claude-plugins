@@ -44,6 +44,8 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 1. **受入基準との対応**: UC の spec_ids が持つ `acceptance_criteria` の各項目を、少なくとも 1 つのシナリオに
    `@acceptance:<SPEC-ID>-<連番>` タグで対応させる (受入基準の文言を意訳せず、シナリオの Then に反映する)。
+   use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、UC の受入基準はその ID だけである
+   (その ID だけを対応させる。欄に無い ID の `@acceptance:` タグを付けると checkScenario がエラーにする)。
    そのシナリオには印として **`@acceptance` も併記する** (Cucumber のタグ式にワイルドカードは無いので、受入ゲートは
    `@uc:<slug> and @acceptance` で選ぶ。`@acceptance:` だけで `@acceptance` が無い、またはその逆は checkScenario がエラーにする)。
    UC をまたぐ受入基準 (この UC だけでは確かめられないもの) は `features/acceptance/<SPEC-ID>.feature` に書くか、
