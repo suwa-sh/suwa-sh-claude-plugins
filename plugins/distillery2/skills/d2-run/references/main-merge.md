@@ -77,7 +77,9 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
    そうでなければ止まって報告する (他の人が main を進めた。rebase は人が判断)
 3. 件名は 1 で検査済み → 復旧用 ref (`refs/distillery2/pre-squash/<slug>/<timestamp>`。`<timestamp>` は `date -u +%Y%m%dT%H%M%SZ`) → `git reset --soft <base_head>` →
    `node runState.js uc-status <リポのルート> <slug> done` で `use-cases.yaml` の該当行を `status: done` にする (手で編集しない) → stage → prTrailers で本文 → `git commit -F <本文>` (exactly 1 commit)。
-   手順の詳細は git-delivery.md「squash」
+   手順の詳細は git-delivery.md「squash」。
+   実行設定に `commands.pre_merge` (機械チェックの ADR の `checks.repo.pre_merge`) があれば、squash の直後に feature の上で回す: `{sha}` を squash commit のフル sha (`git rev-parse HEAD`)、`{branch}` を `feature/<slug>` に置き換えて実行する。
+   exit 0 でなければ main に取り込まずに止まって報告する (出力の末尾を添える。直したら同じコマンドから再開する)。main に入る内容そのものを、取り込む前に外の検査 (リモートの CI など) で確かめるための欄で、無ければ何もしない
 4. 引数が `merge=hold` なら、ここで止めて報告する (引数なしで再開すれば 5 から)
 5. `git switch main` → `git merge --ff-only feature/<slug>`。ff できなければ (main が `base_head` から進んでいる) 止まって報告する
 6. main の上で、④ の冒頭で遅らせた場合だけ `models_resolved` を記録し (遅らせた = run の events に解決済み ID の `models_resolved` が無い。冒頭で記録済みなら記録しない)、`genDocsReadme.js` で `docs/README.md` を更新し (UC 一覧の状態列が `status: done` を見て「main マージ済み」になる)、
