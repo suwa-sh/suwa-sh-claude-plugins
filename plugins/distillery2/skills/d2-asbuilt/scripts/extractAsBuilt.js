@@ -42,6 +42,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt } = require('../../d2-common/scripts/lib/runState');
+const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { renderScenario, pickHappyPath, summarizeScenario } = require('./renderSequence');
 const { buildFlows, renderFlowchart, renderSystemDataFlow, hasSetupFlows } = require('./renderDataFlow');
 const { buildTree, observedPlacements, cmpStr } = require('./traceTree');
@@ -554,8 +555,18 @@ function specById(reqDoc) {
 
 /** 受入基準 → シナリオの対応行。 */
 function coverageRows(ctx) {
-  const specMap = specById(ctx.reqDoc);
   const rows = [];
+  // 受入基準の単位で割り当てた UC (acceptance_ids の欄がある) は、割り当てた ID の行だけ出す (0 件なら行なし)
+  if (hasAcceptanceIds(ctx.uc)) {
+    const items = ucAcceptance(ctx.uc, acceptanceIndex(ctx.reqDoc)).items.slice().sort((a, b) => cmpStr(a.spec, b.spec) || (a.n || 0) - (b.n || 0) || cmpStr(a.id, b.id));
+    for (const it of items) {
+      const tag = `@acceptance:${it.id}`;
+      const scenarios = ctx.scenarios.filter((s) => (s.tags || []).includes(tag)).map((s) => ({ name: s.name, status: s.status }));
+      rows.push({ specId: it.spec, critId: it.id, criterion: it.text === null ? '(requirements.yaml に無い受入基準の ID)' : it.text, scenarios });
+    }
+    return rows;
+  }
+  const specMap = specById(ctx.reqDoc);
   for (const specId of (ctx.uc.spec_ids || []).slice().sort(cmpStr)) {
     const spec = specMap[specId];
     const criteria = (spec && spec.acceptance_criteria) || [];

@@ -95,3 +95,23 @@ test('指紋: 仕様の全受入基準を acceptance_ids に書いた UC と、�
   const bySpec = makeRoot(['    spec_ids: [SPEC-001-02]'], CRITERIA);
   assert.notEqual(rs.acceptanceSha256(byIds, 'register-loan'), rs.acceptanceSha256(bySpec, 'register-loan'));
 });
+
+// --- 受入基準が 0 件の UC (acceptance_ids: [] + no_acceptance_reason) ---
+
+test('acceptance: 受入基準 0 件の UC と認めるのは、acceptance_ids: [] と空でない no_acceptance_reason の両方があるときだけ', () => {
+  const { hasNoAcceptance } = require(path.join(LIB, 'acceptance'));
+  assert.equal(hasNoAcceptance({ acceptance_ids: [], no_acceptance_reason: '設定だけ' }), true);
+  assert.equal(hasNoAcceptance({ acceptance_ids: [] }), false);
+  assert.equal(hasNoAcceptance({ acceptance_ids: [], no_acceptance_reason: ' ' }), false);
+  assert.equal(hasNoAcceptance({ acceptance_ids: ['SPEC-001-01-1'], no_acceptance_reason: '設定だけ' }), false);
+  assert.equal(hasNoAcceptance({ no_acceptance_reason: '設定だけ' }), false);
+  assert.deepEqual(ucAcceptance({ spec_ids: ['SPEC-001-01'], acceptance_ids: [], no_acceptance_reason: '設定だけ' }, IDX), { by: 'acceptance', items: [] });
+});
+
+test('指紋: 受入基準 0 件の UC は空の集合の指紋を返す (理由の文面や、spec_ids の仕様の受入基準が変わっても変わらない)', () => {
+  const root = makeRoot(['    spec_ids: [SPEC-001-01]', '    acceptance_ids: []', '    no_acceptance_reason: 設定の割り当てだけの機能'], CRITERIA);
+  const h = rs.acceptanceSha256(root, 'register-loan');
+  assert.equal(h, sha('acceptance_ids'));
+  const other = makeRoot(['    spec_ids: []', '    acceptance_ids: []', '    no_acceptance_reason: 別の理由'], { 'SPEC-001-01': ['文面を変えた'] });
+  assert.equal(rs.acceptanceSha256(other, 'register-loan'), h);
+});

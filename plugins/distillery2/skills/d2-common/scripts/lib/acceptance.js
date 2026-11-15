@@ -5,6 +5,7 @@
  *   - 仕様単位 (既定): `acceptance_ids` の欄が無い UC。`spec_ids` の仕様が持つ受入基準のすべて
  *   - 受入基準単位: `acceptance_ids` の欄 (配列) がある UC。その ID の受入基準だけ
  *     (旧版から取り込んだプロジェクトなど、1 つの仕様の受入基準が複数の UC に分かれているとき。同じ ID が複数の UC に付いてよい)
+ *     `acceptance_ids: []` と `no_acceptance_reason` (理由) の両方がある UC は、受入基準が 0 件の UC (受入基準を持たない機能。実装に進める)
  *
  * 受入基準の ID は `<SPEC-ID>-<連番>`。連番は requirements.yaml の `acceptance_criteria[]` の並びの 1 始まりの番号
  * (シナリオのタグ `@acceptance:<SPEC-ID>-<連番>` と同じ)。
@@ -31,6 +32,11 @@ function parseAcceptanceId(id) {
 
 /** UC が受入基準の単位で割り当てられているか (`acceptance_ids` の欄が配列である) */
 function hasAcceptanceIds(uc) { return Boolean(uc) && Array.isArray(uc.acceptance_ids); }
+
+/** 受入基準が 0 件の UC として認める形か (`acceptance_ids: []` と、空でない `no_acceptance_reason` の両方がある) */
+function hasNoAcceptance(uc) {
+  return hasAcceptanceIds(uc) && uc.acceptance_ids.length === 0 && typeof uc.no_acceptance_reason === 'string' && uc.no_acceptance_reason.trim() !== '';
+}
 
 /**
  * UC の受入基準の集合。
@@ -64,4 +70,4 @@ function ucAcceptance(uc, idx) {
   return { by: 'spec', items };
 }
 
-module.exports = { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds, ucAcceptance };
+module.exports = { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds, hasNoAcceptance, ucAcceptance };

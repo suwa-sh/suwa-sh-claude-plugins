@@ -7,7 +7,8 @@
  *   - 意味: uc_id 一意 / slug 一意 / slug パターン / spec_ids が requirements.yaml に実在 /
  *     spec_ids は原則 1 件以上 (空は no_spec_reason + status: blocked の UC だけ許す) /
  *     acceptance_ids (受入基準の単位の割り当て。任意の欄) は、各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、
- *     ID の仕様がその UC の spec_ids に入り、重複が無く、spec_ids のどの仕様にも 1 件以上の ID がある
+ *     ID の仕様がその UC の spec_ids に入り、重複が無く、spec_ids のどの仕様にも 1 件以上の ID がある /
+ *     acceptance_ids: [] は no_acceptance_reason (理由) とセットのときだけ許す (受入基準が 0 件の UC。spec_ids は空でも、仕様があってもよい)
  *
  * Usage:
  *   node validateUseCases.js <use-cases.yaml> [requirements.yaml] [--json]
@@ -22,7 +23,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { validateWithSchema, loadDataFile } = require('../../d2-common/scripts/lib/schemaValidate');
-const { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds } = require('../../d2-common/scripts/lib/acceptance');
+const { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds, hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 
 function collectSpecIds(reqData) {
   const ids = new Set();
@@ -38,8 +39,19 @@ function collectSpecIds(reqData) {
  */
 function validateAcceptanceIds(uc, p, criteriaIdx) {
   const errors = [];
+  const hasReason = typeof (uc && uc.no_acceptance_reason) === 'string' && uc.no_acceptance_reason.trim() !== '';
+  // 理由は、受入基準が 0 件 (acceptance_ids: []) の UC にだけ書く
+  if (uc && uc.no_acceptance_reason !== undefined && !hasNoAcceptance(uc)) {
+    if (!hasReason) { if (!hasAcceptanceIds(uc) || uc.acceptance_ids.length) errors.push({ path: `${p}.no_acceptance_reason`, message: 'no_acceptance_reason が空 (受入基準が 0 件の UC にだけ、理由を書く)' }); }
+    else errors.push({ path: `${p}.no_acceptance_reason`, message: 'no_acceptance_reason があるのに acceptance_ids が空でない (理由は acceptance_ids: [] の UC にだけ書く。受入基準を割り当てるなら理由を消す)' });
+  }
   if (!hasAcceptanceIds(uc)) return errors;
   const at = `${p}.acceptance_ids`;
+  if (uc.acceptance_ids.length === 0) {
+    // 受入基準が 0 件の UC: 黙って空集合で通さず、理由を必須にする。spec_ids の仕様の受入基準はどれも割り当てない、の意味
+    if (!hasReason) errors.push({ path: at, message: 'acceptance_ids が空で no_acceptance_reason が無い (受入基準が 0 件の UC なら理由を no_acceptance_reason に書く。そうでなければ受入基準の ID を書く)' });
+    return errors;
+  }
   const specIds = Array.isArray(uc.spec_ids) ? uc.spec_ids : [];
   const specSet = new Set(specIds);
   const seen = new Set();
@@ -88,7 +100,9 @@ function validateSemantics(data, specIdSet, criteriaIdx) {
     // spec_ids は原則 1 件以上。空を許すのは no_spec_reason を書いた UC だけで、その UC は status: blocked。
     const specIds = Array.isArray(uc && uc.spec_ids) ? uc.spec_ids : [];
     const hasReason = typeof (uc && uc.no_spec_reason) === 'string' && uc.no_spec_reason.trim() !== '';
-    if (specIds.length === 0) {
+    if (specIds.length === 0 && hasNoAcceptance(uc)) {
+      // 受入基準が 0 件の UC (acceptance_ids: [] + no_acceptance_reason) は、spec_ids が空でも実装に進める (blocked にしない)
+    } else if (specIds.length === 0) {
       if (!hasReason) {
         errors.push({ path: `${p}.spec_ids`, message: 'spec_ids が空。実現する SPEC を 1 件以上書くか、no_spec_reason に理由を書いて status: blocked にする' });
       } else if (uc.status !== 'blocked') {

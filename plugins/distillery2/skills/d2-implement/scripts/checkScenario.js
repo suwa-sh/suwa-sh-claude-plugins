@@ -13,6 +13,8 @@
  *   欄があればその ID の受入基準だけ (集合の決め方は d2-common/scripts/lib/acceptance.js)
  * - 使われている `@acceptance:` タグが実在する受入基準を指している
  * - `acceptance_ids` の欄がある UC では、その UC のシナリオの `@acceptance:` タグが割り当てた ID だけを指している
+ * - `acceptance_ids: []` と `no_acceptance_reason` の両方がある UC (受入基準が 0 件の UC) は、網羅の対象が 0 件として通す
+ *   (Scenario が 1 つ以上あることは同じく求める。`@acceptance:` タグが付いていれば割り当て外の誤り)
  * 出力: JSON 1 行 {ok, slug, scenarios, covered, missing: [...], unknown_tags: [...], unassigned_tags: [...], browser}。ok=false なら exit 1
  */
 'use strict';
@@ -21,7 +23,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { parseFeature, parseAcceptanceTag } = require('../../d2-common/scripts/lib/gherkin');
-const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { acceptanceIndex, hasAcceptanceIds, hasNoAcceptance, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 
 function parseArgs(argv) {
   const o = { files: [] };
@@ -71,9 +73,11 @@ function check(o) {
   const uc = listUseCases(ucDoc).find(u => u.slug === slug);
   if (!uc) errors.push(`use-cases.yaml に slug ${slug} がありません`);
   // 受入基準の対応先が無い UC は静的確認が空集合で通ってしまう。spec_ids が空なら明示的に止める
+  // (受入基準が 0 件の UC として理由付きで確定したもの = acceptance_ids: [] + no_acceptance_reason は通す)
+  else if (hasNoAcceptance(uc)) { /* 網羅の対象は 0 件 */ }
   else if (!Array.isArray(uc.spec_ids) || uc.spec_ids.length === 0) errors.push(`use-cases.yaml の ${slug} に spec_ids がありません (受入基準の対応先が無い UC は実装に進めない。要求段階で spec_ids を確定する)`);
-  // 受入基準の単位で割り当てた UC も、割り当てが空なら同じ理由で止める
-  else if (hasAcceptanceIds(uc) && uc.acceptance_ids.length === 0) errors.push(`use-cases.yaml の ${slug} の acceptance_ids が空です (受入基準の対応先が無い UC は実装に進めない。要求段階で acceptance_ids を確定する)`);
+  // 受入基準の単位で割り当てた UC も、理由なしに割り当てが空なら同じ理由で止める
+  else if (hasAcceptanceIds(uc) && uc.acceptance_ids.length === 0) errors.push(`use-cases.yaml の ${slug} の acceptance_ids が空で、no_acceptance_reason がありません (受入基準が 0 件の UC は、理由を no_acceptance_reason に書いて確定する)`);
   const idx = acceptanceIndex(reqDoc);
   // UC の受入基準の集合 (仕様単位か、acceptance_ids の欄があればその ID だけ)
   const target = ucAcceptance(uc, idx);

@@ -173,13 +173,45 @@ test('acceptance_ids: 重複する ID はエラー (exit 1)', () => {
   assert.match(r.stdout, /SPEC-001-01-1 が重複している/);
 });
 
-test('acceptance_ids: spec_ids にあるのに ID が 1 件も無い仕様はエラー (exit 1)。空の配列も同じ', () => {
-  let r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = ['SPEC-001-01-1']; });
+test('acceptance_ids: spec_ids にあるのに ID が 1 件も無い仕様はエラー (exit 1)', () => {
+  const r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = ['SPEC-001-01-1']; });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /spec_ids の SPEC-001-02 の受入基準が acceptance_ids に 1 件も無い/);
-  r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = []; });
+});
+
+test('受入基準 0 件の UC: acceptance_ids: [] と no_acceptance_reason の両方があれば PASS (spec_ids に仕様があっても、空でも。blocked にしなくてよい)', () => {
+  let r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = []; uc.no_acceptance_reason = '設定の割り当てだけの機能 (テスト)'; });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = runWithAcceptanceIds((uc) => {
+    uc.spec_ids = [];
+    uc.spec_ids_rejected = [];
+    uc.acceptance_ids = [];
+    uc.no_acceptance_reason = '設定の割り当てだけの機能 (テスト)';
+    uc.status = 'planned';
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('受入基準 0 件の UC: 理由なし (空文字を含む) の acceptance_ids: [] はエラー (exit 1)', () => {
+  let r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = []; });
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /spec_ids の SPEC-001-01 の受入基準が acceptance_ids に 1 件も無い/);
+  assert.match(r.stdout, /acceptance_ids が空で no_acceptance_reason が無い/);
+  r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = []; uc.no_acceptance_reason = ''; });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /acceptance_ids が空で no_acceptance_reason が無い/);
+  // 理由なしで spec_ids も空なら、今までどおり spec_ids の規則でも止まる
+  r = runWithAcceptanceIds((uc) => { uc.spec_ids = []; uc.spec_ids_rejected = []; uc.acceptance_ids = []; });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /spec_ids が空/);
+});
+
+test('受入基準 0 件の UC: no_acceptance_reason があるのに acceptance_ids が空でない (欄が無いときも) とエラー (exit 1)', () => {
+  let r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = ['SPEC-001-01-1', 'SPEC-001-02-1']; uc.no_acceptance_reason = '理由 (テスト)'; });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /no_acceptance_reason があるのに acceptance_ids が空でない/);
+  r = runWithAcceptanceIds((uc) => { uc.no_acceptance_reason = '理由 (テスト)'; });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /no_acceptance_reason があるのに acceptance_ids が空でない/);
 });
 
 test('acceptance_ids: 形が <SPEC-ID>-<連番> でない ID はスキーマでエラー (exit 1)', () => {

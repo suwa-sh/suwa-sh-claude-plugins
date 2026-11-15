@@ -186,3 +186,15 @@ test('既存 use-cases の acceptance_ids (受入基準の単位の割り当て)
   assert.ok(schema.$defs.use_case.properties.acceptance_ids);
   assert.ok(!schema.$defs.use_case.required.includes('acceptance_ids'), '任意の欄');
 });
+
+test('既存 use-cases の no_acceptance_reason (受入基準 0 件の理由) を acceptance_ids: [] と一緒に uc_id で引き継ぐ', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: [], status: 'planned', acceptance_ids: [], no_acceptance_reason: '設定の割り当てだけの機能 (テスト)' }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].acceptance_ids, []);
+  assert.equal(byUc['貸出を登録する'].no_acceptance_reason, '設定の割り当てだけの機能 (テスト)');
+  assert.equal(byUc['貸出を登録する'].status, 'planned');
+  const other = Object.values(byUc).find(u => u.uc !== '貸出を登録する');
+  assert.ok(other && !('no_acceptance_reason' in other), '既存に無ければキーごと出さない');
+  const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
+  assert.ok(schema.$defs.use_case.properties.no_acceptance_reason);
+});

@@ -8,7 +8,7 @@
  * 導出できない項目: slug (英語 kebab-case)。暫定で `uc-<uc_id>` を置き、LLM が意味のある英名へ差し替える。
  * spec_ids はフロー (BUC) 単位で当てた候補。LLM が UC が実現する SPEC へ絞り込む。
  *
- * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers_hint / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids を引き継ぐ
+ * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers_hint / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids / no_acceptance_reason を引き継ぐ
  * (LLM が編集した値を再生成で上書きしない。tiers は contract 段階で d2-run が書き戻す関与ティアで、以後のゲートが読む。0.1.28)。
  * spec_ids の再生成は却下済みを尊重する:
  *   candidates   = 今回の推定 − 既存 spec_ids − 既存 spec_ids_rejected (今回はじめて出た候補だけ)
@@ -29,6 +29,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml, stringifyYaml } = require('../../d2-common/scripts/lib/yaml');
+const { hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 
 /** state-schema.md の uc_id 生成式を JS で再現 (NFC 正規化 + Python json.dumps(ensure_ascii=False) 相当)。 */
 function ucId(parts, digits = 8) {
@@ -184,6 +185,8 @@ function generate(reqData, bucText, existingById) {
     // 受入基準の単位の割り当て (acceptance_ids。人か LLM が書いた値) を引き継ぐ。空の配列も「欄がある」ので残す
     // (新しい候補が spec_ids に増えると、その仕様の ID が無いので validateUseCases が食い違いとして止める。採否を決めて直す)
     if (Array.isArray(prev.acceptance_ids)) uc.acceptance_ids = prev.acceptance_ids.slice();
+    // 受入基準が 0 件の UC の理由 (acceptance_ids: [] とセット) も引き継ぐ
+    if (typeof prev.no_acceptance_reason === 'string' && prev.no_acceptance_reason) uc.no_acceptance_reason = prev.no_acceptance_reason;
     // 関与ティア (contract 段階で d2-run が書き戻す) を引き継ぐ。要求の差分のたびに消えると、main マージ済み UC のゲートが関与ティアを失う (0.1.27 実走 K8)
     if (Array.isArray(prev.tiers) && prev.tiers.length) uc.tiers = prev.tiers.slice();
     // 0.1.30〜0.1.31 の carry_over (UC への持ち越し) は引き継がない (0.1.32 で仕組みを外した。残った行は要求の差分が宛先へ流した後、この再生成で消える)
@@ -231,7 +234,8 @@ function main() {
   console.log(`Generated: ${outPath}`);
   console.log(`  UCs: ${doc.use_cases.length}  spec_ids 推定済: ${filled}  slug 確定済: ${named}`);
   // spec_ids が空のままの UC は validateUseCases で FAIL する。LLM が SPEC を当てるか no_spec_reason を書く必要がある。
-  const empty = doc.use_cases.filter((u) => !u.spec_ids.length);
+  // (受入基準が 0 件の UC として理由付きで確定したもの = acceptance_ids: [] + no_acceptance_reason は、spec_ids が空でも通る)
+  const empty = doc.use_cases.filter((u) => !u.spec_ids.length && !hasNoAcceptance(u));
   if (empty.length) {
     console.warn(`  警告: spec_ids が空の UC が ${empty.length} 件ある。SPEC を当てるか no_spec_reason を書いて status: blocked にするまで validateUseCases は FAIL する:`);
     for (const u of empty) console.warn(`    - ${u.business} / ${u.buc} / ${u.uc} (uc_id: ${u.uc_id})`);

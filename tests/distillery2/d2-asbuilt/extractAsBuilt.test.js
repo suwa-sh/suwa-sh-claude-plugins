@@ -901,3 +901,24 @@ test('同じ操作が UC 自身の処理の中と前準備の両方に現れる�
   assert.deepEqual(d.tables, [{ name: 't', modes: ['read'] }]);
   assert.deepEqual(d.setup.tables, [{ name: 'u', modes: ['read'] }]);
 });
+
+test('受入基準の対応: acceptance_ids がある UC は、割り当てた受入基準の行だけ出す (割り当て外は「未カバー」の行にしない。0 件なら表を出さない)', () => {
+  const ucFile = 'docs/requirements/use-cases.yaml';
+  let repo = buildRepo();
+  let yaml = fs.readFileSync(path.join(repo.dir, ucFile), 'utf8');
+  assert.ok(yaml.includes('    spec_ids: ["SPEC-001-01"]\n'));
+  W(repo.dir, ucFile, yaml.replace('    spec_ids: ["SPEC-001-01"]\n', '    spec_ids: ["SPEC-001-01"]\n    acceptance_ids: ["SPEC-001-01-2"]\n'));
+  run(opts(repo));
+  let md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
+  assert.match(md, /\| 受入基準 \| 1 \/ 1 をシナリオが覆う \|/);
+  assert.match(md, /\| SPEC-001-01-2 \| .* \| 上限を超える貸出を拒否する \(passed\) \|/);
+  assert.doesNotMatch(md, /\| SPEC-001-01-1 \| /);
+
+  repo = buildRepo();
+  yaml = fs.readFileSync(path.join(repo.dir, ucFile), 'utf8');
+  W(repo.dir, ucFile, yaml.replace('    spec_ids: ["SPEC-001-01"]\n', '    spec_ids: ["SPEC-001-01"]\n    acceptance_ids: []\n    no_acceptance_reason: "設定の割り当てだけの機能"\n'));
+  run(opts(repo));
+  md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
+  assert.match(md, /\| 受入基準 \| なし \|/);
+  assert.doesNotMatch(md, /受入基準の対応:/);
+});
