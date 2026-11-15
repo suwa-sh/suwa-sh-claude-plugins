@@ -94,6 +94,14 @@ const QLTY_DEFAULT_SCOPED_EXCLUDES = [
   '**/testdata/**',
   '**/vendor/**',
 ];
+/**
+ * 構成によって作る生成物 (作るときだけ `[[exclude]]` に足す)。作り直して鮮度を見るので、整形や lint の対象にしない。
+ * when は設定 (.distillery/config.yaml) を見て「この構成で作るか」を返す
+ */
+const D2_CONDITIONAL_EXCLUDES = [
+  // 文字ベースの依存の検査器 (genArchTests.js)。依存の向きの検査のコマンドがこれを呼ぶ構成だけ
+  { pattern: 'scripts/arch-text-check.mjs', when: (config) => /\barch-text-check\.mjs\b/.test(String((config.commands || {}).arch_test || '')) },
+];
 /** 秘密の検出のプラグイン (`[[exclude]]` の `plugins` に入れない)。 */
 const SECRET_PLUGINS = ['trufflehog'];
 /** genQlty.js が管理する `[[exclude]]` の目印 (この行の次が `[[exclude]]`)。 */
@@ -127,11 +135,15 @@ default = true
 ${names.map((n) => `[[plugin]]\nname = "${n}"\n`).join('\n')}`;
 }
 
+/** 設定 (.distillery/config.yaml)。無いか読めなければ空 */
+function readConfig(cwd) {
+  try { return parseYaml(fs.readFileSync(path.join(cwd, '.distillery/config.yaml'), 'utf8')) || {}; } catch { return {}; }
+}
+
 /** 使っている組 (設定のティアから。設定が無いか、ティアが無ければ TypeScript の組 = 0.4.0 までと同じ) */
 function profilesInUse(cwd) {
   // ティアの言語と組の名前が要るので、設定をそのまま読む (tierPaths.js の loadTiers は id と dir だけを返す)
-  let tiers = [];
-  try { tiers = ((parseYaml(fs.readFileSync(path.join(cwd, '.distillery/config.yaml'), 'utf8')) || {}).tiers || []).filter((t) => t && t.id); } catch { tiers = []; }
+  const tiers = (readConfig(cwd).tiers || []).filter((t) => t && t.id);
   const used = groupByProfile(tiers).filter((g) => g.profile).map((g) => g.profile);
   if (tiers.length) return used;
   return [loadProfiles().typescript].filter(Boolean);
@@ -299,6 +311,7 @@ function takeScopedExclude(lines) {
  * 土台の TOML に distillery2 の上乗せをする。同じ入力に 2 回当てても同じ結果。
  * @param {string} toml 土台
  * @param {{source: 'suggest'|'fallback', pins?: {plugin: string, version: string, add: boolean}[], biomeVersion?: string, hasBiomeDep?: boolean}} opt
+ *   extraScoped は、この構成で作る生成物の除外 (D2_CONDITIONAL_EXCLUDES のうち当てはまるもの)。
  *   pins は版を固定する検査器 (add: 提案に無くても足す)。biomeVersion / hasBiomeDep は 0.4.0 までの渡し方 (biome の pin 1 つと同じ)
  */
 function overlay(toml, opt) {
@@ -308,13 +321,14 @@ function overlay(toml, opt) {
   const taken = takeScopedExclude(lines);
   lines = taken.lines;
   // exclude_patterns: 既定の穴になりやすい 2 つと lockfile を外す。リポに入る場所の除外は [[exclude]] へ移す (秘密の検出は見る)
-  const scopedKnown = new Set([...D2_SCOPED_EXCLUDES, ...QLTY_DEFAULT_SCOPED_EXCLUDES]);
+  const d2Scoped = [...D2_SCOPED_EXCLUDES, ...(opt.extraScoped || [])];
+  const scopedKnown = new Set([...d2Scoped, ...QLTY_DEFAULT_SCOPED_EXCLUDES]);
   const all = (readArray(lines, 'exclude_patterns')?.items || [])
     .filter((p) => !PRUNE_EXCLUDES.includes(p))
     .filter((p) => !LOCKFILES.some((lf) => p.includes(lf)));
   const ex = all.filter((p) => !scopedKnown.has(p));
   for (const p of D2_GLOBAL_EXCLUDES) if (!ex.includes(p)) ex.push(p);
-  const scoped = [...new Set([...taken.patterns, ...all.filter((p) => scopedKnown.has(p)), ...D2_SCOPED_EXCLUDES])];
+  const scoped = [...new Set([...taken.patterns, ...all.filter((p) => scopedKnown.has(p)), ...d2Scoped])];
   lines = writeArray(lines, 'exclude_patterns', ex);
   // test_patterns: features/** を足す
   const tp = readArray(lines, 'test_patterns')?.items || [];
@@ -388,14 +402,16 @@ function refresh(cwd, target, opt) {
 function profileOpt(cwd) {
   const profiles = profilesInUse(cwd);
   const pins = profiles.flatMap((p) => { const m = profileModule(p); return m && m.qltyPins ? m.qltyPins(cwd) : []; });
-  return { profiles, pins };
+  const config = readConfig(cwd);
+  const extraScoped = D2_CONDITIONAL_EXCLUDES.filter((x) => x.when(config)).map((x) => x.pattern);
+  return { profiles, pins, extraScoped };
 }
 
 function run(o) {
   const cwd = path.resolve(o.cwd);
   const target = path.join(cwd, '.qlty/qlty.toml');
-  const { profiles, pins } = profileOpt(cwd);
-  if (fs.existsSync(target) && o.refresh && !o.force) return { ...refresh(cwd, target, { pins }), mode: 'refresh' };
+  const { profiles, pins, extraScoped } = profileOpt(cwd);
+  if (fs.existsSync(target) && o.refresh && !o.force) return { ...refresh(cwd, target, { pins, extraScoped }), mode: 'refresh' };
   if (fs.existsSync(target) && !o.force) return { code: 0, skipped: true, source: null, plugins: [], reason: '既存 (--force で作り直す、--refresh で提案の差分だけ足す)' };
   let base = null, source = 'fallback', reason = null;
   if (!o.fallback) {
@@ -404,7 +420,7 @@ function run(o) {
     if (base) source = 'suggest';
   } else reason = '--fallback';
   if (!base) base = fallbackToml(profiles);
-  const toml = overlay(base, { pins, source });
+  const toml = overlay(base, { pins, source, extraScoped });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, toml);
   return { code: 0, skipped: false, source, reason, pins, plugins: pluginNames(toml.split('\n')) };
@@ -425,4 +441,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, run, overlay, suggestToml, refresh, fallbackToml, profilesInUse, COMMON_PLUGINS, FALLBACK_TOML, D2_GLOBAL_EXCLUDES, D2_SCOPED_EXCLUDES, QLTY_DEFAULT_SCOPED_EXCLUDES, SECRET_PLUGINS, PRUNE_EXCLUDES };
+module.exports = { parseArgs, run, overlay, suggestToml, refresh, fallbackToml, profilesInUse, COMMON_PLUGINS, FALLBACK_TOML, D2_GLOBAL_EXCLUDES, D2_SCOPED_EXCLUDES, D2_CONDITIONAL_EXCLUDES, QLTY_DEFAULT_SCOPED_EXCLUDES, SECRET_PLUGINS, PRUNE_EXCLUDES };

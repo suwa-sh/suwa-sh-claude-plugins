@@ -56,6 +56,28 @@ qlty CLI が無ければ、固定リストを使う。
 | bash | shellcheck、shfmt |
 | 組が無い言語 | なし (どの言語でも入れる検査器だけ) |
 
+文字ベースの依存の検査器 (`scripts/arch-text-check.mjs`) を作る構成では、これを生成物として対象から外す。
+外す場所は、qlty の `[[exclude]]` と、TypeScript の組の `biome.json` の `files.includes` である。
+生成物は作り直して鮮度を見るので、整形すると差分になるためである。
+既にある `biome.json` には、genSkeleton がこの除外だけを足す。検査器を作らない構成には足さない。
+
+## テストの方式で決まる依存 (F5)
+
+ルートの package.json の devDependencies は、テストの方式 (テスト方針の ADR の `testing`) に合わせる。
+表は genSkeleton.js の `TESTING_PACKAGES` にある。種類を足すときは、そこに 1 行足す。
+
+| 方式 | 入れる依存 |
+|---|---|
+| どの構成でも | cucumber-js |
+| `steps: typescript` | tsx、typescript、@types/node |
+| `steps: javascript` | なし |
+| `drivers` に `http` | supertest、@types/supertest |
+| `db: pglite` | pglite |
+| `db: postgres-temp`・`none` | なし (PostgreSQL は CI の準備で入れる。[ci.md](ci.md)) |
+
+言語の組が決める依存 (TypeScript の組の vitest・biome など) は、その組のティアがあるときに足す。
+TypeScript の組は、backend のティアがあれば、http のドライバが無くても supertest を入れる (生成される契約テストが使うため)。
+
 ## 依存の導入 (F7)
 
 `installTierPackages.js` は、ティア構成の ADR の `tiers[].packages` と `dev_packages` を、ティアの package.json に入れる。

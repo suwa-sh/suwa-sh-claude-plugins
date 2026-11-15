@@ -15,8 +15,13 @@ const path = require('node:path');
 const TEMPLATES = path.join(__dirname, 'templates');
 const template = (rel) => fs.readFileSync(path.join(TEMPLATES, rel), 'utf8');
 
-/** ルートの package.json に足す (TypeScript のティアがあるときだけ)。tiers は [{dir: ティアのフォルダ, name: スクリプトの名前に使う名前}] */
-function rootPackage(base, tiers, hasFrontend) {
+/**
+ * ルートの package.json に足す (TypeScript のティアがあるときだけ)。tiers は [{dir: ティアのフォルダ, name: スクリプトの名前に使う名前}]。
+ * テストの方式で決まる依存 (pglite・supertest・tsx) は base (genSkeleton.js の TESTING_PACKAGES) にあるときだけ入れる (並びは 0.4.0 までと同じ)。
+ * supertest は、生成される契約テスト (OpenAPI) も使うので、backend のティアがあれば http のドライバが無くても入れる
+ */
+function rootPackage(base, tiers, hasFrontend, hasBackend = true) {
+  const fromBase = (name) => base.devDependencies[name];
   const scripts = {
     lint: 'echo "run per-workspace lint via -w"',
     typecheck: 'echo "run per-workspace typecheck via -w"',
@@ -32,18 +37,18 @@ function rootPackage(base, tiers, hasFrontend) {
   }
   const devDependencies = {
     '@biomejs/biome': BIOME_VERSION, // exact (biome.json の $schema と qlty の版と揃える)
-    ...base.devDependencies,
-    '@electric-sql/pglite': '^0.5.8',
+    '@cucumber/cucumber': fromBase('@cucumber/cucumber'),
+    '@electric-sql/pglite': fromBase('@electric-sql/pglite'),
     '@redocly/cli': '^2.4.0',
     '@apidevtools/json-schema-ref-parser': '^15.1.0',
     'dependency-cruiser': '^18.4.0',
     vitest: '^4.1.11', // それ未満は CVE-2026-84373 (@vitest/mocker) が未修正 (OSV: fixed 4.1.11)
-    supertest: '^7.3.0',
-    '@types/supertest': '^7.2.1',
+    supertest: fromBase('supertest') ?? (hasBackend ? '^7.3.0' : undefined),
+    '@types/supertest': fromBase('@types/supertest') ?? (hasBackend ? '^7.2.1' : undefined),
     '@playwright/test': '^1.63.0',
     ajv: '^8.20.0',
     'ajv-formats': '^3.0.1',
-    tsx: '^4.20.0',
+    tsx: fromBase('tsx'),
     typescript: '^5.9.0',
     '@types/node': '^26.0.0', // app tsconfig の types: ['node']
   };
@@ -55,6 +60,9 @@ function rootPackage(base, tiers, hasFrontend) {
     // frontend の vitest.config.ts は environment: 'jsdom' を使うので jsdom を依存に加える (指摘 2)。
     devDependencies.jsdom = '^25.0.0';
   }
+  for (const k of Object.keys(devDependencies)) if (devDependencies[k] === undefined) delete devDependencies[k];
+  // 土台にあって上の並びに無い依存は、後ろに足す
+  for (const [k, v] of Object.entries(base.devDependencies)) if (devDependencies[k] === undefined) devDependencies[k] = v;
   // apps/ の直下でないティアのフォルダは、workspaces に 1 つずつ足す
   const workspaces = ['apps/*', 'packages/*', ...tiers.map((t) => t.dir).filter((d) => !/^apps\/[^/]+$/.test(d))];
   const { scripts: _s, devDependencies: _d, ...rest } = base;
@@ -99,11 +107,13 @@ const LEGACY_BIOME_INCLUDES = {
   '!!docs/design/storybook-app': '!docs',
 };
 // biome.json (リポルート): formatter / linter を有効化する。format:check = `biome format .`, lint = `biome lint .`。
-const biomeJson = (biomeVersion) => JSON.stringify({
+/** 生成物 (リポのルートからの相対パス) を biome の対象から外す書き方 */
+const biomeExcludes = (generated = []) => generated.map((f) => `!${f}`);
+const biomeJson = (biomeVersion, generated = []) => JSON.stringify({
   $schema: `https://biomejs.dev/schemas/${biomeVersion}/schema.json`,
   vcs: { enabled: true, clientKind: 'git', useIgnoreFile: true },
   // 生成物 (契約の codegen / bundle / Storybook 出力) はルートの整形・lint から外す (ティアの biome format . には元から入らない)
-  files: { ignoreUnknown: true, includes: BIOME_FILES_INCLUDES },
+  files: { ignoreUnknown: true, includes: [...BIOME_FILES_INCLUDES, ...biomeExcludes(generated)] },
   formatter: { enabled: true, indentStyle: 'space', indentWidth: 2, lineWidth: 100 },
   linter: { enabled: true, rules: { recommended: true } },
   javascript: { formatter: { quoteStyle: 'single' } },
@@ -366,7 +376,7 @@ function migrateRootTypesNode(cwd, changes) {
 }
 
 /** 旧 biome.json に生成物除外 (files.includes) が無ければ足す (Codex 0.1.13 ラウンド 3 指摘 2)。 */
-function migrateBiomeIncludes(cwd, changes) {
+function migrateBiomeIncludes(cwd, changes, generated = []) {
   const p = path.resolve(cwd, 'biome.json');
   const cfg = readJsonSafe(p);
   if (!cfg) return;
@@ -374,17 +384,37 @@ function migrateBiomeIncludes(cwd, changes) {
   // 旧版の除外 (末尾 `/**`) は同じ位置で新しい形に置き換える (useBiomeIgnoreFolder の違反を消す)
   const replaced = orig ? orig.filter((x) => LEGACY_BIOME_INCLUDES[x]) : [];
   const cur = orig ? [...new Set(orig.map((x) => LEGACY_BIOME_INCLUDES[x] || x))] : null;
-  const missing = BIOME_FILES_INCLUDES.filter((x) => !cur || !cur.includes(x));
+  const want = [...BIOME_FILES_INCLUDES, ...biomeExcludes(generated)];
+  const missing = want.filter((x) => !cur || !cur.includes(x));
   if (!missing.length && !replaced.length) return;
-  cfg.files = { ...(cfg.files || {}), includes: cur ? [...cur, ...missing] : BIOME_FILES_INCLUDES };
+  cfg.files = { ...(cfg.files || {}), includes: cur ? [...cur, ...missing] : want };
   fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
   if (replaced.length) changes.push(`biome.json: files.includes の旧い除外を置き換え (${replaced.map((x) => `${x} → ${LEGACY_BIOME_INCLUDES[x]}`).join(', ')})`);
   if (missing.length) changes.push(`biome.json: files.includes に生成物の除外を追加 (${missing.join(', ')})`);
 }
 
-function migrate(cwd, biomeVersion, tiers, tierDir, changes) {
+/**
+ * 既にある biome.json に、この構成で作る生成物 (文字ベースの依存の検査器など) の除外が無ければ足す。
+ * 生成物は作り直して鮮度を見るので、整形すると差分になる。足すものが無ければ何も書かない
+ */
+function ensureBiomeExcludes(cwd, generated, created) {
+  const want = biomeExcludes(generated);
+  if (!want.length || created.includes('biome.json')) return;
+  const p = path.resolve(cwd, 'biome.json');
+  const cfg = readJsonSafe(p);
+  if (!cfg) return;
+  const cur = Array.isArray(cfg.files?.includes) ? cfg.files.includes : null;
+  const missing = want.filter((x) => !cur || !cur.includes(x));
+  if (!missing.length) return;
+  // includes が無い設定は全部が対象なので、'**' から始める
+  cfg.files = { ...(cfg.files || {}), includes: [...(cur || ['**']), ...missing] };
+  fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+  created.push(`biome.json (生成物の除外: ${missing.join(', ')})`);
+}
+
+function migrate(cwd, biomeVersion, tiers, tierDir, changes, generated = []) {
   migrateBiomeSchema(cwd, biomeVersion, changes);
-  migrateBiomeIncludes(cwd, changes);
+  migrateBiomeIncludes(cwd, changes, generated);
   migrateRootTypesNode(cwd, changes);
   // apps/ の下のフォルダすべて (前の版が作ったもの) と、apps/ の外に置いた TypeScript のティア
   const appsDir = path.resolve(cwd, 'apps');
@@ -401,10 +431,11 @@ function migrate(cwd, biomeVersion, tiers, tierDir, changes) {
 
 /**
  * 骨格の組み立て (genSkeleton.js が、TypeScript のティアが 1 つでもあるときに呼ぶ)。
- * ctx: {cwd, adrs, tiers (この組のティア), tierDir, collectUi, io: {created, skipped, ensureDir, writeIfAbsent}}
+ * ctx: {cwd, adrs, tiers (この組のティア), tierDir, collectUi, generated (この構成で作る生成物のうち、整形と lint から外すもの), io: {created, skipped, ensureDir, writeIfAbsent}}
  */
 function createSkeleton(ctx) {
   const { cwd, tiers, tierDir, io } = ctx;
+  const generated = ctx.generated || [];
   const spa = spaPlan(ctx.collectUi(ctx.adrs), tiers);
   // スクリプトとパッケージの名前。apps/ の下はその下の名前 (0.4.0 までと同じ)、ほかはフォルダの末尾の名前
   const nameOf = (t) => tierDir(t).replace(/^apps\//, '');
@@ -427,15 +458,16 @@ function createSkeleton(ctx) {
       }
     },
     rootPackage(base) {
-      return rootPackage(base, tiers.map((t) => ({ dir: tierDir(t), name: nameOf(t) })), tiers.some((t) => t.kind === 'frontend'));
+      return rootPackage(base, tiers.map((t) => ({ dir: tierDir(t), name: nameOf(t) })), tiers.some((t) => t.kind === 'frontend'), tiers.some((t) => (t.kind || 'backend') === 'backend'));
     },
     repo() {
       // package.json を今回作ったなら BIOME_VERSION、既存なら既存の版 (lockfile → package.json → biome.json)。
       // biome.json の $schema と qlty のプラグイン (qltyPins) を同じ版にする
       biomeVersion = (io.created.includes('package.json') ? null : existingBiomeVersion(cwd)) ?? BIOME_VERSION;
-      io.writeIfAbsent('biome.json', biomeJson(biomeVersion));
+      io.writeIfAbsent('biome.json', biomeJson(biomeVersion, generated));
+      ensureBiomeExcludes(cwd, generated, io.created);
     },
-    migrate(changes) { migrate(cwd, biomeVersion, tiers, tierDir, changes); },
+    migrate(changes) { migrate(cwd, biomeVersion, tiers, tierDir, changes, generated); },
     check() { warnBiomeSchema(cwd, biomeVersion); },
     result() { return { spa: spa.make ? { status: 'made', tiers: spa.fronts.map((t) => t.id) } : { status: 'skipped', reason: spa.reason } }; },
     lines(r) { return [r.spa.status === 'made' ? `  画面の土台: ${r.spa.tiers.join(', ')}` : `  画面の土台: 作らない (${r.spa.reason})`]; },
