@@ -24,7 +24,8 @@
  *      - scope に testing を含む accepted ADR は capabilities: { browser: <bool> } を宣言する
  *      - capabilities を宣言する accepted ADR はちょうど 1 つまで、かつ scope に testing を含む
  *  11. テストの土台の方式 (0.5.0): testing を宣言する accepted ADR は 1 つまで、scope に testing を含み、
- *      steps / drivers / db が表にある値で、決まった組み合わせにひな形がある (d2-common/scripts/lib/testing.js)
+ *      steps / drivers / db が表にある値で、決まった組み合わせにひな形がある (d2-common/scripts/lib/testing.js)。
+ *      scenarios (シナリオの置き場) の欄の形も見る (d2-common/scripts/lib/scenarios.js の validateScenarios)
  *  10. 機械チェックの ADR (0.3.0): checks を宣言する accepted ADR は 1 つまで、scope に system を含み、
  *      checks の道具が既知か {cmd} で、tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
  *      checks.repo.arch が text (文字ベースの検査) のとき、ティアの言語の組に arch.text がある (d2-foundation/scripts/genArchTests.js)
@@ -267,6 +268,7 @@ function checksErrors(adrs) {
  * テストの土台の方式 (テスト方針の ADR の testing。0.5.0) の検査。
  * - testing を宣言する accepted ADR は 1 つまでで、scope に testing を含む
  * - steps / drivers / db は表 (d2-common/scripts/lib/testing.js) にある値だけ (知らない値・知らない欄は誤り)
+ * - scenarios (シナリオの置き場) は欄の形を見る (d2-common/scripts/lib/scenarios.js)
  * - 決まった組み合わせにひな形があること。testing を書かなくても、ティアの構成から決まる既定で検査する
  *   (例: 同梱の TypeScript のティアが無いのに backend があると、HTTP のドライバのひな形が無いので誤り)
  */

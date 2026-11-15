@@ -67,7 +67,9 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 
 (④ 冒頭で切った branch の上で) sub `d2-implement mode=scenario`。
 
-`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug> --acceptance-dir features/acceptance` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`。`features/acceptance/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない) を読む。
+この節の `features/<業務>/<slug>.feature` は既定の置き場の表記で、設定に `testing.scenarios` があれば機能のシナリオのファイルはその `uc` の置き場にある (読み替えは d2-implement の scenario.md「置き場とタグの決まり」)。
+
+`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`。受入のシナリオの置き場は実行設定の `testing.scenarios` から引く (既定は `features/acceptance/`)。`features/acceptance/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない) を読む。
 
 **`missing` (対応づかない受入基準) があれば ok の前に分岐する** (`missing` があると `ok: false` で exit 1):
 
@@ -78,12 +80,13 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 
 1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す
 2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録)
-3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature --acceptance-dir features/acceptance` で記録する
+3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
 5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs features .distillery/runs/<slug> && git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
 
 手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
 受入の feature が無ければ `acceptance: {}`。
+設定に `testing.scenarios` があるときは、受入の feature の値を、ファイルの bytes ではなく「`@uc:<slug>` を持つシナリオ」の内容の指紋にする (`acceptance_by: uc-scenarios`。同じファイルのほかの UC のシナリオが変わっても値は変わらない)。
 進行役が自分で計算しない。
 
 ### contract の手順
@@ -142,6 +145,8 @@ attempt ≥ 2 (差し戻しの後) も sub は**必ず派遣**する (ティア�
 sub が「結線の変更は不要」と判断し、integrate.md の完了条件 (runGates `--from uc-bdd`、受入の網羅、計装範囲の `extractAsBuilt --dry-run`) を満たしたと報告すれば、`features/` に差分が無くても done にしてよい。done に `wiring_changed: false` を書く。
 
 **他 UC への回帰は d2-run が回す**: 受理して done を書き `impl(<slug>): integrate` で commit した後、`git diff --name-only <base_head>..HEAD -- features/support features/step_definitions` (commit 済みの変更だけを見るので、commit の前に回さない) に変更があれば、回帰の相手 (`node runState.js regression-targets . --except <slug>` の全件。`status: done` の UC と、開き直した UC。開き直した UC は status が `planned` に戻るが、コードは main に残る) ごとに、そうでなくても contract の done の `contract_changes` に他の UC にも効く変更 (`also_used_by` の付いた own、`other_uc`、`shared`) があれば、その UC ごとに、`runGates.js --uc <他 slug> --only uc-bdd` を 1 つずつ順に回し (並べて回さない。シナリオの実行が同じ作業ツリーの資源を使う) (他 UC の `<run>/traces/**` と `<run>/reports/**` は d2-run の runGates が書く。gitignore。as-built はその UC を次に回したときに作り直す)、落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す (integrate の write-set は自分の UC の reports / traces だけなので、実装者には回させない)
+
+上の `git diff` に渡す `features/support features/step_definitions` は既定の置き場で、設定に `testing.scenarios` があれば、その `steps`・`acceptance_steps`・`support` のフォルダを渡す。
 
 ### verify の手順
 

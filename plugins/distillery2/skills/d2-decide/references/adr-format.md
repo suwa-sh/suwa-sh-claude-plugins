@@ -110,6 +110,13 @@ testing:                       # テストの土台の方式 (0.5.0)。書かな
   steps: javascript            # step 定義と support の言語: typescript | javascript
   drivers: [command]           # シナリオが対象を動かす口: http | command | browser
   db: postgres-temp            # テスト用の DB の起こし方: pglite | postgres-temp | none
+  scenarios:                   # シナリオと step 定義の置き場。書かなかった欄は既定 (features/<業務>/<slug>.feature など)
+    uc: features/uc/<slug>.feature                          # 機能のシナリオのファイルのひな形 (<業務> と <slug> を置き換える)
+    acceptance: ["features/atdd/**/*.feature"]              # 受入のシナリオの置き場 (glob の配列)
+    steps: features/uc/steps/<slug>.steps.js                # 機能のシナリオの step 定義のファイルのひな形
+    acceptance_steps: features/atdd/steps/<slug>.steps.js   # 受入のシナリオの step 定義のファイルのひな形 (既定は steps と同じ)
+    support: ["features/support/**"]                        # World・hooks・ドライバの置き場 (glob の配列)
+    acceptance_first: true                                  # 受入のシナリオが先にある (既定 false)
 
 # UI 部品の方針の ADR (scope に ui を含む) — 任意。d2-design がヒントとして読む
 ui:
@@ -174,7 +181,9 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
   (それ以外のキーはエラー)。`accepted` かつ `scope` に `testing` を含む ADR は `capabilities.browser` を**必須**とし、
   `capabilities` を宣言する `accepted` ADR は**1 本まで**。
 - `testing` (テストの土台の方式) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
-  欄は `steps` / `drivers` / `db` で、知らない欄と知らない値は誤りになる。値の種類と既定は
+  欄は `steps` / `drivers` / `db` / `scenarios` で、知らない欄と知らない値は誤りになる。
+  `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
+  ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
   [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の方式」にある。
   ひな形が無い組み合わせ (例: `steps: javascript` と `http`) も誤りになる。`testing` を書かなくても、ティアの構成から決まる既定で検査する。
   `drivers` を書くときは、`browser` の有無を `capabilities.browser` と合わせる。

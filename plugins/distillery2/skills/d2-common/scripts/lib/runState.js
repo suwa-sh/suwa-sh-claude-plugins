@@ -20,7 +20,10 @@
  *     base_head = 有効な分岐元 (最後の resumed_after_upstream、無ければ branch_started)、paused / paused_issues = 上流で止めているか、resumes = 写し直しの回数 (0.3.0)
  *   node runState.js scenario-approve <runDir> --feature <feature> [--acceptance-dir <dir>]
  *     scenario の承認を scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}} で記録する。feature_sha256 は feature の bytes の sha256。
- *     acceptance は <dir> の *.feature のうち Feature か Scenario に @uc:<slug> を持つシナリオがあるファイル (人が承認した対象。checkScenario.js の collectTags と同じ範囲。0.1.33 P16)
+ *     acceptance は、受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。既定は features/acceptance。lib/scenarios.js) の *.feature のうち
+ *     Feature か Scenario に @uc:<slug> を持つシナリオがあるファイル (人が承認した対象。checkScenario.js と同じ範囲。0.1.33 P16)。
+ *     設定に testing.scenarios があるときは、ファイルの bytes ではなく「その機能のタグを持つシナリオ」の内容の指紋を書く (acceptance_by: uc-scenarios。0.5.0)。
+ *     --acceptance-dir を渡すと、設定を見ずにそのフォルダの直下だけを見る (0.4.0 までの呼び方)
  *   node runState.js mark-legacy-delivered <runDir>   (0.1.25 までに PR で main マージ済みの run に deliver の done を作る。人が確認ページで main マージ済みと答えたときだけ)
  *   node runState.js invalidate <runDir> <stage> <reason>
  *   node runState.js invalidate <runDir> <stage> <reason> --from   (その段階と後ろの段階をまとめて退避)
@@ -45,6 +48,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
+const scenarios = require('./scenarios');
 const { hasAcceptanceIds, ucAcceptance } = require('./acceptance');
 
 // 0.1.27: UC は main マージで終わる。還流は UC の外の独立した段階 (scripts/feedbackBatch.js) で、溜まった課題ファイルをまとめて直す。
@@ -92,12 +96,24 @@ function validateAssumptionResolved(runDir, data) {
 
 function sha256File(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 
+/** run のフォルダ (<root>/.distillery/runs/<slug>) からリポのルートを引く。その形でなければ今のフォルダ */
+function rootOfRun(runDir) {
+  const runs = path.dirname(path.resolve(runDir));
+  const state = path.dirname(runs);
+  return path.basename(runs) === 'runs' && path.basename(state) === '.distillery' ? path.dirname(state) : process.cwd();
+}
+
 /**
  * scenario の承認を記録する (0.1.33 P16)。計算と範囲をコードで固定し、進行役に計算させない。
  * - feature_sha256: feature ファイルの bytes の sha256 (改行の正規化はしない。git の内容と 1 対 1)
- * - acceptance: acceptanceDir の *.feature のうち、Feature か Scenario に @uc:<slug> を持つシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
- *   checkScenario.js の collectTags と同じ範囲 = 人が承認した対象。他 UC だけのファイルは入れない。path 昇順。dir が無ければ {}
- * パスは渡された形 (リポ相対) のまま記録する
+ * - acceptance: 受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。lib/scenarios.js) の *.feature のうち、
+ *   Feature か Scenario に @uc:<slug> を持つシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
+ *   checkScenario.js と同じ範囲 = 人が承認した対象。他 UC だけのファイルは入れない。path 昇順。無ければ {}
+ *   - 既定の置き場 (設定に testing.scenarios が無い): 値はファイルの bytes の sha256 (0.4.0 までと同じ値)
+ *   - 設定に testing.scenarios がある: 値は「その機能のタグを持つシナリオ」の内容の指紋 (scenarios.ucScenarioFingerprint)。
+ *     受入のシナリオのファイルにほかの機能のシナリオが混ざるので、ほかの機能のシナリオが変わってもこの機能の値は変わらない。acceptance_by: 'uc-scenarios' を付ける
+ * - acceptanceDir を渡すと、設定を見ずにそのフォルダの直下の *.feature を bytes の sha256 で記録する (0.4.0 までの呼び方)
+ * パスはリポ相対で記録する (acceptanceDir を渡したときは渡された形のまま)
  */
 function scenarioApprove(runDir, featurePath, acceptanceDir) {
   if (!featurePath) throw new Error('scenario-approve には --feature <feature のパス> が要る');
@@ -105,16 +121,33 @@ function scenarioApprove(runDir, featurePath, acceptanceDir) {
   const main = parseFeature(fs.readFileSync(featurePath, 'utf8'));
   const ucTag = main.tags.find(t => t.startsWith('@uc:'));
   if (!ucTag) throw new Error(`feature に @uc:<slug> タグが無い: ${featurePath}`);
+  const slug = ucTag.slice(4);
   const acceptance = {};
-  if (acceptanceDir && fs.existsSync(acceptanceDir)) {
-    for (const name of fs.readdirSync(acceptanceDir).filter(n => n.endsWith('.feature')).sort()) {
-      const p = path.join(acceptanceDir, name);
-      const f = parseFeature(fs.readFileSync(p, 'utf8'));
-      const hit = f.scenarios.some(s => [...f.tags, ...s.tags].includes(ucTag));
-      if (hit) acceptance[p] = sha256File(p);
+  const extra = {};
+  if (acceptanceDir) {
+    if (fs.existsSync(acceptanceDir)) {
+      for (const name of fs.readdirSync(acceptanceDir).filter(n => n.endsWith('.feature')).sort()) {
+        const p = path.join(acceptanceDir, name);
+        const f = parseFeature(fs.readFileSync(p, 'utf8'));
+        if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[p] = sha256File(p);
+      }
     }
+  } else {
+    const root = rootOfRun(runDir);
+    const layout = scenarios.loadScenarios(root);
+    const mainAbs = path.resolve(featurePath);
+    for (const rel of scenarios.acceptanceFeatureFiles(root, layout)) {
+      const abs = path.join(root, rel);
+      if (abs === mainAbs) continue;
+      const f = parseFeature(fs.readFileSync(abs, 'utf8'));
+      if (layout.custom) {
+        const fp = scenarios.ucScenarioFingerprint(f, slug);
+        if (fp) acceptance[rel] = fp;
+      } else if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[rel] = sha256File(abs);
+    }
+    if (layout.custom) extra.acceptance_by = 'uc-scenarios';
   }
-  return appendEvent(runDir, 'scenario_approved', { feature: featurePath, feature_sha256: sha256File(featurePath), acceptance });
+  return appendEvent(runDir, 'scenario_approved', { feature: featurePath, feature_sha256: sha256File(featurePath), acceptance, ...extra });
 }
 
 function appendEvent(runDir, type, data = {}) {

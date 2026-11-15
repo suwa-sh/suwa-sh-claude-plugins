@@ -19,10 +19,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { loadTiers, tierTopDirs } = require('./lib/tierPaths');
+const { loadScenarios, scenarioTopDirs } = require('./lib/scenarios');
 
-/** 実装のフォルダ (リポ直下の名前)。ティアのフォルダの先頭 + packages + contracts + features */
+/** 実装のフォルダ (リポ直下の名前)。ティアのフォルダの先頭 + packages + contracts + シナリオと step 定義の置き場の先頭 (実行設定の testing.scenarios。既定は features) */
 function implDirs(root) {
-  return [...new Set([...tierTopDirs(loadTiers(root)), 'packages', 'contracts', 'features'])];
+  return [...new Set([...tierTopDirs(loadTiers(root)), 'packages', 'contracts', ...scenarioTopDirs(loadScenarios(root))])];
 }
 const existing = (root, dirs) => dirs.filter((d) => fs.existsSync(path.join(root, d)));
 /** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、選んだ道具のものだけが在る */

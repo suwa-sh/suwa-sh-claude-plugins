@@ -7,6 +7,7 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 
 - `features/<業務>/<slug>.feature` (と関係する `features/acceptance/*.feature`)
 - 既存の `features/step_definitions/**` と `features/support/**`、`packages/test-support/README.md`
+- `.distillery/config.yaml` の `testing.scenarios` (シナリオと step 定義の置き場。この手順書のシナリオと step 定義のパスは既定の置き場の表記で、読み替えは scenario.md の「置き場とタグの決まり」)
 - `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`
 - `docs/rules/testing.md`、`.distillery/config.yaml` (tiers と commands)
 
@@ -14,14 +15,14 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 
 | 対象 | 内容 |
 |---|---|
-| `features/step_definitions/<slug>.steps.ts` | シナリオの全 step に対応する定義。**本体は `return 'pending'`** (cucumber の pending)。既存の step と同文のものは再定義しない |
+| `features/step_definitions/<slug>.steps.ts` | シナリオの全 step に対応する定義。**本体は `return 'pending'`** (cucumber の pending)。既存の step と同文のものは再定義しない。置き場は設定の `testing.scenarios.steps` (機能のシナリオの step) と `acceptance_steps` (受入のシナリオの置き場にあるシナリオの step)。既にある step 定義 (取り込んだプロジェクトの実装済みの step) は pending に戻さない |
 | `apps/<tier>/src/**/*.test.ts` | ティアごとに、UC の中心となる振る舞い 1 つに対する**失敗する単体テスト 1 本以上** (未実装のモジュールを import して落ちるのではなく、実装が無いことを理由に assert が落ちる形) |
 | `<run>/reports/` | 完了条件の `runGates.js --expect-red unit` が書くゲートの記録 (自分では書かない) |
 | `apps/<tier>/src/**` の入口スタブ | テストが import する入口 (frontend の画面の入口関数、backend のユースケース) がまだ無ければ、**新規ファイルとして**最小のスタブを置く。export した関数は**型に合う中立の値** (空配列・`undefined`・失敗を表す結果) を返し、テストの assertion で落ちるようにする (throw で落とさない。例外は assertion の前に落ちるので red の理由にならない)。tier 段階で実装に置き換わる前提 |
 
 ## 完了条件 (静的確認 + 単体の red)
 
-1. 静的確認: `node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug> --acceptance-dir features/acceptance` が exit 0 (feature が parse でき、受入基準を網羅する) で、
+1. 静的確認: `node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` が exit 0 (feature が parse でき、受入基準を網羅する。受入のシナリオの置き場は実行設定から引く) で、
    `npx cucumber-js -p dryrun --dry-run --tags "@uc:<slug>"` で undefined / ambiguous step が 0 (pending は可)。
    `-p dryrun` は cucumber.js の dryrun プロファイル (アプリを import しない)。既定プロファイルは world.ts 経由で `apps/<backend>/src/test-app` を読むので、
    実装前は解決に失敗する (0.1.10 実走 ④-4)

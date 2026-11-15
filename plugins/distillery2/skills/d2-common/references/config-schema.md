@@ -59,6 +59,12 @@ testing:                             # テストの土台の方式 (0.5.0)。既
   steps: javascript                  # step 定義と support の言語: typescript | javascript
   drivers: [command]                 # シナリオが対象を動かす口: http | command | browser
   db: postgres-temp                  # テスト用の DB の起こし方: pglite | postgres-temp | none
+  scenarios:                         # シナリオと step 定義の置き場。既定と違う欄だけが出る (全部が既定なら scenarios は出ない)
+    uc: features/uc/<slug>.feature
+    acceptance: ["features/atdd/**/*.feature"]
+    steps: features/uc/steps/<slug>.steps.js
+    acceptance_steps: features/atdd/steps/<slug>.steps.js
+    acceptance_first: true
 models:
   implementer: null                  # null = セッション既定モデル。d2-run が実際のモデル名に解決する
   verifier: opus                     # Agent/Task の model パラメータに渡せる有効値 (opus / sonnet / haiku 等)。
@@ -80,9 +86,30 @@ models:
 |---|---|
 | ADR に `testing` が無く、既定が `steps: typescript`・`drivers` が `http` (と `browser`)・`db` が `pglite` か `none` | 出ない (0.4.0 までの設定と同じ出力にする) |
 | それ以外 (ADR に既定と違う値を書いた・TypeScript 以外の構成) | 解決した `{steps, drivers, db}` が出る |
+| ADR の `testing.scenarios` に既定と違う置き場を書いた | 解決した `{steps, drivers, db}` に、既定と違う欄だけの `scenarios` が付いて出る |
 
 読む側は、`lib/testing.js` の `testingOf(config)` を使う。
 `testing` が無い設定では、設定のティア・契約・`capabilities.browser`・`datastore_owner` から既定を決めて返す。
+
+### シナリオの置き場 `testing.scenarios`
+
+機能のシナリオ・受入のシナリオ・step 定義・support の置き場である。テスト方針の ADR の `testing.scenarios` を genConfig.js が写す。
+欄の表と既定、シナリオを探す処理の正本は `<skills>/d2-common/scripts/lib/scenarios.js` である。
+
+| 欄 | 形 | 既定 | 意味 |
+|---|---|---|---|
+| `uc` | ひな形 (文字列) | `features/<業務>/<slug>.feature` | 機能のシナリオのファイル。`<slug>` は UC の slug、`<業務>` は use-cases.yaml の `business` に置き換える。`<slug>` は必須 |
+| `acceptance` | glob の配列 | `["features/acceptance/**/*.feature"]` | 受入のシナリオの置き場。機能のシナリオのファイルは、書かなくても常に探索範囲に入る |
+| `steps` | ひな形 (文字列) | `features/step_definitions/<slug>.steps.<拡張子>` (拡張子は `testing.steps` が typescript なら `ts`、javascript なら `js`) | 機能のシナリオの step 定義のファイル。`<slug>` は必須 |
+| `acceptance_steps` | ひな形 (文字列) | `steps` と同じ | 受入のシナリオの置き場にあるシナリオの step 定義のファイル。`<slug>` は必須 |
+| `support` | glob の配列 | `["features/support/**"]` | World・hooks・ドライバの置き場 |
+| `acceptance_first` | 真偽値 | `false` | 受入のシナリオが先にある。true のとき、シナリオの段は割り当て済みの受入基準のシナリオを新しく書かず、既存のシナリオ (`@acceptance:<ID>` のタグで探す) を使う |
+
+- パスはリポのルートからの相対で書く (先頭の `/` と `..` は使えない)。glob の `**` はフォルダをまたぎ、`*` は 1 つの名前の中に当たる
+- 設定には既定と違う欄だけが出る。読む側は `lib/scenarios.js` の `scenariosOf(config)` (設定のオブジェクトから) か `loadScenarios(root)` (リポのルートから) で既定を補う
+- 機能に属するシナリオは、置き場のファイルのうち、Feature か Scenario のタグに `@uc:<slug>` を持つシナリオである (1 つのシナリオが複数の機能に属してよい)
+- `testing.scenarios` がある設定では、シナリオの承認の指紋 (`runState.js scenario-approve`) を、受入のシナリオのファイルの bytes ではなく「その機能のタグを持つシナリオ」の内容で作る
+- 基盤のひな形の cucumber の設定 (`cucumber.js`・`cucumber.cjs`) は既定の置き場を読む。置き場を変えたプロジェクトでは、cucumber の設定をプロジェクトの側で合わせる
 
 `db` の既定は、DB の契約 (`rdb-schema`) が設定に無ければ `none` である。
 契約の骨格より前 (F5) の設定では `none` になり、契約込みで作り直した設定 (F8) で `pglite` か `postgres-temp` になる。
