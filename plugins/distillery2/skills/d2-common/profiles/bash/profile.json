@@ -1,7 +1,7 @@
 {
   "name": "bash",
   "aliases": ["sh", "shell", "shellscript"],
-  "description": "bash のスクリプト。整形は shfmt、lint は shellcheck、構文の検査は bash -n、単体テストは bats",
+  "description": "bash のスクリプト。整形は shfmt、lint は shellcheck、構文の検査は bash -n、単体テストは bats、依存の向きは文字ベースの検査",
   "tier": {
     "tools": {
       "format": { "shfmt": { "cmd": "shfmt -d {dir}" } },
@@ -13,6 +13,32 @@
   },
   "repo": {
     "tools": {},
-    "defaults": { "format": "none", "arch": "none" }
+    "defaults": { "format": "none", "arch": "text" }
+  },
+  "arch": {
+    "text": {
+      "files": ["**/*.sh", "**/*.bash"],
+      "exclude": ["test/**", "tests/**", "**/node_modules/**"],
+      "comment": "^\\s*#",
+      "definitions": [
+        "^\\s*(?:function\\s+)?([A-Za-z_][A-Za-z0-9_:.-]*)\\s*\\(\\s*\\)",
+        "^\\s*function\\s+([A-Za-z_][A-Za-z0-9_:.-]*)"
+      ],
+      "reference": "(?<![\\w$/.{:-])[A-Za-z_][A-Za-z0-9_:.-]*",
+      "imports": ["(?:^|[;&|({]|\\bthen\\b|\\bdo\\b|\\belse\\b)\\s*(?:source|\\.)\\s+(\\S.*)$"],
+      "self_dir": [
+        "${BASH_SOURCE[0]%/*}",
+        "${BASH_SOURCE%/*}",
+        "${0%/*}",
+        "$(dirname \"${BASH_SOURCE[0]}\")",
+        "$(dirname -- \"${BASH_SOURCE[0]}\")",
+        "$(dirname \"$0\")",
+        "$(dirname -- \"$0\")",
+        "$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)",
+        "$(cd -- \"$(dirname -- \"${BASH_SOURCE[0]}\")\" && pwd)"
+      ],
+      "dynamic": "[$`]",
+      "ignore_marker": "arch-text-ignore"
+    }
   }
 }

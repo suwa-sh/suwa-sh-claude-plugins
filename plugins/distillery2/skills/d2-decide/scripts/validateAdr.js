@@ -25,6 +25,7 @@
  *      - capabilities を宣言する accepted ADR はちょうど 1 つまで、かつ scope に testing を含む
  *  10. 機械チェックの ADR (0.3.0): checks を宣言する accepted ADR は 1 つまで、scope に system を含み、
  *      checks の道具が既知か {cmd} で、tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
+ *      checks.repo.arch が text (文字ベースの検査) のとき、ティアの言語の組に arch.text がある (d2-foundation/scripts/genArchTests.js)
  *   9. rules[] のカバレッジ (下流の rules 文書 / アーキテスト生成の入力):
  *      - scope に system/app/data/testing/ui を含む accepted ADR は rules[] を最低 1 つ持つ (infra 専用は不要)
  *      - ティア構成 ADR は arch_test.level: tier を持つ rule を最低 1 つ持つ (ティア間依存方向)
@@ -251,6 +252,12 @@ function checksErrors(adrs) {
   }
   // 機械チェックの ADR が無くても、同梱の組が無い言語のティアがあれば検査コマンドが決まらない (0.5.0)
   if (!declaring.length && tiers) for (const m of validateChecks({}, tiers)) errors.push({ file: tierAdr.file, message: m });
+  // 依存の向きの検査に text (文字ベース) を選んだ (か、組の既定で text になった) とき、ティアの言語の組にその設定 (arch.text) があるか (0.5.0)
+  if (tiers) {
+    const { textArchErrors } = require('../../d2-foundation/scripts/genArchTests');
+    const src = declaring[0] || tierAdr;
+    for (const m of textArchErrors(declaring[0] ? declaring[0].fm.checks : null, tiers)) errors.push({ file: src.file, message: m });
+  }
   return errors;
 }
 

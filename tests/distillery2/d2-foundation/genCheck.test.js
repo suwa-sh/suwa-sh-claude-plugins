@@ -184,7 +184,7 @@ test('0.5.0 checks.js: リポ全体のコマンド。依存の向きの検査・
   assert.equal(r.pre_merge, undefined);
   const sh = [{ id: 'facade', dir: 'facade', lang: 'bash' }, { id: 'ops', dir: 'ops', lang: 'bash' }];
   const b = checks.repoCheckCommands(null, sh);
-  assert.equal(b.arch_test, undefined, 'bash だけのリポは、既定では依存の向きの検査を回さない');
+  assert.equal(b.arch_test, 'node scripts/arch-text-check.mjs', 'bash だけのリポは、既定で文字ベースの検査を回す');
   assert.equal(b.format, undefined);
   assert.match(b.quality, /^qlty check --all/);
   const custom = { repo: { uc_bdd: { cmd: 'npx cucumber-js --config cucumber.cjs features/uc --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' }, pre_merge: { cmd: 'scripts/wait-ci.sh {sha}' } } };

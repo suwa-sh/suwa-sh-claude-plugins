@@ -17,6 +17,8 @@
  *   - 道具の名前。ティアの道具は、そのティアの言語の組 (d2-common/profiles/<名前>/profile.json) にあるもの
  *   - {cmd: "<コマンド>", report: "<レポートの形>"}。{dir} はティアのフォルダ、{name} はその末尾の名前、{report} はレポートの出力先
  *   - none (その観点を回さない。security は none にできない)
+ * repo.arch (依存の向き) は dependency-cruiser (JS/TS の import) / text (文字ベース。言語の組に arch.text があるティア) / none。
+ * 配列で両方を回せる ([dependency-cruiser, text])。どの生成物を作るかも、この値で決まる (genArchTests.js)。
  * 書かなかった観点は、ティアの組の既定を使う。組が無い言語 (同梱していない言語) には既定が無いので、
  * 全部の観点を書く (書き忘れは誤り。黙って別の言語の道具に落とさない)。
  */
@@ -38,7 +40,11 @@ const COMMON_TIER_TOOLS = {
 const COMMON_REPO_TOOLS = {
   lint: { qlty: { cmd: QLTY_ALL } },
   security: { secrets: { cmd: `${QLTY_ALL} --filter trufflehog` } },
-  arch: { 'dependency-cruiser': { cmd: 'npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs} packages' } },
+  // arch は配列でも書ける (言語が混ざるリポで両方回す)。text は文字ベースの検査 (言語の組に arch.text があるティアを読む。genArchTests.js が作る)
+  arch: {
+    'dependency-cruiser': { cmd: 'npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs} packages' },
+    text: { cmd: 'node scripts/arch-text-check.mjs' },
+  },
   uc_bdd: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' } },
   acceptance_api: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}', report: 'cucumber-json' } },
   acceptance_browser: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and @browser" --format json:{report}', report: 'cucumber-json' } },
@@ -136,8 +142,8 @@ function tierCheckReports(checks, tierIn) {
   return out;
 }
 
-/** リポ全体の各観点の {cmd, report} (回さない観点は null)。tiers はティア構成 (組の既定とフォルダに使う) */
-function repoCheckSpecs(checks, tiers = null) {
+/** リポ全体の観点ごとの指定 (ADR の値に組の既定を重ねたもの) と、道具の表・ティアのフォルダ */
+function repoSelection(checks, tiers = null) {
   const c = checks || {};
   const profiles = loadProfiles();
   // ティアが分からないとき (旧い呼び方) は TypeScript の組を既定にする
@@ -149,12 +155,28 @@ function repoCheckSpecs(checks, tiers = null) {
     tools = mergeTools(tools, (p.repo && p.repo.tools) || {});
     for (const [k, v] of Object.entries((p.repo && p.repo.defaults) || {})) if (defaults[k] === undefined || isNone(defaults[k])) defaults[k] = v;
   }
+  // 依存の向きの検査は言語ごとに道具が違うので、組の既定をすべて回す (TypeScript と bash が混ざれば dependency-cruiser と text)
+  const arch = [...new Set(profs.flatMap((p) => list(p.repo && p.repo.defaults && p.repo.defaults.arch)).filter((v) => !isNone(v)))];
+  if (arch.length > 1) defaults.arch = arch;
   for (const a of ['format', 'arch']) if (defaults[a] === undefined) defaults[a] = 'none';
   const r = { ...defaults, ...(c.repo || {}) };
   const dirs = (tiers && tiers.length ? [...new Set(tiers.map((t) => tierDir(t).split('/')[0]))] : ['apps']).join(' ');
+  return { r, tools, dirs };
+}
+
+/** 依存の向きの検査に選んだ道具 (名前か {cmd} の配列。none は空) */
+function repoArchSelection(checks, tiers = null) {
+  return list(repoSelection(checks, tiers).r.arch).filter((v) => !isNone(v));
+}
+
+/** リポ全体の各観点の {cmd, report} (回さない観点は null)。tiers はティア構成 (組の既定とフォルダに使う) */
+function repoCheckSpecs(checks, tiers = null) {
+  const { r, tools, dirs } = repoSelection(checks, tiers);
   const sub = (spec) => (spec ? { ...spec, cmd: spec.cmd.replace(/\{tier_dirs\}/g, dirs) } : null);
   const out = {};
-  for (const a of REPO_ASPECTS.filter((x) => x !== 'security')) out[a] = sub(resolveTool(tools, a, r[a], 'repo'));
+  for (const a of REPO_ASPECTS.filter((x) => x !== 'security' && x !== 'arch')) out[a] = sub(resolveTool(tools, a, r[a], 'repo'));
+  const arch = list(r.arch).filter((v) => !isNone(v)).map((v) => sub(resolveTool(tools, 'arch', v, 'repo')));
+  out.arch = arch.length > 1 ? { cmd: allOf(arch.map((s) => s.cmd)), report: null } : arch[0] || null;
   out.security = list(r.security).filter((v) => !isNone(v)).map((v) => resolveTool(tools, 'security', v, 'repo'));
   return out;
 }
@@ -205,5 +227,5 @@ function validateChecks(checks, tiersIn = null) {
 
 module.exports = {
   TIER_ASPECTS, REPO_ASPECTS, REPORT_FORMATS, DEFAULTS, COMMON_TIER_TOOLS, COMMON_REPO_TOOLS,
-  collectChecks, tierCheckSpecs, tierCheckCommands, tierCheckReports, repoCheckSpecs, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
+  collectChecks, tierCheckSpecs, tierCheckCommands, tierCheckReports, repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
 };

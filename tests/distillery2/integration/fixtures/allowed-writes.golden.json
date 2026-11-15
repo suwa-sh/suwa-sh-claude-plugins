@@ -35,6 +35,7 @@
     "write_set": [
       "`docs/rules/**`",
       "`.dependency-cruiser.cjs`",
+      "`scripts/arch-text-check.mjs`",
       "`packages/test-support/**`",
       "`features/support/**`",
       "`cucumber.js`",
@@ -64,6 +65,10 @@
       {
         "id": "depcruise-config",
         "path": ".dependency-cruiser.cjs"
+      },
+      {
+        "id": "arch-text-check",
+        "path": "scripts/arch-text-check.mjs"
       },
       {
         "id": "test-support",

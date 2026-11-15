@@ -17,6 +17,30 @@ python が増えると ruff が入る。
 
 各 UC の integrate の後は、d2-run が同じ `--refresh` を回す。
 
+## 依存の向きの検査の道具 (F2)
+
+`genArchTests.js` は、機械チェックの ADR の `checks.repo.arch` で作る生成物を決める。
+書いていなければ、ティアの言語の組の既定を使う (TypeScript は `dependency-cruiser`、bash は `text`、混ざれば両方)。
+
+| `checks.repo.arch` | 作る生成物 | 検査のコマンド (`commands.arch_test`) |
+|---|---|---|
+| `dependency-cruiser` | `.dependency-cruiser.cjs` | `npx depcruise ...` (JS/TS の import を見る) |
+| `text` | `scripts/arch-text-check.mjs` | `node scripts/arch-text-check.mjs` (文字で見る。依存なし) |
+| `[dependency-cruiser, text]` | 両方 | 両方を回し、どちらかが落ちれば落ちる |
+| `none` | どちらも作らない | 回さない |
+
+選ばなかった方の生成物が残っていたら、`genArchTests.js` が消す。
+
+`text` (文字ベースの検査) の決まり:
+
+- 読むのは、言語の組 (`d2-common/profiles/<名前>/profile.json`) に `arch.text` があるティアだけである。対象のファイル・コメント・定義・読み込み文の書き方は `arch.text` が持つ。言語を足すときは、組に `arch.text` を足す
+- 依存は 2 通りで拾う。読み込み文 (bash なら `source` / `.`) を解決したものと、関数の定義に対するほかのファイルからの同じ名前の参照である
+- 変数入りの読み込み先は、最後の固定の部分 (`/domain/x.sh`) を、ティアの中のファイルのパスの末尾と突き合わせる
+- 解決できない読み込み文は失敗にする。利用者の設定ファイルのように検査の外に置く読み込みは、同じ行かすぐ上のコメントに `arch-text-ignore` と書く
+- 規則は `.dependency-cruiser.cjs` と同じ ADR の `rules[].arch_test` (`forbid` は違反で exit 1、`allow` は一覧に無い依存を警告)
+- `--output json` は dependency-cruiser の JSON と同じ形 (`modules[].source`・`dependencies[].resolved`・`summary.violations`) で出す
+- `text` を選んだのに `arch.text` を持つティアが無いとき、`text` だけを選んだのに `arch.text` の無いティアがあるときは、`validateAdr.js` と `genArchTests.js` が誤りにする
+
 ## .qlty/qlty.toml の作り方 (F5)
 
 `.qlty/qlty.toml` は、**qlty 自身の提案 (`qlty init --dry-run`) を土台**にする。

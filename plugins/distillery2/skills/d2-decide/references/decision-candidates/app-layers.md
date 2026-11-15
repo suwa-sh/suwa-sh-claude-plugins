@@ -3,6 +3,8 @@
 各ティアの内部レイヤと依存方向を決める。ADR の `scope: [app]`。
 レイヤ構成 ADR には依存方向を守らせる `arch_test` を最低 1 つ付ける (validateAdr が検査する)。
 レイヤ内の依存規則なので `arch_test.level: layer` を付ける (ティア間規則は `level: tier`。tiers.md 参照)。
+`arch_test` を検査する道具は、機械チェックの ADR の `checks.repo.arch` で選ぶ (`dependency-cruiser` / `text` / `none`。machine-checks.md 参照)。
+`from` / `to` の glob はどの道具でも同じ書き方で、ティアのフォルダ (ADR の `tiers[].dir`) からのファイルのパスに当てる (bash なら `facade/src/domain/**`)。
 
 ---
 
