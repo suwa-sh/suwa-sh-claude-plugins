@@ -57,19 +57,20 @@ git の例外は、genQlty.js の内部の git だけである。
 | phase | スクリプト | 読む | 書く |
 |---|---|---|---|
 | F1 | `genRules.js` | `docs/adr/*.md` (`rules[]`・`tiers[].kind`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` |
-| F2 | `genArchTests.js` | `docs/adr/*.md` (`rules[].arch_test`) | `.dependency-cruiser.cjs` |
+| F2 | `genArchTests.js` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs` (選んだ道具の分) |
 | F3 | `genTestSupport.js` | `templates/test-support/`、`templates/features-support/`、`templates/cucumber.js`、`templates/tsx-register.js` | `packages/test-support/**`、`features/support/**`、`cucumber.js`、`tsx-register.js` (cucumber.js が読む ESM ローダ) |
 | F4 | `genContractTests.js` (d2-contract のスクリプト。骨格分) | `contracts/**`、`.distillery/config.yaml` | `apps/*/test/contract/**`、`packages/contracts/**` |
 | F5 | `genConfig.js` / `genSkeleton.js` / `genCi.js` / `genCheck.js` / `genQlty.js` | `docs/adr/*.md` (`tiers[]`・`datastore_owner`・testing `capabilities`・機械チェックの `checks`)、`contracts/contracts.json`、`.distillery/config.yaml` (genConfig が書いたものを genCi と genCheck が読む) | `.distillery/config.yaml`、`package.json`、`tsconfig.base.json`、`.gitignore`、`biome.json`、`apps/*/` (ADR の `ui` が React の SPA・Tailwind なら frontend に画面の土台)、`packages/*/`、`.github/workflows/ci.yml`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`.qlty/qlty.toml` |
 | F6 | `importUi.js` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` (画面の土台が読む CSS の入口)、`apps/*/src/styles.css` (genSkeleton が置いた形のままなら入口を読む形に替える) |
 | F7 | `npm install` → `installTierPackages.js` → `genQlty.js --refresh` | `package.json`、`package-lock.json`、`.qlty/qlty.toml`、`docs/adr/*.md` (`tiers[].packages`・`dev_packages`) | `package-lock.json`、`apps/*/package.json` (依存)、`.qlty/qlty.toml` |
 | F8 | `genConfig.js` → `genCi.js` → `genCheck.js` → `genArchitectureDoc.js` (d2-decide のスクリプト) | `docs/adr/*.md`、`contracts/contracts.json`、`docs/requirements/rdra/**`、`.distillery/config.yaml` | `.distillery/config.yaml`、`.github/workflows/**`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`docs/adr/architecture.md` |
-| F9 | `runGates.js --uc bootstrap --upto static` | `.distillery/config.yaml`、`package.json`、`.qlty/qlty.toml`、`apps/*/test/contract/**`、`.dependency-cruiser.cjs`、`<run>/reports/**` | `<run>/reports/**` |
+| F9 | `runGates.js --uc bootstrap --upto static` | `.distillery/config.yaml`、`package.json`、`.qlty/qlty.toml`、`apps/*/test/contract/**`、`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`、`<run>/reports/**` | `<run>/reports/**` |
 
 phase ごとの注意:
 
 | phase | 注意 |
 |---|---|
+| F2 | 道具は ADR の `checks.repo.arch` で選ぶ (`dependency-cruiser` / `text` (文字ベース。bash など) / `none`)。細目は [references/phases.md](references/phases.md) |
 | F4 | 骨格分の契約テストだけを生成する。UC ごとの契約テストと DB migration は **d2-contract mode=uc が持つ** |
 | F5 | `.distillery/config.yaml` の `commands.quality` が qlty ゲートである。`.github/workflows/ci.yml` は、permissions 最小と qlty で作る |
 | F7 | lockfile (`package-lock.json`) の書き手は、③ ではこの phase だけである (単一 writer)。`npm install` は `node_modules/**` (gitignore) も作る |
@@ -149,7 +150,7 @@ node <skills>/d2-common/scripts/runGates.js --uc bootstrap --upto static   # F9 
 
 | 対象 | 再実行したとき | 理由 |
 |---|---|---|
-| `basis:` ヘッダを持つ生成物 (`docs/rules/*`、`.dependency-cruiser.cjs`、`.distillery/config.yaml`、`packages/ui/.imported.yaml`) | 上書きして再生成する | 直したい変更は、ADR、契約、design に戻す |
+| `basis:` ヘッダを持つ生成物 (`docs/rules/*`、`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`、`.distillery/config.yaml`、`packages/ui/.imported.yaml`) | 上書きして再生成する | 直したい変更は、ADR、契約、design に戻す |
 | 出力先にある、`basis:` ヘッダの無い手書きファイル | `genConfig.js` と `genRules.js` は上書きせず、警告して exit 1 を返す。意図的に潰すときだけ `--force` を付ける | 手書きの設定とルールを、再実行で失わないため |
 | 骨格とテンプレート展開 (package.json、tsconfig.base.json、apps/packages のディレクトリ、packages/test-support/**、features/support/**、cucumber.js) | **既存ファイルを上書きしない** (skip として報告する) | リポ側のローカル改訂を消さないため |
 
@@ -162,7 +163,7 @@ ADR id の昇順、arch_test 名の昇順で並べる。
 - `genRules.js` を 2 回実行して、diff が無いことを確かめる
 
 F9 を F7 の後に回す理由は次のとおりである。
-static ゲートの arch test は `npx depcruise` を実行する。
+static ゲートの arch test は `npx depcruise` を実行する (道具が `text` だけなら依存は要らない)。
 `dependency-cruiser` が入っていないと fail する (未インストールでも skip はされない)。
 skip されるのは、コマンド定義そのものが無いゲートだけである。
 
