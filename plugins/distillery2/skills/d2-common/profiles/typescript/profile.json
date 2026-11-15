@@ -16,5 +16,6 @@
   "repo": {
     "tools": { "format": { "biome": { "cmd": "npx biome format ." } } },
     "defaults": { "format": "biome", "arch": "dependency-cruiser" }
-  }
+  },
+  "trace": { "mode": "in-process" }
 }

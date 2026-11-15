@@ -14,5 +14,10 @@
   "repo": {
     "tools": {},
     "defaults": { "format": "none", "arch": "none" }
+  },
+  "trace": {
+    "mode": "external",
+    "env": { "BASH_ENV": "{profile_dir}/trace/d2-trace.bash" },
+    "min_version": "bash 5"
   }
 }
