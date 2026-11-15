@@ -72,7 +72,7 @@ test('欄の検査: 知らない欄・知らない値・ひな形が無い組み
   assert.match(T.validateTesting({ drivers: [] }, ctx).join('\n'), /testing\.drivers は 1 つ以上の配列/);
   assert.match(T.validateTesting({ drivers: 'command' }, ctx).join('\n'), /testing\.drivers は 1 つ以上の配列/);
   assert.match(T.validateTesting({ db: 'docker' }, ctx).join('\n'), /testing\.db に知らない値: "docker" \(pglite \/ postgres-temp \/ none\)/);
-  assert.match(T.validateTesting([], ctx).join('\n'), /\{steps, drivers, db\} の形/);
+  assert.match(T.validateTesting([], ctx).join('\n'), /\{steps, drivers, db, scenarios\} の形/);
   assert.match(T.validateTesting({ drivers: ['http'] }, ctx).join('\n'), /http ドライバのひな形は steps: typescript にだけある \(いまは steps: javascript\)/);
   assert.match(T.validateTesting({ db: 'pglite' }, ctx).join('\n'), /db: pglite のひな形は steps: typescript にだけある/);
   assert.match(T.validateTesting({ steps: 'typescript', drivers: ['command', 'browser'] }, ctx).join('\n'), /testing\.drivers に browser があるが、capabilities\.browser が false/);

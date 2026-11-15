@@ -9,6 +9,7 @@ pending だった step を実装し、テスト用の composition root に計装
 ## 読むもの
 
 - `features/<業務>/<slug>.feature`、`features/step_definitions/<slug>.steps.ts` (pending の骨格)、`features/support/**`
+  (既定の置き場の表記。設定に `testing.scenarios` があればその置き場。読み替えは scenario.md の「置き場とタグの決まり」)
 - `packages/test-support/README.md` (World / hooks / drivers / tracer の使い方と結線契約)
 - `contracts/generated/slices/<slug>/contract-slice.json`
 - 各ティアの `src/test-app.ts` (提供側の入口)、frontend ティアの画面の入口関数、`packages/contracts/<id>/` (消費側のクライアント・stub)
@@ -17,7 +18,8 @@ pending だった step を実装し、テスト用の composition root に計装
 
 ## 書くもの
 
-- `features/step_definitions/<slug>.steps.ts` (pending を実装に置き換える)
+- `features/step_definitions/<slug>.steps.ts` (pending を実装に置き換える)。受入のシナリオが先にある構成 (`testing.scenarios.acceptance_first: true`) では、
+  この UC のタグを持つ受入のシナリオの未実装の step も、設定の `acceptance_steps` のファイルに実装する (シナリオの本文は変えない)
 - `features/support/**` の追加 (World への UC 固有の補助、composition root の結線)。共通 helper の構造署名や tracer 本体は変更しない
 - `capabilities.browser: true` かつ `@browser` シナリオがある場合: `features/support/drivers/browser.ts` の該当操作
 - `<run>/reports/` と `<run>/traces/`: 完了条件の `runGates.js` と UC BDD が書くゲートの記録とトレース (自分では書かない)
@@ -42,7 +44,7 @@ pending だった step を実装し、テスト用の composition root に計装
 
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --only static` が exit 0 (書いた step 定義と support も静的検査に掛かる。0.1.35 R13)。下の `--from uc-bdd` より先に回す (この順で、static から受入までの記録が揃う)
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --from uc-bdd` が exit 0 (uc-bdd → acceptance)
-- 受入 (`@acceptance:`) のシナリオが UC の spec_ids の受入基準を全部覆っている (`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug> --acceptance-dir features/acceptance` で再確認。`features/acceptance/` は UC をまたぐ受入基準があるときだけ scenario の段が作る。無ければ作らずに同じコマンドを回す: UC の feature だけで判定する)
+- 受入 (`@acceptance:`) のシナリオが UC の spec_ids の受入基準を全部覆っている (`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` で再確認。受入のシナリオの置き場は実行設定から引く。既定の `features/acceptance/` は UC をまたぐ受入基準があるときだけ scenario の段が作る。無ければ作らずに同じコマンドを回す: UC の feature だけで判定する)
 - **計装の範囲**: 正常系のトレース 1 本に、`use-cases.yaml` の `tiers` の全ティアが `meta.tier` として現れ、
   各ティアで少なくとも 1 つの部品 (`call`) が現れる。確認コマンド:
 

@@ -41,12 +41,13 @@ const SUBJECT_COMMIT = (slug) => `impl(${slug}): resume after upstream`;
 // 9 の commit に入れる置き場 (機能の run のほか、作り直す生成物の置き場すべて。lib/generators.js の outputs と揃える)
 const COMMIT_PATHS = ['docs', 'contracts', 'apps', 'packages', 'features', '.dependency-cruiser.cjs', 'scripts/arch-text-check.mjs', 'scripts/check.mjs', '.githooks', '.distillery/distillery2.lock.json', '.distillery/config.yaml'];
 /** commit に入れるパス。ティアのフォルダは実行設定から引く (apps/ の下とは限らない。0.5.0) */
-const commitPaths = (tiers) => [...new Set([...COMMIT_PATHS, ...tierTopDirs(tiers)])];
+const commitPaths = (tiers, layout = null) => [...new Set([...COMMIT_PATHS, ...tierTopDirs(tiers), ...scenarioTopDirs(layout)])];
 const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;
 
 // 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)
 const { GENERATORS: REGENERABLE, generatorsFor } = require('./lib/generators');
 const { loadTiers, tierOfPath, relToTier, tierTopDirs } = require('./lib/tierPaths');
+const { loadScenarios, isScenarioPath, isStepPath, scenarioTopDirs } = require('./lib/scenarios');
 
 class Fail extends Error { constructor(msg, code = 1, extra = {}) { super(msg); this.code = code; this.extra = extra; } }
 
@@ -86,13 +87,14 @@ function writeJournal(p, j) {
 
 /**
  * パス → 続きの段 (機能の中でそのパスを書く担当の段。dataflow.yaml の write-set に揃える)。
- * step 定義と Cucumber の support は scaffold も骨格を書くが、写し直しでは結合 (integrate) に渡す (scaffold は red を前提にするので、実装の済んだ機能では回し直せない)
+ * step 定義と Cucumber の support は scaffold も骨格を書くが、写し直しでは結合 (integrate) に渡す (scaffold は red を前提にするので、実装の済んだ機能では回し直せない)。
+ * シナリオ・step 定義・support の置き場は実行設定の testing.scenarios から引く (layout。lib/scenarios.js。null なら既定の features/ 配下)
  */
-function stageOfPath(p, tiers = null) {
-  if (/^features\//.test(p) && p.endsWith('.feature')) return 'scenario';
+function stageOfPath(p, tiers = null, layout = null) {
+  if (isScenarioPath(layout, p)) return 'scenario';
   const rel = relToTier(p, tiers);
   if (/^contracts\//.test(p) || p === 'docs/requirements/use-cases.yaml' || (rel !== null && /^(migrations|test\/contract)\//.test(rel)) || /^packages\/contracts\//.test(p)) return 'contract';
-  if (/^features\/(step_definitions|support)\//.test(p)) return 'integrate';
+  if (isStepPath(layout, p)) return 'integrate';
   return 'tier';
 }
 function earliest(stages) {
@@ -246,7 +248,7 @@ function step8(ctx, j) {
     if (r && r.entries.some((e) => e.stale)) stale.push(p);
   }
   j.stale = stale;
-  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers)), ...stale.map((p) => stageOfPath(p, ctx.tiers))];
+  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout)), ...stale.map((p) => stageOfPath(p, ctx.tiers, ctx.layout))];
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
   j.from_stage = earliest(candidates) || 'tier';
 }
@@ -262,7 +264,7 @@ function step9(ctx, j) {
     });
   }
   if (revParse(ctx.root, 'main') !== j.main_sha) throw new Fail(`写し直しの途中で main が進んだ (${j.main_sha} → ${revParse(ctx.root, 'main')})。feature は付け替え済みなので止める: 人が main の変更を確かめる`);
-  const paths = [`.distillery/runs/${ctx.slug}`, ...commitPaths(ctx.tiers)].filter((p) => fs.existsSync(path.join(ctx.root, p)));
+  const paths = [`.distillery/runs/${ctx.slug}`, ...commitPaths(ctx.tiers, ctx.layout)].filter((p) => fs.existsSync(path.join(ctx.root, p)));
   git(ctx.root, ['add', '-A', '--', ...paths]);
   const msg = [SUBJECT_RECORDS(ctx.slug), '', `続きの段: ${j.from_stage}`];
   if (ctx.coAuthor) msg.push('', `Co-Authored-By: ${ctx.coAuthor}`);
@@ -299,8 +301,9 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
   if (!/^[a-z][a-z0-9-]*$/.test(String(slug || ''))) throw new Fail(`slug が不正: ${slug}`, 2);
   // ティアのフォルダは実行設定から引く (生成物の表・段の判定・commit するパス)
   const tiers = loadTiers(root);
-  if (!table) table = generatorsFor(tiers);
-  const ctx = { root, slug, table, tiers, coAuthor, runDir: runState.runDirOf(root, slug) };
+  const layout = loadScenarios(root);
+  if (!table) table = generatorsFor(tiers, layout);
+  const ctx = { root, slug, table, tiers, layout, coAuthor, runDir: runState.runDirOf(root, slug) };
   const journal = journalPath(root, slug);
   let j = readJournal(journal);
   if (j) {
@@ -372,8 +375,8 @@ function addedLines(diffText) {
 }
 
 /** 差分を受け持つ段とティア (差分のパスのうち最も早い段。ティアはティアのフォルダの下のとき) */
-function ownerOfDiff(paths, tiers = null) {
-  const stage = earliest(paths.map((p) => stageOfPath(p, tiers))) || 'tier';
+function ownerOfDiff(paths, tiers = null, layout = null) {
+  const stage = earliest(paths.map((p) => stageOfPath(p, tiers, layout))) || 'tier';
   const tier = paths.map((p) => tierOfPath(p, tiers)).find(Boolean);
   return { stage, tier: stage === 'tier' && tier ? tier : null };
 }
@@ -388,7 +391,8 @@ function checkDiffs(runDirArg, handoffFiles, { stage = null, tier = null } = {})
   const last = [...runState.readEvents(runDir)].reverse().find((e) => e.type === 'resumed_after_upstream');
   const all = last ? (last.diffs || []) : [];
   const tiers = loadTiers(root);
-  const owner = (d) => ownerOfDiff((last.diff_paths || {})[d] || [], tiers);
+  const layout = loadScenarios(root);
+  const owner = (d) => ownerOfDiff((last.diff_paths || {})[d] || [], tiers, layout);
   const expected = all.filter((d) => (!stage || owner(d).stage === stage) && (!tier || owner(d).tier === tier));
   const { parseYaml } = require('./lib/yaml');
   const files = (Array.isArray(handoffFiles) ? handoffFiles : [handoffFiles]).filter(Boolean);

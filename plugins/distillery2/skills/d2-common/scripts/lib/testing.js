@@ -7,17 +7,19 @@
  *     steps: javascript          # step 定義と support の言語
  *     drivers: [command]         # シナリオが対象を動かす口
  *     db: postgres-temp          # テスト用の DB の起こし方
- * 書かなかった欄は、ティア構成の ADR から既定を決める (defaultTesting)。
+ *     scenarios: {...}           # シナリオと step 定義の置き場 (欄と既定は lib/scenarios.js)
+ * 書かなかった欄は、ティア構成の ADR から既定を決める (defaultTesting)。scenarios の既定は 0.4.0 までの固定の置き場。
  *
  * 種類は下の 3 つの表で持つ。種類を足すときは表に 1 行足し、ひな形 (d2-foundation/templates) を置く。
  * 使う側: d2-decide の validateAdr (欄の検査)、d2-foundation の genConfig (設定に出す) と genTestSupport (ひな形を作り分ける)。
  */
 const { profileNameOf } = require('./profiles');
+const { validateScenarios, scenariosForConfig } = require('./scenarios');
 
-/** step 定義と support の言語。config は cucumber の設定ファイルの名前 */
+/** step 定義と support の言語。config は cucumber の設定ファイルの名前、ext は step 定義の拡張子 */
 const STEP_LANGS = {
-  typescript: { config: 'cucumber.js', note: 'ESM。tsx で読む' },
-  javascript: { config: 'cucumber.cjs', note: 'CommonJS。変換なしで読む' },
+  typescript: { config: 'cucumber.js', ext: 'ts', note: 'ESM。tsx で読む' },
+  javascript: { config: 'cucumber.cjs', ext: 'js', note: 'CommonJS。変換なしで読む' },
 };
 
 /**
@@ -48,7 +50,7 @@ const DB_MODES = {
 /** DB の契約とみなす契約の種類 */
 const DB_CONTRACT_TYPES = ['rdb-schema'];
 
-const KEYS = ['steps', 'drivers', 'db'];
+const KEYS = ['steps', 'drivers', 'db', 'scenarios'];
 const DEFAULT_STEPS = 'typescript';
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 /** ドライバを表の順に並べる (重複も落とす) */
@@ -89,14 +91,20 @@ function defaultDb(ctx, steps) {
   return fallback ? fallback[0] : 'none';
 }
 
-/** ADR に書いた欄 (declared。無ければ null) に既定を補った方式 {steps, drivers, db} */
+/**
+ * ADR に書いた欄 (declared。無ければ null) に既定を補った方式 {steps, drivers, db}。
+ * シナリオの置き場 (scenarios) は、既定と違う欄があるときだけ、その欄を付ける (読む側は lib/scenarios.js の scenariosOf で既定を補う)
+ */
 function resolveTesting(declared, ctx = {}) {
   const d = declared && typeof declared === 'object' ? declared : {};
   const def = defaultTesting(ctx, d);
+  const steps = d.steps || def.steps;
+  const scenarios = scenariosForConfig(d.scenarios, (STEP_LANGS[steps] || {}).ext);
   return {
-    steps: d.steps || def.steps,
+    steps,
     drivers: Array.isArray(d.drivers) ? orderDrivers(d.drivers) : def.drivers,
     db: d.db || def.db,
+    ...(scenarios ? { scenarios } : {}),
   };
 }
 
@@ -107,7 +115,7 @@ function resolveTesting(declared, ctx = {}) {
 function validateTesting(declared, ctx = {}) {
   const errors = [];
   if (declared !== undefined && declared !== null) {
-    if (typeof declared !== 'object' || Array.isArray(declared)) return ['testing は {steps, drivers, db} の形にする'];
+    if (typeof declared !== 'object' || Array.isArray(declared)) return ['testing は {steps, drivers, db, scenarios} の形にする'];
     for (const k of Object.keys(declared)) if (!KEYS.includes(k)) errors.push(`testing に知らない欄: ${k} (使える欄: ${KEYS.join(' / ')})`);
     if (declared.steps !== undefined && !STEP_LANGS[declared.steps]) errors.push(`testing.steps に知らない値: ${JSON.stringify(declared.steps)} (${Object.keys(STEP_LANGS).join(' / ')})`);
     if (declared.drivers !== undefined) {
@@ -115,6 +123,7 @@ function validateTesting(declared, ctx = {}) {
       else for (const d of declared.drivers) if (!DRIVERS[d]) errors.push(`testing.drivers に知らない値: ${JSON.stringify(d)} (${Object.keys(DRIVERS).join(' / ')})`);
     }
     if (declared.db !== undefined && !DB_MODES[declared.db]) errors.push(`testing.db に知らない値: ${JSON.stringify(declared.db)} (${Object.keys(DB_MODES).join(' / ')})`);
+    errors.push(...validateScenarios(declared.scenarios));
     if (errors.length) return errors;
   }
   const t = resolveTesting(declared, ctx);
@@ -137,12 +146,12 @@ function isLegacyShape(t) {
   return t.steps === 'typescript' && t.drivers.includes('http') && t.drivers.every((d) => d === 'http' || d === 'browser') && (t.db === 'pglite' || t.db === 'none');
 }
 
-/** 設定に書く testing (書かないなら null)。既定どおりで 0.4.0 までと同じ形なら書かない (TypeScript のプロジェクトの設定を変えない) */
+/** 設定に書く testing (書かないなら null)。既定どおりで 0.4.0 までと同じ形で、シナリオの置き場も既定なら書かない (TypeScript のプロジェクトの設定を変えない) */
 function testingForConfig(declared, ctx = {}) {
   const t = resolveTesting(declared, ctx);
   const def = defaultTesting(ctx);
   const isDefault = t.steps === def.steps && sameList(t.drivers, def.drivers) && t.db === def.db;
-  return isDefault && isLegacyShape(t) ? null : t;
+  return isDefault && isLegacyShape(t) && !t.scenarios ? null : t;
 }
 
 /** 設定 (.distillery/config.yaml を読んだもの) の方式。testing が無ければ、設定のティアと契約から既定を決める */

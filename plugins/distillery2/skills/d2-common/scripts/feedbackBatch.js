@@ -26,6 +26,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
+const scenarios = require('./lib/scenarios');
 
 // スキル群のルート (skills/)。兄弟スキルのスクリプトを相対で指す (プラグインでも ~/.agents/skills/ の平置きでも同じ関係。0.1.29)
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -297,19 +298,12 @@ function cmdScan(root) {
   return { requirement, requirement_all: requirementAll, triggers, stopped, plugin, plugin_blocking: pluginBlocking, unfiled_runs: unfiledRuns, legacy_runs: legacyRuns, carry_over_rows: carryOverRows(root), carry_over_pending: carryOverPending, uncovered_done: uncoveredDone(root), reopened: runState.reopenedSlugs(root), batch, feedback_due: feedbackDue, upstream, reopen_targets: [...reopenBy.values()], carried: [...carriedBy.values()], limit_reached: [...limitBy.values()], chain_limit: MAX_CHAIN_DEPTH, resume_from: Object.fromEntries(all.filter((x) => x.resume_from).map((x) => [x.id, x.resume_from])) };
 }
 
-/** features/ 配下 (features/acceptance/ を除く) の <slug>.feature を探す。無ければ null、複数なら配列のまま返す */
-function findFeature(root, slug) {
-  const base = path.join(root, 'features');
-  const hits = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (path.relative(base, p) !== 'acceptance' && e.name !== 'node_modules') walk(p); }
-      else if (e.name === `${slug}.feature`) hits.push(path.relative(root, p).split(path.sep).join('/'));
-    }
-  };
-  if (fs.existsSync(base)) walk(base);
-  return hits;
+/**
+ * 機能のシナリオのファイルを探す (リポ相対の配列。無ければ空、複数ならそのまま返す)。
+ * 置き場は実行設定の testing.scenarios.uc から引く (既定は features/ 配下の <slug>.feature。受入のシナリオの置き場は除く。lib/scenarios.js)
+ */
+function findFeature(root, slug, layout = scenarios.loadScenarios(root)) {
+  return scenarios.findUcFeatures(root, layout, slug);
 }
 
 /**
@@ -326,13 +320,14 @@ function uncoveredDone(root) {
   let doc;
   try { doc = parseYaml(fs.readFileSync(ucFile, 'utf8')); } catch { return []; }
   const script = path.join(SKILLS_ROOT, 'd2-implement', 'scripts', 'checkScenario.js');
+  const layout = scenarios.loadScenarios(root);
   const out = [];
   for (const uc of (doc && Array.isArray(doc.use_cases)) ? doc.use_cases : []) {
     if (!uc || uc.status !== 'done' || !uc.slug) continue;
     const slug = String(uc.slug);
-    const features = findFeature(root, slug);
+    const features = findFeature(root, slug, layout);
     if (features.length !== 1) { out.push({ slug, feature: features.length ? features : null, missing: null, error: features.length ? 'feature が複数ある' : 'feature が無い' }); continue; }
-    const r = spawnSync(process.execPath, [script, features[0], '--use-cases', ucFile, '--requirements', reqFile, '--uc', slug, '--acceptance-dir', path.join(root, 'features', 'acceptance')], { cwd: root, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [script, features[0], '--use-cases', ucFile, '--requirements', reqFile, '--uc', slug, '--root', root], { cwd: root, encoding: 'utf8' });
     let res = null;
     try { res = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch { res = null; }
     // 受入基準の文面だけが変わった UC は、main マージの done の指紋 (0.1.35 から) と今の指紋の違いで見つける (番号は網羅していても入れる)

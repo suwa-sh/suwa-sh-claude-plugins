@@ -14,7 +14,8 @@
  *   フル ID は model パラメータとして無効なので使わない)。implementer は null = セッション既定モデル。
  *   d2-run は verifier を「別サブエージェント + 同等以上のモデル」で走らせる (同じ ID に解決されてもよい。config-schema.md 参照)。
  * - capabilities.browser は testing ADR から (既定 false)。
- * - testing (テストの土台の方式: steps / drivers / db) は testing ADR の testing と、ティア・契約から決まる既定から (d2-common/scripts/lib/testing.js)。
+ * - testing (テストの土台の方式: steps / drivers / db と、シナリオの置き場 scenarios) は testing ADR の testing と、ティア・契約から決まる既定から (d2-common/scripts/lib/testing.js)。
+ *   scenarios は既定と違う欄だけを出す (d2-common/scripts/lib/scenarios.js)。
  */
 const fs = require('node:fs');
 const path = require('node:path');

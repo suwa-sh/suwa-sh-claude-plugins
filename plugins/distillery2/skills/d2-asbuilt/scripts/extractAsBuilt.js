@@ -43,6 +43,7 @@ const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt } = require('../../d2-common/scripts/lib/runState');
 const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { renderScenario, pickHappyPath, summarizeScenario } = require('./renderSequence');
 const { buildFlows, renderFlowchart, renderSystemDataFlow, hasSetupFlows } = require('./renderDataFlow');
 const { buildTree, observedPlacements, cmpStr } = require('./traceTree');
@@ -932,7 +933,7 @@ function relLink(ctx, absPath, label) {
   return `[${mdEscape(label)}](${rel})`;
 }
 
-/** 上流 (要求 / シナリオ / 契約 slice) へのリンク。features は @uc:<slug> タグで探す。 */
+/** 上流 (要求 / シナリオ / 契約 slice) へのリンク。シナリオは、実行設定の置き場 (testing.scenarios。既定は features/) から @uc:<slug> タグで探す。 */
 function upstreamLinks(ctx) {
   const specs = (ctx.uc.spec_ids || []).slice().sort(cmpStr);
   const reqMd = relLink(ctx, ctx.docs('requirements/requirements.md'), '要求仕様書');
@@ -946,7 +947,7 @@ function upstreamLinks(ctx) {
       else if (e.name.endsWith('.feature') && new RegExp(`@uc:${ctx.slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`).test(fs.readFileSync(p, 'utf8'))) featureFiles.push(p);
     }
   };
-  walk(path.resolve(ctx.cwd, 'features'));
+  for (const d of scenarioRoots(scenariosOf(ctx.config))) walk(path.resolve(ctx.cwd, d));
   const features = featureFiles.map((p) => relLink(ctx, p, path.basename(p))).filter(Boolean).join('<br>') || 'なし';
   const contract = relLink(ctx, path.resolve(ctx.cwd, 'contracts', 'generated', 'slices', ctx.slug, 'contract-slice.json'), 'contract-slice.json') || 'なし';
   return { requirements, features, contract };

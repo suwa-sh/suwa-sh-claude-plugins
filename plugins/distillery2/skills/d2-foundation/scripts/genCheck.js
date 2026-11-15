@@ -24,6 +24,7 @@ const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
+const { scenariosOf } = require('../../d2-common/scripts/lib/scenarios');
 const { loadProfiles, profileOf, groupByProfile } = require('../../d2-common/scripts/lib/profiles');
 const { passWithNoTests, stripReport, ciCucumber } = require('./genCi');
 
@@ -85,7 +86,7 @@ function buildPlan(config) {
     scenarios: { uc_bdd: cmds.uc_bdd ? ciCucumber(cmds.uc_bdd, 'not @browser') : 'npx cucumber-js --tags "not @browser"', acceptance },
     // ルートの設定と共有パッケージを変えたら全ティア
     all_tiers_on: allTiersOn(config),
-    generators: generatorsFor(tiersOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
+    generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
     plugin: { repo: PLUGIN_REPO, path: PLUGIN_PATH },
   };
 }

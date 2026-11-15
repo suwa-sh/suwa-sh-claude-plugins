@@ -10,12 +10,18 @@
  * コマンドの '<skills>' はスキル群のディレクトリに置き換える。cwd はリポのルート。順に回す (README は最後)
  *
  * ティアのフォルダは実行設定で決まるので (0.5.0)、表は generatorsFor(tiers) で作る (tiers は lib/tierPaths.js の loadTiers / tiersOf)。
+ * シナリオの置き場も実行設定で決まるので、2 つ目の引数に置き場 (lib/scenarios.js の scenariosOf / loadScenarios) を渡す (null なら features/)。
  * GENERATORS は設定が無いときの表 (ティアのフォルダは apps/<名前>/)
  */
 const { outputPatterns } = require('../../../d2-contract/scripts/lib/contractKinds');
+const { scenarioRoots } = require('./scenarios');
 
-/** tiers ([{id, dir}] か null) に合わせた生成物の表 */
-function generatorsFor(tiers = null) {
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** シナリオの置き場のフォルダに当たる正規表現 (既定は /^features\//) */
+const scenarioInputs = (layout) => scenarioRoots(layout).map((d) => new RegExp(`^${escapeRe(d).replace(/\//g, '\\/')}\\/`));
+
+/** tiers ([{id, dir}] か null) とシナリオの置き場 (layout。null なら既定) に合わせた生成物の表 */
+function generatorsFor(tiers = null, layout = null) {
   return [
   {
     id: 'contracts',
@@ -76,7 +82,7 @@ function generatorsFor(tiers = null) {
     id: 'docs-readme',
     outputs: [/^docs\/README\.md$/, /^docs\/feedback\/README\.md$/],
     // 入口の README は要求・決定・契約・シナリオ・as-built・課題の一覧から作る
-    inputs: [/^docs\//, /^features\//, /^contracts\/(contracts\.json|uc-index\.yaml)$/, /^\.distillery\/config\.yaml$/],
+    inputs: [/^docs\//, ...scenarioInputs(layout), /^contracts\/(contracts\.json|uc-index\.yaml)$/, /^\.distillery\/config\.yaml$/],
     needs: 'docs',
     gen: [['<skills>/d2-common/scripts/genDocsReadme.js', '--cwd', '.']],
     check: [['<skills>/d2-common/scripts/genDocsReadme.js', '--cwd', '.', '--check']],

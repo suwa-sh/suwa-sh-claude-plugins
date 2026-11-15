@@ -3,6 +3,9 @@
 # tests/distillery2/integration/dataflow.test.js で照合する。図は scripts/genDataflow.js が dataflow.md に生成する。
 #
 # 置換変数: <slug> UC の slug / <tier> ティア ID / <n> attempt 番号 / <業務> <UC> 業務名・UC 名 /
+# シナリオの置き場: stores の feature / acceptance / steps / test-support の features/support は、既定の置き場の表記で書く。
+#   実際の置き場は実行設定の testing.scenarios (uc / acceptance / steps・acceptance_steps / support) で決まる
+#   (scripts/lib/scenarios.js。手順書での読み替えは d2-implement/references/scenario.md の「置き場とタグの決まり」)
 #           <run> = .distillery/runs/<slug> (手順書の <run> と同じ)
 # store_groups: 図でファイルをまとめる単位 (全体図と、ファイルの多い処理の図で使う)。stores[].group で所属を示す
 # stores[].origin: external = 外部入力 / packaged = プラグイン同梱 (書き手を要求しない) / produced = 処理が生成
@@ -768,7 +771,7 @@ processes:
     write_set:
       - "`features/<業務>/<slug>.feature`"
       - "`features/acceptance/**`"
-    reads: [use-cases, req-usdm, req-rdra, rules, feature]
+    reads: [config, use-cases, req-usdm, req-rdra, rules, feature]
     writes: [feature, acceptance]
     allowed_writes: [feature, acceptance]
   - id: contract.uc
@@ -986,7 +989,7 @@ processes:
     actor: d2-run
     scripts: [checkScenario.js]
     run_table_row: "④ の checkScenario.js"
-    reads: [feature, acceptance, use-cases, req-usdm]
+    reads: [config, feature, acceptance, use-cases, req-usdm]
     writes: []
   - id: run.uc.compile-contracts
     name: 契約の bundle の鮮度 (--check)

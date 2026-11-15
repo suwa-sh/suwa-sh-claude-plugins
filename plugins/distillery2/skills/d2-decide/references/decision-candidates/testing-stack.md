@@ -20,7 +20,7 @@
 
 ## テストの土台の方式
 
-シナリオ (UC BDD と受入) を回す土台を、3 つの欄で決める。ADR の front matter の `testing` に書く。
+シナリオ (UC BDD と受入) を回す土台を、3 つの欄 (`steps`・`drivers`・`db`) と、シナリオの置き場 (`scenarios`) で決める。ADR の front matter の `testing` に書く。
 
 ```yaml
 capabilities: { browser: false }
@@ -58,6 +58,29 @@ testing:
 | `pglite` | DB が PostgreSQL 互換で、アプリがプロセスの中の DB を受け取れる (TypeScript)。docker も PostgreSQL の導入も要らない。ひな形は `steps: typescript` だけ | DB の契約があり、DB の移行ファイルを持つティアが TypeScript |
 | `postgres-temp` | 対象が接続先を環境変数 (`PGHOST` など) で受け取る (bash の `psql` など)。`initdb` と `pg_ctl` で一時インスタンスを起こす。開発機と CI に PostgreSQL の導入が要る | DB の契約があり、DB の移行ファイルを持つティアが TypeScript 以外 |
 | `none` | DB を持たない | DB の契約が無い |
+
+### シナリオの置き場 `scenarios`
+
+機能のシナリオ・受入のシナリオ・step 定義・support の置き場を決める。書かなければ既定の置き場になる。
+
+```yaml
+testing:
+  scenarios:
+    uc: features/uc/<slug>.feature
+    acceptance: ["features/atdd/**/*.feature"]
+    steps: features/uc/steps/<slug>.steps.js
+    acceptance_steps: features/atdd/steps/<slug>.steps.js
+    acceptance_first: true
+```
+
+| 選択肢 | 向く条件 |
+|---|---|
+| 書かない (既定: `features/<業務>/<slug>.feature`・`features/acceptance/`・`features/step_definitions/`・`features/support/`) | 新しく作るプロジェクト。基盤のひな形の cucumber の設定がこの置き場を読む |
+| 置き場を書く | 旧版や別の道具で作ったシナリオが既にあり、ファイルも step 定義も cucumber の設定も動かさずに取り込む |
+| `acceptance_first: true` | 受入基準 1 件 = シナリオ 1 件の受入のシナリオが先に全部ある。シナリオの段は新しく書かず、既存のシナリオに UC のタグが付いていることと、割り当てた受入基準がそろっていることを確かめる |
+
+欄の形と既定は `<skills>/d2-common/references/config-schema.md` の「シナリオの置き場」にある。
+置き場を変えたときは、cucumber の設定 (読み込む step 定義と support) をプロジェクトの側で合わせる (基盤のひな形は既定の置き場を読む)。
 
 - **向かない / 逸脱**: 上の表に無い方式 (別の DB・起動済みのサーバを叩く HTTP のドライバなど) が要るときは、ひな形が無い。
   ADR にその旨を書き、課題にする (種類を足す手順は d2-foundation の `references/test-infra.md` の「種類を足すとき」)。

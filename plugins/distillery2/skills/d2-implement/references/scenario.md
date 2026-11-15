@@ -3,6 +3,45 @@
 UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feature` に書く。これは**要求の一部** (living documentation) であり、
 人が承認してから先に進む。v1 の「個別仕様の E2E 完了条件 → 転写」を、シナリオを直接書く形に置き換えたもの。
 
+## 置き場とタグの決まり (実行設定から引く)
+
+シナリオと step 定義の置き場は、`.distillery/config.yaml` の `testing.scenarios` で決まる
+(テスト方針の ADR の `testing.scenarios` の写し。欄と既定は `<skills>/d2-common/references/config-schema.md` の「シナリオの置き場」)。
+この手順書とほかの手順書に出てくる次の表記は**既定の置き場の表記**である。設定に `testing.scenarios` があれば、その欄の値に読み替える。
+
+| 手順書の表記 (既定の置き場) | 設定の欄 | 意味 |
+|---|---|---|
+| `features/<業務>/<slug>.feature` | `uc` | 機能のシナリオのファイル (ひな形。`<業務>` と `<slug>` を置き換える) |
+| `features/acceptance/**` | `acceptance` | 受入のシナリオの置き場 (glob の配列)。機能のシナリオのファイルも受入のシナリオを持てる |
+| `features/step_definitions/<slug>.steps.ts` | `steps` | 機能のシナリオの step 定義のファイル (ひな形) |
+| (同じ) | `acceptance_steps` | 受入のシナリオの step 定義のファイル (ひな形。書いていなければ `steps` と同じ) |
+| `features/support/**` | `support` | World・hooks・ドライバの置き場 (glob の配列) |
+| (なし) | `acceptance_first` | 受入のシナリオが先にある (下の「受入のシナリオが先にあるとき」) |
+
+タグの決まりは、置き場が違っても同じである。
+
+- 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ。1 つのシナリオに複数の `@uc:` を付けてよい (複数の機能に属する)
+- 受入のシナリオ = `@acceptance` と `@acceptance:<受入基準の ID>` を持つシナリオ
+- `acceptance_ids` の欄がある UC のシナリオは、その UC に割り当てた ID のタグだけを持つ。複数の `@uc:` を持つシナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
+  残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たないシナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)
+
+`checkScenario.js` と `runState.js scenario-approve` は、置き場を実行設定から引く (引数で渡さない)。
+`checkScenario.js` の結果の `files` にこの UC のシナリオがあるファイル、`layout` にこの UC の step 定義のファイル (`steps`・`acceptance_steps`) と `acceptance_first` が出る。
+
+## 受入のシナリオが先にあるとき (`acceptance_first: true`)
+
+旧版から取り込んだプロジェクトなど、受入基準 1 件 = シナリオ 1 件の受入のシナリオが、受入のシナリオの置き場に先に全部あるときの手順である。
+下の「書くもの」「規則」のうち、受入基準のシナリオを書く部分をこの手順に置き換える。
+
+1. UC に割り当てた受入基準のシナリオを新しく書かない。既存の受入のシナリオの本文 (名前・step・例) を変えない
+2. 受入のシナリオの置き場から、UC に割り当てた受入基準ごとに、タグ `@acceptance:<受入基準の ID>` を持つ既存のシナリオを探す
+3. そのシナリオに `@uc:<slug>` が付いていなければ、タグの行に `@uc:<slug>` だけを足す (ほかの UC の `@uc:` は消さない)。`@acceptance` の印が無ければ同じ行に足す
+4. 機能のシナリオのファイル (設定の `uc`) は「書くもの」のとおりに書く。既にあれば残し、Feature に `@uc:<slug>` が付いていることを確かめる。
+   割り当てた受入基準の `@acceptance:` タグは、機能のシナリオのファイルには付けない (受入のシナリオの置き場のシナリオが持つ)
+5. 完了条件の `checkScenario.js` で、割り当てた受入基準がそろっていること (`missing` が空) と、割り当て外のタグが無いこと (`unassigned_tags` が空) を確かめる
+6. 割り当てた受入基準のシナリオが置き場に無いときは、新しく書かずに、引き継ぎファイルの `upstream_issues` に戻し先 `requirements` で書く
+7. 受入のシナリオの step 定義が未実装でも、この段では実装しない。結合の段 (integrate.md) が、設定の `acceptance_steps` のファイルに実装する
+
 ## 読むもの
 
 - `docs/requirements/use-cases.yaml` の該当行 (業務 / BUC / UC / slug / spec_ids / actors)
@@ -10,6 +49,7 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 - `docs/requirements/rdra/` の該当行: `条件.tsv` (業務条件)、`状態.tsv` (状態遷移)、`情報.tsv` (扱う情報)、`BUC.tsv` (フロー内の前後 UC)
 - `docs/rules/testing.md` (Gherkin の書き方・タグ規約)
 - 既存の `features/**/*.feature` (用語と step 文言を揃えるため。同じ意味の step は同じ文にする)
+- `.distillery/config.yaml` の `testing.scenarios` (シナリオの置き場。上の「置き場とタグの決まり」)
 
 ## 書くもの
 
@@ -66,6 +106,6 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 ## 完了条件
 
-- `node <skills>/d2-implement/scripts/checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --acceptance-dir features/acceptance`
-  が ok (parse できる、`@uc:` タグがある、spec_ids の受入基準がすべてタグで対応済み、未対応があれば列挙)
+- リポのルートで `node <skills>/d2-implement/scripts/checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>`
+  が ok (parse できる、`@uc:` タグがある、UC の受入基準がすべてタグで対応済み、未対応があれば列挙)。`<feature>` は機能のシナリオのファイル。受入のシナリオの置き場は実行設定から引く
 - 報告に「シナリオ数 / 受入基準の対応 / @browser の数 / 起票した issue」を書く。人の承認は d2-run が取る (このモードでは聞かない)
