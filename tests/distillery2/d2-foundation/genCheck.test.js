@@ -169,8 +169,21 @@ test('0.5.0 checks.js: 同梱の組が無い言語は、全部の観点を書か
   assert.throws(() => checks.tierCheckCommands(null, svc), /同梱の組が無く、観点 format \/ lint \/ build \/ test \/ contract \/ security/);
   const partial = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, test: { cmd: 'go test ./{dir}/...' } } } };
   assert.match(checks.validateChecks(partial, [svc]).join('\n'), /観点 lint \/ build \/ contract \/ security が決まっていない/);
-  const full = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}' }, contract: 'none', security: ['sast'] } } };
+  const noCi = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}' }, contract: 'none', security: ['sast'] } } };
+  // CI の準備の手順も、組が無い言語では書かないと誤り (準備が要らなければ空の並び)
+  assert.match(checks.validateChecks(noCi, [svc]).join('\n'), /^checks\.ci\.setup: 言語 "go" \(ティア svc\) に同梱の組が無く、CI の準備の手順が決まっていない/);
+  assert.deepEqual(checks.validateChecks({ ...noCi, ci: { setup: [] } }, [svc]), []);
+  const full = { ...noCi, ci: { setup: [{ name: 'Go を入れる', uses: 'actions/setup-go@v5', with: { 'go-version': '1.23' } }] } };
   assert.deepEqual(checks.validateChecks(full, [svc]), []);
+  assert.deepEqual(checks.collectCiSetup(full), full.ci.setup);
+  assert.equal(checks.collectCiSetup(noCi), null);
+  // 手順の形の誤り
+  const bad = (setup) => checks.validateChecks({ ...noCi, ci: { setup } }, [svc]).join('\n');
+  assert.match(bad([{ run: 'a', uses: 'b' }]), /checks\.ci\.setup\[0\]: run か uses のどちらか 1 つ/);
+  assert.match(bad([{ name: 'x' }]), /run か uses のどちらか 1 つ/);
+  assert.match(bad([{ run: 'a', shell: 'bash' }]), /使えるキーは name \/ run \/ uses \/ with \(shell\)/);
+  assert.match(bad('apt-get install go'), /checks\.ci\.setup は並び/);
+  assert.match(checks.validateChecks({ ci: { install: [] } }).join('\n'), /checks\.ci\.install: setup だけ/);
   assert.equal(checks.tierCheckCommands(full, svc).build, 'go build ./services/svc/...');
   assert.match(checks.validateChecks({ tiers: { svc: { ...full.tiers.svc, test: { cmd: 'go test', report: 'xunit' } } } }, [svc]).join('\n'), /report は vitest-json/);
 });

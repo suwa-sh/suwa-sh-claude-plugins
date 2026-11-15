@@ -70,7 +70,6 @@ phase ごとの注意:
 
 | phase | 注意 |
 |---|---|
-| F2 | 道具は ADR の `checks.repo.arch` で選ぶ (`dependency-cruiser` / `text` (文字ベース。bash など) / `none`)。細目は [references/phases.md](references/phases.md) |
 | F4 | 骨格分の契約テストだけを生成する。UC ごとの契約テストと DB migration は **d2-contract mode=uc が持つ** |
 | F5 | `.distillery/config.yaml` の `commands.quality` が qlty ゲートである。`.github/workflows/ci.yml` は、permissions 最小と qlty で作る |
 | F7 | lockfile (`package-lock.json`) の書き手は、③ ではこの phase だけである (単一 writer)。`npm install` は `node_modules/**` (gitignore) も作る |
@@ -84,6 +83,13 @@ F9 で、止めない扱い (advisory) のジョブだけが落ちたときは e
 `docs/README.md` の古さは、d2-run が commit の前に genDocsReadme で作り直す。
 
 `.qlty/qlty.toml` の作り方と、順番の理由は [references/phases.md](references/phases.md) にある。
+
+## 言語ごとの組
+
+骨格、CI、一括チェック、qlty の予備の検査器、依存の導入は、ティアの言語ごとの組 (同梱は typescript と bash) に従って作る。
+ティアのフォルダは、ADR の `dir` をそのまま使う (上の表の `apps/*/` はこのフォルダを指す)。
+`tsconfig.base.json`、`biome.json`、`packages/*/` は、TypeScript のティアがあるときだけ作る。
+細目は [references/profiles.md](references/profiles.md) にある。
 
 ## phase=all の手順
 
@@ -154,18 +160,14 @@ node <skills>/d2-common/scripts/runGates.js --uc bootstrap --upto static   # F9 
 | 出力先にある、`basis:` ヘッダの無い手書きファイル | `genConfig.js` と `genRules.js` は上書きせず、警告して exit 1 を返す。意図的に潰すときだけ `--force` を付ける | 手書きの設定とルールを、再実行で失わないため |
 | 骨格とテンプレート展開 (package.json、tsconfig.base.json、apps/packages のディレクトリ、packages/test-support/**、features/support/**、cucumber.js) | **既存ファイルを上書きしない** (skip として報告する) | リポ側のローカル改訂を消さないため |
 
-決定論: F1、F2、F5 は、同じ入力と同じ git 状態で 2 回実行すると、同一の出力になる。
-ADR id の昇順、arch_test 名の昇順で並べる。
+決定論: F1、F2、F5 は、同じ入力と同じ git 状態なら同一の出力になる (ADR id と arch_test 名の昇順)。
 
 ## チェックポイント
 
 - F9 は、F7 (`npm install`) の後に回す
 - `genRules.js` を 2 回実行して、diff が無いことを確かめる
 
-F9 を F7 の後に回す理由は次のとおりである。
-static ゲートの arch test は `npx depcruise` を実行する (道具が `text` だけなら依存は要らない)。
-`dependency-cruiser` が入っていないと fail する (未インストールでも skip はされない)。
-skip されるのは、コマンド定義そのものが無いゲートだけである。
+理由: static ゲートの依存の向きの検査は、入れた依存を使う。未インストールだと fail する (skip はされない)。
 
 ## 引き継ぎファイル
 
@@ -184,7 +186,8 @@ skip されるのは、コマンド定義そのものが無いゲートだけで
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を確かめるとき | 実行設定の形 |
 | [references/rule-templates/](references/rule-templates/) | 開発ルールの土台を確かめるとき | 開発ルールの土台 |
 | [references/test-infra.md](references/test-infra.md) | テスト基盤を確かめるとき | 検証済みライブラリの版と API |
+| [references/profiles.md](references/profiles.md) | TypeScript 以外のティアがあるとき | 言語ごとの組から取るもの、組が無い言語の扱い |
 | [references/repo-layout.md](references/repo-layout.md) | 配置を確かめるとき | 対象リポのレイアウト |
-| [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成 |
+| [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成と準備の手順 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | qlty と biome で踏んだ問題と回避策 |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |

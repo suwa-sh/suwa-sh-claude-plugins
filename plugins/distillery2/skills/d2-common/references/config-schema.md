@@ -46,6 +46,10 @@ commands:                            # ティアをまたぐコマンド。{slug
   uc_bdd: npx cucumber-js --tags "@uc:{slug}" --format json:{report}
   acceptance_api: npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}
   acceptance_browser: npx cucumber-js --tags "@uc:{slug} and @acceptance and @browser" --format json:{report}
+ci:                                  # 機械チェックの ADR の checks.ci.setup があるときだけ。genCi.js が、言語ごとの組の準備の手順の後に並べる
+  setup:
+    - {name: "Go を入れる", uses: "actions/setup-go@v5", with: {go-version: "1.23"}}
+    - {run: "sudo apt-get install -y -qq postgresql"}
 capabilities:
   browser: false                     # true のとき受入ゲートで acceptance_browser も実行する
   has_asyncapi: true

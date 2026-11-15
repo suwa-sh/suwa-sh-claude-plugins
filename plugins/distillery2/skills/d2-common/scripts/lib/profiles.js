@@ -22,6 +22,18 @@
  *     self_dir[]           「自分のフォルダ」を表す書き方 (読み込み先の先頭に来る文字列)
  *     dynamic              読み込み先が変数入りかを見分ける正規表現 (変数入りは、固定の末尾をファイルのパスの末尾と突き合わせる)
  *     ignore_marker        この文字列をコメントに書いた読み込み文は検査しない (同じ行か、すぐ上のコメント行)
+ *   package_manager = "npm"                         ティアの依存 (ティア構成の ADR の tiers[].packages) を入れる道具。無い組のティアには packages を書けない
+ *   skeleton.tier = { dirs[], keep_empty?, files[] } ティアのフォルダに作るフォルダ (空なら .gitkeep を置くか) と、置くひな形
+ *   skeleton.repo = { dirs[], files[], gitignore[] } リポ直下に作るフォルダ・置くひな形・.gitignore に足す行 (この組のティアがあるときだけ)
+ *     files[] = { path, template (組のフォルダからの相対パス), kinds?[], not_kinds?[] (ティアの kind で絞る) }
+ *   skeleton.module = "<ファイル名>"                 宣言で書けない分を持つモジュール (組のフォルダの中)。
+ *     createSkeleton(ctx) → { tier(t), rootPackage(pkg), repo(), migrate(changes), check(), result(), lines(result) } (どれも省ける)、qltyPins(cwd) → [{plugin, version, add}]
+ *   ci.setup[] = { name?, run } | { name?, uses, with? }  CI の準備の手順 (言語の実行環境と道具の導入。Node と npm ci は genCi.js がどの構成でも入れる)
+ *   ci.strip_report[] = 正規表現                    CI では要らない、レポートを書き出す引数 (コマンドから落とす)
+ *   ci.no_tests_ok[] = { when, append?, after?, prefix? }  CI でテストが 0 件のティアを落とさない足し方 (上から見て最初に when が当たったもの。
+ *     append は後ろに足す引数 (after があれば、その区切りの後)。prefix は前に置くコマンド ({dir} はティアのフォルダ)。どちらも無ければそのまま)
+ *   check.all_tiers_on[] = 正規表現                 コミットに含まれると全ティアを検査するファイル (リポのルートからの相対パス)
+ *   qlty.plugins[] = 検査器の名前                   qlty の提案が取れないときの予備の検査器 (名前は qlty plugins list にあるもの)
  *
  * cmd の中の {dir} はティアのフォルダ (リポのルートからの相対パス)、{name} はその末尾の名前、{report} はレポートの出力先に置き換わる。
  */
@@ -70,4 +82,30 @@ function tierDir(tier) {
   return d || `apps/${tier.id}`;
 }
 
-module.exports = { PROFILES_DIR, loadProfiles, profileNameOf, profileOf, tierDir };
+/** ティアを組ごとにまとめる (組が出てきた順)。[{name, profile, tiers}]。組が無い言語のティアは name: null / profile: null にまとめる */
+function groupByProfile(tiers, profiles = loadProfiles()) {
+  const groups = [];
+  for (const t of tiers || []) {
+    const name = profileNameOf(t, profiles);
+    let g = groups.find((x) => x.name === name);
+    if (!g) { g = { name, profile: name ? profiles[name] : null, tiers: [] }; groups.push(g); }
+    g.tiers.push(t);
+  }
+  return groups;
+}
+
+/** 組のフォルダの中のファイルの絶対パス (ひな形・モジュール) */
+function profilePath(name, rel) {
+  const base = path.join(PROFILES_DIR, name);
+  const p = path.resolve(base, rel);
+  if (p !== base && !p.startsWith(base + path.sep)) throw new Error(`profile ${name}: 組のフォルダの外を指している: ${rel}`);
+  return p;
+}
+
+/** 組のモジュール (profile.json の skeleton.module)。無ければ null */
+function profileModule(profile) {
+  const file = profile && profile.skeleton && profile.skeleton.module;
+  return file ? require(profilePath(profile.name, file)) : null;
+}
+
+module.exports = { PROFILES_DIR, loadProfiles, profileNameOf, profileOf, tierDir, groupByProfile, profilePath, profileModule };

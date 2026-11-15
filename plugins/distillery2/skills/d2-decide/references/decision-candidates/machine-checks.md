@@ -31,6 +31,21 @@
 - **向く条件 (ティアで上書き)**: ティアの言語が違う (Python なら `{cmd: "ruff format --check apps/{dir}"}` など)・SAST の道具をティアの性質で変える (外部入力を受けるティアだけ強い検査)
 - 依存の脆弱性は、UC と無関係に脆弱性情報の更新で落ちる。d2-run のゲートでは止めずに報告し (advisory)、CI (ci モード) で止める
 
+## CI の準備の手順 `checks.ci.setup`
+
+CI で、言語の実行環境と道具を入れる手順を書く。1 つの手順は `{name, run}` か `{name, uses, with}` である (`name` と `with` は省ける)。
+
+- 同梱の組がある言語 (TypeScript、bash) の手順は、組が持つ。書くのは足す分だけである (DB のように、リポに固有の準備)
+- 同梱の組が無い言語のティアがあるときは、必ず書く。書かないと validateAdr が誤りにする。準備が要らなければ、空の並び (`setup: []`) を書く
+
+```yaml
+checks:
+  ci:
+    setup:
+      - {name: "Go を入れる", uses: "actions/setup-go@v5", with: {go-version: "1.23"}}
+      - {run: "sudo apt-get install -y -qq postgresql"}
+```
+
 ## front matter の例
 
 ```yaml

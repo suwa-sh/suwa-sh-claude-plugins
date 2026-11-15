@@ -18,7 +18,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, collectTiers, collectCapabilities } = require('./adr');
-const { collectChecks, tierCheckCommands, tierCheckReports, repoCheckCommands, repoCheckReports } = require('./checks');
+const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, repoCheckCommands, repoCheckReports } = require('./checks');
 const { tierDir } = require('../../d2-common/scripts/lib/profiles');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
@@ -90,6 +90,8 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
     // main へ取り込む前のコマンド (pre_merge)。どれも機械チェックの ADR から (checks.js)。qlty は --no-fix を外さない (--fix はリポ全体を整形して壊す)
     commands: orderRepoCommands(repoCheckCommands(checks, tiers)),
     ...(Object.keys(repoReports).length ? { reports: repoReports } : {}),
+    // CI の準備の手順 (機械チェックの ADR の checks.ci.setup)。genCi.js が、言語ごとの組の手順の後に並べる
+    ...(collectCiSetup(checks) ? { ci: { setup: collectCiSetup(checks) } } : {}),
     capabilities: {
       browser: Boolean(caps.browser),
       has_asyncapi: contracts.some(c => c.type === 'asyncapi'),

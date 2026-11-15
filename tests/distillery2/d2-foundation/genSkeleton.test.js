@@ -124,7 +124,7 @@ test('genSkeleton: 既存リポでは biome.json の $schema を lockfile / pack
   fs.writeFileSync(path.join(c4, 'package.json'), JSON.stringify({ devDependencies: {} }));
   fs.writeFileSync(path.join(c4, 'biome.json'), JSON.stringify({ $schema: 'https://biomejs.dev/schemas/2.4.0/schema.json' }));
   run('genSkeleton.js', c4, ['--adr', adrDir]);
-  assert.equal(require(path.join(SKILL, 'scripts/genSkeleton.js')).existingBiomeVersion(c4), '2.4.0');
+  assert.equal(require(path.join(SKILL, '../d2-common/profiles/typescript/skeleton.js')).existingBiomeVersion(c4), '2.4.0');
   // 既存 biome.json の $schema が lockfile の版と違う → --migrate で $schema だけ揃える。migrate なしは警告のみ
   const c5 = tmp();
   fs.writeFileSync(path.join(c5, 'package.json'), JSON.stringify({ devDependencies: { '@biomejs/biome': '^2.2.0' } }));

@@ -24,6 +24,7 @@ const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
+const { loadProfiles, profileOf, groupByProfile } = require('../../d2-common/scripts/lib/profiles');
 const { passWithNoTests, stripReport, ciCucumber } = require('./genCi');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -43,6 +44,19 @@ function parseArgs(argv) {
   return o;
 }
 
+/** どの構成でも、変えたら全ティアを検査するファイル (ルートの package.json はシナリオの道具のためにどの構成にもある) */
+const COMMON_ALL_TIERS_ON = ['^package(-lock)?\\.json$', '^\\.distillery/config\\.yaml$'];
+
+/**
+ * 「これを変えたら全ティアを検査する」ファイル。使っている言語ごとの組 (profile.json の check.all_tiers_on) と、どの構成にもあるもの。
+ * ティアが無い設定は TypeScript の組とみなす (0.4.0 までと同じ)
+ */
+function allTiersOn(config) {
+  const tiers = (config.tiers || []).filter((t) => t && t.id);
+  const used = tiers.length ? groupByProfile(tiers).filter((g) => g.profile).map((g) => g.profile) : [loadProfiles().typescript].filter(Boolean);
+  return [...new Set([...used.flatMap((p) => (p.check && p.check.all_tiers_on) || []), ...COMMON_ALL_TIERS_ON])];
+}
+
 /** config から一括チェックの計画 (check.mjs に埋め込む JSON) を作る */
 function buildPlan(config) {
   const cmds = config.commands || {};
@@ -51,13 +65,15 @@ function buildPlan(config) {
     const c = t.commands || {};
     const dir = String(t.dir || `apps/${t.id}`).replace(/\/$/, '');
     const provider = providers.has(t.id) || (t.provides || []).length > 0;
+    // テストが 0 件でも落とさない足し方は、ティアの言語の組が決める (組が無い言語は足さない)
+    const prof = profileOf(t);
     return {
       id: t.id, dir,
       format: c.format_check ? stripReport(c.format_check) : null,
       lint: c.lint ? stripReport(c.lint) : null,
       build: c.build ? stripReport(c.build) : (c.typecheck ? stripReport(c.typecheck) : null),
-      unit: c.unit ? passWithNoTests(stripReport(c.unit)) : null,
-      contract: provider && c.contract ? passWithNoTests(stripReport(c.contract)) : null,
+      unit: c.unit ? passWithNoTests(stripReport(c.unit), prof, dir) : null,
+      contract: provider && c.contract ? passWithNoTests(stripReport(c.contract), prof, dir) : null,
       security: c.security ? stripReport(c.security) : null,
     };
   });
@@ -68,7 +84,7 @@ function buildPlan(config) {
     repo: { format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     scenarios: { uc_bdd: cmds.uc_bdd ? ciCucumber(cmds.uc_bdd, 'not @browser') : 'npx cucumber-js --tags "not @browser"', acceptance },
     // ルートの設定と共有パッケージを変えたら全ティア
-    all_tiers_on: ['^packages/', '^package(-lock)?\\.json$', '^tsconfig\\.base\\.json$', '^biome\\.json$', '^\\.distillery/config\\.yaml$'],
+    all_tiers_on: allTiersOn(config),
     generators: generatorsFor(tiersOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
     plugin: { repo: PLUGIN_REPO, path: PLUGIN_PATH },
   };
@@ -263,4 +279,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, buildPlan, renderCheck, renderHook, run, D2_SUBJECTS };
+module.exports = { parseArgs, buildPlan, allTiersOn, renderCheck, renderHook, run, D2_SUBJECTS };

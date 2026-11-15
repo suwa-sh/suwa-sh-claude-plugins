@@ -40,5 +40,21 @@
       "dynamic": "[$`]",
       "ignore_marker": "arch-text-ignore"
     }
-  }
+  },
+  "skeleton": {
+    "tier": { "dirs": ["src", "test"], "keep_empty": true }
+  },
+  "ci": {
+    "setup": [
+      {
+        "name": "bash の道具を入れる (shellcheck / bats / shfmt)",
+        "run": "sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck bats\ncurl -sSL -o /tmp/shfmt \"https://github.com/mvdan/sh/releases/download/v3.13.1/shfmt_v3.13.1_linux_amd64\"\necho \"fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1  /tmp/shfmt\" | sha256sum -c -\nsudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt"
+      }
+    ],
+    "no_tests_ok": [{ "when": "\\bbats\\b", "prefix": "find {dir} -name '*.bats' | grep -q . || exit 0;" }]
+  },
+  "check": {
+    "all_tiers_on": ["^\\.shellcheckrc$", "^\\.editorconfig$"]
+  },
+  "qlty": { "plugins": ["shellcheck", "shfmt"] }
 }
