@@ -181,10 +181,31 @@ commands:
 - **提供するティア**: コマンドを提供するティアは、どれも実行設定の `provides` にコマンドの契約の id が入り、契約テストのコマンドを持つ (`genConfig.js` が、コマンドごとの `tier` から決める)。
   フォルダを引数に渡す形 (`node --test <フォルダ>/`) は Node 22 で失敗するので、ファイルの並びで渡す (Node 22.17.0 で実測)。
 
-## DB 契約テスト (pglite)
+## DB 契約テスト
 
-提供するティア (`datastore_owner`) の言語の組が typescript のときに作る。ほかの組の版は無い (`genRdbDdl.js` の結果の `unsupported` に出る)。
 migration (`0001_schema.sql`) は、どの組でも作る。
+DB 契約テストは、提供するティア (`datastore_owner`) の言語の組で版が決まる。確かめる項目と、埋め込む期待値は同じである。
+
+| 提供するティアの組 | 生成するファイル | テスト用の DB | 回すコマンド |
+|---|---|---|---|
+| typescript | `db-schema.test.ts` (vitest) | pglite (プロセスの中の埋め込みの PostgreSQL) | 組の契約テストのコマンド |
+| bash | `db-schema.test.mjs` (node:test) | 一時の PostgreSQL (`initdb` と `pg_ctl`) | 組の既定 (`node-test`) |
+| 同梱の組が無い言語 | `db-schema.test.mjs` (node:test) | 一時の PostgreSQL | 機械チェックの ADR の `checks` に、そのティアの `contract` として `node --test` のコマンドを書く |
+
+- **テスト用の DB の起こし方との関係**: `genRdbDdl.js` は、実行設定のテストの方式 (`testing.db`) が版と合わなければ、何も書かずに誤りで止まる。
+
+  | `testing.db` | typescript の版 | node:test の版 |
+  |---|---|---|
+  | `pglite` | 作る | 誤り (`testing.db` を `postgres-temp` にする) |
+  | `postgres-temp` | 作る (pglite のまま) | 作る |
+  | `none` | 誤り (DB の契約があるのに DB を起こさない) | 誤り |
+
+- **node:test の版が使う部品**: 対象リポの `features/support/db/postgres-temp.cjs` を読む (基盤が `testing.db: postgres-temp` のときに置く)。
+  実行ごとに一時インスタンスを 1 つ起こし、`<datastore_owner のフォルダ>/migrations/*.sql` を名前の順に流して、psql で問い合わせる。終わったら止めて消す。
+- **落ち方**: 部品のファイルが無いとき、`initdb` / `pg_ctl` / `psql` が PATH に無いときは、テストが誤りの文を出して落ちる (飛ばさない)。
+- **確かめる項目** (どちらの版も同じ): 表ごとの列・型・NULL 可否・主キー、一意制約 (主キーと UNIQUE) がカタログにあること、一意制約が 2 件目の行を弾くこと。
+
+下は typescript の版 (pglite) の細目である。migration の作り方と、一意制約の確かめ方は、node:test の版も同じである。
 
 - `<datastore_owner のフォルダ>/migrations/0001_schema.sql` を `db.exec()` で適用し、
   `information_schema.columns` / `table_constraints` を引いて bundle と列・型・NULL 可否・PK を突合する。

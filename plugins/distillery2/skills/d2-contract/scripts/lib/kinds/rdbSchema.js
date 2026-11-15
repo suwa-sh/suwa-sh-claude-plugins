@@ -7,7 +7,8 @@
  * まとめ: generated/rdb-schema.bundle.yaml と table-index.yaml、機能ごとの切り出し: generated/slices/<slug>/rdb-slice.yaml。
  * 契約から作るもの:
  *  - 提供するティア (datastore_owner) の migration (言語を問わない SQL)
- *  - 契約テスト (提供するティアの組が typescript のとき: vitest と pglite の db-schema.test.ts)
+ *  - 契約テスト: 提供するティアの組が typescript なら vitest と pglite の db-schema.test.ts、
+ *    ほかの組と組なしなら node:test と一時の PostgreSQL (initdb / pg_ctl) の db-schema.test.mjs
  *  - 契約からのコード (使うティアの組ごと): typescript = tables.ts (row 型と名前の定数) / bash = 定数のファイルと定義の写し
  */
 
@@ -299,13 +300,19 @@ function uniqueKeyCases(tables) {
   return out;
 }
 
-function dbSchemaTest(tables, ownerDir, header) {
+/** DB 契約テストに埋め込む期待値 (表ごとの列・型・NULL 可否・主キーと、一意制約ごとの 2 件の行)。どの版のテストも同じものを使う */
+function schemaTestData(tables) {
   const embedded = U.jsonDet(tables.map(t => ({
     name: t.name,
     columns: t.columns.map(c => ({ name: c.name, type: c.enum ? enumTypeName(t.name, c.name) : (PG_TYPE[c.type] || 'text'), nullable: c.nullable })),
     primary_key: t.primary_key,
   }))).trimEnd();
   const uniqueKeys = U.jsonDet(uniqueKeyCases(tables)).trimEnd();
+  return { embedded, uniqueKeys };
+}
+
+function dbSchemaTest(tables, ownerDir, header) {
+  const { embedded, uniqueKeys } = schemaTestData(tables);
   return `${header}
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -404,6 +411,126 @@ function normalize(t: string): string {
 
 function pascal(s) { return s.split(/[_-]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(''); }
 function constName(s) { return s.replace(/-/g, '_').toUpperCase(); }
+
+// ---- typescript 以外の組: node:test と一時の PostgreSQL の DB 契約テスト --------------
+
+/** 対象リポに置かれた一時の PostgreSQL の部品 (基盤の genTestSupport が testing.db: postgres-temp のときに置く) */
+const POSTGRES_TEMP_HARNESS = ['features', 'support', 'db', 'postgres-temp.cjs'];
+
+/**
+ * DB 契約テストの本文 (node:test。提供するティアの言語を問わない)。
+ * 確かめる項目と、埋め込む期待値 (schemaTestData) は typescript の版 (dbSchemaTest) と同じ:
+ * 列・型・NULL 可否・主キーの突合、一意制約 (主キーと UNIQUE) がカタログにあること、2 件目の行を弾くこと。
+ * 違うのは DB の起こし方と問い合わせ方だけ (pglite の query ではなく、一時の PostgreSQL に psql で流す)。
+ */
+function dbSchemaNodeTest(tables, ownerDir, header) {
+  const { embedded, uniqueKeys } = schemaTestData(tables);
+  const rootRel = path.posix.relative(path.posix.join(ownerDir.split(path.sep).join('/'), 'test', 'contract'), '.') || '.';
+  const harnessRel = POSTGRES_TEMP_HARNESS.join('/');
+  return `${header}
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+// リポのルート (このファイルは <ティアのフォルダ>/test/contract/ にある)
+const root = resolve(here, ${JSON.stringify(rootRel)});
+// 一時の PostgreSQL の部品 (テスト用の DB の起こし方が postgres-temp のとき、基盤が置く)
+const harness = join(root, ${POSTGRES_TEMP_HARNESS.map(s => JSON.stringify(s)).join(', ')});
+const migrationsDir = join(here, '..', '..', 'migrations');
+const expected = ${embedded};
+// 一意制約 (主キーと UNIQUE) ごとの 2 件の行。second は制約の列だけ first と同じ値で、ほかの列は違う値
+const uniqueKeys = ${uniqueKeys};
+
+let server;
+let db;
+before(async () => {
+  assert.ok(existsSync(harness), ${JSON.stringify(`${harnessRel} が無い。基盤のテストの土台を作り直す (テスト方針の testing.db: postgres-temp のときに置かれる)`)});
+  const { PostgresTemp } = createRequire(import.meta.url)(harness);
+  // initdb / pg_ctl / psql が PATH に無ければ、ここで誤りになる (黙って飛ばさない)
+  server = await PostgresTemp.start({ repoRoot: root, migrationsDir });
+  db = await server.createDatabase();
+});
+after(async () => {
+  if (server) await server.stop();
+});
+
+const quote = (id) => '"' + id.replace(/"/g, '""') + '"';
+const literal = (v) => (v === null ? 'NULL' : typeof v === 'number' || typeof v === 'boolean' ? String(v) : "'" + String(v).replace(/'/g, "''") + "'");
+// psql の結果 (列は | 区切り、行は改行区切り) を行の配列にする
+const rows = (sql) => {
+  const out = db.psql(sql);
+  return out === '' ? [] : out.split('\\n').map((line) => line.split('|'));
+};
+const normalize = (t) => ({ 'character varying': 'text', 'timestamp with time zone': 'timestamptz', 'timestamp without time zone': 'timestamp' })[t] ?? t;
+
+describe('db schema contract', () => {
+  for (const table of expected) {
+    it(table.name + ' matches the contract bundle', () => {
+      const cols = rows("SELECT column_name, data_type, udt_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = " + literal(table.name));
+      const actual = new Map(cols.map((r) => [r[0], r]));
+      assert.deepEqual([...actual.keys()].sort(), table.columns.map((c) => c.name).sort());
+      for (const col of table.columns) {
+        const got = actual.get(col.name);
+        const gotType = got[1] === 'USER-DEFINED' ? got[2] : got[1];
+        assert.equal(normalize(gotType), normalize(col.type), table.name + '.' + col.name + ' の型');
+        assert.equal(got[3] === 'YES', col.nullable, table.name + '.' + col.name + ' の NULL 可否');
+      }
+      const pk = rows("SELECT kcu.column_name FROM information_schema.table_constraints tc"
+        + " JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema"
+        + " WHERE tc.table_schema = 'public' AND tc.table_name = " + literal(table.name) + " AND tc.constraint_type = 'PRIMARY KEY'");
+      assert.deepEqual(pk.map((r) => r[0]).sort(), [...table.primary_key].sort(), table.name + ' の主キー');
+    });
+  }
+});
+
+describe('db unique constraints contract', () => {
+  // 制約そのものの存在を、カタログで制約ごとに確かめる (種類・列の並び・名前)。
+  // 列が重なる制約 (UNIQUE(a) と UNIQUE(a, b)) では、片方が欠けても 2 件目の行は弾かれるので、弾きだけでは欠けを見つけられない
+  for (const key of uniqueKeys) {
+    it(key.table + ' has the ' + (key.type === 'p' ? 'primary key' : 'unique constraint') + ' (' + key.columns.join(', ') + ')', () => {
+      const found = rows("SELECT c.conname, c.contype, string_agg(a.attname, ',' ORDER BY k.ord) AS cols"
+        + " FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid"
+        + " CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)"
+        + " JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum"
+        + " WHERE t.relname = " + literal(key.table) + " AND t.relnamespace = 'public'::regnamespace AND c.contype IN ('p', 'u')"
+        + " GROUP BY c.conname, c.contype");
+      const matched = found.filter((r) => r[1] === key.type && r[2] === key.columns.join(',') && (key.name === null || r[0] === key.name));
+      assert.equal(matched.length, 1, JSON.stringify(found));
+    });
+  }
+
+  const insert = (table, row) => {
+    const cols = Object.keys(row);
+    return 'INSERT INTO ' + quote(table) + ' (' + cols.map(quote).join(', ') + ') VALUES (' + cols.map((c) => literal(row[c])).join(', ') + ')';
+  };
+  // 外部キーの検査だけを止める (参照先の行を用意せず、1 つの表だけで確かめるため)。一意制約の検査は止まらない
+  const NO_FK = 'SET session_replication_role = replica; ';
+
+  for (const key of uniqueKeys) {
+    it(key.table + ' rejects a second row with the same (' + key.columns.join(', ') + ')', () => {
+      try {
+        // 2 件目の結果 (入った / 一意制約で弾かれた制約の名前) を一時の表に残して読む。最後に表の行数を付ける
+        const out = db.psql(NO_FK + insert(key.table, key.first) + '; CREATE TEMP TABLE d2_result (v text);'
+          + ' DO $d2$ DECLARE c text; BEGIN BEGIN ' + insert(key.table, key.second) + "; INSERT INTO d2_result VALUES ('inserted|');"
+          + " EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME; INSERT INTO d2_result VALUES ('23505|' || c); END; END $d2$;"
+          + " SELECT v || '|' || (SELECT count(*) FROM " + quote(key.table) + ') FROM d2_result');
+        const [code, constraint, count] = out.split('|');
+        assert.notEqual(code, 'inserted', 'the second row was inserted');
+        assert.equal(code, '23505'); // unique_violation
+        if (key.constraints) assert.ok(key.constraints.includes(constraint), constraint + ' は ' + key.constraints.join(' / ') + ' のどれでもない');
+        assert.equal(count, '1');
+      } finally {
+        db.psql(NO_FK + 'DELETE FROM ' + quote(key.table));
+      }
+    });
+  }
+});
+`;
+}
 
 // ---- bash の組: 定数のファイルと定義の写し --------------------------------------
 
@@ -507,13 +634,36 @@ const codegen = {
   },
 };
 
-/** 契約テスト (提供するティアの組ごと)。typescript 以外の版はまだ無い */
+/**
+ * 契約テスト (提供するティアの組ごと)。db はその版が使うテスト用の DB の起こし方 (実行設定の testing.db と合わなければ、生成の時に誤りにする)。
+ *  - typescript: vitest と pglite
+ *  - '*' (ほかの組と、同梱の組が無い言語): node:test と一時の PostgreSQL
+ */
 const tests = {
   typescript: {
+    db: 'pglite',
     file: ownerDir => path.join(ownerDir, 'test', 'contract', 'db-schema.test.ts'),
     build: ({ tables, ownerDir, head }) => dbSchemaTest(tables, ownerDir, head),
   },
+  '*': {
+    db: 'postgres-temp',
+    file: ownerDir => path.join(ownerDir, 'test', 'contract', 'db-schema.test.mjs'),
+    build: ({ tables, ownerDir, head }) => dbSchemaNodeTest(tables, ownerDir, head),
+  },
 };
+
+/**
+ * 実行設定のテスト用の DB の起こし方 (testing.db) で、この版の契約テストを回せるか。回せなければ誤りの文を返す (回せれば null)。
+ *  - none: DB の契約があるのに DB を起こさない設定。契約を確かめられない
+ *  - pglite: typescript の版だけが使える (プロセスの中の埋め込みの DB)
+ *  - postgres-temp: typescript の版は pglite のまま動く (0.4.0 までと同じ)
+ */
+function testDbProblem(test, db, { owner, profile }) {
+  const who = `DB の契約を提供するティア ${owner} (言語の組: ${profile || '同梱の組なし'})`;
+  if (db === 'none') return `テスト用の DB の起こし方 (testing.db) が none なのに、DB の契約 (rdb-schema) がある。${who} の DB 契約テストを回せない。テスト方針の ADR の testing.db を ${test.db} にする`;
+  if (db === 'pglite' && test.db !== 'pglite') return `テスト用の DB の起こし方 (testing.db) が pglite だが、${who} の DB 契約テストは一時の PostgreSQL (postgres-temp) で回す。テスト方針の ADR の testing.db を postgres-temp にする`;
+  return null;
+}
 
 module.exports = {
   type: 'rdb-schema',
@@ -539,6 +689,6 @@ module.exports = {
   codegen,
   // スクリプトとテストが使う中身
   loadTables, validateTables, ucSlice,
-  buildSql, rowTypes, dbSchemaTest, uniqueKeyCases, foreignKeySql, fkConstraintName,
+  buildSql, rowTypes, dbSchemaTest, dbSchemaNodeTest, schemaTestData, testDbProblem, uniqueKeyCases, foreignKeySql, fkConstraintName,
   bashConsts, schemaCopy, bashReadme, constPrefix,
 };

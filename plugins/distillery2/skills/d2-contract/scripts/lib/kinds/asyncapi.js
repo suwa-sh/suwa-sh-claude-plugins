@@ -152,7 +152,7 @@ function generate(ctx) {
   }
   const test = P.testsFor(module.exports, config, contract.provider);
   if (test) files.set(test.file(providerDir), test.build({ bundle, contract, providerDir, head }));
-  else ctx.unsupported.push({ contract: contract.id, type: 'asyncapi', what: 'tests', profile: P.profileNameOfTier(config, contract.provider) });
+  else ctx.unsupported.push(P.unsupportedEntry(module.exports, contract, 'tests', P.profileNameOfTier(config, contract.provider)));
 }
 
 module.exports = {
