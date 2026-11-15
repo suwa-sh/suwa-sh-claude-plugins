@@ -437,7 +437,7 @@ function openapiProvider(config) {
 
 /**
  * ADR の arch_test (level: layer) の glob から、ティアごとのレイヤ名を拾う。
- * glob は `apps/<tier or glob>/src/<layer>/**` の形を期待する。それ以外は無視。
+ * glob は `<ティアのフォルダ or glob>/src/<layer>/**` の形を期待する (例: `apps/backend-api/src/domain/`、`facade/src/domain/`。ティアの部分はワイルドカードでもよい)。それ以外は無視。
  * @returns {Record<string, string[]>} tierId → layers (昇順)
  */
 function layersFromAdr(adrDir, tiers) {
@@ -455,7 +455,7 @@ function layersFromAdr(adrDir, tiers) {
       const at = r && r.arch_test;
       if (!at || at.level !== 'layer') continue;
       for (const g of [at.from, at.to]) {
-        const m = String(g || '').match(/^((?:apps|packages)\/[^/]+)\/src\/([^/*]+)\//);
+        const m = String(g || '').match(/^(.+?)\/src\/([^/*]+)\//);
         if (!m) continue;
         for (const id of matchTiers(m[1])) (out[id] = out[id] || new Set()).add(m[2]);
       }
@@ -1141,9 +1141,14 @@ function buildDependencyGraph(ctx) {
     L.push('');
     L.push('コードの import から抽出した実際の依存。');
     L.push('');
+    // まとめる単位はティアのフォルダ (実行設定の dir) と packages/<名前>
+    const tierDirs = ((ctx.config && ctx.config.tiers) || []).map((t) => String(t.dir || `apps/${t.id}`).replace(/\/+$/, '')).sort((a, b) => b.length - a.length);
     const collapse = (mod) => {
-      const m = String(mod).match(/^(apps\/[^/]+|packages\/[^/]+)/);
-      return m ? m[1] : String(mod).split('/').slice(0, 1)[0];
+      const s = String(mod);
+      const dir = tierDirs.find((d) => s === d || s.startsWith(`${d}/`));
+      if (dir) return dir;
+      const m = s.match(/^(apps\/[^/]+|packages\/[^/]+)/);
+      return m ? m[1] : s.split('/').slice(0, 1)[0];
     };
     // ノードは modules[].source からも集める。ティア内 import だけで
     // ティア間の辺が無いティアも、実態として存在する以上ノードとして描く。

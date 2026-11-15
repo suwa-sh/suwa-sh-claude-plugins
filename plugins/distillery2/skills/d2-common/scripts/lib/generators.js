@@ -8,14 +8,20 @@
  *   - genCheck.js が作る一括チェック scripts/check.mjs の generate: 鮮度を確かめる (check)。hook モードは入力 (inputs) か出力がコミットに入る項目だけ
  * 契約の分割ファイル (contracts/openapi/** など) は正本なので outputs に入れない。
  * コマンドの '<skills>' はスキル群のディレクトリに置き換える。cwd はリポのルート。順に回す (README は最後)
+ *
+ * ティアのフォルダは実行設定で決まるので (0.5.0)、表は generatorsFor(tiers) で作る (tiers は lib/tierPaths.js の loadTiers / tiersOf)。
+ * GENERATORS は設定が無いときの表 (ティアのフォルダは apps/<名前>/)
  */
+const { tierPathRe } = require('./tierPaths');
 
-const GENERATORS = [
+/** tiers ([{id, dir}] か null) に合わせた生成物の表 */
+function generatorsFor(tiers = null) {
+  return [
   {
     id: 'contracts',
     // genContractTests は API の型・クライアント (genApiClient) も書く。genRdbDdl は DB の migration (0001_schema.sql)・DB 契約テスト・row 型を書く
     // (どちらかが欠けると、写し直しが機能の作った生成物を main の側 (無い) で消して作り直さない。0.3.0 の実地確認で実測)
-    outputs: [/^contracts\/generated\//, /^apps\/[^/]+\/test\/contract\//, /^packages\/contracts\/[^/]+\/stubs\//, /^packages\/contracts\/[^/]+\/(validators|client|server|types|tables)\.ts$/, /^packages\/contracts\/[^/]+\/test-headers\.json$/, /^apps\/[^/]+\/migrations\/0001_schema\.sql$/],
+    outputs: [/^contracts\/generated\//, tierPathRe(tiers, 'test\\/contract\\/'), /^packages\/contracts\/[^/]+\/stubs\//, /^packages\/contracts\/[^/]+\/(validators|client|server|types|tables)\.ts$/, /^packages\/contracts\/[^/]+\/test-headers\.json$/, tierPathRe(tiers, 'migrations\\/0001_schema\\.sql$')],
     inputs: [/^contracts\/(?!generated\/)/, /^\.distillery\/config\.yaml$/],
     needs: 'contracts/contracts.json',
     gen: [
@@ -73,7 +79,10 @@ const GENERATORS = [
     gen: [['<skills>/d2-common/scripts/genDocsReadme.js', '--cwd', '.']],
     check: [['<skills>/d2-common/scripts/genDocsReadme.js', '--cwd', '.', '--check']],
   },
-];
+  ];
+}
+
+const GENERATORS = generatorsFor(null);
 
 const matches = (res, p) => res.some((re) => re.test(p));
 const isOutput = (p, table = GENERATORS) => table.some((e) => matches(e.outputs, p));
@@ -83,4 +92,4 @@ function touched(paths, table = GENERATORS) {
 }
 const resolveCmd = (cmd, skillsRoot) => cmd.map((a) => a.replace('<skills>', skillsRoot));
 
-module.exports = { GENERATORS, isOutput, touched, resolveCmd, matches };
+module.exports = { GENERATORS, generatorsFor, isOutput, touched, resolveCmd, matches };

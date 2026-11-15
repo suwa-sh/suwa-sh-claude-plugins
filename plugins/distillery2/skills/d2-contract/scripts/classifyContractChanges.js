@@ -8,7 +8,8 @@
  * 契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる (0.1.16 実走)。
  * その変化を UC の差分に紛れさせず、人レビューの材料に載せるための分類。
  *
- * 対象 (契約の生成物): `apps/<tier>/test/contract/**`、`apps/<tier>/migrations/**`、`packages/contracts/**`、`contracts/generated/**`
+ * 対象 (契約の生成物): `<ティアのフォルダ>/test/contract/**`、`<ティアのフォルダ>/migrations/**`、`packages/contracts/**`、`contracts/generated/**`
+ * (ティアのフォルダは実行設定から引く。設定が無ければ `apps/<名前>/`)
  *  - own:      この UC の operation の `<operationId>.test.ts`、この UC の slice (`contracts/generated/slices/<slug>/**`)。
  *              同じ operation を使う他 UC を `also_used_by` に併記する (共有 operation の変更は他 UC にも効く)
  *  - other_uc: 他 UC の operation の `<operationId>.test.ts`、他 UC の slice。使う UC を `used_by` に併記
@@ -26,10 +27,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const C = require('./lib/contractsDir');
+const { loadTiers, tierPathRe } = require('../../d2-common/scripts/lib/tierPaths');
 
-const GENERATED = [
-  /^apps\/[^/]+\/test\/contract\//,
-  /^apps\/[^/]+\/migrations\//,
+const generatedRes = (tiers) => [
+  tierPathRe(tiers, 'test\\/contract\\/'),
+  tierPathRe(tiers, 'migrations\\/'),
   /^packages\/contracts\//,
   /^contracts\/generated\//,
 ];
@@ -46,7 +48,10 @@ function pathsOfPorcelain(line) {
   return arrow >= 0 ? [unquote(rest.slice(0, arrow)), unquote(rest.slice(arrow + 4))] : [unquote(rest)];
 }
 
-function classify({ slug, ucIndex, files }) {
+function classify({ slug, ucIndex, files, tiers = null }) {
+  const GENERATED = generatedRes(tiers);
+  // 契約テストのファイル名は <operationId>.test.<拡張子> (拡張子は言語による)
+  const contractTestRe = tierPathRe(tiers, 'test\\/contract\\/([^/]+)\\.test\\.[A-Za-z0-9]+$');
   const usedBy = new Map(); // operationId -> [slug]
   for (const uc of ucIndex.ucs || []) {
     for (const op of uc.operations || []) {
@@ -66,7 +71,7 @@ function classify({ slug, ucIndex, files }) {
       else out.other_uc.push({ file, slice: slice[1], used_by: [slice[1]] });
       continue;
     }
-    const test = file.match(/^apps\/[^/]+\/test\/contract\/([^/]+)\.test\.ts$/);
+    const test = file.match(contractTestRe);
     if (test && usedBy.has(test[1])) {
       const users = usedBy.get(test[1]);
       if (users.includes(slug)) out.own.push({ file, operation: test[1], also_used_by: users.filter(s => s !== slug) });
@@ -100,7 +105,7 @@ function main(argv) {
   const from = argVal(argv, '--files-from');
   let files;
   try { files = from ? fs.readFileSync(path.resolve(cwd, from), 'utf8').split('\n') : changedFiles(cwd, argVal(argv, '--base')); } catch (e) { console.error(e.message); return 2; }
-  const r = classify({ slug, ucIndex, files });
+  const r = classify({ slug, ucIndex, files, tiers: loadTiers(cwd) });
   if (argv.includes('--json')) { console.log(JSON.stringify(r, null, 2)); return 0; }
   const also = r.own.filter(o => o.also_used_by.length);
   console.log(`contract changes (${slug}): own=${r.own.length} (他 UC と共有 ${also.length}) other_uc=${r.other_uc.length} shared=${r.shared.length} ignored=${r.ignored}`);
