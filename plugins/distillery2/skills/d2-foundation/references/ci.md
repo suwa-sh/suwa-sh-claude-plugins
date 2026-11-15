@@ -12,13 +12,23 @@ F5 と F8 の genCi が生成する。機械チェックの一括実行 `node sc
 
 ## 準備の手順 (言語の実行環境と道具の導入)
 
-準備の手順は、次の 3 つを順に並べる (同じ手順は 1 回だけ)。
+準備の手順は、次の 4 つを順に並べる (同じ手順は 1 回だけ)。
 
 | 順 | 手順 | 出どころ |
 |---|---|---|
 | 1 | setup-node と `npm ci` | どの構成でも入れる。一括チェック (`scripts/check.mjs`) とシナリオの道具 (cucumber-js) が Node で動くため |
 | 2 | 使っている言語ごとの組の手順 | `<skills>/d2-common/profiles/<名前>/profile.json` の `ci.setup` |
-| 3 | リポに固有の手順 | 機械チェックの ADR の `checks.ci.setup`。genConfig が設定の `ci.setup` に写す |
+| 3 | テストの方式で決まる手順 | 設定の `testing` (テスト方針の ADR)。genCi.js の表 `TESTING_SETUP` から引く |
+| 4 | リポに固有の手順 | 機械チェックの ADR の `checks.ci.setup`。genConfig が設定の `ci.setup` に写す |
+
+テストの方式で決まる手順は、言語の組ではなく方式の値で決まる。種類を足すときは `TESTING_SETUP` に 1 行足す。
+
+| 方式 | 足す手順 |
+|---|---|
+| `db: postgres-temp` | PostgreSQL を apt で入れ、`initdb`・`pg_ctl`・`psql` のある `bin` を PATH に載せる |
+| ほか (`db: pglite`・`none`、step の言語、ドライバ) | なし |
+
+実行ファイルをダウンロードする手順は、必ずハッシュを確かめてから入れる (組の手順も、この表の手順も同じ)。
 
 | 組 | 組が持つ手順 |
 |---|---|
@@ -27,7 +37,7 @@ F5 と F8 の genCi が生成する。機械チェックの一括実行 `node sc
 | 組が無い言語 | なし。`checks.ci.setup` に書く |
 
 `checks.ci.setup` は手順の並びで、1 つの手順は `{name, run}` か `{name, uses, with}` である (`name` と `with` は省ける)。
-DB のように、言語によらずリポに固有の準備もここに書く。
+表に無い道具のように、リポに固有の準備もここに書く。
 組が無い言語のティアがあるのに `checks.ci.setup` が無ければ、validateAdr と genCi が誤りで止める (CI に「後で埋める」印は残さない)。
 準備が要らない言語なら、空の並び (`setup: []`) を書く。
 

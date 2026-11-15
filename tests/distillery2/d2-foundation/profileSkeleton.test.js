@@ -251,3 +251,127 @@ test('組の定義: CI のコマンドの整え方 (レポートの引数を落�
     for (const re of [...((p.ci || {}).strip_report || []), ...((p.check || {}).all_tiers_on || []), ...((p.ci || {}).no_tests_ok || []).map((x) => x.when)]) assert.doesNotThrow(() => new RegExp(re), `${p.name}: ${re}`);
   }
 });
+
+// ---- テストの方式 (testing: {steps, drivers, db}) に合わせた依存・CI の準備・生成物の除外 ----
+
+/** テスト方針の ADR (testing と capabilities) を足す */
+function withTesting(root, testing, capabilities = null) {
+  w(root, 'docs/adr/0003-testing.md', ['---', 'id: "0003"', 'title: テスト方針', 'status: accepted', 'scope: [testing]', `testing: ${JSON.stringify(testing)}`, ...(capabilities ? [`capabilities: ${JSON.stringify(capabilities)}`] : []), '---', '', '# テスト方針', ''].join('\n'));
+  return root;
+}
+const TS_ONLY_DEPS = ['tsx', 'typescript', '@types/node', '@electric-sql/pglite', 'supertest', '@types/supertest', 'vitest', '@biomejs/biome'];
+const PG_STEP = 'テスト用の PostgreSQL を入れる (initdb / pg_ctl / psql)';
+
+test('テストの方式と依存: JavaScript の step の構成 (bash だけのリポ) には tsx・pglite・supertest・typescript を入れず、cucumber-js だけを入れる', () => {
+  // 既定 (ADR に testing が無い): bash だけのリポは JavaScript の step・コマンドのドライバ・一時の PostgreSQL
+  const root = repo([BASH('facade'), BASH('ops')]);
+  assert.equal(node('genSkeleton.js', root, ['--adr', 'docs/adr']).code, 0);
+  assert.deepEqual(json(root, 'package.json').devDependencies, { '@cucumber/cucumber': '^13.2.1' });
+  // ADR に書いても同じ
+  const declared = withTesting(repo([BASH('facade')]), { steps: 'javascript', drivers: ['command'], db: 'postgres-temp' });
+  node('genSkeleton.js', declared, ['--adr', 'docs/adr']);
+  const deps = json(declared, 'package.json').devDependencies;
+  assert.ok(deps['@cucumber/cucumber']);
+  for (const n of TS_ONLY_DEPS) assert.equal(deps[n], undefined, n);
+  // bash のティアでも、step を TypeScript で書くと決めたら、ローダと型だけ入る (TypeScript の組の道具は入らない)
+  const tsSteps = withTesting(repo([BASH('facade')]), { steps: 'typescript', drivers: ['command'], db: 'none' });
+  node('genSkeleton.js', tsSteps, ['--adr', 'docs/adr']);
+  assert.deepEqual(Object.keys(json(tsSteps, 'package.json').devDependencies), ['@cucumber/cucumber', 'tsx', 'typescript', '@types/node']);
+});
+
+test('テストの方式と依存: TypeScript のティアでも、http のドライバがあるときだけ supertest、db が pglite のときだけ pglite、step が typescript のときだけ tsx', () => {
+  const { testingPackages } = require(path.join(SCRIPTS, 'genSkeleton.js'));
+  assert.deepEqual(Object.keys(testingPackages({ steps: 'typescript', drivers: ['http', 'browser'], db: 'pglite' })), ['tsx', 'typescript', '@types/node', 'supertest', '@types/supertest', '@electric-sql/pglite']);
+  assert.deepEqual(testingPackages({ steps: 'javascript', drivers: ['command'], db: 'postgres-temp' }), {});
+  // コマンドだけの TypeScript のティア (backend が無い): supertest と pglite を入れない。tsx と TypeScript の組の道具は入る
+  const cli = withTesting(repo([{ id: 'tool', dir: 'apps/tool', kind: 'cli', lang: 'typescript' }]), { steps: 'typescript', drivers: ['command'], db: 'none' });
+  node('genSkeleton.js', cli, ['--adr', 'docs/adr']);
+  const d = json(cli, 'package.json').devDependencies;
+  for (const n of ['supertest', '@types/supertest', '@electric-sql/pglite']) assert.equal(d[n], undefined, n);
+  for (const n of ['@cucumber/cucumber', 'tsx', 'typescript', 'vitest', '@biomejs/biome']) assert.ok(d[n], n);
+  // 一時の PostgreSQL を使う TypeScript の backend: pglite を入れない。supertest は入る (http のドライバ。生成される契約テストも使う)
+  const pg = withTesting(repo([{ id: 'api', dir: 'apps/api', kind: 'backend', lang: 'typescript' }]), { db: 'postgres-temp' });
+  node('genSkeleton.js', pg, ['--adr', 'docs/adr']);
+  const e = json(pg, 'package.json').devDependencies;
+  assert.equal(e['@electric-sql/pglite'], undefined);
+  assert.ok(e.supertest && e['@types/supertest'] && e.tsx);
+  // JavaScript の step にした TypeScript のティア: tsx を入れない (typescript そのものは組の道具として残る)
+  const js = withTesting(repo([{ id: 'tool', dir: 'apps/tool', kind: 'cli', lang: 'typescript' }]), { steps: 'javascript', drivers: ['command'], db: 'none' });
+  node('genSkeleton.js', js, ['--adr', 'docs/adr']);
+  assert.equal(json(js, 'package.json').devDependencies.tsx, undefined);
+  assert.ok(json(js, 'package.json').devDependencies.typescript);
+});
+
+test('CI の準備: テスト用の DB が postgres-temp の構成では PostgreSQL を入れて bin を PATH に載せる。ほかの構成には出さない', () => {
+  const root = withTesting(repo([BASH('facade')], { ci: { setup: [{ run: 'echo own' }] } }), { steps: 'javascript', drivers: ['command'], db: 'postgres-temp' });
+  const r = generate(root);
+  for (const [k, v] of Object.entries(r)) assert.equal(v.code, 0, `${k}: ${v.err}`);
+  const config = parseYaml(read(root, '.distillery/config.yaml'));
+  assert.equal(config.testing.db, 'postgres-temp');
+  const steps = YAML.parse(read(root, '.github/workflows/ci.yml')).jobs.check.steps;
+  // 並び: Node → 言語の組 → テストの方式 → 機械チェックの ADR
+  assert.deepEqual(steps.slice(1, 6).map((s) => s.uses || s.name || s.run), ['actions/setup-node@v4', 'npm ci', 'bash の道具を入れる (shellcheck / bats / shfmt)', PG_STEP, 'echo own\n']);
+  const pg = steps.find((s) => s.name === PG_STEP);
+  assert.match(pg.run, /apt-get install -y -qq postgresql\n/);
+  assert.match(pg.run, /echo "\/usr\/lib\/postgresql\/\$\(ls \/usr\/lib\/postgresql \| sort -V \| tail -1\)\/bin" >> "\$GITHUB_PATH"/);
+  // 表から引く (種類を足すときは表に 1 行)
+  assert.deepEqual(genCi.testingSetup({ steps: 'javascript', drivers: ['command'], db: 'postgres-temp' }), genCi.TESTING_SETUP.db['postgres-temp']);
+  assert.deepEqual(genCi.testingSetup({ steps: 'typescript', drivers: ['http'], db: 'pglite' }), []);
+  for (const st of Object.values(genCi.TESTING_SETUP).flatMap((m) => Object.values(m)).flat()) {
+    assert.equal(genCi.setupStepError(st), null);
+    if (/\b(curl|wget)\b/.test(st.run || '')) assert.match(st.run, /sha256sum -c/, 'ダウンロードする手順はハッシュを確かめる');
+  }
+  // DB を起こさない構成と、pglite の構成 (TypeScript の既定) には出ない
+  const none = withTesting(repo([BASH('facade')]), { steps: 'javascript', drivers: ['command'], db: 'none' });
+  generate(none);
+  assert.ok(!read(none, '.github/workflows/ci.yml').includes('postgresql'));
+  assert.ok(!JSON.parse(fs.readFileSync(GOLDEN, 'utf8')).files['.github/workflows/ci.yml'].includes('postgresql'));
+  // TypeScript の backend でも、postgres-temp を選べば出る
+  const ts = { tiers: [{ id: 'api', dir: 'apps/api', kind: 'backend', lang: 'typescript' }], testing: { steps: 'typescript', drivers: ['http'], db: 'postgres-temp' } };
+  assert.ok(genCi.render(ts).includes(PG_STEP));
+});
+
+test('生成物の除外: 文字ベースの依存の検査器 (scripts/arch-text-check.mjs) を作る構成だけ、biome と qlty の対象から外す', () => {
+  const tiers = [{ id: 'backend-api', dir: 'apps/backend-api', kind: 'backend', lang: 'typescript' }, BASH('ops', 'tools/ops')];
+  const TEXT = 'scripts/arch-text-check.mjs';
+  // 混ざるリポで、依存の向きの検査に 2 つの道具を選んだ
+  const root = repo(tiers, { repo: { arch: ['dependency-cruiser', 'text'] } });
+  const r = generate(root);
+  for (const [k, v] of Object.entries(r)) assert.equal(v.code, 0, `${k}: ${v.err}`);
+  assert.match(parseYaml(read(root, '.distillery/config.yaml')).commands.arch_test, /arch-text-check\.mjs/);
+  const includes = json(root, 'biome.json').files.includes;
+  assert.equal(includes.at(-1), `!${TEXT}`);
+  assert.ok(includes.includes('!scripts/check.mjs'), '既存の生成物の除外はそのまま');
+  const scoped = read(root, '.qlty/qlty.toml').split('\n[[exclude]]\n')[1];
+  assert.ok(scoped.includes(`"${TEXT}"`), scoped);
+  assert.ok(!read(root, '.qlty/qlty.toml').split('\n[[exclude]]\n')[0].includes(TEXT), 'exclude_patterns には書かない (秘密の検出は見る)');
+  // 作り直しても増えない
+  node('genQlty.js', root, ['--force', '--fallback']);
+  assert.equal(read(root, '.qlty/qlty.toml').split(TEXT).length - 1, 1);
+
+  // 混ざるリポは、既定でも検査器を作る (bash の組の既定)
+  const mixed = repo(tiers);
+  generate(mixed);
+  assert.ok(json(mixed, 'biome.json').files.includes.includes('!' + TEXT));
+  // 検査器を作らない構成 (TypeScript だけ = dependency-cruiser だけ) には足さない
+  const plain = repo([tiers[0]]);
+  generate(plain);
+  assert.ok(!read(plain, 'biome.json').includes('arch-text-check'));
+  assert.ok(!read(plain, '.qlty/qlty.toml').includes('arch-text-check'));
+  // 後から検査器を選んだら、既にある biome.json に除外だけを足す (ほかは変えない)。2 回目は何もしない
+  const before = json(plain, 'biome.json');
+  w(plain, 'docs/adr/0002-checks.md', read(root, 'docs/adr/0002-checks.md'));
+  const again = node('genSkeleton.js', plain, ['--adr', 'docs/adr']);
+  assert.equal(again.code, 0, again.err);
+  const after = json(plain, 'biome.json');
+  assert.deepEqual(after.files.includes, [...before.files.includes, `!${TEXT}`]);
+  assert.deepEqual({ ...after, files: null }, { ...before, files: null });
+  const text = read(plain, 'biome.json');
+  node('genSkeleton.js', plain, ['--adr', 'docs/adr']);
+  assert.equal(read(plain, 'biome.json'), text);
+  // bash だけのリポ (biome を使わない) は qlty の除外だけ
+  const sh = repo([BASH('facade')], { repo: { arch: 'text' } });
+  generate(sh);
+  assert.ok(!fs.existsSync(path.join(sh, 'biome.json')));
+  assert.ok(read(sh, '.qlty/qlty.toml').split('\n[[exclude]]\n')[1].includes(`"${TEXT}"`));
+});

@@ -10,6 +10,7 @@
  *   組が無い言語のティアは、フォルダだけ作る。
  * リポ直下:
  *   features/、package.json (シナリオの道具 cucumber-js と一括チェックのスクリプト。どの構成でも作る)、.gitignore。
+ *   package.json の devDependencies には、テストの方式 (テスト方針の ADR の testing。d2-common/scripts/lib/testing.js) で決まる依存も入れる (TESTING_PACKAGES)。
  *   ほかは、使っている組が足す (組の skeleton.repo とモジュール。例: TypeScript の組の workspaces・tsconfig.base.json・biome.json)。
  *
  * 既存ファイルは決して上書きしない (skip として報告)。ディレクトリは作る。
@@ -17,7 +18,8 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadAdrs, collectTiers, collectUi } = require('./adr');
+const { loadAdrs, collectTiers, collectUi, collectCapabilities, collectTesting } = require('./adr');
+const { resolveTesting } = require('../../d2-common/scripts/lib/testing');
 const { profileOf, tierDir, groupByProfile, profilePath, profileModule } = require('../../d2-common/scripts/lib/profiles');
 
 function parseArgs(argv) {
@@ -42,8 +44,56 @@ function writeIfAbsent(cwd, rel, content, created, skipped) {
   created.push(rel);
 }
 
+/**
+ * テストの方式で決まる依存 (ルートの package.json の devDependencies)。方式の種類を足したら、ここに 1 行足す。
+ * 言語の組が決める依存 (TypeScript の組の vitest など) は、組のモジュールが足す
+ */
+const TESTING_PACKAGES = {
+  steps: {
+    typescript: { tsx: '^4.20.0', typescript: '^5.9.0', '@types/node': '^26.0.0' }, // step を変換なしで読むローダと型
+    javascript: {},
+  },
+  drivers: {
+    http: { supertest: '^7.3.0', '@types/supertest': '^7.2.1' },
+    command: {},
+    browser: {}, // ブラウザのドライバのひな形は、playwright の導入を実装に任せている
+  },
+  db: {
+    pglite: { '@electric-sql/pglite': '^0.5.8' },
+    'postgres-temp': {}, // initdb / pg_ctl / psql を使う (npm の依存なし。CI への導入は genCi.js)
+    none: {},
+  },
+};
+
+/** テストの方式 {steps, drivers, db} から、入れる依存 ({名前: 版}) */
+function testingPackages(testing) {
+  if (!testing) return {};
+  return {
+    ...(TESTING_PACKAGES.steps[testing.steps] || {}),
+    ...Object.assign({}, ...(testing.drivers || []).map((d) => TESTING_PACKAGES.drivers[d] || {})),
+    ...(TESTING_PACKAGES.db[testing.db] || {}),
+  };
+}
+
+/** ADR から決まるテストの方式 (genTestSupport.js と同じ決め方。契約は見ない) */
+function testingOfAdrs(adrs) {
+  const { tiers, datastore_owner } = collectTiers(adrs);
+  const caps = collectCapabilities(adrs);
+  return resolveTesting(collectTesting(adrs), { tiers, datastore_owner, browser: caps.browser === undefined ? undefined : Boolean(caps.browser), contracts: null });
+}
+
+/** この構成で作る生成物のうち、整形と lint の対象から外すもの (文字ベースの依存の検査器。作らない構成では空) */
+function generatedScripts(adrs, tiers) {
+  try {
+    const { archPlan } = require('./genArchTests');
+    const { collectChecks } = require('./checks');
+    return archPlan(collectChecks(adrs), tiers).text ? [ARCH_TEXT_SCRIPT] : [];
+  } catch { return []; } // 検査の決定が揃っていない ADR は validateAdr が誤りにする。ここでは除外を足さないだけ
+}
+const ARCH_TEXT_SCRIPT = 'scripts/arch-text-check.mjs';
+
 /** ルートの package.json の土台 (どの構成でも要る分)。組のモジュールの rootPackage が、その組のティアがあるときだけ足す */
-function baseRootPackage() {
+function baseRootPackage(testing = null) {
   return {
     name: 'workspace-root', private: true, version: '0.0.0',
     scripts: {
@@ -52,7 +102,7 @@ function baseRootPackage() {
       check: 'node scripts/check.mjs --mode ci',
       prepare: HOOKS_PATH_CMD,
     },
-    devDependencies: { '@cucumber/cucumber': '^13.2.1' },
+    devDependencies: { '@cucumber/cucumber': '^13.2.1', ...testingPackages(testing) },
   };
 }
 
@@ -129,12 +179,13 @@ function run(o) {
     ensureDir: (rel) => ensureDir(cwd, rel, created),
     writeIfAbsent: (rel, content) => writeIfAbsent(cwd, rel, content, created, skipped),
   };
+  const generated = generatedScripts(adrs, tiers);
   // 使っている組 (出てきた順) と、組のモジュール (宣言で書けない分)
   const groups = groupByProfile(tiers);
   const hooks = new Map();
   for (const g of groups) {
     const mod = g.profile && profileModule(g.profile);
-    if (mod && mod.createSkeleton) hooks.set(g.name, mod.createSkeleton({ cwd, adrs, tiers: g.tiers, allTiers: tiers, tierDir, collectUi, io }));
+    if (mod && mod.createSkeleton) hooks.set(g.name, mod.createSkeleton({ cwd, adrs, tiers: g.tiers, allTiers: tiers, tierDir, collectUi, generated, io }));
   }
   const used = groups.filter((g) => g.profile);
   const skeletonOf = (prof) => (prof && prof.skeleton) || {};
@@ -155,7 +206,7 @@ function run(o) {
   }
   for (const g of used) for (const d of (skeletonOf(g.profile).repo || {}).dirs || []) io.ensureDir(d);
   io.ensureDir('features');
-  let rootPkg = baseRootPackage();
+  let rootPkg = baseRootPackage(testingOfAdrs(adrs));
   for (const g of used) { const h = hooks.get(g.name); if (h && h.rootPackage) rootPkg = h.rootPackage(rootPkg); }
   io.writeIfAbsent('package.json', JSON.stringify(rootPkg, null, 2) + '\n');
   ensureRootCheckScripts(cwd, created);
@@ -191,4 +242,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, run, baseRootPackage };
+module.exports = { parseArgs, run, baseRootPackage, testingPackages, generatedScripts, TESTING_PACKAGES, ARCH_TEXT_SCRIPT };

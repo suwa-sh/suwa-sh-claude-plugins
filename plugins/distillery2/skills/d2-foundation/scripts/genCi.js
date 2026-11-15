@@ -8,16 +8,44 @@
  * 機械チェックの一括実行 (scripts/check.mjs --mode ci) を回す 1 本の job (0.3.0。以前は 5 ゲートを job に並べていた)。
  * 一括チェックのコマンドは config の commands から genCheck.js が作る (runGates.js と同じ正)。
  *
- * 準備の手順 (言語の実行環境と道具の導入) は 3 つを順に並べる:
+ * 準備の手順 (言語の実行環境と道具の導入) は 4 つを順に並べる:
  *   1. Node と npm ci (一括チェック scripts/check.mjs とシナリオの道具 cucumber-js が Node で動くので、どの構成でも入れる)
  *   2. 使っている言語ごとの組の手順 (d2-common/profiles/<名前>/profile.json の ci.setup)
- *   3. 機械チェックの ADR の checks.ci.setup (設定の ci.setup。DB などリポに固有の準備と、組が無い言語の実行環境)
+ *   3. テストの方式で決まる手順 (TESTING_SETUP。例: テスト用の DB が postgres-temp なら PostgreSQL を入れる)
+ *   4. 機械チェックの ADR の checks.ci.setup (設定の ci.setup。DB などリポに固有の準備と、組が無い言語の実行環境)
  * 組が無い言語のティアがあるのに設定に ci.setup が無ければ、誤りにして止める (CI に「人が埋める」印を残さない)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { loadProfiles, groupByProfile } = require('../../d2-common/scripts/lib/profiles');
+const { testingOf } = require('../../d2-common/scripts/lib/testing');
+
+/**
+ * テストの方式 (設定の testing。d2-common/scripts/lib/testing.js) で決まる CI の準備の手順。言語の組ではなく方式で決まる。
+ * 方式の種類を足したら、ここに 1 行足す。実行ファイルをダウンロードする手順は、必ずハッシュを確かめてから入れる
+ */
+const TESTING_SETUP = {
+  steps: {},
+  drivers: {},
+  db: {
+    // 一時インスタンスを initdb と pg_ctl で起こす。apt の PostgreSQL は bin を PATH に載せないので、いちばん新しい版の bin を足す
+    'postgres-temp': [{
+      name: 'テスト用の PostgreSQL を入れる (initdb / pg_ctl / psql)',
+      run: 'sudo apt-get update -qq && sudo apt-get install -y -qq postgresql\necho "/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -V | tail -1)/bin" >> "$GITHUB_PATH"',
+    }],
+  },
+};
+
+/** テストの方式から、準備の手順 */
+function testingSetup(testing) {
+  if (!testing) return [];
+  return [
+    ...(TESTING_SETUP.steps[testing.steps] || []),
+    ...(testing.drivers || []).flatMap((d) => TESTING_SETUP.drivers[d] || []),
+    ...(TESTING_SETUP.db[testing.db] || []),
+  ];
+}
 
 function parseArgs(argv) {
   const o = { config: '.distillery/config.yaml', out: '.github/workflows/ci.yml', cwd: process.cwd() };
@@ -121,7 +149,7 @@ function setupSteps(config) {
     const langs = [...new Set(noProfile.tiers.map((t) => t.lang || t.profile))].join(', ');
     throw new CiError(`言語 ${langs} (ティア ${noProfile.tiers.map((t) => t.id).join(', ')}) に同梱の組が無く、CI の準備の手順が決まっていない。機械チェックの ADR の checks.ci.setup に書く (準備が要らなければ空の並び [])`);
   }
-  const steps = [...groups.filter((g) => g.profile).flatMap((g) => (g.profile.ci && g.profile.ci.setup) || []), ...(Array.isArray(fromAdr) ? fromAdr : [])];
+  const steps = [...groups.filter((g) => g.profile).flatMap((g) => (g.profile.ci && g.profile.ci.setup) || []), ...testingSetup(testingOf(config)), ...(Array.isArray(fromAdr) ? fromAdr : [])];
   const seen = new Set();
   return steps.filter((st, i) => {
     const err = setupStepError(st);
@@ -187,4 +215,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { passWithNoTests, stripReport, ciCucumber, setupSteps, setupStepError, renderSetupStep, CiError, parseArgs, render, run };
+module.exports = { passWithNoTests, stripReport, ciCucumber, TESTING_SETUP, testingSetup, setupSteps, setupStepError, renderSetupStep, CiError, parseArgs, render, run };
