@@ -6,7 +6,7 @@
  *   id, title, status, scope[], nfr_refs[]
  *   rules[]: { scope, text, arch_test?: {from, to, effect, level} }  ※ level は d2-decide の検証専用。ここでは読まない
  *   ティア構成 ADR (accepted かつ非空の tiers[] を持つ 1 本): tiers[]{id,dir,kind,lang,provides[],consumes[]}, datastore_owner
- *   scope に "testing" を含む ADR: capabilities{browser}
+ *   scope に "testing" を含む ADR: capabilities{browser}, testing{steps,drivers[],db}
  *
  * `status: accepted` の ADR だけが rules / tiers / capabilities に寄与する。
  */
@@ -62,8 +62,16 @@ function collectCapabilities(adrs) {
   return {};
 }
 
+/** 採用済みの testing ADR の testing (テストの土台の方式: steps / drivers / db。無ければ null。d2-common/scripts/lib/testing.js) */
+function collectTesting(adrs) {
+  for (const adr of adrs) {
+    if (isAccepted(adr) && hasScope(adr, 'testing') && adr.testing && typeof adr.testing === 'object') return adr.testing;
+  }
+  return null;
+}
+
 /**
- * 採用済みの ADR の `ui` (画面の方式とブランド。d2-decide の adr-format.md) を集める。無ければ null。
+ * 採用済みの ADR の `ui`(画面の方式とブランド。d2-decide の adr-format.md) を集める。無ければ null。
  * d2-design と同じく scope に ui を含む ADR を優先し (id 昇順の最初)、無ければ ui を持つ最初の ADR
  */
 function collectUi(adrs) {
@@ -72,4 +80,4 @@ function collectUi(adrs) {
   return pick ? pick.ui : null;
 }
 
-module.exports = { TIER_KINDS, parseFrontMatter, loadAdrs, isAccepted, hasScope, declaresTiers, collectTiers, collectCapabilities, collectUi };
+module.exports = { TIER_KINDS, parseFrontMatter, loadAdrs, isAccepted, hasScope, declaresTiers, collectTiers, collectCapabilities, collectTesting, collectUi };

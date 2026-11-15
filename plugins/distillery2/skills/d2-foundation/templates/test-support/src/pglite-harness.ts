@@ -2,7 +2,7 @@
  * pglite-harness.ts — 埋め込み Postgres (pglite) のテストハーネス (d2-foundation テンプレート)
  *
  * - テスト実行ごとに 1 つの埋め込み Postgres を起動する (docker 不要)。
- * - migration は `apps/<DATASTORE_OWNER>/migrations/*.sql` を名前昇順で当てる。
+ * - migration は `<所有ティアのフォルダ>/migrations/*.sql` を名前昇順で当てる (フォルダは .distillery/config.yaml の tiers[].dir。無ければ apps/<所有ティア>)。
  * - UC BDD と受入のシナリオは `PgHarness.fresh()` で **シナリオごとに新しい DB** を使う (hooks.ts)。migration の初期データ
  *   (マスタなど) は残り、前のシナリオの書込は残らない。アプリが自分で開くトランザクション (FOR UPDATE など) と入れ子にならない。
  * - 単体・リポジトリのテストで速さが要るときだけ `withRollback` を使う (アプリが自分でトランザクションを開くコードには使わない)。
@@ -17,7 +17,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 export interface HarnessOptions {
-  /** migrations ディレクトリ (既定 apps/<owner>/migrations)。省略時は migrationsDirFor を使う。 */
+  /** migrations ディレクトリ (既定 <所有ティアのフォルダ>/migrations)。省略時は migrationsDirFor を使う。 */
   migrationsDir?: string;
   datastoreOwner?: string;
   repoRoot?: string;
@@ -33,8 +33,33 @@ export function datastoreOwner(repoRoot = process.cwd()): string {
   return m ? m[1] : 'backend-api';
 }
 
+/**
+ * ティアのフォルダ (リポのルートからの相対パス): .distillery/config.yaml の tiers[].dir。
+ * 設定が無い・そのティアが設定に無いときは apps/<ティア id>。
+ */
+export function tierDirOf(tierId: string, repoRoot = process.cwd()): string {
+  const config = path.join(repoRoot, '.distillery', 'config.yaml');
+  const lines = fs.existsSync(config) ? fs.readFileSync(config, 'utf8').split('\n') : [];
+  const unquote = (v: string) => v.trim().replace(/^(["'])(.*)\1$/, '$2');
+  let inTiers = false;
+  let current = '';
+  for (const line of lines) {
+    const top = /^([A-Za-z_][\w-]*):/.exec(line);
+    if (top) {
+      inTiers = top[1] === 'tiers';
+      continue;
+    }
+    if (!inTiers) continue;
+    const id = /^\s*-\s+id:\s*(.+)$/.exec(line);
+    if (id) current = unquote(id[1]);
+    const dir = /^\s+dir:\s*(.+)$/.exec(line);
+    if (dir && current === tierId) return unquote(dir[1]).replace(/^\.\//, '').replace(/\/+$/, '');
+  }
+  return path.join('apps', tierId);
+}
+
 export function migrationsDirFor(owner: string, repoRoot = process.cwd()): string {
-  return path.join(repoRoot, 'apps', owner, 'migrations');
+  return path.join(repoRoot, tierDirOf(owner, repoRoot), 'migrations');
 }
 
 function loadMigrations(dir: string): string[] {

@@ -23,6 +23,8 @@
  *   8. テスト方針の front matter (指摘4):
  *      - scope に testing を含む accepted ADR は capabilities: { browser: <bool> } を宣言する
  *      - capabilities を宣言する accepted ADR はちょうど 1 つまで、かつ scope に testing を含む
+ *  11. テストの土台の方式 (0.5.0): testing を宣言する accepted ADR は 1 つまで、scope に testing を含み、
+ *      steps / drivers / db が表にある値で、決まった組み合わせにひな形がある (d2-common/scripts/lib/testing.js)
  *  10. 機械チェックの ADR (0.3.0): checks を宣言する accepted ADR は 1 つまで、scope に system を含み、
  *      checks の道具が既知か {cmd} で、tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
  *      checks.repo.arch が text (文字ベースの検査) のとき、ティアの言語の組に arch.text がある (d2-foundation/scripts/genArchTests.js)
@@ -261,11 +263,42 @@ function checksErrors(adrs) {
   return errors;
 }
 
+/**
+ * テストの土台の方式 (テスト方針の ADR の testing。0.5.0) の検査。
+ * - testing を宣言する accepted ADR は 1 つまでで、scope に testing を含む
+ * - steps / drivers / db は表 (d2-common/scripts/lib/testing.js) にある値だけ (知らない値・知らない欄は誤り)
+ * - 決まった組み合わせにひな形があること。testing を書かなくても、ティアの構成から決まる既定で検査する
+ *   (例: 同梱の TypeScript のティアが無いのに backend があると、HTTP のドライバのひな形が無いので誤り)
+ */
+function testingStackErrors(adrs) {
+  const { validateTesting } = require('../../d2-common/scripts/lib/testing');
+  const errors = [];
+  const accepted = adrs.filter(a => a.fm && isAccepted(a.fm));
+  const declaring = accepted.filter(a => a.fm.testing !== undefined);
+  if (declaring.length > 1) errors.push({ file: declaring.map(d => d.file).join(', '), message: `testing を宣言する accepted ADR は 1 つだけにする (${declaring.length} 件が宣言している)` });
+  for (const { file, fm } of declaring) {
+    if (!hasScope(fm, 'testing')) errors.push({ file, message: 'testing (テストの土台の方式) は scope に testing を含む ADR だけが宣言できる' });
+  }
+  const tierAdr = accepted.find(a => declaresTiers(a.fm));
+  if (!tierAdr) return errors; // ティア構成が無い誤りは tierStructureErrors が出す
+  const capAdr = accepted.find(a => hasScope(a.fm, 'testing') && a.fm.capabilities);
+  const ctx = {
+    tiers: tierAdr.fm.tiers.filter(t => t && t.id),
+    datastore_owner: tierAdr.fm.datastore_owner,
+    browser: capAdr ? Boolean(capAdr.fm.capabilities.browser) : undefined,
+    contracts: null, // 契約は決定の後に作るので、DB の契約があるものとして検査する
+  };
+  const target = declaring[0] || accepted.find(a => hasScope(a.fm, 'testing')) || tierAdr;
+  for (const m of validateTesting(declaring[0] ? declaring[0].fm.testing : undefined, ctx)) errors.push({ file: target.file, message: m });
+  return errors;
+}
+
 function validateAdrDir(dir) {
   const { adrs, errors } = loadAdrDir(dir);
   errors.push(...crossAdrErrors(adrs));
   errors.push(...tierStructureErrors(adrs));
   errors.push(...testingCapabilityErrors(adrs));
+  errors.push(...testingStackErrors(adrs));
   errors.push(...ruleCoverageErrors(adrs));
   errors.push(...checksErrors(adrs));
   return { adrs, errors };
@@ -293,4 +326,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseFrontMatter, loadAdrDir, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, ruleCoverageErrors, checksErrors, validateAdrDir };
+module.exports = { parseFrontMatter, loadAdrDir, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, validateAdrDir };

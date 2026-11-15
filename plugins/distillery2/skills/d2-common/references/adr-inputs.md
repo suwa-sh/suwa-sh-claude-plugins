@@ -75,6 +75,11 @@ capabilities: { browser: false }
   `capabilities` を宣言する accepted ADR は 1 本までに制限する。
 - F5: `collectCapabilities` が accepted な testing ADR の `capabilities.browser` を読み、
   config の `capabilities.browser` にする (既定 false)。false ならブラウザ受入ジョブを組まない。
+- `testing: { steps, drivers[], db }` (テストの土台の方式。0.5.0) の書かなかった欄は、ティアの構成から既定が決まる
+  (`<skills>/d2-common/scripts/lib/testing.js`)。`validateAdr` は、知らない欄・知らない値・ひな形が無い組み合わせを誤りにする。
+- F3: `genTestSupport.js` が `collectTesting` で読み、step の言語・ドライバ・テスト用の DB に合わせてひな形を作り分ける
+  (`tiers[]` の `kind`・`lang`・`profile` と `capabilities.browser` から既定を決める)。
+- F5: `genConfig.js` が config の `testing` にする (既定どおりで TypeScript・HTTP・pglite の形なら書かない)。
 
 ## 契約入力 (contracts/contracts.json)
 

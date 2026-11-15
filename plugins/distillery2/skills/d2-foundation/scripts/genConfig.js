@@ -14,12 +14,14 @@
  *   フル ID は model パラメータとして無効なので使わない)。implementer は null = セッション既定モデル。
  *   d2-run は verifier を「別サブエージェント + 同等以上のモデル」で走らせる (同じ ID に解決されてもよい。config-schema.md 参照)。
  * - capabilities.browser は testing ADR から (既定 false)。
+ * - testing (テストの土台の方式: steps / drivers / db) は testing ADR の testing と、ティア・契約から決まる既定から (d2-common/scripts/lib/testing.js)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadAdrs, collectTiers, collectCapabilities } = require('./adr');
+const { loadAdrs, collectTiers, collectCapabilities, collectTesting } = require('./adr');
 const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, repoCheckCommands, repoCheckReports } = require('./checks');
 const { tierDir } = require('../../d2-common/scripts/lib/profiles');
+const { testingForConfig } = require('../../d2-common/scripts/lib/testing');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
 
@@ -59,7 +61,7 @@ function explicitReports(reports) {
   return out;
 }
 
-function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null) {
+function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null, declaredTesting = null) {
   const providesOf = id => contracts.filter(c => c.provider === id).map(c => c.id);
   const consumesOf = id => contracts.filter(c => Array.isArray(c.consumers) && c.consumers.includes(id)).map(c => c.id);
   const tierList = tiers.map(t => {
@@ -80,6 +82,8 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
   });
   const repoReports = explicitReports(repoCheckReports(checks, tiers));
   const hasFrontend = tiers.some(t => t.kind === 'frontend');
+  // テストの土台の方式。既定どおりで 0.4.0 までと同じ形 (TypeScript・HTTP・pglite) なら書かない (読む側は lib/testing.js の testingOf で既定を補う)
+  const testing = testingForConfig(declaredTesting, { tiers, datastore_owner, browser: Boolean(caps.browser), contracts });
   return {
     schema_version: '2.0',
     docs_root: 'docs',
@@ -98,6 +102,7 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
       has_kvs: contracts.some(c => c.type === 'kvs-schema'),
       has_design_system: hasFrontend,
     },
+    ...(testing ? { testing } : {}),
     models: { implementer: null, verifier: 'opus' },
   };
 }
@@ -123,7 +128,7 @@ function run(o) {
   } else {
     warnings.push(`contracts file not found: ${o.contracts} — contracts: []`);
   }
-  const config = buildConfig(tierInfo, contracts, caps, warnings, checks);
+  const config = buildConfig(tierInfo, contracts, caps, warnings, checks, collectTesting(adrs));
   const outPath = path.resolve(o.cwd, o.out);
   // 手書き設定を握り潰さない: 既存が生成ヘッダを持たなければ --force が無い限り上書きしない。
   if (fs.existsSync(outPath) && !o.force && !isGenerated(fs.readFileSync(outPath, 'utf8'))) {
