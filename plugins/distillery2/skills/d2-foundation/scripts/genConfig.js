@@ -22,6 +22,7 @@ const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, repo
 const { tierDir } = require('../../d2-common/scripts/lib/profiles');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
+const { providerTiers } = require('../../d2-contract/scripts/lib/contractKinds');
 
 function parseArgs(argv) {
   const o = { adr: 'docs/adr', contracts: 'contracts/contracts.json', out: '.distillery/config.yaml', cwd: process.cwd(), force: false };
@@ -59,12 +60,14 @@ function explicitReports(reports) {
   return out;
 }
 
-function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null) {
-  const providesOf = id => contracts.filter(c => c.provider === id).map(c => c.id);
+function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null, contractsDir = null) {
+  // 契約の要素を提供するティア (契約の種類の表から引く。コマンドの契約は、コマンドごとの tier も提供するティア)
+  const providers = new Map(contracts.map(c => [c, providerTiers(c, { contractsDir })]));
+  const providesOf = id => contracts.filter(c => providers.get(c).includes(id)).map(c => c.id);
   const consumesOf = id => contracts.filter(c => Array.isArray(c.consumers) && c.consumers.includes(id)).map(c => c.id);
   const tierList = tiers.map(t => {
     const provides = t.provides && t.provides.length ? t.provides : providesOf(t.id);
-    const isProvider = contracts.some(c => c.provider === t.id);
+    const isProvider = contracts.some(c => providers.get(c).includes(t.id));
     const entry = {
       id: t.id, dir: tierDir(t), kind: t.kind || 'backend', lang: t.lang || 'typescript',
       provides,
@@ -123,7 +126,7 @@ function run(o) {
   } else {
     warnings.push(`contracts file not found: ${o.contracts} — contracts: []`);
   }
-  const config = buildConfig(tierInfo, contracts, caps, warnings, checks);
+  const config = buildConfig(tierInfo, contracts, caps, warnings, checks, path.dirname(contractsPath));
   const outPath = path.resolve(o.cwd, o.out);
   // 手書き設定を握り潰さない: 既存が生成ヘッダを持たなければ --force が無い限り上書きしない。
   if (fs.existsSync(outPath) && !o.force && !isGenerated(fs.readFileSync(outPath, 'utf8'))) {

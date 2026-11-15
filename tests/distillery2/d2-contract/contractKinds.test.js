@@ -584,3 +584,90 @@ test('bash の組: 契約テストの既定は node:test (TAP)。コマンドは
   // 生成される契約テストのファイル名が、この glob に当たる
   assert.match(cli.tests['*'].file('facade', 'greet.sh'), /^facade\/test\/contract\/[^/]+\.test\.mjs$/);
 });
+
+test('cli-command: コマンドを提供するティアの一覧は、カタログの provider とコマンドごとの tier (まとめが無ければ正本から)', () => {
+  const p = project();
+  const contract = CATALOG.contracts[0];
+  assert.deepEqual(K.providerTiers(contract, { contractsDir: p.contractsDir }), ['facade', 'ops'], 'まとめが無くても正本から引く');
+  compileContracts.run(p.contractsDir);
+  assert.deepEqual(K.providerTiers(contract, { contractsDir: p.contractsDir }), ['facade', 'ops']);
+  // 正本もまとめも読めなければ、カタログの provider だけ (骨格の前)
+  assert.deepEqual(K.providerTiers(contract, { contractsDir: path.join(p.root, 'none') }), ['facade']);
+  // ほかの種類と、表に無い種類はカタログの provider
+  assert.deepEqual(K.providerTiers(CATALOG.contracts[1], { contractsDir: p.contractsDir }), ['ops']);
+  assert.deepEqual(K.providerTiers({ id: 'kv', type: 'kvs-schema', provider: 'ops' }, { contractsDir: p.contractsDir }), ['ops']);
+});
+
+test('cli-command: typescript の組のティアには、vitest で回る .test.ts を作る。照合の本文は node:test の版と同じ', () => {
+  const p = compiled();
+  // ops を typescript の組にする (facade は bash のまま)。slot-runner に例を足す
+  w(p.root, '.distillery/config.yaml', PROJECT_CONFIG.replace('  - id: ops\n    dir: tools/ops\n    kind: cli\n    lang: bash\n', '  - id: ops\n    dir: tools/ops\n    kind: cli\n    lang: typescript\n'));
+  w(p.root, 'contracts/cli/commands/ops.yaml', `${CLI_OPS}    x-test-command: ["node", "{root}/tools/ops/bin/runner.mjs"]\n    x-test-examples:\n      bad_args:\n        expect:\n          exit_code: 2\n`);
+  compileContracts.run(p.contractsDir);
+  const r = genContractTests.run(p.contractsDir, { configPath: p.configPath, outRoot: p.root });
+  assert.deepEqual(r.files, ['facade/test/contract/greet.sh.test.mjs', 'tools/ops/test/contract/slot-runner.test.ts']);
+  const ts = read(p.root, 'tools/ops/test/contract/slot-runner.test.ts');
+  const mjs = read(p.root, 'facade/test/contract/greet.sh.test.mjs');
+  assert.match(ts, /\n\/\/ @ts-nocheck\nimport \{ expect, test \} from 'vitest';\n/);
+  assert.doesNotMatch(ts, /node:test|node:assert/);
+  assert.match(ts, /const equal = \(actual, expected, message\) => expect\(actual, message\)\.toBe\(expected\);/);
+  assert.match(ts, /const each = \(name, timeoutMs, fn\) => test\(name, fn, timeoutMs\);/);
+  // 照合の本文 (check と、例ごとのテスト) は 2 つの版で 1 字も違わない
+  const body = (text) => text.slice(text.indexOf('\nconst escapeRe'));
+  assert.equal(body(ts), body(mjs));
+  assert.ok(body(ts).length > 1000);
+  // 構文として正しい TypeScript (vitest はこのリポに無いので、実行はしない)
+  const typescript = require('typescript');
+  const out = typescript.transpileModule(ts, { reportDiagnostics: true, fileName: 'slot-runner.test.ts', compilerOptions: { module: typescript.ModuleKind.ESNext, target: typescript.ScriptTarget.ES2022 } });
+  assert.deepEqual(out.diagnostics.map((d) => typescript.flattenDiagnosticMessageText(d.messageText, '\n')), []);
+  // 例の無いコマンドの todo も vitest の形
+  const todo = cli.vitestTest({ cmd: { name: 'x.sh', tier: 'ops', exit_codes: [{ code: 0 }] }, tierDir: 'tools/ops', head: '// h' });
+  assert.equal(todo, "// h\n// @ts-nocheck\nimport { test } from 'vitest';\n\ntest.todo(\"x.sh — x-test-command (契約テストが起動するコマンド) を追加する\");\n");
+  // 組を変えた後の全生成は、前の版のファイルを消す
+  w(p.root, '.distillery/config.yaml', PROJECT_CONFIG);
+  assert.deepEqual(genContractTests.run(p.contractsDir, { configPath: p.configPath, outRoot: p.root }).removed, ['tools/ops/test/contract/slot-runner.test.ts']);
+  assert.ok(fs.existsSync(path.join(p.root, 'tools/ops/test/contract/slot-runner.test.mjs')));
+});
+
+test('cli-command: 同梱の組が無い言語のティアには、node:test の版を作る', () => {
+  const p = compiled();
+  w(p.root, '.distillery/config.yaml', PROJECT_CONFIG.replace('    dir: facade\n    kind: cli\n    lang: bash\n', '    dir: facade\n    kind: cli\n    lang: go\n'));
+  const r = genContractTests.run(p.contractsDir, { configPath: p.configPath, outRoot: p.root });
+  assert.deepEqual(r.files, ['facade/test/contract/greet.sh.test.mjs', 'tools/ops/test/contract/slot-runner.test.mjs']);
+});
+
+test('実行設定: コマンドを提供するティアは、どれも provides にコマンドの契約が入り、契約テストのコマンドを持つ。契約テストのゲートも全ティアを必須で組む', () => {
+  const { buildConfig } = require(path.join(SKILLS, 'd2-foundation/scripts/genConfig.js'));
+  const { planGate } = require(path.join(SKILLS, 'd2-common/scripts/runGates.js'));
+  const ids = ['facade', 'rapid-crosscheck', 'final-crosscheck', 'ops'];
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'd2-kinds-cfg-')));
+  const command = (tier) => `  - name: ${tier}.sh\n    tier: ${tier}\n    exit_codes:\n      - code: 0\n`;
+  w(root, 'contracts/cli/cli-commands.yaml', `schema_version: distillery2.cli-command/v1\ncommands:\n${ids.map(command).join('')}`);
+  const contracts = [
+    { id: 'cli', type: 'cli-command', source: 'cli/cli-commands.yaml', provider: 'facade', consumers: [] },
+    { id: 'management-db', type: 'rdb-schema', source: 'db/rdb-schema.yaml', provider: 'ops', consumers: ['facade'] },
+  ];
+  const tiers = [...ids.map((id) => ({ id, dir: id, kind: 'cli', lang: 'bash' })), { id: 'docs-site', dir: 'site', kind: 'frontend', lang: 'bash' }];
+  const cfg = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, [], null, path.join(root, 'contracts'));
+  for (const id of ids) {
+    const t = cfg.tiers.find((x) => x.id === id);
+    assert.deepEqual(t.provides, id === 'ops' ? ['cli', 'management-db'] : ['cli'], id);
+    assert.equal(t.commands.contract, `node --test --test-reporter=tap ${id}/test/contract/*.test.mjs >{report}`, id);
+    assert.equal(t.reports.contract, 'tap', id);
+  }
+  const site = cfg.tiers.find((x) => x.id === 'docs-site');
+  assert.deepEqual(site.provides, []);
+  assert.equal(site.commands.contract, undefined, 'コマンドを提供しないティアには出さない');
+  // カタログの provider は変えない
+  assert.equal(cfg.contracts[0].provider, 'facade');
+  const plan = planGate('contract', cfg, { slug: 'greet-user', reportsDir: path.join(root, 'reports') });
+  const jobs = Object.fromEntries(plan.jobs.map((j) => [j.tier, j]));
+  for (const id of ids) {
+    assert.equal(jobs[id].required, true, id);
+    assert.ok(!jobs[id].skipped, id);
+  }
+  assert.equal(jobs['docs-site'].skipped, true);
+  // 契約の置き場を渡さない呼び出し (0.4.0 までの形) は、カタログの provider だけ
+  const legacy = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, []);
+  assert.deepEqual(legacy.tiers.map((t) => Boolean(t.commands.contract)), [true, false, false, true, false]);
+});

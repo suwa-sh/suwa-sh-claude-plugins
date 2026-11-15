@@ -28,6 +28,7 @@
  *   slice.build(bundle, ids)            contract-slice.json に入れる値 (キーは type)。slice.always が false の種類は、カタログに契約があるときだけキーを出す
  *   slice.fixtures(bundle, ids)         切り出しの fixtures に足すテスト用データ (名前 → 説明)
  *   tiers(contract, ids, { contractsDir })   機能が使う要素から、提供するティアと使うティアを返す (関与ティアの元)
+ *   providerTiers(contract, { contractsDir })  契約の要素を提供するティアの一覧 (実行設定の provides と、契約テストのコマンドを出すティアの元。genConfig.js)
  *   outputs.tier / outputs.package      生成物のパターン (ティアのフォルダ・packages/contracts/<id>/ からの正規表現の断片)
  *   tests[<組>]                         契約テストの作り方 (提供するティアの組ごと。'*' は言語を問わない)
  *   testPerElement                      契約テストを要素ごとに 1 ファイル作る種類は true (変わった生成物を機能ごとに分ける classifyContractChanges.js が使う)
@@ -46,6 +47,12 @@ const KINDS = [openapi, asyncapi, rdbSchema, cliCommand];
 const TYPES = KINDS.map(k => k.type);
 const UC_INDEX_KEYS = KINDS.map(k => k.ucIndexKey);
 const kindOf = type => KINDS.find(k => k.type === type) || null;
+/** 契約の要素を提供するティアの一覧。表に無い種類はカタログの provider */
+function providerTiers(contract, { contractsDir } = {}) {
+  const kind = kindOf(contract && contract.type);
+  if (kind && kind.providerTiers && contractsDir) return kind.providerTiers(contract, { contractsDir });
+  return [contract && contract.provider].filter(Boolean);
+}
 const kindsCompiledBy = script => KINDS.filter(k => k.compiledBy === script);
 const kindsGeneratedBy = script => KINDS.filter(k => k.generatedBy === script);
 /** 切り出しのファイル名 (重なりを除く)。--keep-from が機能ごとに比べる */
@@ -67,4 +74,4 @@ function outputPatterns(tiers = null) {
   return uniqueRes(res);
 }
 
-module.exports = { KINDS, TYPES, UC_INDEX_KEYS, kindOf, kindsCompiledBy, kindsGeneratedBy, sliceFiles, outputPatterns };
+module.exports = { KINDS, TYPES, UC_INDEX_KEYS, kindOf, providerTiers, kindsCompiledBy, kindsGeneratedBy, sliceFiles, outputPatterns };
