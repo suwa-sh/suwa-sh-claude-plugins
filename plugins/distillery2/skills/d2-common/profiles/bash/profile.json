@@ -1,15 +1,16 @@
 {
   "name": "bash",
   "aliases": ["sh", "shell", "shellscript"],
-  "description": "bash のスクリプト。整形は shfmt、lint は shellcheck、構文の検査は bash -n、単体テストは bats、依存の向きは文字ベースの検査",
+  "description": "bash のスクリプト。整形は shfmt、lint は shellcheck、構文の検査は bash -n、単体テストは bats、契約テストは node:test (コマンドを子プロセスで起動して照合する)、依存の向きは文字ベースの検査",
   "tier": {
     "tools": {
       "format": { "shfmt": { "cmd": "shfmt -d {dir}" } },
       "lint": { "shellcheck": { "cmd": "find {dir} -name '*.sh' -not -path '*/node_modules/*' -print0 | xargs -0 shellcheck -x" } },
       "build": { "bash-n": { "cmd": "find {dir} -name '*.sh' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 bash -n" } },
-      "test": { "bats": { "cmd": "bats -r --formatter tap {dir}/test >{report}", "report": "tap" } }
+      "test": { "bats": { "cmd": "bats -r --formatter tap {dir}/test >{report}", "report": "tap" } },
+      "contract": { "node-test": { "cmd": "node --test --test-reporter=tap {dir}/test/contract/*.test.mjs >{report}", "report": "tap" } }
     },
-    "defaults": { "format": "shfmt", "lint": "shellcheck", "build": "bash-n", "test": "bats", "contract": "none", "security": ["sast"] }
+    "defaults": { "format": "shfmt", "lint": "shellcheck", "build": "bash-n", "test": "bats", "contract": "node-test", "security": ["sast"] }
   },
   "repo": {
     "tools": {},

@@ -1,16 +1,18 @@
 ---
 name: d2-contract
 description: >-
-  契約 (OpenAPI / AsyncAPI / RDB スキーマ) を分割 YAML で管理し、bundle・UC ごとの slice・契約テストを生成する。
+  契約 (OpenAPI / AsyncAPI / RDB スキーマ / コマンド) を分割 YAML で管理し、bundle・UC ごとの slice・契約テストを生成する。
   mode=skeleton (段階③: カタログ・共通コンポーネント・エラー型・空の uc-index) と
   mode=uc (段階④: 1 UC 分の分割ファイル編集・examples 追加・slice/テスト再生成) の 2 モード。
   実装で見つかった契約の穴は、その UC を契約の段から巻き戻すか開き直して mode=uc で直す。
-  UC が使う operation には examples を必須にし、書けなければ止めて課題にする。
+  UC が使う operation とコマンドには examples を必須にし、書けなければ止めて課題にする。
 ---
 
 # d2-contract
 
-契約 (OpenAPI、AsyncAPI、RDB スキーマ) を書き、そこから生成物を作る。
+契約 (OpenAPI、AsyncAPI、RDB スキーマ、コマンド) を書き、そこから生成物を作る。
+どの種類を使うかは、ティア構成の決定 (ADR) とカタログで決まる (HTTP の API を持たないコマンドライン型のプロダクトは、コマンドの契約と RDB スキーマだけを持つ)。
+種類ごとの扱いは [references/contract-registry.md](references/contract-registry.md) にある。
 契約の正本は `contracts/` の分割 YAML である。カタログ (`contracts.json`) と UC の索引 (`uc-index.yaml`) も、手順に従って書く。
 bundle、UC ごとの slice、契約テストは、スクリプトが決定論的に生成する。
 
@@ -40,9 +42,10 @@ contracts/
   openapi/openapi.yaml     # 分割可 (paths/ components/)
   asyncapi/asyncapi.yaml
   db/rdb-schema.yaml       # 入口 (domains 一覧) + db/domains/<id>.yaml
-  uc-index.yaml            # UC ごとに使う operation / message / table
+  cli/cli-commands.yaml    # コマンドの契約 (分割可: command_files に並べる)
+  uc-index.yaml            # UC ごとに使う operation / message / table / command
   generated/               # 生成物 (commit する)。手で編集しない
-    openapi.bundle.yaml  asyncapi.bundle.yaml  rdb-schema.bundle.yaml  table-index.yaml
+    openapi.bundle.yaml  asyncapi.bundle.yaml  rdb-schema.bundle.yaml  table-index.yaml  cli-command.bundle.yaml
     slices/<uc_slug>/{contract-slice.json, rdb-slice.yaml}
 ```
 
@@ -51,7 +54,7 @@ contracts/
 | 順 | すること | 内容 |
 |---|---|---|
 | 1 | カタログを書く | ADR が決めたティアと契約面から `contracts/contracts.json` を書く (id / type / source / provider / consumers)。source は `contracts/` 相対 |
-| 2 | 入口ファイルを書く | 下の表のとおり |
+| 2 | 入口ファイルを書く | 下の表のとおり。カタログに書いた種類の分だけ書く |
 | 3 | 共通コンポーネントとエラー型を置く | 全 UC が参照するエラースキーマ、ページング、共通ヘッダを `components` に置く。RDRA の状態モデルは、enum 列や status プロパティに落とす |
 | 4 | 空の uc-index を作る | `uc-index.yaml` が無い初回だけ、`schema_version` と空の `ucs: []` で作る。既にあれば UC のエントリを残す |
 | 5 | compile する | `compileContracts.js` と `compileRdbSchema.js` を実行して bundle を作る。この時点では slice は空である。入口ファイルと `uc-index.yaml` の先頭に basis の行を書く (下の「basis の行」) |
@@ -63,6 +66,7 @@ contracts/
 | `openapi/openapi.yaml` | `openapi: 3.1.0`、info、servers、securitySchemes、空の `paths`。共通の `components/schemas` (エラー型 `Problem` など) と、共通の `parameters` / `responses` |
 | `asyncapi/asyncapi.yaml` | `asyncapi: 3.0.0`、info、servers、空の `channels` / `operations`。`capabilities.has_asyncapi` のときだけ書く |
 | `db/rdb-schema.yaml` | `schema_version: distillery2.rdb-split/v1`、`domains: []` から始める。RDRA の情報モデルのサブドメインごとに `db/domains/<id>.yaml` を起こす |
+| `cli/cli-commands.yaml` | `schema_version: distillery2.cli-command/v1`、全コマンドに共通の規約 (オプションの書き方、終了コードの意味、出力の形)、空の `commands: []`。コマンドを提供するティアがあるときだけ書く |
 
 回し直すときの決まり:
 `contracts/uc-index.yaml` に UC が既にある (基盤の差分や基盤のレビューの反証で回し直す) ときは、既存の UC の operation と、その分割ファイル (`paths`・`components` の UC 固有の部分・`db/domains/*.yaml` の UC が使う表) を変えない・消さない。
@@ -73,9 +77,9 @@ contracts/
 | 順 | すること | 内容 |
 |---|---|---|
 | 1 | 読む | `docs/requirements/use-cases.yaml` の該当行、`features/<業務>/<slug>.feature`、RDRA の関連する条件/状態行 |
-| 2 | 契約を編集する | この UC が提供/利用する operation、message、table を分割ファイルに足す。触るのは分割ファイル (`openapi/` `asyncapi/` `db/domains/`) だけである |
-| 3 | examples を書く | requestBody と、各 2xx/4xx response に example を付ける。下の「examples の書き方」に従う |
-| 4 | uc-index を更新する | `uc-index.yaml` の該当 `slug` に `operations` / `messages` / `tables` を書く |
+| 2 | 契約を編集する | この UC が提供/利用する operation、message、table、コマンドを分割ファイルに足す。触るのは分割ファイル (`openapi/` `asyncapi/` `db/domains/` `cli/`) だけである |
+| 3 | examples を書く | requestBody と、各 2xx/4xx response に example を付ける。コマンドには、起動するコマンドと、終了コードごとの例を付ける。下の「examples の書き方」に従う |
+| 4 | uc-index を更新する | `uc-index.yaml` の該当 `slug` に `operations` / `messages` / `tables` / `commands` を書く |
 | 5 | compile と validate をする | 先に、入口ファイルと `uc-index.yaml` の basis の行を書き換える (下の「basis の行」)。次に `compileContracts.js` → `compileRdbSchema.js` → `validateUcIndex.js`。examples の不足や参照のずれは、validate が exit 1 で止める |
 | 6 | 契約テストを生成する | `genContractTests.js --uc <slug>` と `genRdbDdl.js` を、対象リポに対して実行する。生成物の `basis:` の行は生成器が付ける |
 
@@ -86,10 +90,14 @@ contracts/
 | OpenAPI | path item と operationId、request/response スキーマ。共通型は `$ref` で再利用する |
 | AsyncAPI | channel、operation、message、payload schema |
 | RDB | 該当する `db/domains/<id>.yaml` に、テーブル、列、FK を足す |
+| コマンド | `cli/` の分割ファイルの `commands` に、コマンドの名前、提供するティア (`tier`)、終了コード、引数とオプション、標準入力・標準出力・標準エラーの決まりを足す |
 
 やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい。
 
-手順 6 の生成先は `apps/*/test/contract/**`、`apps/<datastore_owner>/migrations/**`、`packages/contracts/**` である。
+手順 6 の生成先は、ティアのフォルダの `test/contract/**`、`datastore_owner` のティアのフォルダの `migrations/**`、`packages/contracts/**` である。
+ティアのフォルダは実行設定の `tiers[].dir` である (TypeScript の既定では `apps/*/test/contract/**` と `apps/<datastore_owner>/migrations/**` になる)。
+生成するファイルは、ティアの言語の組で決まる ([references/contract-registry.md](references/contract-registry.md) の「種類の一覧」)。
+生成のスクリプトの結果に `unsupported` があれば、その組の作り方がまだ無い。引き継ぎファイルの `upstream_issues` に書く (戻し先 `plugin`)。
 どれも生成物なので、手で直さない。
 契約テストは、この時点では todo か red になる (実装前のため)。
 
@@ -109,6 +117,16 @@ contracts/
 期待する結果が違う例が同じ要求になると、validate が止める。
 期待する結果が違うとは、status が違うか、同じ status で中身が違うことを指す。
 
+コマンドの例は、コマンドの `x-test-command` (契約テストが起動するコマンド) と `x-test-examples` (例の名前 → 入力と期待する結果) に書く。
+書き方は [references/contract-tests.md](references/contract-tests.md) の「コマンドの契約テスト」にある。
+
+| 決まり | 内容 |
+|---|---|
+| 入力 | 引数 (`args`)、環境変数 (`env`)、標準入力 (`stdin`)、事前に置くファイル (`files`) |
+| 期待する結果 | 終了コード (`expect.exit_code`) と、標準出力・標準エラー (`expect.stdout`・`expect.stderr`。完全一致、含む行、正規表現のどれか) |
+| 例の数 | 宣言した整数の終了コードごとに 1 つ以上。契約テストで起こせない終了コードには、`exit_codes` の側に `x-test-required: false` を書く |
+| 区別 | 同じ入力で期待する結果が違う例は、validate が止める |
+
 **シナリオから example を作れないときは、契約を推測で埋めず**、引き継ぎファイルの `upstream_issues` に書いて停止する。
 戻し先は、シナリオか要求が決めていない振る舞いなら `scenario` か `requirements` にする。
 契約の書き方で解けるなら、書いて進む。
@@ -119,8 +137,8 @@ basis の行は、そのファイルがどの上流 (要求と ADR) を基に書
 
 | 対象 | 直す担当 | 直し方 |
 |---|---|---|
-| 入口ファイル (`openapi/openapi.yaml`・`asyncapi/asyncapi.yaml`・`db/rdb-schema.yaml`) と `uc-index.yaml` の先頭の `# basis:` | このスキル | 下の「書き換え方」で書き換える |
-| 生成した `.ts` の `// basis:` | 生成器 | 手で直さない。中身が同じなら生成器は書き換えない。行が古くても、鮮度の検査 (`--check`) は通る |
+| 入口ファイル (`openapi/openapi.yaml`・`asyncapi/asyncapi.yaml`・`db/rdb-schema.yaml`・`cli/cli-commands.yaml`) と `uc-index.yaml` の先頭の `# basis:` | このスキル | 下の「書き換え方」で書き換える |
+| 生成した `.ts` の `// basis:` | 生成器 | 手で直さない。中身が同じなら生成器は書き換えない。行が古くても、鮮度の検査 (`--check`) は通る。生成した `.mjs` の `// basis:` と `.sh` の `# basis:` も同じ |
 | `contracts/generated/**` | — | basis の行を持たない |
 
 書き換え方:
@@ -145,12 +163,12 @@ mode=uc は、契約の中身を変えない呼び出しでも書き換える。
 
 | スクリプト | 役割 |
 |---|---|
-| `compileContracts.js <contracts-dir> [--check]` | OpenAPI/AsyncAPI を bundle し、UC ごとの contract-slice.json を生成 |
+| `compileContracts.js <contracts-dir> [--check]` | OpenAPI / AsyncAPI / コマンドの契約を bundle し、UC ごとの contract-slice.json を生成 |
 | `compileRdbSchema.js <contracts-dir> [--check]` | RDB を bundle し、table-index と UC ごとの rdb-slice.yaml を生成 |
 | `validateUcIndex.js <contracts-dir>` | 参照実在性と examples 必須ルールを検査 |
-| `genContractTests.js <contracts-dir> --config <config.yaml> [--uc <slug>] --out-root <repo>` | provider 契約テスト、consumer stub、validators を生成。消費側 API クライアントも生成する (genApiClient を内部で呼ぶ) |
+| `genContractTests.js <contracts-dir> --config <config.yaml> [--uc <slug>] --out-root <repo>` | provider 契約テスト (operation ごと、message、コマンドごと)、consumer stub、validators を生成。消費側 API クライアントも生成する (genApiClient を内部で呼ぶ) |
 | `genApiClient.js <contracts-dir> --config <config.yaml> --out-root <repo> [--check]` | OpenAPI bundle から、消費側の型付き API クライアントを `packages/contracts/<id>/` に生成 |
-| `genRdbDdl.js <contracts-dir> --config <config.yaml> --out-root <repo>` | Postgres migration、DB 契約テスト、row 型を生成 |
+| `genRdbDdl.js <contracts-dir> --config <config.yaml> --out-root <repo>` | Postgres migration、DB 契約テスト、契約からのコード (typescript の row 型、bash の定数) を生成 |
 | `classifyContractChanges.js --uc <slug> [--json]` | 変わった契約の生成物を、この UC の分、他 UC の分、共有の分に分ける。d2-run が contract 段の受理時に使う |
 
 `--check` は書き込まずに、生成物が古いと exit 1 を返す。
@@ -164,7 +182,7 @@ CI と d2-run のチェックポイントで使う。
 |---|---|
 | `generated/` は手で編集しない | 差分が要るなら、分割ファイルを直して再 compile する |
 | bundle の道具 | redocly (`REDOCLY_CLI`) と ref-parser (`ASYNCAPI_REF_PARSER`) を使う。対象リポの node_modules に無ければ、env で解決先を渡す。実行中の無断インストールはしない |
-| 生成テストが依存するライブラリ | ajv 8 / ajv-formats 3 / supertest / vitest / @electric-sql/pglite を、対象リポの devDependencies に入れる |
+| 生成テストが依存するライブラリ | typescript の組の契約テストは、ajv 8 / ajv-formats 3 / supertest / vitest / @electric-sql/pglite を、対象リポの devDependencies に入れる。コマンドの契約テストは Node の標準のモジュールだけを使う |
 
 ## 引き継ぎファイル
 
@@ -179,7 +197,7 @@ CI と d2-run のチェックポイントで使う。
 | 文書 | 読むとき | 内容 |
 |---|---|---|
 | [references/uc-index.md](references/uc-index.md) | mode=uc の手順 3 と 4 の前 | `uc-index.yaml` の形と、examples の必須ルール。UC が契約のどの要素を使うかを持つ |
-| [references/contract-registry.md](references/contract-registry.md) | 種別ごとの扱いを確かめるとき | 種別ごとの生成と検証 |
+| [references/contract-registry.md](references/contract-registry.md) | 種類ごとの扱いを確かめるとき、コマンドの契約を書く前、種類や言語の組を足すとき | 種類ごとの正本・生成・検証、コマンドの契約の形、bash の定数の名前、種類の足し方 |
 | [references/contract-tests.md](references/contract-tests.md) | examples を書く前、契約テストを生成する前 | 生成テストの方式、検証済みライブラリとバージョン、スクリプトの挙動 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 契約テストで詰まったとき | 踏んだ問題と回避策 |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |

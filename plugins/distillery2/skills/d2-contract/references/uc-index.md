@@ -18,12 +18,17 @@ ucs:
     tables:                          # この UC が使う RDB テーブル名
       - loans
       - books
+    commands:                        # この UC が使うコマンドの ID (コマンドの契約の id、無ければ name)
+      - validate-config.sh
 ```
 
-- `operations` / `messages` / `tables` は省略時は空配列とみなす。
+- `operations` / `messages` / `tables` / `commands` は省略時は空配列とみなす。
 - slug は一意。`operations` の各値は openapi.bundle に、`messages` は asyncapi.bundle の
-  `components.messages` に、`tables` は rdb-schema.bundle に実在しなければならない
+  `components.messages` に、`tables` は rdb-schema.bundle に、`commands` は cli-command.bundle に実在しなければならない
   (`validateUcIndex.js` が検査する)。
+- キーは契約の種類ごとに 1 つある (種類の表は [`contract-registry.md`](contract-registry.md))。
+- 機能の関与ティア (`runState.js uc-tiers`) は、この索引から決まる。
+  `operations` / `messages` / `tables` は、その種類の契約の provider と consumers。`commands` は、コマンドの `tier` と `consumers`。
 
 ## 索引から作る slice
 
@@ -33,6 +38,7 @@ ucs:
 | `operations` | 同 `fixtures` | operation の `x-test-requests` が参照するテスト用データの名前 → 意味 (`x-test-fixtures` から。無ければ `{}`) |
 | `messages` | 同 `asyncapi` | message を扱う operation に解決し、channel・message・payload schema を閉包した最小 AsyncAPI |
 | `tables` | `generated/slices/<slug>/rdb-slice.yaml` | UC のテーブル全文 + FK 参照先を read-only な external_tables (キー列だけ) として付す |
+| `commands` | `generated/slices/<slug>/contract-slice.json` の `cli-command` | UC のコマンドの全文と、入口の `commands` 以外のキー (全コマンドに共通の規約)。コマンドの契約があるプロジェクトだけキーが出る |
 
 ## examples 必須ルール
 
@@ -66,6 +72,23 @@ example を **同じ名前** で対応づける:
   (書き方は [`contract-tests.md`](contract-tests.md) の「例ごとの要求」)
 - `x-test-requests` が参照する `fixture` が `x-test-fixtures` (文書直下か operation) に宣言されていない
 - `x-test-requests` のキーがどの応答の例にも当たらない (応答の例の名前か、ボディ無しの応答の status。書き間違いで条件が黙って使われなくなるのを止める)
+
+### コマンドの例
+
+UC が使う各コマンドには、次が無ければ `validateUcIndex.js` が停止する:
+
+- `x-test-command` (契約テストが起動するコマンド)
+- `x-test-examples` の例が 1 つ以上
+- `exit_codes` に宣言した整数の終了コードごとに、その終了コードを期待する例が 1 つ以上
+  (`exit_codes` の側に `x-test-required: false` を書いた終了コードを除く。契約テストで起こせない内部の失敗に書く)
+
+次も止める:
+
+- 例の終了コードが `exit_codes` に無い (`exit_codes` に説明の文字列の `code` があるコマンドは、どの整数でも通す)
+- 例に知らない項目がある、型が違う (書き間違いで条件が黙って使われなくなるのを止める)
+- 2 つの例が同じ入力 (引数・環境変数・標準入力・事前に置くファイル) で、期待する結果が違う
+
+書き方は [`contract-tests.md`](contract-tests.md) の「コマンドの契約テスト」。
 
 example を書けないシナリオに行き当たったら、契約を推測で埋めず、引き継ぎファイルの `upstream_issues` に
 戻し先付きで書いて止まる (mode=uc の停止条件)。AsyncAPI の message example は必須ではなく、

@@ -26,7 +26,7 @@ tiers:
 datastore_owner: backend-api         # migration を持つティア
 contracts:
   - id: api
-    type: openapi                    # openapi | asyncapi | rdb-schema (契約レジストリで追加可)
+    type: openapi                    # openapi | asyncapi | rdb-schema | cli-command (種類の表は d2-contract の contract-registry.md)
     source: contracts/openapi/openapi.yaml
     provider: backend-api
     consumers: [frontend]

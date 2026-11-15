@@ -149,9 +149,9 @@ test('0.5.0 checks.js: ティアの言語の組から既定の道具を決める
   assert.equal(c.format_check, 'shfmt -d facade');
   assert.match(c.lint, /^find facade .* shellcheck -x$/);
   assert.equal(c.unit, 'bats -r --formatter tap facade/test >{report}');
-  assert.equal(c.contract, undefined, 'bash の組は契約テストの既定を持たない (none)');
+  assert.equal(c.contract, 'node --test --test-reporter=tap facade/test/contract/*.test.mjs >{report}', 'bash の組の契約テストは node:test (コマンドの契約)');
   assert.match(c.security, /^qlty check .* facade$/, 'SAST はどの言語でも使える');
-  assert.deepEqual(checks.tierCheckReports(null, facade), { unit: 'tap' });
+  assert.deepEqual(checks.tierCheckReports(null, facade), { unit: 'tap', contract: 'tap' });
   // TypeScript のティアは 0.4.0 までと同じコマンド
   const api = { id: 'backend-api', dir: 'apps/backend-api', kind: 'backend', lang: 'typescript' };
   assert.equal(checks.tierCheckCommands(null, api).unit, 'npm run test -w apps/backend-api -- --run --reporter=json --outputFile={report}');

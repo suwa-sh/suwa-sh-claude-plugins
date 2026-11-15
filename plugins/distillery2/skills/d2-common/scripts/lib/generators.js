@@ -12,7 +12,7 @@
  * ティアのフォルダは実行設定で決まるので (0.5.0)、表は generatorsFor(tiers) で作る (tiers は lib/tierPaths.js の loadTiers / tiersOf)。
  * GENERATORS は設定が無いときの表 (ティアのフォルダは apps/<名前>/)
  */
-const { tierPathRe } = require('./tierPaths');
+const { outputPatterns } = require('../../../d2-contract/scripts/lib/contractKinds');
 
 /** tiers ([{id, dir}] か null) に合わせた生成物の表 */
 function generatorsFor(tiers = null) {
@@ -21,7 +21,8 @@ function generatorsFor(tiers = null) {
     id: 'contracts',
     // genContractTests は API の型・クライアント (genApiClient) も書く。genRdbDdl は DB の migration (0001_schema.sql)・DB 契約テスト・row 型を書く
     // (どちらかが欠けると、写し直しが機能の作った生成物を main の側 (無い) で消して作り直さない。0.3.0 の実地確認で実測)
-    outputs: [/^contracts\/generated\//, tierPathRe(tiers, 'test\\/contract\\/'), /^packages\/contracts\/[^/]+\/stubs\//, /^packages\/contracts\/[^/]+\/(validators|client|server|types|tables)\.ts$/, /^packages\/contracts\/[^/]+\/test-headers\.json$/, tierPathRe(tiers, 'migrations\\/0001_schema\\.sql$')],
+    // 契約テスト・migration・スタブ・契約からのコードのパターンは、契約の種類の表と言語ごとの組から作る (d2-contract/scripts/lib/contractKinds.js。0.5.0)
+    outputs: [/^contracts\/generated\//, ...outputPatterns(tiers)],
     inputs: [/^contracts\/(?!generated\/)/, /^\.distillery\/config\.yaml$/],
     needs: 'contracts/contracts.json',
     gen: [

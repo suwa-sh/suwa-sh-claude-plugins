@@ -480,8 +480,10 @@ function setUcStatus(root, slug, value, { dryRun = false } = {}) {
 
 /**
  * 関与ティアを契約から決めて、use-cases.yaml の slug の行の tiers に書き戻す (contract 段階の完了時)。
- * 決め方: contracts/uc-index.yaml のその UC の operations / messages / tables が空でない種別 (openapi / asyncapi / rdb-schema) の契約について、
- * contracts/contracts.json の provider と consumers を集め、.distillery/config.yaml の tiers の順に並べる。
+ * 決め方: contracts/uc-index.yaml のその UC の要素 (operations / messages / tables / commands) が空でない種類の契約について、
+ * 提供するティアと使うティアを集め、.distillery/config.yaml の tiers の順に並べる。
+ * 要素からティアを引く方法は契約の種類の表 (d2-contract/scripts/lib/contractKinds.js の tiers) が持つ:
+ * openapi / asyncapi / rdb-schema は contracts/contracts.json の provider と consumers、cli-command は機能が使うコマンドの tier と consumers。
  * 同じ種別の契約が 2 つ以上あると、UC がどちらを使うかをここでは決められないので、その種別の契約をすべて数えて ambiguous に種別を返す (進行役が確かめる)
  */
 function ucTiers(root, slug, { dryRun = false } = {}) {
@@ -490,13 +492,16 @@ function ucTiers(root, slug, { dryRun = false } = {}) {
   const entry = ((parseYaml(read(path.join('contracts', 'uc-index.yaml'))) || {}).ucs || []).find(u => u && u.slug === slug);
   if (!entry) throw new Error(`contracts/uc-index.yaml に slug: ${slug} が無い (contract 段階の後に回す)`);
   const order = ((parseYaml(read(path.join('.distillery', 'config.yaml'))) || {}).tiers || []).map(t => t && t.id).filter(Boolean);
-  const used = { openapi: (entry.operations || []).length > 0, asyncapi: (entry.messages || []).length > 0, 'rdb-schema': (entry.tables || []).length > 0 };
+  // 契約の種類の表 (d2-contract の側がこのファイルの仲間を読むので、使う時に読む)
+  const K = require('../../../d2-contract/scripts/lib/contractKinds');
+  const used = Object.fromEntries(K.KINDS.map(k => [k.type, (entry[k.ucIndexKey] || []).length > 0]));
   const hit = catalog.filter(c => c && used[c.type]);
-  const ids = new Set(hit.flatMap(c => [c.provider, ...(c.consumers || [])]).filter(Boolean));
+  const contractsDir = path.join(root, 'contracts');
+  const ids = new Set(hit.flatMap(c => { const k = K.kindOf(c.type); return k.tiers(c, entry[k.ucIndexKey] || [], { contractsDir }); }).filter(Boolean));
   const unknown = [...ids].filter(t => !order.includes(t));
   if (unknown.length) throw new Error(`契約のティアが config.yaml の tiers に無い: ${unknown.join(', ')}`);
   const tiers = order.filter(t => ids.has(t));
-  if (!tiers.length) throw new Error(`slug: ${slug} が使う契約が無い (uc-index.yaml の operations / messages / tables がすべて空)`);
+  if (!tiers.length) throw new Error(`slug: ${slug} が使う契約が無い (uc-index.yaml の ${K.UC_INDEX_KEYS.join(' / ')} がすべて空)`);
   const ambiguous = Object.keys(used).filter(t => used[t] && catalog.filter(c => c && c.type === t).length > 1);
   const file = path.join(root, 'docs', 'requirements', 'use-cases.yaml');
   const lines = read(path.join('docs', 'requirements', 'use-cases.yaml')).split('\n');

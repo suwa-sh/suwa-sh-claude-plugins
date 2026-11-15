@@ -10,7 +10,8 @@
  *
  * 対象 (契約の生成物): `<ティアのフォルダ>/test/contract/**`、`<ティアのフォルダ>/migrations/**`、`packages/contracts/**`、`contracts/generated/**`
  * (ティアのフォルダは実行設定から引く。設定が無ければ `apps/<名前>/`)
- *  - own:      この UC の operation の `<operationId>.test.ts`、この UC の slice (`contracts/generated/slices/<slug>/**`)。
+ *  - own:      この UC の operation の `<operationId>.test.ts`・コマンドの `<コマンドの ID>.test.mjs`、この UC の slice (`contracts/generated/slices/<slug>/**`)。
+ *              (コマンドの契約テストも、結果の項目名は operation のまま。値はコマンドの ID)
  *              同じ operation を使う他 UC を `also_used_by` に併記する (共有 operation の変更は他 UC にも効く)
  *  - other_uc: 他 UC の operation の `<operationId>.test.ts`、他 UC の slice。使う UC を `used_by` に併記
  *              (uc-index に無い operation は used_by が空)
@@ -27,6 +28,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const C = require('./lib/contractsDir');
+const K = require('./lib/contractKinds');
 const { loadTiers, tierPathRe } = require('../../d2-common/scripts/lib/tierPaths');
 
 const generatedRes = (tiers) => [
@@ -52,11 +54,13 @@ function classify({ slug, ucIndex, files, tiers = null }) {
   const GENERATED = generatedRes(tiers);
   // 契約テストのファイル名は <operationId>.test.<拡張子> (拡張子は言語による)
   const contractTestRe = tierPathRe(tiers, 'test\\/contract\\/([^/]+)\\.test\\.[A-Za-z0-9]+$');
-  const usedBy = new Map(); // operationId -> [slug]
+  // 要素ごとに契約テストを 1 ファイル作る種類 (openapi の operation・cli-command のコマンド) の、要素の ID -> [slug]
+  const elementKeys = K.KINDS.filter(k => k.testPerElement).map(k => k.ucIndexKey);
+  const usedBy = new Map();
   for (const uc of ucIndex.ucs || []) {
-    for (const op of uc.operations || []) {
+    for (const key of elementKeys) for (const op of uc[key] || []) {
       if (!usedBy.has(op)) usedBy.set(op, []);
-      usedBy.get(op).push(uc.slug);
+      if (!usedBy.get(op).includes(uc.slug)) usedBy.get(op).push(uc.slug);
     }
   }
   const slugs = new Set((ucIndex.ucs || []).map(u => u.slug));
