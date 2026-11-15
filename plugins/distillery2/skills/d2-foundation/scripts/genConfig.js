@@ -7,7 +7,8 @@
  *                     --out .distillery/config.yaml [--cwd <repo>]
  *
  * - 形は skills/d2-common/references/config-schema.md が正本 (0.1.31 で d2-common へ)。
- * - TypeScript の npm workspaces を既定のコマンド構成にする (`npm run <script> -w apps/<dir>`)。
+ * - コマンドは、ティアの言語の組 (d2-common/profiles) の既定と、機械チェックの ADR の checks から作る (checks.js)。
+ * - ティアのフォルダは ADR の dir をそのまま使う (無ければ apps/<id>)。
  * - contracts.json が無ければ contracts: [] にして警告する。
  * - models.verifier 既定は `opus` (Agent/Task の model パラメータに渡せる有効値。`claude-opus-5` のような
  *   フル ID は model パラメータとして無効なので使わない)。implementer は null = セッション既定モデル。
@@ -17,7 +18,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, collectTiers, collectCapabilities } = require('./adr');
-const { collectChecks, tierCheckCommands, repoCheckCommands } = require('./checks');
+const { collectChecks, tierCheckCommands, tierCheckReports, repoCheckCommands, repoCheckReports } = require('./checks');
+const { tierDir } = require('../../d2-common/scripts/lib/profiles');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
 
@@ -43,26 +45,40 @@ function isGenerated(text) { return /basis:/.test(text.split('\n').slice(0, HEAD
  * ティアのコマンド。format_check / lint / build / unit / security は機械チェックの ADR (checks) から作る (無ければ既定。checks.js)。
  * 契約テスト (contract) は契約を提供するティアだけ (提供しないティアは契約テストが無く、コマンドが「テストファイル無し」で落ちる)
  */
-function tierCommands(dir, provides = true, checks = null, tierId = '*') {
-  const c = tierCheckCommands(checks, tierId, dir);
-  if (provides) c.contract = `npm run test:contract -w apps/${dir} -- --run --reporter=json --outputFile={report}`;
+function tierCommands(tier, provides = true, checks = null) {
+  const c = tierCheckCommands(checks, tier);
+  if (!provides) delete c.contract;
   return c;
+}
+
+/** レポートの形。vitest と cucumber の JSON は runGates が自分で見分けるので、設定には書かない (0.4.0 までの設定と同じ出力にする) */
+const AUTO_DETECTED = ['vitest-json', 'cucumber-json'];
+function explicitReports(reports) {
+  const out = {};
+  for (const [k, v] of Object.entries(reports)) if (!AUTO_DETECTED.includes(v)) out[k] = v;
+  return out;
 }
 
 function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null) {
   const providesOf = id => contracts.filter(c => c.provider === id).map(c => c.id);
   const consumesOf = id => contracts.filter(c => Array.isArray(c.consumers) && c.consumers.includes(id)).map(c => c.id);
   const tierList = tiers.map(t => {
-    const dir = t.dir ? String(t.dir).replace(/^apps\//, '') : t.id;
     const provides = t.provides && t.provides.length ? t.provides : providesOf(t.id);
-    return {
-      id: t.id, dir: `apps/${dir}`, kind: t.kind || 'backend', lang: t.lang || 'typescript',
+    const isProvider = contracts.some(c => c.provider === t.id);
+    const entry = {
+      id: t.id, dir: tierDir(t), kind: t.kind || 'backend', lang: t.lang || 'typescript',
       provides,
       consumes: t.consumes && t.consumes.length ? t.consumes : consumesOf(t.id),
       // 契約テストはカタログに実際にある契約の提供側だけ (ADR の provides だけでは出さない。契約の骨格の前は契約テストが無い)
-      commands: tierCommands(dir, contracts.some(c => c.provider === t.id), checks, t.id),
+      commands: tierCommands(t, isProvider, checks),
     };
+    if (t.profile) entry.profile = t.profile;
+    const reports = explicitReports(tierCheckReports(checks, t));
+    if (!isProvider) delete reports.contract;
+    if (Object.keys(reports).length) entry.reports = reports;
+    return entry;
   });
+  const repoReports = explicitReports(repoCheckReports(checks, tiers));
   const hasFrontend = tiers.some(t => t.kind === 'frontend');
   return {
     schema_version: '2.0',
@@ -70,14 +86,10 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
     tiers: tierList,
     datastore_owner: datastore_owner || (tierList.find(t => t.kind === 'backend') || tierList[0] || {}).id || null,
     contracts: contracts.map(c => ({ id: c.id, type: c.type, source: c.source, provider: c.provider, consumers: c.consumers || [] })),
-    commands: {
-      arch_test: 'npx depcruise --config .dependency-cruiser.cjs --output-type err apps packages',
-      // リポ全体 (文書類・設定) の format / lint (qlty) / security (秘密情報)。機械チェックの ADR から (checks.js)。qlty は --no-fix を外さない (--fix はリポ全体を整形して壊す)
-      ...repoCheckCommands(checks),
-      uc_bdd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}',
-      acceptance_api: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}',
-      acceptance_browser: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and @browser" --format json:{report}',
-    },
+    // リポ全体のコマンド。依存の向きの検査 (arch_test)、文書類・設定の format / lint (qlty) / security (秘密情報)、機能のシナリオと受入、
+    // main へ取り込む前のコマンド (pre_merge)。どれも機械チェックの ADR から (checks.js)。qlty は --no-fix を外さない (--fix はリポ全体を整形して壊す)
+    commands: orderRepoCommands(repoCheckCommands(checks, tiers)),
+    ...(Object.keys(repoReports).length ? { reports: repoReports } : {}),
     capabilities: {
       browser: Boolean(caps.browser),
       has_asyncapi: contracts.some(c => c.type === 'asyncapi'),
@@ -86,6 +98,13 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
     },
     models: { implementer: null, verifier: 'opus' },
   };
+}
+
+/** キーの順を 0.4.0 までの設定と同じにする (arch_test → format / quality / secrets → シナリオ → pre_merge) */
+function orderRepoCommands(c) {
+  const out = {};
+  for (const k of ['arch_test', 'format', 'quality', 'secrets', 'uc_bdd', 'acceptance_api', 'acceptance_browser', 'pre_merge']) if (c[k] !== undefined) out[k] = c[k];
+  return out;
 }
 
 function run(o) {

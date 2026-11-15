@@ -243,11 +243,14 @@ function checksErrors(adrs) {
   const declaring = accepted.filter(a => a.fm.checks);
   if (declaring.length > 1) errors.push({ file: declaring.map(d => d.file).join(', '), message: `checks を宣言する accepted ADR は 1 つだけにする (${declaring.length} 件が宣言している)` });
   const tierAdr = accepted.find(a => Array.isArray(a.fm.tiers) && a.fm.tiers.length);
-  const tierIds = tierAdr ? tierAdr.fm.tiers.map(t => t && t.id).filter(Boolean) : null;
+  // ティアの言語の組 (d2-common/profiles) を引くので、id だけでなくティアの定義ごと渡す
+  const tiers = tierAdr ? tierAdr.fm.tiers.filter(t => t && t.id) : null;
   for (const { file, fm } of declaring) {
     if (!hasScope(fm, 'system')) errors.push({ file, message: '機械チェックの ADR (checks を宣言する) は scope に system を含む必要がある' });
-    for (const m of validateChecks(fm.checks, tierIds)) errors.push({ file, message: m });
+    for (const m of validateChecks(fm.checks, tiers)) errors.push({ file, message: m });
   }
+  // 機械チェックの ADR が無くても、同梱の組が無い言語のティアがあれば検査コマンドが決まらない (0.5.0)
+  if (!declaring.length && tiers) for (const m of validateChecks({}, tiers)) errors.push({ file: tierAdr.file, message: m });
   return errors;
 }
 

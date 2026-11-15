@@ -97,3 +97,34 @@ test('0.3.0: 契約を提供しないティア (画面) には contract のコ�
   const declared = buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', provides: ['api'] }] }, [], {}, []);
   assert.equal(declared.tiers[0].commands.contract, undefined, 'ADR が provides を宣言していても、カタログに契約が無ければ出さない');
 });
+
+test('0.5.0: 機械チェックの ADR に書いた検査コマンドが、設定に出る (0.4.0 までは ADR の読み方の食い違いで常に既定に落ちていた)', () => {
+  const c = tmp();
+  const adr = path.join(c, 'docs/adr');
+  fs.mkdirSync(adr, { recursive: true });
+  fs.copyFileSync(path.join(adrDir, '0001-tiers.md'), path.join(adr, '0001-tiers.md'));
+  fs.writeFileSync(path.join(adr, '0009-machine-checks.md'), [
+    '---', 'id: "0009"', 'title: 機械チェック', 'status: accepted', 'scope: [system]',
+    'checks:',
+    '  tiers:',
+    '    "*": { test: { cmd: "bats -r {dir}/test" } }',
+    '    worker: { lint: { cmd: "shellcheck {dir}" } }',
+    '---', '', '# 機械チェック', '',
+  ].join('\n'));
+  const r = run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture, '--out', '.distillery/config.yaml']);
+  assert.equal(r.code, 0, r.out);
+  const cfg = parseYaml(fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8'));
+  const cmds = (id) => cfg.tiers.find((t) => t.id === id).commands;
+  assert.equal(cmds('backend-api').unit, 'bats -r apps/backend-api/test');
+  assert.equal(cmds('worker').lint, 'shellcheck apps/worker');
+  assert.match(cmds('backend-api').lint, /^npm run lint/, '書いていない観点は既定のまま');
+});
+
+test('0.5.0: collectChecks は loadAdrs の形と validateAdr の形の両方を読み、accepted でない ADR の checks は使わない', () => {
+  const { collectChecks } = require(path.join(SKILL, 'scripts/checks'));
+  const checks = { tiers: { '*': { build: { cmd: 'true' } } } };
+  assert.deepEqual(collectChecks([{ file: 'a.md', id: '1', status: 'accepted', checks }]), checks);
+  assert.deepEqual(collectChecks([{ file: 'a.md', fm: { id: '1', status: 'accepted', checks } }]), checks);
+  assert.equal(collectChecks([{ file: 'a.md', id: '1', status: 'proposed', checks }]), null);
+  assert.equal(collectChecks([{ file: 'a.md', id: '1', status: 'accepted' }]), null);
+});

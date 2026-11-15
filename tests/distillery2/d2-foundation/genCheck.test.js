@@ -133,7 +133,7 @@ test('checks.js: 機械チェックの ADR の checks から、ティアの buil
   assert.equal(c.build, 'npm run build -w apps/backend-api');
   assert.match(c.security, /^\(r=0; npm audit -w apps\/backend-api --audit-level=high --omit=dev \|\| r=1; qlty check [^;]* apps\/backend-api \|\| r=1; exit \$r\)$/, '依存の検査が落ちても SAST を回す');
   assert.equal(checks.validateChecks({ tiers: { '*': { security: [] } } }).length, 1, 'security を空にしない');
-  const custom = { tiers: { '*': { security: ['dependency-audit'] }, frontend: { build: { cmd: 'npm run build:web -w apps/{dir}' } } } };
+  const custom = { tiers: { '*': { security: ['dependency-audit'] }, frontend: { build: { cmd: 'npm run build:web -w {dir}' } } } };
   assert.equal(checks.tierCheckCommands(custom, 'frontend', 'web').build, 'npm run build:web -w apps/web');
   assert.equal(checks.tierCheckCommands(custom, 'backend-api', 'api').security, 'npm audit -w apps/api --audit-level=high --omit=dev');
   assert.match(checks.repoCheckCommands(null).secrets, /--filter trufflehog$/);
@@ -141,6 +141,57 @@ test('checks.js: 機械チェックの ADR の checks から、ティアの buil
   assert.deepEqual(checks.validateChecks({ tiers: { ghost: {} } }, ['backend-api']).length, 1);
   assert.deepEqual(checks.validateChecks(checks.DEFAULTS), []);
   assert.equal(checks.validateChecks({ repo: { securty: [] }, tiers: { '*': { buid: 'tsc' } } }).length, 2, '観点名の書き間違いは誤り');
+});
+
+test('0.5.0 checks.js: ティアの言語の組から既定の道具を決める。フォルダは ADR の dir をそのまま使う', () => {
+  const facade = { id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' };
+  const c = checks.tierCheckCommands(null, facade);
+  assert.equal(c.format_check, 'shfmt -d facade');
+  assert.match(c.lint, /^find facade .* shellcheck -x$/);
+  assert.equal(c.unit, 'bats -r --formatter tap facade/test >{report}');
+  assert.equal(c.contract, undefined, 'bash の組は契約テストの既定を持たない (none)');
+  assert.match(c.security, /^qlty check .* facade$/, 'SAST はどの言語でも使える');
+  assert.deepEqual(checks.tierCheckReports(null, facade), { unit: 'tap' });
+  // TypeScript のティアは 0.4.0 までと同じコマンド
+  const api = { id: 'backend-api', dir: 'apps/backend-api', kind: 'backend', lang: 'typescript' };
+  assert.equal(checks.tierCheckCommands(null, api).unit, 'npm run test -w apps/backend-api -- --run --reporter=json --outputFile={report}');
+  assert.match(checks.tierCheckCommands(null, api).contract, /^npm run test:contract -w apps\/backend-api /);
+  // ティアごとの上書きと none
+  const custom = { tiers: { facade: { build: 'none', test: { cmd: 'bats --formatter junit {dir}/test >{report}', report: 'junit-xml' }, contract: { cmd: 'node --test {dir}/test/contract', report: 'tap' } } } };
+  const f = checks.tierCheckCommands(custom, facade);
+  assert.equal(f.build, undefined);
+  assert.equal(f.contract, 'node --test facade/test/contract');
+  assert.deepEqual(checks.tierCheckReports(custom, facade), { unit: 'junit-xml', contract: 'tap' });
+});
+
+test('0.5.0 checks.js: 同梱の組が無い言語は、全部の観点を書かないと誤り (黙って TypeScript の道具に落とさない)', () => {
+  const svc = { id: 'svc', dir: 'services/svc', kind: 'backend', lang: 'go' };
+  assert.throws(() => checks.tierCheckCommands(null, svc), /同梱の組が無く、観点 format \/ lint \/ build \/ test \/ contract \/ security/);
+  const partial = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, test: { cmd: 'go test ./{dir}/...' } } } };
+  assert.match(checks.validateChecks(partial, [svc]).join('\n'), /観点 lint \/ build \/ contract \/ security が決まっていない/);
+  const full = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}' }, contract: 'none', security: ['sast'] } } };
+  assert.deepEqual(checks.validateChecks(full, [svc]), []);
+  assert.equal(checks.tierCheckCommands(full, svc).build, 'go build ./services/svc/...');
+  assert.match(checks.validateChecks({ tiers: { svc: { ...full.tiers.svc, test: { cmd: 'go test', report: 'xunit' } } } }, [svc]).join('\n'), /report は vitest-json/);
+});
+
+test('0.5.0 checks.js: リポ全体のコマンド。依存の向きの検査・シナリオ・取り込む前のコマンドも ADR から決まる', () => {
+  const ts = [{ id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript' }];
+  const r = checks.repoCheckCommands(null, ts);
+  assert.equal(r.arch_test, 'npx depcruise --config .dependency-cruiser.cjs --output-type err apps packages');
+  assert.equal(r.format, 'npx biome format .');
+  assert.equal(r.uc_bdd, 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}');
+  assert.equal(r.pre_merge, undefined);
+  const sh = [{ id: 'facade', dir: 'facade', lang: 'bash' }, { id: 'ops', dir: 'ops', lang: 'bash' }];
+  const b = checks.repoCheckCommands(null, sh);
+  assert.equal(b.arch_test, undefined, 'bash だけのリポは、既定では依存の向きの検査を回さない');
+  assert.equal(b.format, undefined);
+  assert.match(b.quality, /^qlty check --all/);
+  const custom = { repo: { uc_bdd: { cmd: 'npx cucumber-js --config cucumber.cjs features/uc --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' }, pre_merge: { cmd: 'scripts/wait-ci.sh {sha}' } } };
+  const cc = checks.repoCheckCommands(custom, sh);
+  assert.match(cc.uc_bdd, /--config cucumber\.cjs features\/uc/);
+  assert.equal(cc.pre_merge, 'scripts/wait-ci.sh {sha}');
+  assert.deepEqual(checks.validateChecks({ repo: { arch: 'depcruise' } }, sh).length, 1, '知らない道具は誤り');
 });
 
 test('hook モード: ステージした内容と作業ツリーが違うファイル (部分ステージ) があれば止める。文書類の format はコミットするファイルだけ', () => {

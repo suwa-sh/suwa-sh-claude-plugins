@@ -1,0 +1,20 @@
+{
+  "name": "typescript",
+  "aliases": ["ts", "tsx", "javascript", "js", "node", "nodejs"],
+  "description": "TypeScript の npm workspaces。整形と lint は biome、ビルドは tsc、単体と契約テストは vitest",
+  "tier": {
+    "tools": {
+      "format": { "biome": { "cmd": "npm run format:check -w {dir}" } },
+      "lint": { "biome": { "cmd": "npm run lint -w {dir}" } },
+      "build": { "tsc": { "cmd": "npm run build -w {dir}" } },
+      "test": { "vitest": { "cmd": "npm run test -w {dir} -- --run --reporter=json --outputFile={report}", "report": "vitest-json" } },
+      "contract": { "vitest": { "cmd": "npm run test:contract -w {dir} -- --run --reporter=json --outputFile={report}", "report": "vitest-json" } },
+      "security": { "dependency-audit": { "cmd": "npm audit -w {dir} --audit-level=high --omit=dev" } }
+    },
+    "defaults": { "format": "biome", "lint": "biome", "build": "tsc", "test": "vitest", "contract": "vitest", "security": ["dependency-audit", "sast"] }
+  },
+  "repo": {
+    "tools": { "format": { "biome": { "cmd": "npx biome format ." } } },
+    "defaults": { "format": "biome", "arch": "dependency-cruiser" }
+  }
+}
