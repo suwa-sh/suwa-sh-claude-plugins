@@ -188,20 +188,22 @@ test('bash のティアだけの構成: 既定は JavaScript・コマンド・�
   assert.deepEqual(walk(c).filter((f) => !f.startsWith('docs/')), [
     'cucumber.cjs', 'features/package.json', 'features/support/db/postgres-temp.cjs', 'features/support/drivers/command.cjs',
     'features/support/hooks.js', 'features/support/lib/runtime.cjs', 'features/support/world.js', 'packages/test-support/README.md',
+    // 外付けの計装 (bash の組の trace/) と、その環境変数の定義
+    'packages/test-support/profiles/bash/trace/d2-trace.bash', 'packages/test-support/profiles/trace.json',
   ]);
   const all = walk(c).filter((f) => !f.startsWith('docs/')).map((f) => fs.readFileSync(path.join(c, f), 'utf8')).join('\n');
   assert.doesNotMatch(all, /tsx-register|tsx\/esm|@electric-sql\/pglite|@repo\/test-support|test-app|supertest/);
   // 既存のファイルは上書きしない
   fs.writeFileSync(path.join(c, 'cucumber.cjs'), 'CUSTOM');
   const again = node(GEN, ['--cwd', c]);
-  assert.match(again.out, /created 0, skipped 8/);
+  assert.match(again.out, /created 0, skipped 10/);
   assert.equal(fs.readFileSync(path.join(c, 'cucumber.cjs'), 'utf8'), 'CUSTOM');
 });
 
 test('外付けの計装: 組の trace が external なら、組の trace/ を対象リポに写し、環境変数の定義を書く。欄が無い組では何もしない', () => {
   const c = tmp();
   writeAdrs(c, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  // 同梱の組のまま (この作業の時点では bash の組に trace の欄が無い) なら、何も写さない。欄があっても壊れない
+  // 同梱の bash の組は trace が external なので、計装を写して定義を書く
   node(GEN, ['--cwd', c]);
   const bundled = JSON.parse(fs.readFileSync(path.join(SKILLS, 'd2-common/profiles/bash/profile.json'), 'utf8'));
   assert.equal(fs.existsSync(path.join(c, 'packages/test-support/profiles/trace.json')), Boolean(bundled.trace && bundled.trace.mode === 'external'));

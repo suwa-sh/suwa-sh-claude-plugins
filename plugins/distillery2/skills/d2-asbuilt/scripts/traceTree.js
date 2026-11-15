@@ -2,13 +2,15 @@
 /**
  * traceTree.js — トレース JSONL の行を「呼び出しの木」に組み立てる純関数群 (renderSequence / renderDataFlow / extractAsBuilt が使う)
  *
- * 行の形 (tracer.ts v2): {ts, ts_end?, seq, seq_end?, parent?, scenario, kind, name, meta}
+ * 行の形 (1 行式。tracer.ts v2 が書く): {ts, ts_end?, seq, seq_end?, parent?, scenario, kind, name, meta}
  *   - seq    : 開始順の通し番号。行はファイルに完了順で並ぶので seq で並べ直す
  *   - seq_end: 完了した時点で次に振られる seq。兄弟の span の seq がこれより小さければ、2 つは並行に動いている
  *   - parent : 呼び出し元 span の seq。HTTP 越しは x-scenario-span ヘッダで運ばれる
  *   - meta.result  : 例外・reject なら error。db.query の error は、文が取り消されて何も読み書きしていない
  *   - meta.returned: call が値で返した結果の種類 (業務の拒否など)。戻りの線の名前に使う
  * seq の無い旧形式 (0.1.4 以前) はファイル順のまま、全行を根として扱う。
+ * 2 行式 (開始の行 {ev: "b", ...} と完了の行 {ev: "e", seq, seq_end, meta?}) は、parseTraceLines が上の 1 行式にまとめてから渡す
+ * (mergeTraceEvents。記録の形の正本は references/asbuilt-format.md の「実行の記録の形」)。
  *
  * 木の各ノード = {ev, kind, meta, seq, parent: Node|null, children: Node[], participant: {kind, label, tier, layer}}
  *   participant.kind: actor | tier | component | db | broker | external
@@ -50,7 +52,62 @@ function withTableModes(sql, tables) {
     .map((t) => ({ table: t, mode: written.has(lower(t)) ? 'write' : 'read' }));
 }
 
-/** JSONL テキスト → トレース行の配列 (空行・不正行は無視)。 */
+/**
+ * 2 行式 (開始の行 ev: b と完了の行 ev: e) を、1 行式の span にまとめる。ev の無い行はそのまま通す。
+ *   - 完了の行の位置に、まとめた span を置く (1 行式は完了時に書くので、並びが同じになる)
+ *   - meta は、開始の行の meta に完了の行の meta を重ねる
+ *   - 完了の行が無い開始 (exit で終わった関数・異常終了・完了を書けないプロセスの根) は末尾に開始順で置く。
+ *     meta.result が無ければ exit。seq_end は「自分と、自分の下で起きた span の、いちばん大きい番号 + 1」
+ *     (下で起きたことが終わった時点で閉じたものとする。ファイルの最大の番号まで延ばすと、後から始まった兄弟と並行に見える)
+ *   - 開始の無い完了の行、番号が重なる 2 つめの開始、b / e 以外の ev は捨てる
+ * @param {Array<object>} lines
+ * @returns {Array<object>}
+ */
+function mergeTraceEvents(lines) {
+  const list = Array.isArray(lines) ? lines : [];
+  if (!list.some((l) => l && typeof l === 'object' && l.ev != null)) return list;
+  const open = new Map(); // seq → 開始の行
+  const out = [];
+  const toSpan = (b, e) => {
+    const { ev: _b, meta: bm, ...head } = b;
+    const { ev: _e, seq: _s, meta: em, ...tail } = e || {};
+    return { ...head, ...tail, meta: { ...(bm || {}), ...(em || {}) } };
+  };
+  for (const l of list) {
+    if (!l || typeof l !== 'object' || l.ev == null) { out.push(l); continue; }
+    if (l.ev === 'b') { if (typeof l.seq === 'number' && !open.has(l.seq)) open.set(l.seq, l); continue; }
+    if (l.ev !== 'e' || !open.has(l.seq)) continue;
+    out.push(toSpan(open.get(l.seq), l));
+    open.delete(l.seq);
+  }
+  if (!open.size) return out;
+  const unclosed = [...open.values()].sort((a, b) => a.seq - b.seq).map((b) => {
+    const s = toSpan(b, null);
+    if (s.meta.result == null) s.meta.result = 'exit';
+    return s;
+  });
+  const children = new Map(); // 親の seq → 子の span
+  for (const s of [...out, ...unclosed]) {
+    if (!s || typeof s !== 'object' || typeof s.seq !== 'number' || s.parent == null) continue;
+    if (!children.has(s.parent)) children.set(s.parent, []);
+    children.get(s.parent).push(s);
+  }
+  // 下で起きた span の、いちばん大きい番号 (閉じていない子は、先にその子を閉じる)
+  const closing = new Set();
+  const close = (s) => {
+    if (typeof s.seq_end === 'number') return s.seq_end;
+    if (closing.has(s)) return s.seq; // 親子が輪になった壊れた記録
+    closing.add(s);
+    let max = s.seq;
+    for (const c of children.get(s.seq) || []) if (c !== s) max = Math.max(max, c.seq, close(c));
+    s.seq_end = max + 1;
+    return s.seq_end;
+  };
+  for (const s of unclosed) close(s);
+  return [...out, ...unclosed];
+}
+
+/** JSONL テキスト → トレース行の配列 (空行・不正行は無視)。2 行式は 1 行式の span にまとめる (mergeTraceEvents)。 */
 function parseTraceLines(text) {
   const out = [];
   for (const line of String(text || '').split('\n')) {
@@ -58,7 +115,7 @@ function parseTraceLines(text) {
     if (!t) continue;
     try { out.push(JSON.parse(t)); } catch { /* skip malformed line */ }
   }
-  return out;
+  return mergeTraceEvents(out);
 }
 
 function hostOf(url) {
@@ -311,4 +368,4 @@ function observedPlacements(tree) {
   return [...tiers.keys()].sort(cmpStr).map((t) => ({ tier: t, layers: [...tiers.get(t)].sort(cmpStr) }));
 }
 
-module.exports = { buildTree, flatten, callerOf, participantOf, pairedHttpIn, observedPlacements, parseTraceLines, sqlVerb, withTableModes, queryFailed, operationScope, overlapGroups, assignLanes, cmpStr, DEFAULT_ACTOR };
+module.exports = { buildTree, flatten, callerOf, participantOf, pairedHttpIn, observedPlacements, parseTraceLines, mergeTraceEvents, sqlVerb, withTableModes, queryFailed, operationScope, overlapGroups, assignLanes, cmpStr, DEFAULT_ACTOR };

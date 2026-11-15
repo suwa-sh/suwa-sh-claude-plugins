@@ -173,26 +173,165 @@ decision (`auto_confirmed` → 自動承認 …)、issue kind (`rule` → ルー
   部分実行 (`--from`/`--upto`/`--only`) では `result: pass` でも `all_recorded: false` になり得る。
   traceability-index の UC エントリは `gates_complete` にこの値を持つ。
 
-## トレース JSONL の形 (tracer.ts v2 が書き、traceTree.js が読む)
+## 実行の記録の形 (言語を問わない正本)
 
-1 行 = `{ts, ts_end?, seq, seq_end?, parent?, scenario, kind, name, meta}`。`scenario` はシナリオ ID (`<uc_slug>#<シナリオ名>`)。
+実行の記録 (トレース) は、シナリオを実行したときに、どの部品がどの順で何を呼んだかを残したものである。
+as-built のシーケンス図・データの流れ・追跡表は、この記録から作る。
+この節が、記録の形の正本である。
+書き手は言語ごとに作る。別の言語の書き手は、この節だけを読んで作れる。
 
-- `ts` は**開始**、`ts_end` は完了。行は完了時に書くのでファイルは完了順。読み手は `seq` (開始順) で並べ直す
-- `seq_end` は、完了した時点で次に振られる `seq`。これより小さい `seq` の span は、この span が終わる前に始まっている
-- `parent` は呼び出し元 span の `seq`。HTTP 越しは `x-scenario-span` ヘッダで運ぶ。これで
-  画面 → API → ユースケース → リポジトリ → DB の入れ子が復元でき、要求が DB クエリより前に描かれる
-- `seq` の無い旧形式は、http.in の直前に並ぶ行をその要求の子として扱う
+| 役割 | もの |
+|---|---|
+| 読み手 | `d2-asbuilt/scripts/traceTree.js` (`parseTraceLines` が入口) |
+| 書き手 (TypeScript) | `packages/test-support` の `tracer.ts`。対象のプロセスの中で書く。1 行式 |
+| 書き手 (bash) | `d2-common/profiles/bash/trace/d2-trace.bash`。外付けで、対象のコードを変えない。2 行式 |
 
-| kind | meta | 図での使い方 |
-|---|---|---|
-| `http.in` | `{method, path, status, operationId?, tier, layer?}` | 送信元 → ティア。operation を抽出 |
-| `http.out` | `{method, url, status, tier, layer?}` | 直下に http.in があれば 1 本の矢印にまとめる (画面 → API)。無ければ外部ホストとの往復 |
-| `db.query` | `{sql, tables:[...], component, tier, layer?, result}` | 部品 → DB。SQL 動詞で読み / 書きに分類。`result` が `error` の文は読み書きに数えない |
-| `publish` | `{message, channel, component, tier}` | 部品 -) Broker |
-| `call` | `{component, fn, tier, layer?, result, returned?}` | 送信元 → 部品。子か `returned` があれば activate して戻る。戻りの線の名前は `error` / `returned` の値 / `ok` |
+### ファイルの置き場と名前
 
-`meta.tier` / `meta.layer` は **部品ごと**に付く (`traced(name, obj, {tier, layer})`)。同一プロセスで複数ティアを
-動かす in-process 実行のため、プロセス既定 (`setTier`) だけに頼らない。
+| 事柄 | 決まり |
+|---|---|
+| 置き場 | `.distillery/runs/<uc_slug>/traces/`。テストの土台は、環境変数 `D2_TRACE_DIR` があればそこに書く |
+| 単位 | 1 シナリオ = 1 ファイル。1 シナリオの中で動いたすべてのプロセスが、同じファイルに追記する |
+| シナリオの ID | `<uc_slug>#<シナリオ名>` |
+| ファイル名 | `<ID を ASCII にした接頭辞>-<ID の sha256 の先頭 8 桁>.jsonl` |
+| 接頭辞の作り方 | ID の `A-Z a-z 0-9 . _ # -` 以外の並びを `_` 1 つに置き換える。先頭と末尾の `_` を外す。100 字で切る。空なら `scenario` |
+| 作り直し | テストの土台が、その実行で初めて書くときにファイルを消す。前回の分に追記すると、図に経路が二重に載る |
+| 文字コードと行 | UTF-8。1 行 = 1 つの JSON のオブジェクト。行の終わりは改行 1 つ |
+| 追記 | 1 行を 1 回の書き込みで追記する (`O_APPEND`)。複数のプロセスが同時に書いても行が混ざらない長さに収める |
+
+ファイル名から元の ID は復元できない。
+読み手は、行の `scenario` を ID として使う。
+
+### 1 行式
+
+span (開始から完了までの 1 つの呼び出し) を、完了したときに 1 行で書く。
+ファイルの中の並びは完了順になる。読み手は `seq` で開始順に並べ直す。
+
+| 項目 | 必須 | 型 | 意味 |
+|---|---|---|---|
+| `seq` | 必須 | 数値 | span の番号。条件は下の「seq の条件」 |
+| `seq_end` | span なら必須 | 数値 | 完了した時点の番号。`seq` より大きい。これより小さい `seq` を持つ兄弟の span は、この span が終わる前に始まっている (並行) |
+| `parent` | 根でなければ必須 | 数値 | 呼び出し元の span の `seq`。プロセスや通信をまたぐときも、呼び出し元の `seq` を運んで入れる (HTTP は `x-scenario-span` ヘッダ、子プロセスは環境変数) |
+| `scenario` | 必須 | 文字列 | シナリオの ID |
+| `kind` | 必須 | 文字列 | `call` / `http.in` / `http.out` / `db.query` / `publish` のどれか (下の表) |
+| `name` | 必須 | 文字列 | 人が読む名前。`call` は `<component>.<fn>` |
+| `ts` | 任意 | 文字列 | 開始の時刻 (ISO 8601)。読み手は順序の判定に使わない |
+| `ts_end` | 任意 | 文字列 | 完了の時刻 (ISO 8601) |
+| `meta` | 必須 | オブジェクト | `kind` ごとの項目 (下の表)。`meta.tier` はどの `kind` でも必須 |
+
+`seq_end` の無い行は、始まった時点で終わったものとして扱う (瞬間の出来事)。
+`seq` の無い旧形式 (0.1.4 以前) は、ファイル順のまま、http.in の直前に並ぶ行をその要求の子として扱う。
+
+### 2 行式
+
+span を、開始したときと完了したときの 2 行に分けて書く。
+完了を書けないまま終わる呼び出し (プロセスを終わらせる関数、異常終了) を記録に残すための形である。
+`ev` の無い行は 1 行式として読むので、1 つのファイルに両方の式を混ぜてよい。
+
+| 行 | 形 |
+|---|---|
+| 開始の行 | `{"ev":"b", "seq", "parent"?, "scenario", "kind", "name", "ts"?, "meta": {...}}` |
+| 完了の行 | `{"ev":"e", "seq", "seq_end", "ts_end"?, "meta"?: {...}}` |
+
+| 事柄 | 読み手の扱い |
+|---|---|
+| まとめ方 | 同じ `seq` の開始の行と完了の行を、1 行式の span 1 つにまとめる。完了の行の `meta` は、開始の行の `meta` に重ねる |
+| 完了の行に書くもの | `seq_end` と、完了して分かった `meta` (`result`、`returned`、`rc`、`status` など) |
+| 完了の行が無い開始 | span として残す。`meta.result` が無ければ `exit` にする。`seq_end` は、自分と、自分の下で起きた span の、いちばん大きい番号 + 1 にする |
+| 捨てる行 | 開始の無い完了の行。同じ `seq` の 2 つめの開始の行。`ev` が `b` でも `e` でもない行 |
+
+完了の行が無い開始を、ファイルの最大の番号まで延ばさない。
+延ばすと、子プロセスの根のように「完了を書けないが実際は終わっている」span が、後から始まった兄弟と並行に描かれる。
+
+### seq の条件
+
+| 条件 | 内容 |
+|---|---|
+| 数値 | JSON の整数。2^53 未満 (読み手は JavaScript の数値で読む) |
+| 開始順 | 後から始まった span の `seq` が、先に始まった span の `seq` より大きい。別のプロセスの span とも、この順が合う |
+| 一意 | 1 つのファイルの中で重ならない。プロセスをまたいでも重ならない |
+| 範囲 | 意味を持つのは 1 つのファイルの中だけ。ファイルをまたいで比べない |
+
+| 書き手 | 作り方 |
+|---|---|
+| TypeScript | プロセスの中の通し番号に、プロセス番号から作った基数を足す。1 シナリオを 1 プロセスで動かす前提 |
+| bash | `(マイクロ秒の時刻 mod 2^42) × 1000 + (プロセス番号 mod 1000)`。プロセスの中では必ず増やす。複数のプロセスの開始順が、時刻で合う |
+
+### kind と meta
+
+| kind | 表すもの | meta | 図での使い方 |
+|---|---|---|---|
+| `call` | 部品 (関数・メソッド) の呼び出し | `{tier, layer?, component, fn, args?, result, returned?, rc?}` | 送信元 → 部品。子か `returned` があれば activate して戻る。戻りの線の名前は `error` / `returned` の値 / `ok` |
+| `http.in` | HTTP の要求を受けた | `{method, path, status, operationId?, tier, layer?}` | 送信元 → ティア。operation を抽出 |
+| `http.out` | HTTP の要求を出した | `{method, url, status, tier, layer?}` | 直下に http.in があれば 1 本の矢印にまとめる (画面 → API)。無ければ外部ホストとの往復 |
+| `db.query` | DB に文を投げた | `{sql, tables:[...], component, tier, layer?, result}` | 部品 → DB。SQL の先頭の語で読み / 書きに分類。`result` が `error` の文は読み書きに数えない |
+| `publish` | メッセージを発行した | `{message, channel, component, tier}` | 部品 -) Broker |
+
+| meta の項目 | 意味 |
+|---|---|
+| `tier` | 部品が属するティアの id (`.distillery/config.yaml` の `tiers[].id`)。**必須**。無い span は、計装の範囲 (どのティアが記録に現れたか) に数えられない |
+| `layer` | 部品が属するレイヤ (`presentation` / `usecase` / `domain` / `repository` など)。レイヤを持たない部品には付けない |
+| `component` | 図の参加者の名前。クラス・モジュール・ファイルの名前 |
+| `fn` | 関数・メソッドの名前。矢印の名前になる |
+| `args` | 引数の数 (値は書かない) |
+| `result` | `ok` / `error` (例外・失敗) / `exit` (完了を書けずに終わった。読み手が付ける) |
+| `returned` | 値で返した結果の種類 (業務の拒否など)。戻りの線の名前になる |
+| `rc` | 0 でない終了コード・戻り値 (bash)。真偽の意味の非 0 があるので、`result` は `ok` のまま付ける |
+
+`meta.tier` / `meta.layer` は **部品ごと**に付ける。
+1 つのプロセスで複数のティアを動かす実行があるので、プロセスの既定だけに頼らない。
+
+### CLI の入口
+
+HTTP を入口にしない機能 (コマンド) の入口は、`kind: call` で表す。
+`http.in` に見立てない (メソッドもパスも無い)。
+
+| 事柄 | 決まり |
+|---|---|
+| 入口の span | コマンドとして起動されたスクリプト・プログラム自身を、根の `call` として書く。`name` と `meta.fn` はファイル名、`meta.component` は拡張子を外したファイル名 |
+| 子プロセス | 起動した先のプロセスも、自分を表す `call` を書く。`parent` は、起動した側のその時点の span |
+| 親の受け渡し | 環境変数で渡す (bash の計装は `D2_TRACE_PARENT`)。テストの土台が自分の span の下に入口をつなぐときも、同じ変数に `seq` を入れて起動する |
+| 図 | シナリオ実行者 → 入口の部品 → 呼ばれた部品、の順に描かれる。操作 (`operationId`) は持たないので、UC 自身の操作と前準備の操作は分けない |
+
+### bash の外付けの計装
+
+`d2-common/profiles/bash/trace/d2-trace.bash` を、bash の `BASH_ENV` に指定して対象のコマンドを起動する。
+bash は、スクリプトを起動するたびにこのファイルを先に読む。対象のコードは 1 行も変えない。
+使い方の正本は、そのファイルの冒頭と、組の `profile.json` の `trace` である。
+
+| 環境変数 | 意味 |
+|---|---|
+| `BASH_ENV` | 計装のファイル (`profile.json` の `trace.env`) |
+| `D2_TRACE_FILE` | 書き込む `.jsonl`。無ければ何もしない |
+| `D2_TRACE_SCENARIO` | シナリオの ID |
+| `D2_TRACE_TIERS` | `<ティアの id>=<フォルダ>` をカンマで並べる (例 `facade=facade,ops=ops`) |
+| `D2_TRACE_ROOT` | 相対パスのフォルダの起点。無ければ、最初のプロセスの作業フォルダ |
+| `D2_TRACE_SRC` | レイヤのフォルダの親の名前。既定 `src` (`<フォルダ>/src/<layer>/...`) |
+| `D2_TRACE_LOAD` | `1` なら、読み込み (`source`) の最中に呼ばれた関数も記録する |
+
+| 記録するもの | 形 |
+|---|---|
+| ティアのフォルダの下のファイルで定義された関数 | `call`。`component` はファイル名 (拡張子なし)、`layer` は `src` の直下のフォルダ名。戻り値が 0 でなければ `rc` |
+| 起動されたスクリプト自身 (プロセスごと) | 根の `call` (`meta.script: true`)。完了の行は書かない |
+| `psql` の `-c <sql>` と `-f <file>` | `db.query`。終了コードが 0 でなければ `result: error` |
+
+| 取れないもの・外れる場合 | 理由 |
+|---|---|
+| bash 5 未満 (macOS の `/bin/bash` は 3.2) | 時刻 (`EPOCHREALTIME`) が無い。計装は何もしない |
+| `sh` で動くスクリプト、bash 以外の子プロセス | `BASH_ENV` を読まない |
+| 対象が自分で `DEBUG` / `RETURN` の trap を張った後の関数 | 計装の trap が置き換わる (bats のテスト本体の中で直接呼んだ関数など。bats から起動したコマンドは記録される) |
+| `exit` で終わった関数、`set -e` で途中終了した関数の完了 | 完了の行を書く機会が無い。読み手が `result: exit` で閉じる |
+| 読み込み (`source`) の中から呼ばれた関数 | 初期化の関数が図の雑音になるので、既定で記録しない。入口が本体を `source` し、その中で main を呼ぶ作りは `D2_TRACE_LOAD=1` にする |
+| `command psql` や絶対パスで呼んだ psql、標準入力で渡した SQL | 包みは `psql` という名前の関数で、引数の SQL だけを読む |
+| 番号と変数以外で返した戻り値 (`return $(...)` など) | `rc` を付けない |
+| シンボリックリンクをまたぐパス | ティアのフォルダとファイルのパスを、文字列として比べる |
+
+対象から見える違いは、`$-` の `T`、`trap -p` の `DEBUG` と `RETURN`、`$_`、`__d2_` で始まる変数と関数、`psql` という関数、`D2_TRACE_*` の環境変数である。
+標準出力・標準エラー・終了コード・`$?`・`PIPESTATUS`・`BASH_REMATCH` は変えない。
+`set -x` の出力には、計装のコマンドが混ざる。
+
+コマンドごとに trap が走るので、外部コマンドを呼ばずに bash の中だけで回るループは遅くなる。
+時間の上限を確かめるテストは、計装を付けずに回す。
 
 ## 計装の範囲 (トレースに出ない部品は図に出ない)
 

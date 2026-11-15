@@ -57,5 +57,10 @@
   "check": {
     "all_tiers_on": ["^\\.shellcheckrc$", "^\\.editorconfig$"]
   },
-  "qlty": { "plugins": ["shellcheck", "shfmt"] }
+  "qlty": { "plugins": ["shellcheck", "shfmt"] },
+  "trace": {
+    "mode": "external",
+    "env": { "BASH_ENV": "{profile_dir}/trace/d2-trace.bash" },
+    "min_version": "bash 5"
+  }
 }

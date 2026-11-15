@@ -34,6 +34,13 @@
  *     append は後ろに足す引数 (after があれば、その区切りの後)。prefix は前に置くコマンド ({dir} はティアのフォルダ)。どちらも無ければそのまま)
  *   check.all_tiers_on[] = 正規表現                 コミットに含まれると全ティアを検査するファイル (リポのルートからの相対パス)
  *   qlty.plugins[] = 検査器の名前                   qlty の提案が取れないときの予備の検査器 (名前は qlty plugins list にあるもの)
+ *   trace = 実行の記録 (as-built の図の元。形は d2-asbuilt/references/asbuilt-format.md) を、その言語でどう取るか
+ *     trace.mode        "external"   = 外付け。対象のコードを変えず、テストの土台が対象のコマンドを起動するときの環境変数に trace.env を足す
+ *                       "in-process" = 対象のプロセスの中で、テストの土台の部品が書く (typescript は packages/test-support の tracer)
+ *     trace.env         外付けのときに足す環境変数。値の中の {profile_dir} は、この組のフォルダの絶対パスに置き換わる。
+ *                       書き込み先などの実行ごとの値 (bash の組なら D2_TRACE_FILE / D2_TRACE_SCENARIO / D2_TRACE_TIERS) は、
+ *                       土台が別に足す (変数の一覧は、trace.env が指すファイルの冒頭)
+ *     trace.min_version 外付けの計装が動く最低の版 (人が読む文字列)。満たさない環境では、計装は何もしない
  *
  * cmd の中の {dir} はティアのフォルダ (リポのルートからの相対パス)、{name} はその末尾の名前、{report} はレポートの出力先に置き換わる。
  */
