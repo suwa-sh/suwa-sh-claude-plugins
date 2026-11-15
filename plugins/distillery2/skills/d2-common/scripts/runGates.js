@@ -16,7 +16,10 @@
  * - 判定は終了コードだけ。定義の無いコマンドは skipped
  * - --expect-red <gate>: そのゲートは「落ちること」が成功 (scaffold の red baseline 確認用)
  * - 結果を reports/gates.json に書く。終了コードは 0 = 全ゲート期待どおり / 1 = 落ちた / 2 = 設定エラー
- * - 落ちた job にはレポート JSON (vitest / cucumber) から読んだ failed_tests (落ちたテスト名。最大 50 件) を付ける (0.1.30 M6。
+ * - レポートの形は設定の tiers[].reports / reports で決まる (vitest-json / cucumber-json / junit-xml / tap。無ければ中身から見分ける)。
+ *   JSON でない形 (junit-xml / tap) は、コマンドが書いた元のレポートを `<名前>.<拡張子>` に残し、vitest の JSON の最小の形に直して
+ *   `<名前>.json` に置く (後ろの読み手は形を気にしなくてよい。lib/testReport.js。0.5.0)
+ * - 落ちた job にはレポートから読んだ failed_tests (落ちたテスト名。最大 50 件) を付ける (0.1.30 M6。
  *   headless では出力をファイルに保存できないので、落ちた内容は gates.json の output_tail と failed_tests で読む。M1)
  * - static の quality (qlty) が依存の脆弱性の指摘 (osv-scanner) だけで落ちたときは通し、job に advisory を残す。
  *   脆弱性情報の更新は UC と無関係に毎回起きるので、止めずに報告する。CI は commands.quality をそのまま回すので、main の CI では今までどおり落ちる
@@ -27,6 +30,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
+const { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
 
 const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
 
@@ -120,13 +124,18 @@ function planGate(gate, config, ctx) {
   // --tiers で UC に関与するティアだけに絞る (指定が無ければ全ティア)
   const tiers = (config.tiers || []).filter(t => !ctx.tiers || ctx.tiers.includes(t.id));
   const cmds = config.commands || {};
-  const rep = (name, tier) => path.join(ctx.reportsDir, tier ? `${name}.${tier}.json` : `${name}.json`);
-  const sub = (cmd, tier, name) => cmd.replace(/\{slug\}/g, ctx.slug).replace(/\{report\}/g, rep(name, tier));
+  const rep = (name, tier, ext = 'json') => path.join(ctx.reportsDir, tier ? `${name}.${tier}.${ext}` : `${name}.${ext}`);
+  // コマンドが書く先。JSON でない形は元のレポートを別の拡張子に書かせ、実行の後で `<名前>.json` に直す
+  const rawRep = (name, tier, format) => (isNativeJson(format) ? rep(name, tier) : rep(name, tier, reportExt(format)));
+  const sub = (cmd, tier, name, format = null) => cmd.replace(/\{slug\}/g, ctx.slug).replace(/\{report\}/g, rawRep(name, tier, format));
+  const repoFormat = (key) => (config.reports || {})[key] || null;
+  const withFormat = (job, format, name, tier) => (format && job.report ? { ...job, report_format: format, ...(isNativeJson(format) ? {} : { raw_report: rawRep(name, tier, format) }) } : job);
   // required: そのティアで必ず実行されるべきジョブ。コマンド未定義で skipped になったらゲートは fail (黙って通さない)
   const providers = new Set((config.contracts || []).map(c => c.provider).filter(Boolean));
   const tierJob = (tier, key, name, required = false) => {
     const c = tier.commands && tier.commands[key];
-    return c ? { name: name || key, tier: tier.id, required, cmd: sub(c, tier.id, name || key), report: c.includes('{report}') ? rep(name || key, tier.id) : null } : { name: name || key, tier: tier.id, required, skipped: true };
+    const format = (tier.reports || {})[key] || null;
+    return c ? withFormat({ name: name || key, tier: tier.id, required, cmd: sub(c, tier.id, name || key, format), report: c.includes('{report}') ? rep(name || key, tier.id) : null }, format, name || key, tier.id) : { name: name || key, tier: tier.id, required, skipped: true };
   };
   switch (gate) {
     case 'static':
@@ -155,11 +164,11 @@ function planGate(gate, config, ctx) {
       const noProviderAtAll = (config.tiers || []).every(t => !(providers.has(t.id) || (t.provides || []).length > 0));
       return { parallel: true, jobs, passIfNothingRan: noProviderAtAll && jobs.every(j => j.skipped), note: noProviderAtAll ? 'no provider tiers (nothing to check)' : undefined };
     case 'uc-bdd':
-      jobs.push(cmds.uc_bdd ? { name: 'uc_bdd', cmd: sub(cmds.uc_bdd, null, 'uc-bdd'), report: rep('uc-bdd') } : { name: 'uc_bdd', skipped: true });
+      jobs.push(cmds.uc_bdd ? withFormat({ name: 'uc_bdd', cmd: sub(cmds.uc_bdd, null, 'uc-bdd', repoFormat('uc_bdd')), report: rep('uc-bdd') }, repoFormat('uc_bdd'), 'uc-bdd', null) : { name: 'uc_bdd', skipped: true });
       return { parallel: false, jobs };
     case 'acceptance':
-      jobs.push(cmds.acceptance_api ? { name: 'acceptance_api', cmd: sub(cmds.acceptance_api, null, 'acceptance-api'), report: rep('acceptance-api') } : { name: 'acceptance_api', skipped: true });
-      if (config.capabilities && config.capabilities.browser) jobs.push(cmds.acceptance_browser ? { name: 'acceptance_browser', cmd: sub(cmds.acceptance_browser, null, 'acceptance-browser'), report: rep('acceptance-browser') } : { name: 'acceptance_browser', skipped: true });
+      jobs.push(cmds.acceptance_api ? withFormat({ name: 'acceptance_api', cmd: sub(cmds.acceptance_api, null, 'acceptance-api', repoFormat('acceptance_api')), report: rep('acceptance-api') }, repoFormat('acceptance_api'), 'acceptance-api', null) : { name: 'acceptance_api', skipped: true });
+      if (config.capabilities && config.capabilities.browser) jobs.push(cmds.acceptance_browser ? withFormat({ name: 'acceptance_browser', cmd: sub(cmds.acceptance_browser, null, 'acceptance-browser', repoFormat('acceptance_browser')), report: rep('acceptance-browser') }, repoFormat('acceptance_browser'), 'acceptance-browser', null) : { name: 'acceptance_browser', skipped: true });
       return { parallel: false, jobs };
     default: throw new Error(`Unknown gate ${gate}`);
   }
@@ -173,12 +182,18 @@ async function runGate(gate, config, ctx) {
     if (job.skipped) return { ...job, status: 'skipped' };
     // 前回のレポートが残っていると、今回書かれなかったときに古い結果を読んでしまう。実行前に消す
     if (job.report && fs.existsSync(job.report)) fs.unlinkSync(job.report);
+    if (job.raw_report && fs.existsSync(job.raw_report)) fs.unlinkSync(job.raw_report);
     const r = await runCommand(job.cmd, ctx.cwd);
     const out = { ...job, ...r, status: r.exit === 0 ? 'pass' : 'fail' };
     if (out.status === 'fail' && job.advisory_on_fail) { out.status = 'pass'; out.advisory = { kind: job.advisory_on_fail, exit: r.exit }; }
     if (job.name === 'quality' && !job.tier && r.exit === 1) {
       const advisory = await dependencyAdvisoryOnly(job.cmd, ctx.cwd);
       if (advisory) { out.status = 'pass'; out.advisory = advisory; }
+    }
+    // JSON でない形のレポートは、vitest の JSON の最小の形に直して `<名前>.json` に置く (読めなければ置かない = レポートなしの扱い)
+    if (job.raw_report && fs.existsSync(job.raw_report)) {
+      const summary = summarize(fs.readFileSync(job.raw_report, 'utf8'), job.report_format);
+      if (summary) fs.writeFileSync(job.report, JSON.stringify(toVitestJson(summary), null, 2) + '\n');
     }
     if (out.status === 'fail' && job.report && fs.existsSync(job.report)) {
       const names = failedTestNames(safeJson(fs.readFileSync(job.report, 'utf8')));
@@ -294,13 +309,8 @@ function redVerdict(job) {
 
 /** vitest JSON (numFailedTests) と cucumber JSON (steps[].result.status=failed) の両方を数える */
 function countFailures(rep) {
-  if (rep && typeof rep.numFailedTests === 'number') return rep.numFailedTests;
-  if (Array.isArray(rep)) {
-    let n = 0;
-    for (const f of rep) for (const el of f.elements || []) if ((el.steps || []).some(s => s.result && s.result.status === 'failed')) n++;
-    return n;
-  }
-  return null;
+  const s = summarizeJson(rep);
+  return s ? s.failed : null;
 }
 
 const MAX_FAILED_TESTS = 50;
@@ -311,18 +321,8 @@ const MAX_FAILED_TESTS = 50;
  * 読めない形なら空配列
  */
 function failedTestNames(rep) {
-  const names = [];
-  if (rep && Array.isArray(rep.testResults)) {
-    for (const f of rep.testResults) for (const a of f.assertionResults || []) {
-      if (a.status !== 'failed') continue;
-      names.push(a.fullName || [...(a.ancestorTitles || []), a.title].filter(Boolean).join(' > '));
-    }
-  } else if (Array.isArray(rep)) {
-    for (const f of rep) for (const el of f.elements || []) {
-      if ((el.steps || []).some(s => s.result && s.result.status === 'failed')) names.push(`${f.name || '(feature)'} > ${el.name || '(scenario)'}`);
-    }
-  }
-  return names.filter(Boolean);
+  const s = summarizeJson(rep);
+  return s ? s.failedNames.filter(Boolean) : [];
 }
 
 function indent(s) { return String(s || '').split('\n').slice(-30).map(l => '      ' + l).join('\n'); }
