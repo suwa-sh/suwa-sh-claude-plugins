@@ -52,6 +52,16 @@
           "items": { "type": "string", "pattern": "^SPEC-[0-9]{3}-[0-9]{2}$" },
           "description": "LLM が spec_ids から外した SPEC の置き場。再生成では uc_id で引き継ぎ、却下済み候補を spec_ids へ戻さない。spec_ids と重複してはならず、requirements.yaml に実在すること"
         },
+        "acceptance_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^SPEC-[0-9]{3}-[0-9]{2}-[1-9][0-9]*$" },
+          "description": "受入基準の単位の割り当て (任意)。ID は <SPEC-ID>-<連番> (連番は requirements.yaml の acceptance_criteria の並びの 1 始まり。シナリオの @acceptance: タグと同じ)。欄があると、この UC の受入基準はこの ID だけになる (無ければ spec_ids の仕様の全受入基準)。同じ ID を複数の UC に付けてよい。旧版から取り込んだプロジェクトなど、受入基準の単位で割り当て済みのときに使う。再生成では uc_id で引き継ぐ"
+        },
+        "no_acceptance_reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "受入基準が 0 件の UC (受入基準を持たない機能) の理由。acceptance_ids: [] とセットで書く (片方だけは validateUseCases が誤りにする)。この形の UC は spec_ids が空でも blocked にせず実装に進める。再生成では uc_id で引き継ぐ"
+        },
         "actors": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }

@@ -105,3 +105,111 @@ test('0.1.32 J1: 共有の SPEC (他 UC の振る舞いを含む) は自分の�
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(r.missing, []);
 });
+
+// --- acceptance_ids (受入基準の単位の割り当て) ---
+
+/** 仕様 2 つ (SPEC-002-01 は受入基準 3 件、SPEC-002-02 は 2 件) と、acceptance_ids を持つ UC */
+function setupAssigned(acceptanceIds, featureText) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-scn-ids-'));
+  const useCases = path.join(dir, 'use-cases.yaml');
+  const requirements = path.join(dir, 'requirements.yaml');
+  const feature = path.join(dir, 'register-loan.feature');
+  fs.writeFileSync(useCases, ['use_cases:', '  - business: 貸出業務', '    uc: 貸出を登録する', '    slug: register-loan', '    spec_ids: [SPEC-002-01, SPEC-002-02]', `    acceptance_ids: [${acceptanceIds.join(', ')}]`].join('\n'));
+  fs.writeFileSync(requirements, ['requirements:', '  - id: REQ-002', '    specifications:', '      - id: SPEC-002-01', '        acceptance_criteria:', '          - "貸出を記録する"', '          - "上限なら拒否する"', '          - "返却を記録する"', '      - id: SPEC-002-02', '        acceptance_criteria:', '          - "延滞を通知する"', '          - "貸出の履歴を残す"'].join('\n'));
+  fs.writeFileSync(feature, featureText);
+  return { dir, useCases, requirements, feature };
+}
+
+const ASSIGNED = `@uc:register-loan
+Feature: 貸出を登録する
+  @acceptance @acceptance:SPEC-002-01-1
+  Scenario: 貸し出す
+    Then 記録される
+  @acceptance @acceptance:SPEC-002-02-2
+  Scenario: 履歴
+    Then 残る
+`;
+
+test('acceptance_ids: 割り当てた受入基準だけを網羅すれば通る (同じ仕様の割り当てていない受入基準のシナリオは要らない)', () => {
+  const s = setupAssigned(['SPEC-002-01-1', 'SPEC-002-02-2'], ASSIGNED);
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.covered, ['SPEC-002-01-1', 'SPEC-002-02-2']);
+  assert.deepEqual(r.missing, []);
+  assert.deepEqual(r.unassigned_tags, []);
+});
+
+test('acceptance_ids: 割り当てた受入基準のシナリオが無ければ missing に出る', () => {
+  const s = setupAssigned(['SPEC-002-01-1', 'SPEC-002-01-3', 'SPEC-002-02-2'], ASSIGNED);
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.missing.map(m => m.tag), ['@acceptance:SPEC-002-01-3']);
+  assert.equal(r.missing[0].text, '返却を記録する');
+});
+
+test('acceptance_ids: 割り当てていない受入基準のタグが UC のシナリオに付いていたら誤り (実在する受入基準でも)', () => {
+  const s = setupAssigned(['SPEC-002-01-1', 'SPEC-002-02-2'], ASSIGNED.replace('@acceptance:SPEC-002-01-1', '@acceptance:SPEC-002-01-1 @acceptance:SPEC-002-01-2'));
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.unassigned_tags, ['@acceptance:SPEC-002-01-2']);
+  assert.deepEqual(r.unknown_tags, []);
+  assert.deepEqual(r.missing, []);
+  assert.ok(r.errors.some(e => e.includes('割り当てていない受入基準のタグ') && e.includes('@acceptance:SPEC-002-01-2')), JSON.stringify(r.errors));
+});
+
+test('acceptance_ids: requirements.yaml に無い ID と、空の割り当ては誤り', () => {
+  let s = setupAssigned(['SPEC-002-01-1', 'SPEC-002-02-2', 'SPEC-002-02-9'], ASSIGNED);
+  let r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.missing.map(m => m.id), ['SPEC-002-02-9']);
+  s = setupAssigned([], '@uc:register-loan\nFeature: 貸出を登録する\n  Scenario: 貸し出す\n    Then 記録される\n');
+  r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some(e => e.includes('acceptance_ids が空')), JSON.stringify(r.errors));
+});
+
+test('acceptance_ids: 欄が無い UC は今までどおり仕様の全受入基準を求め、どのタグも割り当て外にしない', () => {
+  const s = setupAssigned([], ASSIGNED);
+  fs.writeFileSync(s.useCases, fs.readFileSync(s.useCases, 'utf8').split('\n').filter(l => !l.includes('acceptance_ids')).join('\n'));
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.missing.map(m => m.tag), ['@acceptance:SPEC-002-01-2', '@acceptance:SPEC-002-01-3', '@acceptance:SPEC-002-02-1']);
+  assert.deepEqual(r.unassigned_tags, []);
+  assert.deepEqual(r.errors, []);
+});
+
+// --- 受入基準が 0 件の UC (acceptance_ids: [] + no_acceptance_reason) ---
+
+function setupNoAcceptance(featureText, specIds = '[SPEC-002-01, SPEC-002-02]') {
+  const s = setupAssigned([], featureText);
+  const lines = fs.readFileSync(s.useCases, 'utf8').split('\n').map(l => (l.includes('spec_ids:') ? `    spec_ids: ${specIds}` : l));
+  fs.writeFileSync(s.useCases, [...lines, '    no_acceptance_reason: 設定の割り当てだけの機能'].join('\n'));
+  return s;
+}
+const PLAIN = '@uc:register-loan\nFeature: 貸出を登録する\n  Scenario: 貸し出す\n    Then 記録される\n';
+
+test('受入基準 0 件の UC: 理由付きの acceptance_ids: [] は、網羅の対象が 0 件として通る (spec_ids が空でも)', () => {
+  let s = setupNoAcceptance(PLAIN);
+  let r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.covered, []);
+  assert.deepEqual(r.missing, []);
+  s = setupNoAcceptance(PLAIN, '[]');
+  r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test('受入基準 0 件の UC: Scenario が無ければ今までどおり誤り', () => {
+  const s = setupNoAcceptance('@uc:register-loan\nFeature: 貸出を登録する\n');
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some(e => e.includes('Scenario がありません')), JSON.stringify(r.errors));
+});
+
+test('受入基準 0 件の UC: シナリオに @acceptance: タグが付いていたら割り当て外の誤り', () => {
+  const s = setupNoAcceptance(ASSIGNED);
+  const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.unassigned_tags, ['@acceptance:SPEC-002-01-1', '@acceptance:SPEC-002-02-2']);
+  assert.deepEqual(r.covered, []);
+});

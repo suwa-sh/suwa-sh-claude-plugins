@@ -19,6 +19,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | `spec_ids` | **スクリプトはフロー（BUC）単位で候補を当てる**。LLM が UC が実現する SPEC へ絞り込む。**原則 1 件以上**（空は下記 `no_spec_reason` を書いた UC だけ許す）|
 | `no_spec_reason` | 対応 SPEC が無い UC の理由。書くと `spec_ids` を空にでき、その UC は `status: blocked` にする（`validateUseCases` が両方を強制）|
 | `spec_ids_rejected` | **LLM が `spec_ids` から外した SPEC の置き場**（スクリプトは空配列を置く）。再生成で uc_id を引き継ぎ、却下済みは `spec_ids` へ戻さない |
+| `acceptance_ids` / `no_acceptance_reason` | 受入基準の単位の割り当てと、割り当てが 0 件の理由。スクリプトは出さない（既存の値を uc_id で引き継ぐだけ）。形と意味は下記「acceptance_ids の欄」 |
 | `slug` | **スクリプトは暫定 `uc-<uc_id>` を置く**。LLM が意味のある英語 kebab-case（`^[a-z0-9]+(-[a-z0-9]+)*$`・一意）へ差し替える |
 | `status` | 既定 `planned`（`planned` / `in_progress` / `done` / `blocked`）。`no_spec_reason` を書いた UC は `blocked` |
 
@@ -38,9 +39,24 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 どちらもしないと、`validateUseCases` が FAIL する。
 下流の受入基準の網羅検査が、空集合で素通りするのを防ぐためである。
 
+### acceptance_ids の欄
+
+新しく作る要求では、仕様を UC ごとに分けるのが基本で、この欄は書かない。
+旧版から取り込んだプロジェクトなど、受入基準の単位で UC に割り当て済みのときに使う。
+
+| 項目 | 内容 |
+|---|---|
+| 形 | 受入基準の ID の配列。例: `[SPEC-001-01-4, SPEC-004-01-9]` |
+| ID | `<SPEC-ID>-<連番>`。連番は requirements.yaml の `acceptance_criteria` の並びの 1 始まりの番号（シナリオの `@acceptance:` タグと同じ）|
+| 欄が無い UC | 受入基準は、`spec_ids` の仕様が持つ全部（仕様単位）|
+| 欄がある UC | 受入基準は、欄に書いた ID だけ。シナリオの網羅の検査と、完了済みの UC のやり直しを決める指紋が、この ID だけを見る |
+| 複数の UC | 同じ ID を複数の UC に書ける。1 つの仕様の受入基準を複数の UC に分けられる |
+| `spec_ids` との関係 | ID の仕様は、すべてその UC の `spec_ids` に入れる。`spec_ids` の各仕様に、ID を 1 件以上書く |
+| 受入基準が 0 件の UC | `acceptance_ids: []` と `no_acceptance_reason`（理由）の両方を書く（受入基準を持たない機能。例: 設定の割り当てだけの機能）。`spec_ids` は空でもよく、`status: blocked` にしない。シナリオに `@acceptance:` タグは付けない |
+
 ### 再生成で引き継がれるもの
 
-既存の use-cases.yaml があれば、`slug`・`status`・`tiers_hint`・`spec_ids_rejected` は uc_id で引き継がれる。
+既存の use-cases.yaml があれば、`slug`・`status`・`tiers_hint`・`spec_ids_rejected`・`acceptance_ids`・`no_acceptance_reason` は uc_id で引き継がれる。
 再生成しても、LLM の編集は消えない。
 
 `spec_ids` は、**既存値（LLM が絞った SPEC）と今回はじめて出た推定候補の和集合**になる。
@@ -77,3 +93,7 @@ node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-
 - `spec_ids` が requirements.yaml に実在する
 - `spec_ids` が原則 1 件以上ある (空は `no_spec_reason` + `status: blocked` の UC だけ)
 - `spec_ids_rejected` が requirements.yaml に実在し、`spec_ids` と重複しない
+- `acceptance_ids` (欄がある UC だけ) の各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、重複しない
+- `acceptance_ids` の ID の仕様が、すべてその UC の `spec_ids` に入っている
+- `spec_ids` の各仕様に、`acceptance_ids` の ID が 1 件以上ある
+- `acceptance_ids: []` と `no_acceptance_reason` が、両方あるか両方無い (両方ある UC は `spec_ids` が空でもよい)

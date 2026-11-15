@@ -10,7 +10,7 @@ v1 の 8 観点のうち、機械のゲート (静的検査・単体・契約・
 
 | 突き合わせ | 読むもの | 何を見るか |
 |---|---|---|
-| シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入基準タグ (`@acceptance:`) の付いたシナリオが UC の spec_ids の受入基準を全部覆っているか |
+| シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入基準タグ (`@acceptance:`) の付いたシナリオが UC の spec_ids の受入基準 (use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、その ID の受入基準だけ) を全部覆っているか |
 | シナリオ ↔ トレース | `traces/<scenario_id>.jsonl` | シナリオが想定する経路 (呼び出し・クエリ・発行) が実際に通っているか。Then が確かめていない副作用 (発行されるべきイベントが発行されていない、書かれるべきテーブルに書いていない) が無いか |
 | 要求 ↔ 実装 | 要求の該当行 (`docs/requirements/requirements.yaml` の spec_ids、RDRA の条件・状態)、変更ファイル一覧、コード | 業務ルールが担保される箇所を特定できるか。特定できないルールは blocker 候補。状態遷移が要求の状態表と一致するか |
 | 契約 ↔ 実装 | `contracts/generated/slices/<slug>/contract-slice.json`、`reports/contract.*.json` | 契約テストが pass か。生成型を経由せず直書きした型・fetch が無いか |
