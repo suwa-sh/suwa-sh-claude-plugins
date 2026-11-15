@@ -51,6 +51,10 @@ capabilities:
   has_asyncapi: true
   has_kvs: false
   has_design_system: true
+testing:                             # テストの土台の方式 (0.5.0)。既定どおりで TypeScript・HTTP・pglite の形なら、この欄は出ない
+  steps: javascript                  # step 定義と support の言語: typescript | javascript
+  drivers: [command]                 # シナリオが対象を動かす口: http | command | browser
+  db: postgres-temp                  # テスト用の DB の起こし方: pglite | postgres-temp | none
 models:
   implementer: null                  # null = セッション既定モデル。d2-run が実際のモデル名に解決する
   verifier: opus                     # Agent/Task の model パラメータに渡せる有効値 (opus / sonnet / haiku 等)。
@@ -62,6 +66,22 @@ models:
 - `implementer: null` はセッション既定モデルを指す。d2-run は起動時に implementer を実際のモデル名へ解決し、verifier と並べて `models_resolved` に記録する。
   独立検証の条件は「別のサブエージェント (文脈が新しい) で、実装役と同等以上のモデル」。同じモデル ID に解決されても止めない (別名の解決先は Claude Code 側で変わる。0.1.13 の実走では両方 claude-opus-5-5)。
   verifier を実装役より弱いモデルにしない (例: 実装役 opus に対して haiku)。
+
+## テストの土台の方式 `testing`
+
+テスト方針の ADR の `testing` と、ティア・契約から決まる既定を、genConfig.js が解決して書く。
+種類の表と既定の決め方の正本は `<skills>/d2-common/scripts/lib/testing.js` である。
+
+| 場合 | 設定の `testing` |
+|---|---|
+| ADR に `testing` が無く、既定が `steps: typescript`・`drivers` が `http` (と `browser`)・`db` が `pglite` か `none` | 出ない (0.4.0 までの設定と同じ出力にする) |
+| それ以外 (ADR に既定と違う値を書いた・TypeScript 以外の構成) | 解決した `{steps, drivers, db}` が出る |
+
+読む側は、`lib/testing.js` の `testingOf(config)` を使う。
+`testing` が無い設定では、設定のティア・契約・`capabilities.browser`・`datastore_owner` から既定を決めて返す。
+
+`db` の既定は、DB の契約 (`rdb-schema`) が設定に無ければ `none` である。
+契約の骨格より前 (F5) の設定では `none` になり、契約込みで作り直した設定 (F8) で `pglite` か `postgres-temp` になる。
 
 ## ゲートとコマンドの対応
 

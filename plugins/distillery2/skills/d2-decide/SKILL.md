@@ -148,7 +148,7 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 |---|---|
 | ティア構成 (scope に system を含む 1 本だけ) | `arch_test.level: tier`。front matter に `tiers[]` と `datastore_owner` |
 | レイヤ構成 | `arch_test.level: layer` |
-| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser` |
+| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser`。既定と違う方式にするときは `testing` (step の言語・ドライバ・テスト用の DB。[testing-stack.md](references/decision-candidates/testing-stack.md)) |
 | 機械チェック (scope に system。1 本だけ) | front matter に `checks`。形は [decision-candidates/machine-checks.md](references/decision-candidates/machine-checks.md)。段階③が、一括チェックとコマンドを生成する入力にする |
 | UI (scope に ui を含む。presentation ティアがあるとき) | `ui.brand` |
 

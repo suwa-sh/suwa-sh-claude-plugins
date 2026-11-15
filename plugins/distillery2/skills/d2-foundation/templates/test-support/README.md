@@ -74,3 +74,40 @@ as-built は現れないティアを「計装なし」と明示する。
 | `D2_TRACE_DIR` | トレース JSONL の出力先。未設定ならトレースは無効 |
 | `D2_TIER` | プロセス既定のティア (`setTier` と同じ)。部品ごとの placement が優先 |
 | `D2_DATASTORE_OWNER` | migration を持つティア。未設定なら `.distillery/config.yaml` の `datastore_owner`、それも無ければ backend-api |
+<!-- @d2:if command -->
+
+## コマンドを起動するドライバ (`features/support/drivers/command.cjs`)
+
+step 定義から `this.command` で使う。
+
+| 呼び方 | 中身 |
+|---|---|
+| `await this.command.run(argv, { stdin, env, cwd, tier })` | コマンドを起動して `{ exit, stdout, stderr }` を返す。`tier` を渡すと、`argv[0]` の相対パスをそのティアのフォルダ (`.distillery/config.yaml` の `tiers[].dir`) から引く |
+| `this.command.tierPath('<ティア>', '<相対パス>')` | ティアのフォルダからのパスを絶対パスにする |
+| `this.command.sandbox` | シナリオごとの一時フォルダ。コマンドの作業フォルダの既定。シナリオの後に消える |
+| `this.command.last` | 直前の `run` の結果 |
+
+起動するコマンドには、実行の記録のための環境変数が付く (シナリオの中だけ。パスはすべて絶対パス)。
+
+| 変数 | 中身 |
+|---|---|
+| `D2_TRACE_FILE` | 記録の出力先。`${D2_TRACE_DIR}/<シナリオの名前をファイル名にしたもの>.jsonl` |
+| `D2_TRACE_SCENARIO` | `<uc_slug>#<シナリオ名>` |
+| `D2_TRACE_TIERS` | `<ティア id>=<ティアのフォルダ>` をカンマ区切り |
+| 計装のファイル (例: `BASH_ENV`) | 起動するティアの言語の組が外付けの計装を持つときだけ。定義は `packages/test-support/profiles/trace.json`、計装の本体は `packages/test-support/profiles/<組>/trace/` |
+
+計装が付くのは、ティアが分かるコマンドだけである。`tier` を渡すか、`tierPath` で作った絶対パスを `argv` に入れる。
+<!-- @d2:end -->
+<!-- @d2:if db:postgres-temp -->
+
+## テスト用の DB: 一時の PostgreSQL (`features/support/db/postgres-temp.cjs`)
+
+- テストの実行ごとに `initdb` と `pg_ctl` で一時インスタンスを 1 つ起こし、終わったら止めて消す。待ち受けは UNIX ソケットだけである
+- 移行ファイル (`<DB の移行ファイルを持つティアのフォルダ>/migrations/*.sql`) を名前の昇順で流す。フォルダが無ければ DB を起こさない
+- シナリオごとに新しい DB を作る。移行ファイルの初期データは毎回入り、前のシナリオの書込は残らない
+- 前提のデータは step から `this.db.psql('<SQL>')` で入れる。接続先は `this.db.env` (`PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER`)
+- `initdb` / `pg_ctl` / `psql` が PATH に無い環境では、最初に DB が要るシナリオが誤りで落ちる (飛ばさない)
+<!-- @d2:end -->
+<!-- @d2:if command&db:postgres-temp -->
+- コマンドを起動するドライバは、接続先の環境変数をコマンドに渡す
+<!-- @d2:end -->

@@ -106,10 +106,7 @@ stores:
     path: "<skills>/d2-foundation/templates/**"
     origin: packaged
     aliases:
-      - "templates/test-support/"
-      - "templates/features-support/"
-      - "templates/cucumber.js"
-      - "templates/tsx-register.js"
+      - "templates/"
   - id: skill-docs
     name: スキルの手順書 (同梱)
     group: packaged
@@ -224,6 +221,9 @@ stores:
     group: settings
     path: "cucumber.js"
     origin: produced
+    aliases:
+      - "cucumber.cjs"
+      - "features/package.json"
   - id: cucumber-loader
     name: Cucumber の ESM ローダ (cucumber.js が読む)
     group: settings
@@ -581,6 +581,8 @@ processes:
       - "`features/support/**`"
       - "`cucumber.js`"
       - "`tsx-register.js`"
+      - "`cucumber.cjs`"
+      - "`features/package.json`"
       - "`.distillery/config.yaml`"
       - "`.github/workflows/**`"
       - "`scripts/check.mjs`"
@@ -621,7 +623,7 @@ processes:
     stage: foundation
     kind: script
     phase: F3
-    reads: [support-templates]
+    reads: [adr, support-templates]
     writes: [test-support, features-support, cucumber-config, cucumber-loader]
   - id: foundation.F5
     name: F5 設定・骨格・CI・qlty

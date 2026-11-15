@@ -39,6 +39,8 @@
       "`features/support/**`",
       "`cucumber.js`",
       "`tsx-register.js`",
+      "`cucumber.cjs`",
+      "`features/package.json`",
       "`.distillery/config.yaml`",
       "`.github/workflows/**`",
       "`scripts/check.mjs`",

@@ -1,0 +1,18 @@
+{
+  "description": "genTestSupport.js が TypeScript・HTTP・pglite の構成 (0.4.0 までの固定の構成) で置くファイルの sha256。pglite-harness.ts だけは 0.5.0 で変えた (移行ファイルの置き場を設定のティアのフォルダから引く)。ほかは 0.4.0 の出力と同じ",
+  "files": {
+    "cucumber.js": "0e5154ba7dd305615b82fa713641d750aa714a9ef2b9cda5d154bd6537d980f1",
+    "features/support/drivers/api.ts": "abb53db034743d45e73900912bc0d78c6a67fbd067a34028edbbe3806e75d47c",
+    "features/support/drivers/browser.ts": "5aa9920f8e584bb3ae07c5bc1f5f2eeb7c061062335211bdadc7e1bebe89367b",
+    "features/support/drivers/types.ts": "2c06b456d9a5228ca41fbe60e1d3f30e9254c29bf886b8e6b875875eb75abd37",
+    "features/support/hooks.ts": "3788c22b0025119d83d0beb43ed15881e8916783687c11d5668c950d3990b4ea",
+    "features/support/world.ts": "8eec3ffdae973fbd58d44e044510d9f4a735d27048d13ad8f56f7207865bf2b5",
+    "packages/test-support/README.md": "2d0ce4c257ccaaea5092efaed785defdb764cd113dba0225004387a7e10c785c",
+    "packages/test-support/package.json": "e0c79b46d4f6660815fd8013448e7ba18b660fca4c96e2549efa459393fe085a",
+    "packages/test-support/src/clock.ts": "eb38e376e41f0a71276d4d39b1d20d6f46a539b24e43913d0151a63ea8eabd88",
+    "packages/test-support/src/index.ts": "1455f8394664e35c56fe33340fa0d8d64238def4f4d257e6cf27509497964140",
+    "packages/test-support/src/pglite-harness.ts": "bf389e36dd17283f9f8238b1cc62bf2420fc3d93b26514b44029eb97da77a433",
+    "packages/test-support/src/tracer.ts": "a4427503f108f79795316bcd5c76795d6faecb7e7819feb18745b30c3a2ad60e",
+    "tsx-register.js": "96f3b8067120abe64bd11c72dd70a6199eee25480e33c56e422d103ae5c18fa2"
+  }
+}

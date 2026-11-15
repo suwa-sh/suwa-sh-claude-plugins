@@ -58,7 +58,7 @@ git の例外は、genQlty.js の内部の git だけである。
 |---|---|---|---|
 | F1 | `genRules.js` | `docs/adr/*.md` (`rules[]`・`tiers[].kind`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` |
 | F2 | `genArchTests.js` | `docs/adr/*.md` (`rules[].arch_test`) | `.dependency-cruiser.cjs` |
-| F3 | `genTestSupport.js` | `templates/test-support/`、`templates/features-support/`、`templates/cucumber.js`、`templates/tsx-register.js` | `packages/test-support/**`、`features/support/**`、`cucumber.js`、`tsx-register.js` (cucumber.js が読む ESM ローダ) |
+| F3 | `genTestSupport.js` | `docs/adr/*.md` (`tiers[]`・testing の `capabilities`・`testing`)、`templates/` | `packages/test-support/**`、`features/support/**`、`cucumber.js`、`tsx-register.js` (cucumber.js が読む ESM ローダ)、`cucumber.cjs`、`features/package.json` (後ろの 2 つは step が JavaScript のとき) |
 | F4 | `genContractTests.js` (d2-contract のスクリプト。骨格分) | `contracts/**`、`.distillery/config.yaml` | `apps/*/test/contract/**`、`packages/contracts/**` |
 | F5 | `genConfig.js` / `genSkeleton.js` / `genCi.js` / `genCheck.js` / `genQlty.js` | `docs/adr/*.md` (`tiers[]`・`datastore_owner`・testing `capabilities`・機械チェックの `checks`)、`contracts/contracts.json`、`.distillery/config.yaml` (genConfig が書いたものを genCi と genCheck が読む) | `.distillery/config.yaml`、`package.json`、`tsconfig.base.json`、`.gitignore`、`biome.json`、`apps/*/` (ADR の `ui` が React の SPA・Tailwind なら frontend に画面の土台)、`packages/*/`、`.github/workflows/ci.yml`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`.qlty/qlty.toml` |
 | F6 | `importUi.js` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` (画面の土台が読む CSS の入口)、`apps/*/src/styles.css` (genSkeleton が置いた形のままなら入口を読む形に替える) |
@@ -73,6 +73,7 @@ phase ごとの注意:
 | F4 | 骨格分の契約テストだけを生成する。UC ごとの契約テストと DB migration は **d2-contract mode=uc が持つ** |
 | F5 | `.distillery/config.yaml` の `commands.quality` が qlty ゲートである。`.github/workflows/ci.yml` は、permissions 最小と qlty で作る |
 | F7 | lockfile (`package-lock.json`) の書き手は、③ ではこの phase だけである (単一 writer)。`npm install` は `node_modules/**` (gitignore) も作る |
+| F3 | テストの土台の方式にひな形が無ければ exit 1 になる。直さずに報告する ([references/test-infra.md](references/test-infra.md)) |
 | F9 | `<run>` は `.distillery/runs/bootstrap` (仮の slug) である。exit 0 でなければ、直さずに報告して止まる。d2-run が受理時に `reports/gates.json` を読む |
 
 npm 10 で `npm install` が落ちたら、[references/troubleshooting.md](references/troubleshooting.md) の回避策を使い、報告に書く。
@@ -151,7 +152,7 @@ node <skills>/d2-common/scripts/runGates.js --uc bootstrap --upto static   # F9 
 |---|---|---|
 | `basis:` ヘッダを持つ生成物 (`docs/rules/*`、`.dependency-cruiser.cjs`、`.distillery/config.yaml`、`packages/ui/.imported.yaml`) | 上書きして再生成する | 直したい変更は、ADR、契約、design に戻す |
 | 出力先にある、`basis:` ヘッダの無い手書きファイル | `genConfig.js` と `genRules.js` は上書きせず、警告して exit 1 を返す。意図的に潰すときだけ `--force` を付ける | 手書きの設定とルールを、再実行で失わないため |
-| 骨格とテンプレート展開 (package.json、tsconfig.base.json、apps/packages のディレクトリ、packages/test-support/**、features/support/**、cucumber.js) | **既存ファイルを上書きしない** (skip として報告する) | リポ側のローカル改訂を消さないため |
+| 骨格とテンプレート展開 (package.json、tsconfig.base.json、apps/packages のディレクトリ、packages/test-support/**、features/support/**、cucumber.js、cucumber.cjs、features/package.json) | **既存ファイルを上書きしない** (skip として報告する) | リポ側のローカル改訂を消さないため |
 
 決定論: F1、F2、F5 は、同じ入力と同じ git 状態で 2 回実行すると、同一の出力になる。
 ADR id の昇順、arch_test 名の昇順で並べる。
@@ -182,7 +183,7 @@ skip されるのは、コマンド定義そのものが無いゲートだけで
 | [../d2-common/references/adr-inputs.md](../d2-common/references/adr-inputs.md) | 生成器が読む ADR のキーを確かめるとき | F1 と F5 が読む ADR キー。書き手の d2-decide と、読み手の d2-foundation が共に参照する |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を確かめるとき | 実行設定の形 |
 | [references/rule-templates/](references/rule-templates/) | 開発ルールの土台を確かめるとき | 開発ルールの土台 |
-| [references/test-infra.md](references/test-infra.md) | テスト基盤を確かめるとき | 検証済みライブラリの版と API |
+| [references/test-infra.md](references/test-infra.md) | テスト基盤を確かめるとき | テストの土台の方式と置くファイル、検証済みライブラリの版と API |
 | [references/repo-layout.md](references/repo-layout.md) | 配置を確かめるとき | 対象リポのレイアウト |
 | [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | qlty と biome で踏んだ問題と回避策 |
