@@ -91,6 +91,8 @@ class CommandDriver {
     const cwd = path.resolve(this.sandbox, options.cwd || '.');
     const env = {
       ...process.env,
+      // 計装が子プロセスへ親の span を渡す変数。土台の環境に残っていると、起動するコマンドの根の親になってしまうので外す
+      D2_TRACE_PARENT: undefined,
       ...runtime.traceEnv({
         repoRoot: this.repoRoot,
         tiers: this.tiers,

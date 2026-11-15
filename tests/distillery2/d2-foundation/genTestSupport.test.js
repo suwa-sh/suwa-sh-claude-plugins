@@ -291,6 +291,14 @@ test('コマンドのドライバ: 終了コードと出力を返し、標準入
   await assert.rejects(driver.run(['no-such-command-d2']), /コマンドを起動できない: no-such-command-d2/);
   // シナリオの外では、記録用の環境変数を付けない
   assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_FILE:-none}"'])).stdout, 'none\n');
+  // 土台の環境に残った D2_TRACE_PARENT は渡さない (起動するコマンドの根の親になってしまう)。run の env で渡したときだけ付く
+  process.env.D2_TRACE_PARENT = '42';
+  try {
+    assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_PARENT:-none}"'])).stdout, 'none\n');
+    assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_PARENT:-none}"'], { env: { D2_TRACE_PARENT: '7' } })).stdout, '7\n');
+  } finally {
+    delete process.env.D2_TRACE_PARENT;
+  }
   await driver.teardown();
   assert.ok(!fs.existsSync(sandbox), 'sandbox が消える');
 
