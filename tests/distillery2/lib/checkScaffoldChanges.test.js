@@ -88,6 +88,17 @@ test('0.5.0 checkScaffoldChanges (CLI): git から変更・削除された既存
   assert.equal(fromFile.stdout.trim(), 'facade/src/usecase/check.sh');
 });
 
+test('0.5.0 checkScaffoldChanges (CLI): 既存のファイルの名前の付け替え (git mv) は、元のファイルの削除として数える (付け替えで検査をすり抜けない)', () => {
+  const { root, git, write } = repo('tiers:\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats -r facade/test\n');
+  write('facade/src/usecase/check.sh', 'check_main() {\n  echo "a long enough body so that git detects the rename"\n  return 0\n}\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  git('mv', 'facade/src/usecase/check.sh', 'facade/src/usecase/renamed.sh');
+  const r = run(root);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n'), ['facade/src/usecase/check.sh']);
+});
+
 test('0.5.0 checkScaffoldChanges (CLI): 単体テストの glob が決まらないティアがあれば exit 2 (黙って通さない)。引数の誤りも exit 2', () => {
   const { root } = repo('tiers:\n  - id: svc\n    dir: services/svc\n    lang: go\n    commands:\n      unit: go test ./services/svc/...\n');
   const r = run(root, ['--files-from', '-'], '');

@@ -12,7 +12,7 @@
  *                                                          (`<ティアの id>: <tier-dir> = <フォルダ>、<unit-tests> = <glob>, <glob>`。派遣文の置き換えの値に使う)
  *
  * - 変更ファイルの一覧 (変更・削除された既存のファイル。1 行 1 パス、リポのルートからの相対) を受ける。
- *   --files-from が無ければ、`git diff --name-only --diff-filter=MD HEAD` (commit 前の変更と削除。新しいファイルは入らない) を自分で取る。
+ *   --files-from が無ければ、`git diff --no-renames --name-only --diff-filter=MD HEAD` (commit 前の変更と削除。新しいファイルは入らない。名前の付け替えは、元のファイルの削除として数える) を自分で取る。
  * - ティアのフォルダ (実行設定の tiers[].dir) の下のファイルだけを見る。ティアの外 (シナリオ・step 定義・実行の記録) は、派遣の write-set の検査が見る。
  * - 変えてよいファイル:
  *     単体テスト       ティアの単体テストの glob に当たるファイル。glob は実行設定の tiers[].unit_tests
@@ -111,7 +111,7 @@ function check(changed, config) {
 
 /** 変更・削除された既存のファイルを git から取る (commit 前の変更。新しいファイルは入らない) */
 function changedFromGit(cwd) {
-  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=MD', 'HEAD'], { cwd, encoding: 'utf8' });
+  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=MD', 'HEAD'], { cwd, encoding: 'utf8' });
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
