@@ -10,7 +10,8 @@
       "test": { "bats": { "cmd": "bats -r --formatter tap {dir}/test >{report}", "report": "tap" } },
       "contract": { "node-test": { "cmd": "node --test --test-reporter=tap {dir}/test/contract/*.test.mjs >{report}", "report": "tap" } }
     },
-    "defaults": { "format": "shfmt", "lint": "shellcheck", "build": "bash-n", "test": "bats", "contract": "node-test", "security": ["sast"] }
+    "defaults": { "format": "shfmt", "lint": "shellcheck", "build": "bash-n", "test": "bats", "contract": "node-test", "security": ["sast"] },
+    "unit_tests": ["test/**/*.bats", "test/**/*.bash"]
   },
   "repo": {
     "tools": {},

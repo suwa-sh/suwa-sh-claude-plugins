@@ -11,19 +11,19 @@ v1 の 8 観点のうち、機械のゲート (静的検査・単体・契約・
 | 突き合わせ | 読むもの | 何を見るか |
 |---|---|---|
 | シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入基準タグ (`@acceptance:`) の付いたシナリオが UC の spec_ids の受入基準 (use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、その ID の受入基準だけ) を全部覆っているか |
-| シナリオ ↔ トレース | `traces/<scenario_id>.jsonl` | シナリオが想定する経路 (呼び出し・クエリ・発行) が実際に通っているか。Then が確かめていない副作用 (発行されるべきイベントが発行されていない、書かれるべきテーブルに書いていない) が無いか |
+| シナリオ ↔ トレース | `traces/<scenario_id>.jsonl` | シナリオが想定する経路 (呼び出し・クエリ・発行) が実際に通っているか。Then が確かめていない副作用 (発行されるべきイベントが発行されていない、書かれるべきテーブルに書いていない) が無いか。外付けの計装のティア (組の手引きの「計装」) では、記録に出ない呼び出しがある。記録に無いことだけを根拠にせず、コードと突き合わせる |
 | 要求 ↔ 実装 | 要求の該当行 (`docs/requirements/requirements.yaml` の spec_ids、RDRA の条件・状態)、変更ファイル一覧、コード | 業務ルールが担保される箇所を特定できるか。特定できないルールは blocker 候補。状態遷移が要求の状態表と一致するか |
-| 契約 ↔ 実装 | `contracts/generated/slices/<slug>/contract-slice.json`、`reports/contract.*.json` | 契約テストが pass か。生成型を経由せず直書きした型・fetch が無いか |
+| 契約 ↔ 実装 | `contracts/generated/slices/<slug>/contract-slice.json`、`reports/contract.*.json` | 契約テストが pass か。契約からの生成物 (型・クライアント・定数) があるのに、使わずに直書きした型・呼び出し・表や列の名前が無いか (生成物の使い方は組の手引き) |
 | ルール ↔ 実装 | `docs/rules/{common,tier-<kind>,testing}.md`、`reports/static.*` | 機械で落とせないルール文 (用語・命名・エラー文言・仕様を曲げない) に反していないか |
 | 画面部品 ↔ 実装 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story | 画面が、対応づいた部品と状態で組まれているか。承認済みの見本と違う表示や文言を、実装が黙って足していないか |
 | テストの質 | 単体テストとステップ定義 | 空の step、常に真になる assert、実装詳細への過剰な結合、モックで I/O を偽装した実体テスト |
-| 他 UC への波及 | 呼び出し側が渡す「他 UC と共有する変更ファイル (初期候補)」、自ティアの変更ファイルの import 元、候補に紐づく他 UC のシナリオ | 下の手順で候補を確定し、他 UC のシナリオが通る経路の振る舞い (エラーを返す順番、エラー文言、状態の変え方、応答の形) が変わっていないかをコードで確かめる。変わるものは `kind: cross_uc_change` の **major** (人レビューの判断材料。UC の意図に反しなければ blocker にしない)。候補が無ければ `viewpoints_checked.uc_intent.note` に「他 UC への波及: 該当なし」と書く |
+| 他 UC への波及 | 呼び出し側が渡す「他 UC と共有する変更ファイル (初期候補)」、自ティアの変更ファイルを読み込んでいる側、候補に紐づく他 UC のシナリオ | 下の手順で候補を確定し、他 UC のシナリオが通る経路の振る舞い (エラーを返す順番、エラー文言、状態の変え方、応答の形) が変わっていないかをコードで確かめる。変わるものは `kind: cross_uc_change` の **major** (人レビューの判断材料。UC の意図に反しなければ blocker にしない)。候補が無ければ `viewpoints_checked.uc_intent.note` に「他 UC への波及: 該当なし」と書く |
 
 **他 UC への波及の候補の確定** (0.1.16 実走: 返却 UC の実装で、貸出 UC の 403 と 400 の順番とエラー文言が黙って変わった):
 
 1. 呼び出し側が渡す初期候補 (追跡表で他 UC も変更したファイル) を取る。追跡表の files は各 UC が**変更した**ファイルで、使っているファイルではない
-2. 自ティアの変更ファイル (テスト以外。テスト用の入口 `src/test-app.ts` は、全 UC のテストが通る共有の入口なので含める) ごとに、`rg` でそのモジュールを import している側を辿る。自 UC の変更ファイル以外から呼ばれていれば、
-   呼び出し元 (他の operation のハンドラ・ユースケース) を候補に足す。operation と UC の対応は `contracts/uc-index.yaml` で引く
+2. 自ティアの変更ファイル (単体テスト以外。複数の UC のテストが通る共有の入口は含める。typescript の組ならテスト用の入口、コマンドライン型なら入口のスクリプト) ごとに、`rg` でそのファイルを読み込んでいる側 (import・source など) を辿る。自 UC の変更ファイル以外から呼ばれていれば、
+   呼び出し元 (他の operation やコマンドのハンドラ・ユースケース) を候補に足す。operation・コマンドと UC の対応は `contracts/uc-index.yaml` で引く
 3. 候補ごとに、紐づく他 UC のシナリオを読み、経路の振る舞いが変わったかを判断する
 
 **やらないこと**: テストの再実行。可読性・性能・運用性・耐障害性の一般論 (ルールに書かれていなければ指摘しない)。
@@ -87,7 +87,7 @@ assumption_verdicts:
   - id: V-001                      # Verifier が見つけた黙った判断
     tier: backend-api
     assumption: "..."
-    target: "apps/backend-api/src/...:12"
+    target: "apps/backend-api/src/...:12"   # コード位置 (リポのルートからのパス:行)。ティアのフォルダは構成で変わる (リポ直下のティアなら facade/src/usecase/check.sh:12)
     category: null
     verified_category: error_handling
     verdict: unlisted

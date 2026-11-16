@@ -138,6 +138,7 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 | 題 (`title`) | **題 (`title`) は決めたこと 1 つを 60 字までで言い切る**。別の ADR の番号から始めない (`validateAdr.js` が止める) |
 | `rules[]` | 該当する ADR は `rules[]` を最低 1 つ持つ。段階③の入力になる。カタログの「派生するルール例」を土台にする |
 | 言語 / FW が未定のとき | 「未定」と明記した ADR を書く。ベンダーニュートラルにし、特定サービス名を使わない |
+| 言語に同梱の組が無いとき | 同梱の言語の組は typescript と bash。ほかの言語のティアは、機械チェックの ADR に全観点のコマンド・単体テストのファイルの glob・CI の準備を、テスト方針の ADR に `testing` を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
 
 題は、開発ルールの要点の表と `docs/README.md` にそのまま出る。
 前の決定を置き換える ADR も、新しい決定だけを題にする ([writing.md](../d2-common/references/writing.md))。
@@ -154,9 +155,10 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 
 **ティア構成の ADR は `arch_test.level: tier` を、レイヤ構成の ADR は `arch_test.level: layer` を持つ**。
 
-`tiers[]` には、ティアごとに `packages` を書く。
+`tiers[]` には、ティアごとにフォルダ (`dir`)・種類 (`kind`)・言語 (`lang`) と `packages` を書く。
+`dir` はリポのルートからの相対パスで、リポの直下でもよい。
 `packages` は、そのティアの決定 (枠組み・DB のクライアント・認証) で使う npm のパッケージ名である。
-無ければ `[]` にする。
+無ければ `[]` にする (npm を使わない言語のティアは必ず `[]`)。
 型定義は `dev_packages` に書く。
 これらは、段階③の config、骨格、rules の入力になる。
 形は adr-format.md の「段階③が読む追加の front matter」にある。

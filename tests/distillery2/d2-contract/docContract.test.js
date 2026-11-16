@@ -100,10 +100,14 @@ test('文書に任意の手順 (「してもよい」「必要に応じて」) �
   }
 });
 
-test('結線の契約: 基盤の test-support の README と、ティア実装の手順が、生成された契約テストの呼ぶ closeTestApps を求める', () => {
+test('結線の契約: 基盤の test-support の README と、typescript の組の手引きが、生成された契約テストの呼ぶ closeTestApps を求める (ティア実装の手順は言語を問わず、組の手引きを読ませる)', () => {
   const readme = fs.readFileSync(path.join(PLUGIN_SKILLS, 'd2-foundation/templates/test-support/README.md'), 'utf8');
+  const guide = fs.readFileSync(path.join(PLUGIN_SKILLS, 'd2-common/profiles/typescript/guide.md'), 'utf8');
   const tier = fs.readFileSync(path.join(PLUGIN_SKILLS, 'd2-implement/references/tier-impl.md'), 'utf8');
-  for (const [name, t] of [['README.md', readme], ['tier-impl.md', tier]]) {
+  // TypeScript の入口の決まり (createTestApp / closeTestApps) は、言語を問わない手順書には書かない
+  assert.match(tier, /\| 組の手引き \| `<skills>\/d2-common\/profiles\/<組>\/guide\.md` \(自ティアの言語の組。最初に全部読む\)/);
+  assert.doesNotMatch(tier, /closeTestApps|createTestApp|test-app\.ts/);
+  for (const [name, t] of [['README.md', readme], ['typescript/guide.md', guide]]) {
     assert.match(t, /同じファイルから `closeTestApps\(\): Promise<void>` も export する/, name);
     assert.match(t, /渡された `db` は閉じない/, name);
     assert.match(t, /省略された `clock` を、?その時刻の固定の時計で埋める/, name);

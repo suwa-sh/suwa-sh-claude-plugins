@@ -26,7 +26,7 @@ const DEFAULTS = { maxCell: 40 };
 function visibleLength(text) {
   const stripped = String(text)
     .replace(/https?:\/\/\S+/g, '')
-    .replace(/(?:^|(?<=[\s(（,、/]))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z]{1,5}:\d+/g, '') // path/to/file.ext:line (行番号必須。無ければ表示文として数える)
+    .replace(/(?:^|(?<=[\s(（,、/]))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+:\d+/g, '') // path/to/file.ext:line と、拡張子の無い path/to/file:line (bin/foo:12)。行番号必須 (無ければ表示文として数える)
     .replace(/(?<![A-Za-z0-9])[A-Za-z0-9_-]+\.[A-Za-z]{1,5}:\d+/g, '') // file.ext:line
     .replace(/(?<=[\s,、/])(?::\d+)(?=[\s,、/)）]|$)/g, '') // 同じファイルの :行 の列挙
     .replace(/\*\*/g, '')

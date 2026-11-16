@@ -82,13 +82,14 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 ```yaml
 # ティア構成の ADR (tiers[] を宣言する 1 本だけ。通常 scope に system を含む) — 必須
 tiers:
-  - id: backend-api            # apps/ 配下のディレクトリ名と同じ
-    dir: apps/backend-api
+  - id: backend-api            # ティアの id
+    dir: apps/backend-api      # ティアのフォルダ (リポのルートからの相対。リポ直下の facade でもよい。書かなければ apps/<id>)
     kind: backend              # frontend | backend | worker | data-pipeline | cli | mcp-server
-    lang: typescript
+    lang: typescript           # 言語。同梱の言語の組 (typescript / bash) と同じ名前なら、その組の道具と骨格が既定になる
+    # profile: typescript      # 任意。lang と違う名前の組を使うときだけ書く
     provides: [api, events]    # 提供する契約 id (contracts.json と一致させる。骨格前は空でよい)
     consumes: [db]
-    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)
+    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。npm を使う組 (typescript) のティアだけに書ける。ほかの言語のティアは []
     dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の F7 が npm install で入れる (版は npm が解決する)
 datastore_owner: backend-api   # migration を持つティア
 
@@ -144,7 +145,9 @@ ui:
 ## 機械チェック `checks` (機械チェックの ADR。0.3.0)
 
 `scope` に `system` を含む accepted ADR 1 本だけが持つ。6 観点 (generate / format / lint / build / test / security) のうち、generate 以外の道具を
-リポ全体 (`repo`: 文書類・設定) とティアごと (`tiers`: `*` が全ティアの既定、ティア id で上書き) に書く。値は既知の道具の名前か `{cmd: "<コマンド>"}`。
+リポ全体 (`repo`: 文書類・設定) とティアごと (`tiers`: `*` が全ティアの既定、ティア id で上書き) に書く。値は既知の道具の名前か `{cmd: "<コマンド>"}` か `none`。
+ティアの `test` は `{cmd, report, files}` と書ける (`report` はレポートの形、`files` は単体テストのファイルの glob)。CI の準備の手順は `ci.setup` に書く。
+同梱の言語の組が無い言語のティアは、全部の観点と `test` の `files` と `ci.setup` を書く (書かなければ validateAdr が誤りにする)。
 形と既知の道具は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。validateAdr が道具の名前とティア id を検査する。
 
 ## コンテキストの境界 `contexts[]` (任意)

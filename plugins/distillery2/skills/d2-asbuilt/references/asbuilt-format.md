@@ -18,7 +18,7 @@ docs/as-built/
     traceability-index.json     # 全 UC 横断の追跡表 (canonical JSON。UC 単位でマージ。tables_rw / setup_tables_rw / instrumentation_gaps を持つ)
     api-inventory.md            # openapi bundle の全 operation と使用状況
     data-flow.md                # UC × テーブルの読み書き表と、UC → テーブルの図
-    dependency-graph.md         # 実態 (dependency-cruiser JSON) の依存グラフと違反。JSON が無ければ config の
+    dependency-graph.md         # 実態 (依存の向きの検査の JSON。道具は決定の記録が選ぶ) の依存グラフと違反。JSON が無ければ config の
                                 # ティア・契約から「決定からの図」を描く (実態か決定かを本文に明記。空にしない)
     index.md                    # 全 UC の as-built 一覧
 ```
@@ -167,6 +167,8 @@ decision (`auto_confirmed` → 自動承認 …)、issue kind (`rule` → ルー
   シナリオの結果はステップから導く (1 つでも failed なら failed、など)。
 - **vitest JSON reporter** (`--reporter=json`): `numTotalTests` / `numPassedTests` / `numFailedTests` /
   `numPendingTests` / `numTodoTests` と `testResults[]`。ティア別件数はこの数を使う。
+  JSON でない形のレポート (`junit-xml` / `tap`。bats や node:test など) は、`runGates.js` がこの形の最小のものに直して `<名前>.json` に置く。
+  抽出は、どの言語のティアでも `<名前>.json` を同じ読み方で読む。
 - **gates.json** (`runGates.js`): `{uc, result, all_recorded, gates:[{name, status, jobs:[...]}]}`。
   job の `advisory` は、落ちたが段を止めない検査の印である (下の「警告扱いで通った検査」)。
   未実行の段は `status: missing` として残り、`all_recorded` は全段が記録済みなら true。
@@ -337,7 +339,7 @@ bash は、スクリプトを起動するたびにこのファイルを先に読
 
 - UC の `tiers` (use-cases.yaml) のうちトレースに現れないティアを「計装なし」として結果の表と
   traceability-index の `instrumentation_gaps` に出す。d2-run はこれを integrate の不備として扱う
-- ティアごとの ADR のレイヤ (arch_test `level: layer` の glob `apps/<tier>/src/<layer>/**`) と観測レイヤは
+- ティアごとの ADR のレイヤ (arch_test `level: layer` の glob `<tier-dir>/src/<layer>/**`。`<tier-dir>` はティアのフォルダ) と観測レイヤは
   情報として持つ (domain のような純粋関数の層は計装しないのが正常なので、欠けを不備とはしない)
 
 ## 決定論の規則

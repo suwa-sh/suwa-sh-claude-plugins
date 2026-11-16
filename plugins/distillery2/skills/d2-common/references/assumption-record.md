@@ -30,7 +30,7 @@ assumptions:                 # 0 件なら [] を明示
     category: data_format    # 下表の 6 値
     title: "due_at は日付のみ"  # 見出し。30 字以内・1 行。as-built とレビュー画面の表にはこれだけが載る
     assumption: "loans.due_at は日付のみ (時刻なし) で記録する"
-    target: "apps/backend-api/src/domain/loan.ts:28"    # 判断が実装されている箇所 (file:line)
+    target: "apps/backend-api/src/domain/loan.ts:28"    # 判断が実装されている箇所 (リポのルートからの file:line。ティアのフォルダは構成で変わる。リポ直下のティアなら facade/src/domain/job_map.sh:28)
     reason: "契約 contracts/db/rdb-schema.yaml の loans.due_at に精度の定義が無い"
     confidence: medium       # high | medium | low
     spec_refs:               # 探して「無かった」箇所。復唱防止の証跡 (空配列は不可)

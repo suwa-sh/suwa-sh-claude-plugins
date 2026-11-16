@@ -10,10 +10,10 @@
 schema_version: "2.0"
 docs_root: docs                      # 要求・ADR・as-built の置き場 (既定 docs)
 tiers:
-  - id: backend-api                  # ティア id (= apps/ 配下のディレクトリ名)
-    dir: apps/backend-api
+  - id: backend-api                  # ティア id
+    dir: apps/backend-api            # ティアのフォルダ (ADR の dir そのまま。無ければ apps/<id>。リポ直下の facade でもよい)
     kind: backend                    # frontend | backend | worker | data-pipeline | cli | mcp-server
-    lang: typescript
+    lang: typescript                 # 言語。同じ名前の言語の組 (d2-common/profiles/) があれば、その組の道具が既定になる (profile があれば、その名前の組)
     provides: [api, events]          # 提供する契約 id
     consumes: [db]                   # 消費する契約 id
     commands:                        # ゲートと一括チェック (scripts/check.mjs) が実行するコマンド。{report} はレポート出力先に置換される。機械チェックの ADR の checks から作る (0.3.0)
@@ -23,6 +23,8 @@ tiers:
       unit: npm run test -w apps/backend-api -- --run --reporter=json --outputFile={report}
       contract: npm run test:contract -w apps/backend-api -- --run --reporter=json --outputFile={report}   # 契約を提供するティアだけ
       security: npm audit -w apps/backend-api --audit-level=high --omit=dev && qlty check ... apps/backend-api   # 依存の脆弱性と SAST。ゲートでは落ちても advisory
+    # reports: {unit: tap}           # レポートの形。vitest と cucumber の JSON 以外 (junit-xml / tap) のときだけ出る
+    # unit_tests: ["**/*_test.go"]   # 単体テストのファイルの glob (ティアのフォルダからの相対)。機械チェックの ADR の test の files に書いたティアだけ出る
 datastore_owner: backend-api         # migration を持つティア
 contracts:
   - id: api
@@ -76,6 +78,20 @@ models:
 - `implementer: null` はセッション既定モデルを指す。d2-run は起動時に implementer を実際のモデル名へ解決し、verifier と並べて `models_resolved` に記録する。
   独立検証の条件は「別のサブエージェント (文脈が新しい) で、実装役と同等以上のモデル」。同じモデル ID に解決されても止めない (別名の解決先は Claude Code 側で変わる。0.1.13 の実走では両方 claude-opus-5-5)。
   verifier を実装役より弱いモデルにしない (例: 実装役 opus に対して haiku)。
+
+## 言語ごとに変わる欄
+
+上の例は TypeScript の組の既定である。コマンドは、ティアの言語の組 (`<skills>/d2-common/profiles/<組>/profile.json`) の既定と、機械チェックの ADR の `checks` から決まる。
+
+| 欄 | TypeScript の組 | bash の組 | 組が無い言語 |
+|---|---|---|---|
+| `tiers[].dir` | ADR の `dir` (既定 `apps/<id>`) | ADR の `dir` (リポ直下でもよい) | 同じ |
+| `tiers[].commands` | biome / tsc / vitest | shfmt / shellcheck / `bash -n` / bats / node:test (契約テスト) | 機械チェックの ADR に書いたコマンドだけ |
+| `tiers[].reports` | 出ない (vitest の JSON は runGates が見分ける) | `{unit: tap}` (契約を提供するティアは `contract: tap` も) | ADR の `report` |
+| `tiers[].unit_tests` | 出ない (組の `tier.unit_tests` = `src/**/*.test.ts`・`src/**/*.test.tsx`) | 出ない (組の `test/**/*.bats`・`test/**/*.bash`) | ADR の `test` の `files` (必須) |
+| `commands.arch_test` | `npx depcruise ...` | `node scripts/arch-text-check.mjs` | ADR の `checks.repo.arch` (`none` なら出ない) |
+
+`unit_tests` を読むのは `<skills>/d2-common/scripts/checkScaffoldChanges.js` (足場の段の受理) である。設定に無ければ、組の `tier.unit_tests` で補う。
 
 ## テストの土台の方式 `testing`
 

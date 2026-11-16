@@ -41,6 +41,21 @@
       level: layer
   ```
 
+ティアをリポの直下に置く構成 (bash のコマンドライン型など) の例。フォルダは `tiers[].dir` のとおりに書く:
+
+```yaml
+- scope: tier:cli
+  text: "domain 層は repository 層と gateway 層を読み込まない"
+  arch_test:
+    from: "facade/src/domain/**"
+    to: "facade/src/{repository,gateway}/**"
+    effect: forbid
+    level: layer
+```
+
+文字ベースの検査 (`text`) は、読み込み文と、関数の定義とほかのファイルでの同じ名前の参照を辺に数える。
+入口のスクリプトが全レイヤを読み込む作りは、入口から内側のレイヤへの規則を `forbid` にすると落ちる。入口を規則の `from` に入れるかどうかも決める。
+
 ## インターフェイス導入 (凹型 / 依存逆転)
 
 段数とは独立の軸。IF を挟むか、直接依存で始めるか。

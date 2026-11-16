@@ -9,6 +9,8 @@ description: >-
 # d2-design
 
 RDRA モデルと ADR の UI 決定から、デザイントークンと Storybook 部品を生成する。
+**画面のティア (kind が frontend) がある構成だけ**で呼ばれる。画面を持たない構成 (コマンドライン型だけ、バックエンドだけ) では呼ばれず、何も作らない。
+部品は React (TypeScript) の Storybook として作る。この文書の `packages/ui/` と npm の話は、画面のティアだけに当てはまる。
 LLM が主体の作業である。
 原則は「**Story = 画面構造の正**」である。
 画面の状態は、Story の named export (variants) で表す。

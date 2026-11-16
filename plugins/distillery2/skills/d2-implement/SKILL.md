@@ -31,8 +31,8 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | precheck | [references/precheck.md](references/precheck.md) | UC の作業の前に、この UC に要る上流の決めごとの不足を洗い出す。読むだけで、結果は引き継ぎファイルに書く (ティアごと) |
 | scenario | [references/scenario.md](references/scenario.md) | use-cases.yaml の行、要求、RDRA から `features/<業務>/<slug>.feature` を書く。人の承認は d2-run が取る |
 | scaffold | [references/scaffold.md](references/scaffold.md) | feature と slice から、step 骨格 (pending) とティアごとの red 単体テストを書く |
-| tier | [references/tier-impl.md](references/tier-impl.md) | ルール、slice、生成型、feature から `apps/<tier>/src` を実装し、AssumptionRecord を書く |
-| integrate | [references/integrate.md](references/integrate.md) | 骨格と test-support から step を実装し、計装を結線する |
+| tier | [references/tier-impl.md](references/tier-impl.md) | ルール、契約の切り出しと生成物、feature から、ティアのフォルダ (`<tier-dir>`) に実装し、AssumptionRecord を書く |
+| integrate | [references/integrate.md](references/integrate.md) | 骨格とテスト基盤から step を実装し、計装を結線する |
 
 完了条件は固定指示にある。
 要点は次のとおりである。
@@ -56,6 +56,12 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 手順 2: read-set に無いものは読まない。
 下の「細目の文書」の表にある共通の規約は例外である。
 
+固定指示は、どの言語でも同じ決まりだけを書く。
+言語ごとの書き方 (単体テストの置き場と書き方、レイヤと読み込み、step からの呼び出し、計装、契約からの生成物) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` にある。
+自分が扱うティアの組の手引きを、固定指示と一緒に読む (scaffold と integrate は、機能が通る各ティアの分)。
+組は、実行設定の `tiers[].profile`、無ければ `tiers[].lang` で決まる。同梱の組は typescript と bash である。
+組が無い言語には手引きが無い。そのティアは、決定の記録から作った開発ルール (`docs/rules/`) と、実行設定のコマンドに従う。
+
 手順 3: 完了条件はスクリプトの exit code で判定する。
 出力の目視で pass にしない。
 
@@ -76,7 +82,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 |---|---|
 | git 操作 | コミットは d2-run が行う |
 | write-set 外への書き込み | 必要なら止めて理由を返す |
-| 生成物の手編集 | `packages/contracts/` の生成物と、`apps/*/test/contract/` の生成テスト |
+| 生成物の手編集 | `packages/contracts/` の生成物と、`<tier-dir>/test/contract/` の生成テスト |
 | 要求、シナリオ、契約と矛盾する実装で通すこと | 「動くように仕様と違うことをする」は禁止 |
 
 ## 引き継ぎファイル
@@ -119,6 +125,8 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | 文書 | 読むとき | 内容 |
 |---|---|---|
 | [references/gates.md](references/gates.md) | ゲートを回す前 | 5 ゲートの定義 |
+| [../d2-common/profiles/typescript/guide.md](../d2-common/profiles/typescript/guide.md) | typescript の組のティアを扱うとき | TypeScript での書き方 (単体テスト、テスト用の入口、step、計装) |
+| [../d2-common/profiles/bash/guide.md](../d2-common/profiles/bash/guide.md) | bash の組のティアを扱うとき | bash での書き方 (単体テスト、読み込み、コマンドのドライバ、外付けの計装) |
 | [../d2-common/references/assumption-record.md](../d2-common/references/assumption-record.md) | 前提を書く前 (tier) | 前提の記録の形。d2-verify も読む |
 | [../d2-common/references/handoff.md](../d2-common/references/handoff.md) | 引き継ぎファイルを書く前 | 引き継ぎファイルの形と「前のステップの課題にする線」。d2-verify も読む |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |
@@ -127,6 +135,6 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 
 | テスト | 持ち方 |
 |---|---|
-| ティアの契約適合 | 生成された契約テスト (`apps/<tier>/test/contract/`) が担う。ティア BDD は無い |
+| ティアの契約適合 | 生成された契約テスト (`<tier-dir>/test/contract/`) が担う。ティア BDD は無い |
 | red baseline | 単体だけに作る。UC BDD と受入は、静的確認 (parse と dry-run) で足場を確かめる |
 | 受入基準 | 別ファイルに転写しない。UC のシナリオに `@acceptance:` タグで対応させる |

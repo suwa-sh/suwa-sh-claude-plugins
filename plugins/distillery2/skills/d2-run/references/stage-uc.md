@@ -109,7 +109,7 @@ sub `d2-implement mode=scaffold`。
 
 受理の検査:
 
-- 受理時に既存の非テストファイルを変えていないことを確かめる (subagent-template.md「受理時の検査」)
+- 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>/d2-common/scripts/checkScaffoldChanges.js` が exit 0 (subagent-template.md「受理時の検査」)
 - `runGates.js --uc <slug> --tiers <関与ティア> --only unit --expect-red unit` が exit 0、dry-run で undefined step 0
 
 **実装が既にあるとき** (`<run>/invalidated/` に tier の done の退避 `*_tier.done.yaml` がある。巻き戻し・写し直しで、実装を終えた後に scenario か contract へ戻った run。開き直した UC の run (stage-requirements.md「やり直し」) も、コードが main にあるので同じに扱う):

@@ -68,7 +68,9 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
   assert.match(impl, /`runGates\.js` は使わない/);
   // {report} はリポの中の gitignore の置き場に書く (リポの外の一時ファイルは headless で作ることも消すことも拒まれた)
   assert.match(impl, /`\{report\}` は `<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json`/);
-  assert.match(impl, /必ず絶対パスで渡す \(`npm run -w apps\/<tier>` はティアのディレクトリで動くので、相対パスだと出力先がティアの中にずれる\)/);
+  assert.match(impl, /必ず絶対パスで渡す \(ティアのフォルダで動く道具があるので、相対パスだと出力先がティアの中にずれる\)/);
+  // どの道具がティアのフォルダで動くかは、言語の組の手引きに書く
+  assert.match(read('skills/d2-common/profiles/typescript/guide.md'), /`\{report\}` は、必ず絶対パスに置き換える \(`npm run -w <tier-dir>` はティアのフォルダで動くので、相対パスだと出力先がティアの中にずれる\)/);
   assert.doesNotMatch(impl, /mktemp/);
   const tmplTier = wsRow('④ tier');
   assert.match(tmplTier, /`<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json` \(gitignore。絶対パスで渡す。回すたびに上書きし、消さない\)/);
@@ -80,13 +82,25 @@ test('単独の段 (scaffold / integrate) は runGates の出力先を write-set
   assert.match(wsRow('④ scaffold'), /`<run>\/reports\/\*\*`/);
 });
 
-test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・動的 import で回避しない', () => {
+test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・読み込みの回避をしない (言語ごとの形は組の手引き)。既存のファイルを変えていないことはスクリプトで確かめる', () => {
   assert.match(wsRow('④ scaffold'), /新規ファイルだけ/);
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<unit-tests>`、`<tier-dir>\/\*\*` \(テストが読み込む入口の最小スタブ。/);
   const scaffold = read('skills/d2-implement/references/scaffold.md');
-  assert.match(scaffold, /型に合う中立の値/);
-  assert.match(scaffold, /throw で落とさない/);
-  assert.match(scaffold, /動的 import/);
-  assert.match(read(TEMPLATE), /--diff-filter=MD/);
+  assert.match(scaffold, /スタブは中立の値 \(空の結果、何もせずに返る、失敗を表す結果\) を返し、テストの確認で落ちるようにする \(例外や異常終了で落とさない/);
+  assert.match(scaffold, /入口が無いことを、実行時に読み込み先を組み立てるなどの書き方で回避しない。スタブを置く/);
+  assert.doesNotMatch(scaffold, /\.test\.ts|\.steps\.ts|apps\/|test-app|world\.ts|cucumber\.js/, '足場の手順書に TypeScript の置き場とファイル名を直書きしない');
+  const ts = read('skills/d2-common/profiles/typescript/guide.md');
+  assert.match(ts, /型に合う中立の値/);
+  assert.match(ts, /`throw` しない/);
+  assert.match(ts, /動的な `import` \(`import\(\/\* @vite-ignore \*\/ \.\.\.\)` など\) で回避しない/);
+  const bash = read('skills/d2-common/profiles/bash/guide.md');
+  assert.match(bash, /まだ無いファイルや関数で落とさない。先に、新しいファイルに関数の最小の形/);
+  // 受理: 拡張子を目で見ず、スクリプトが実行設定と言語の組から単体テストのファイルを決める
+  const tmpl = read(TEMPLATE);
+  assert.match(tmpl, /scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
+  assert.match(tmpl, /--diff-filter=MD/);
+  assert.doesNotMatch(tmpl, /`\*\.test\.ts` 以外の/);
+  assert.match(raw(STAGE_UC), /- 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
 });
 
 test('upstream が無いリポでは upstream 一致の条件を飛ばす', () => {
@@ -105,7 +119,7 @@ test('他 UC への波及: 初期候補を渡し、Verifier が import 元を辿
   assert.match(row(read(TEMPLATE), /^\| ④ verify /), /他 UC と共有する変更ファイル/);
   const vp = read('skills/d2-verify/references/viewpoints.md');
   assert.match(vp, /cross_uc_change/);
-  assert.match(vp, /import している側を辿る/);
+  assert.match(vp, /`rg` でそのファイルを読み込んでいる側 \(import・source など\) を辿る/);
   assert.match(read('skills/d2-verify/SKILL.md'), /^\| 他 UC への波及 \(例外\) \|/m);
 });
 
@@ -641,8 +655,8 @@ test('0.1.31 2-6: 派遣表の表に write-set の列が無く、「派遣ごと
   assert.match(t, /## 派遣ごとの write-set \(正本から生成。手で書かない\)/);
   assert.match(t, /<!-- distillery2:dispatch-write-sets:begin -->\n\| 段階 \| write-set \|/);
   assert.match(t, /\{write_set\}   ← 下の「派遣ごとの write-set」のその段階の行 \(正本から生成\)/);
-  assert.match(wsRow('③ 基盤 (機械)'), /`apps\/\*\/`、`packages\/\*\/`、`package\.json`、`tsconfig\.base\.json`、`\.gitignore`、`biome\.json`、`package-lock\.json`。例外: `npm install` が作る `node_modules\/\*\*` \(gitignore\)/, '別名が表す書き込み先と注記の位置が保たれる');
-  assert.match(wsRow('④ contract'), /`apps\/<datastore_owner>\/migrations\/\*\*`/);
+  assert.match(wsRow('③ 基盤 (機械)'), /`<tier-dir>\/`、`packages\/\*\/`、`package\.json`、`tsconfig\.base\.json`、`\.gitignore`、`biome\.json`、`package-lock\.json`。例外: `npm install` が作る `node_modules\/\*\*` \(gitignore\)/, '別名が表す書き込み先と注記の位置が保たれる');
+  assert.match(wsRow('④ contract'), /`<tier-dir>\/test\/contract\/\*\*`、`<owner-dir>\/migrations\/\*\*`/);
 });
 
 test('0.1.31 小さい修正: models_resolved は再開時に同じ ID なら記録しない (N2)、還流の受理の検査は <wt> を実行ディレクトリに (N8)、残った作業の追記から scenario を外す (N12)', () => {
@@ -760,7 +774,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
   assert.match(redo, /2\. \*\*退避\*\*: 「やり直す」なら main の上で `node runState\.js reopen <リポのルート> <slug> --from scenario --data-file <scan の uncovered_done のその UC の記録 \(missing と acceptance_changed\) の json>`/);
   assert.match(redo, /派遣文に `reopened\.json` の `missing` と `acceptance_changed` を添える/);
   assert.match(redo, /3\. \*\*回す\*\*: 自動選択がやり直し中の UC を次の機能より先に選ぶ/);
-  assert.match(redo, /scaffold: 既存の `<slug>\.steps\.ts` は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め/);
+  assert.match(redo, /scaffold: 既存の step 定義のファイル \(`<slug>\.steps\.<ext>`\) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め/);
   const a = autoSelect();
   assert.match(a, /`delivered` で `notes\.uncovered_done` に入っていれば stage-requirements\.md「やり直し」/);
   assert.match(a, /\| `uc` \| その UC の ④ \(`reopened: true` は stage-requirements\.md「やり直し」\) \|/);
@@ -771,7 +785,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
   assert.match(r, /- やり直す UC: 下の「やり直し」の節の `reopen` を UC ごとに回す/);
   assert.match(deliverSection(), /`node runState\.js uc-status <リポのルート> <slug> done` で `use-cases\.yaml` の該当行を `status: done` にする \(手で編集しない/);
   assert.match(read(RUN_STATE), /archive\/runs\/<uc_slug>\/<ts>\/ {6}# 開き直した UC の前の run \(追跡。runState\.js reopen が移す/);
-  assert.match(read('skills/d2-implement/references/scaffold.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある。0\.1\.35\): 既存の `<slug>\.steps\.ts` の定義は残し/);
+  assert.match(read('skills/d2-implement/references/scaffold.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある\): 既存の step 定義のファイルの定義は残し/);
   assert.match(read('skills/d2-implement/references/scenario.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある。0\.1\.35\) では既存の feature を残し/);
   assert.match(read('skills/d2-contract/SKILL.md'), /やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい/);
 });
