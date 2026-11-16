@@ -10,6 +10,9 @@
  *   name, description, aliases[] (言語の別の書き方。小文字)
  *   tier.tools.<観点>.<道具> = { cmd, report? }   観点: format / lint / build / test / contract / security
  *   tier.defaults.<観点> = 道具の名前 | "none" | (security は) 道具の名前の配列
+ *   tier.unit_tests[] = glob                       単体テストのファイル (ティアのフォルダからの相対。`**` はフォルダをまたぐ)。
+ *                                                  足場の段の受理 (scripts/checkScaffoldChanges.js) が、単体テストとそれ以外を見分けるのに使う。
+ *                                                  組が無い言語は、機械チェックの ADR の checks.tiers.<id>.test の files に書く
  *   repo.tools.<観点>.<道具> = { cmd }             観点: format
  *   repo.defaults.<観点> = 道具の名前 | "none"      観点: format / arch
  *   arch.text = 依存の向きを文字で検査するための、その言語の読み方 (無い組の言語は、検査の道具に text を選べない。

@@ -15,7 +15,9 @@
  *       backend-api:  {security: [dependency-audit, sast]}      # ティア id で上書きできる
  * 値は 3 通り:
  *   - 道具の名前。ティアの道具は、そのティアの言語の組 (d2-common/profiles/<名前>/profile.json) にあるもの
- *   - {cmd: "<コマンド>", report: "<レポートの形>"}。{dir} はティアのフォルダ、{name} はその末尾の名前、{report} はレポートの出力先
+ *   - {cmd: "<コマンド>", report: "<レポートの形>"}。{dir} はティアのフォルダ、{name} はその末尾の名前、{report} はレポートの出力先。
+ *     ティアの test には files: ["<glob>"] (単体テストのファイル。ティアのフォルダからの相対) も書ける。
+ *     同梱の組がある言語は組の tier.unit_tests が既定。組が無い言語で単体テストを回すなら必ず書く
  *   - none (その観点を回さない。security は none にできない)
  * repo.arch (依存の向き) は dependency-cruiser (JS/TS の import) / text (文字ベース。言語の組に arch.text があるティア) / none。
  * 配列で両方を回せる ([dependency-cruiser, text])。どの生成物を作るかも、この値で決まる (genArchTests.js)。
@@ -79,7 +81,15 @@ function resolveTool(table, aspect, v, where) {
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     if (typeof v.cmd !== 'string' || !v.cmd.trim()) throw new ChecksError(`checks の ${where}.${aspect}: {cmd: "..."} の cmd が空`);
     if (v.report !== undefined && !REPORT_FORMATS.includes(v.report)) throw new ChecksError(`checks の ${where}.${aspect}: report は ${REPORT_FORMATS.join(' / ')} のどれか (${JSON.stringify(v.report)})`);
-    return { cmd: v.cmd.trim(), report: v.report || null };
+    const spec = { cmd: v.cmd.trim(), report: v.report || null };
+    // 単体テストのファイルの glob (ティアの test の観点だけ。ティアのフォルダからの相対)
+    if (v.files !== undefined) {
+      if (aspect !== 'test' || !/^tiers\./.test(where)) throw new ChecksError(`checks の ${where}.${aspect}: files (単体テストのファイルの glob) を書けるのは、ティアの test だけ`);
+      const bad = !Array.isArray(v.files) || !v.files.length || v.files.some((g) => typeof g !== 'string' || !g.trim() || g.startsWith('/') || g.split('/').includes('..'));
+      if (bad) throw new ChecksError(`checks の ${where}.test: files は、ティアのフォルダからの相対の glob の並び (例 ["**/*_test.go"]。先頭の / と .. は使えない)`);
+      spec.files = v.files.map((g) => g.trim().replace(/^\.\//, ''));
+    }
+    return spec;
   }
   const known = table[aspect] || {};
   if (typeof v === 'string' && known[v]) return { cmd: known[v].cmd, report: known[v].report || null };
@@ -125,7 +135,22 @@ function tierCheckSpecs(checks, tierIn) {
   const out = { profile: profName };
   for (const a of ['format', 'lint', 'build', 'test', 'contract']) out[a] = sub(resolveTool(tools, a, base[a], where));
   out.security = list(base.security).filter((v) => !isNone(v)).map((v) => sub(resolveTool(tools, 'security', v, where)));
+  // 単体テストのファイルの glob: ADR の test の files → 組の tier.unit_tests。単体テストを回すのにどちらも無ければ誤り
+  // (足場の段の受理 d2-common/scripts/checkScaffoldChanges.js が、単体テストとそれ以外を見分けるのに使う)
+  if (out.test) {
+    const declared = out.test.files || null;
+    const fromProfile = prof && prof.tier && Array.isArray(prof.tier.unit_tests) ? prof.tier.unit_tests : null;
+    if (!declared && !fromProfile) {
+      throw new ChecksError(`checks の ${where}.test: 言語 ${JSON.stringify(tier.lang || tier.profile || null)} に同梱の組が無く、単体テストのファイルの glob が決まっていない ({cmd: "...", files: ["<ティアのフォルダからの glob>"]} の files に書く)`);
+    }
+    out.unit_tests = { globs: declared || fromProfile, declared: Boolean(declared) };
+  }
   return out;
+}
+
+/** ティアの単体テストのファイルの glob ({globs, declared}。declared は ADR に書いたか)。単体テストを回さないティアは null */
+function tierUnitTests(checks, tierIn) {
+  return tierCheckSpecs(checks, asTier(tierIn)).unit_tests || null;
 }
 
 const TIER_COMMAND_KEYS = { format: 'format_check', lint: 'lint', build: 'build', test: 'unit', contract: 'contract' };
@@ -263,5 +288,5 @@ function validateChecks(checks, tiersIn = null) {
 
 module.exports = {
   TIER_ASPECTS, REPO_ASPECTS, REPORT_FORMATS, DEFAULTS, COMMON_TIER_TOOLS, COMMON_REPO_TOOLS,
-  collectChecks, collectCiSetup, tierCheckSpecs, tierCheckCommands, tierCheckReports, repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
+  collectChecks, collectCiSetup, tierCheckSpecs, tierCheckCommands, tierCheckReports, tierUnitTests, repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, validateChecks, ChecksError,
 };

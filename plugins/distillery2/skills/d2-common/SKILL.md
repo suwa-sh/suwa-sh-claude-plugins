@@ -33,6 +33,22 @@ distillery2 の各スキルが共通に参照する定義とスクリプトの�
 - 共通のスクリプトは、すべて `<skills>/d2-common/scripts/` にある。プラグインの直下には置かない (スキルだけを別の場所に置いても届くようにするため)
 - 他のスキルの `SKILL.md` は、この節を参照する (単独で読み込まれても定義にたどり着く)
 
+対象のリポの中のパスは、言語とフォルダの構成を決定の記録が決めるので、次の置き換えで書く。
+手順書・入出力の正本・派遣表は、この表の書き方だけを使う (`apps/` や拡張子を直書きしない)。
+
+| 書き方 | 指すもの | 値の出どころ |
+|---|---|---|
+| `<tier-dir>` | そのティアのフォルダ。ティアを限らない文脈では、すべてのティアのフォルダ | 実行設定の `tiers[].dir` (ティア構成の決定の `dir`。書かなければ `apps/<ティアの id>`。リポ直下の `facade` でもよい) |
+| `<owner-dir>` | DB の移行ファイルを持つティアのフォルダ | 実行設定の `datastore_owner` のティアの `dir` |
+| `<unit-tests>` | 単体テストのファイルの glob (ティアのフォルダからの相対)。`<tier-dir>/<unit-tests>` と書く | 実行設定の `tiers[].unit_tests`、無ければティアの言語の組の `tier.unit_tests` (typescript は `src/**/*.test.ts` など、bash は `test/**/*.bats` など) |
+| `<ext>` | step 定義のファイルの拡張子 | 実行設定の `testing.steps` (typescript は `ts`、javascript は `js`) |
+| `<組>` | ティアの言語の組の名前 | 実行設定の `tiers[].profile`、無ければ `tiers[].lang` と同じ名前の組 (別の書き方は組の `aliases`) |
+
+- シナリオと step 定義のパス (`features/...`) は、既定の置き場の表記で書く。実際の置き場は実行設定の `testing.scenarios` で決まる (読み替えの表は `<skills>/d2-implement/references/scenario.md` の「置き場とタグの決まり」)
+- 言語ごとの書き方 (単体テスト、読み込み、step からの呼び出し、計装) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` に分ける。同梱の組は typescript と bash である。
+  組が無い言語には手引きが無い。その言語のティアは、決定の記録と開発ルール (`docs/rules/`) に従う
+- ティアごとの `<tier-dir>` と `<unit-tests>` の値は、`node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` が 1 行ずつ出す
+
 ## 参照の向き
 
 d2-run と d2-common 以外のスキルは、**他スキルの手順書 (`SKILL.md`・`references/**`・`templates/**`) を参照しない**。
@@ -75,12 +91,15 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/runGates.js` | ゲートの実行と記録 (`<run>/reports/gates.json`)。d2-run が回す |
 | `scripts/feedbackBatch.js` | 課題ファイルの作成 (`file-issues`)、振り分けの材料 (`scan`)、0.1.x の途中の還流の片付け。d2-run が回す |
 | `scripts/handoff.js` | 担当の引き継ぎファイルの検査、振り分け、課題の下書き |
+| `scripts/checkScaffoldChanges.js` | 足場の段の受理。既にあるファイルのうち、単体テスト・step 定義・契約の生成物以外が変わっていれば exit 1。`--globs` は、ティアごとのフォルダと単体テストの glob を出す |
+| `scripts/implPaths.js` | 実装のフォルダ (ティアのフォルダ・packages・contracts・シナリオの置き場) を実行設定から引いて、git の操作に使う |
 | `scripts/decisionLog.js` | 決めたことの記録。推奨で決めたものも、人が答えたものも記録する |
 | `scripts/reviewStep.js` | 成果物の縦・横レビュー (別系統のモデル) |
 | `scripts/genDocsReadme.js` | `docs/README.md` と課題の一覧の生成。d2-run が各段階の commit 前に回す |
 | `scripts/prTrailers.js` | main マージの squash commit の本文 (trailer) |
 | `scripts/tokenReport.js` | headless 実行のトークン集計 (開発時の計測) |
-| `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`) |
+| `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`。言語と構成を実行設定から引く `profiles`・`tierPaths`・`scenarios`・`testing`・`testReport`) |
+| `profiles/<組>/` | 言語の組。定義 (`profile.json`)、開発ルールの断片 (`rules.md`)、担当の手引き (`guide.md`)、外付けの計装 (`trace/`)、骨格のひな形 |
 
 各スキルのスクリプトは、共通ライブラリを `../../d2-common/scripts/lib/<x>` で require する。
 

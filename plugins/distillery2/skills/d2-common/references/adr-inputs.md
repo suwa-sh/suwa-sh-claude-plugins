@@ -16,7 +16,7 @@ nfr_refs: [PERF-1]          # 参考。基盤は読まない
 rules:
   - scope: common | tier:frontend | tier:backend | tier:worker | tier:data-pipeline | tier:cli | tier:mcp-server | testing
     text: "ルール文 1 文"
-    arch_test:              # 任意。F2 が読む
+    arch_test:              # 任意。F2 が読む。glob はリポのルートからのパス (ティアのフォルダは tiers[].dir。リポ直下なら "facade/src/domain/**")
       from: "apps/backend-api/src/domain/**"
       to: "apps/backend-api/src/infrastructure/**"
       effect: forbid        # forbid | allow
@@ -33,13 +33,24 @@ rules:
 | `rules[].scope` | 出力ファイルの振り分け。未知の scope は exit 1 |
 | `rules[].text` | `## プロジェクトの決定から` に 1 行で差し込む |
 | `tiers[].kind` | tier ファイルを生成する kind の集合 (下記ティア構成 ADR) |
+| `tiers[].lang`・`profile` | 言語の組を決める。ひな形の、言語ごとに違う所 (単体テストの置き場・整形の道具など) を、組の断片 (`<skills>/d2-common/profiles/<組>/rules.md`) で埋める。組が 1 つならその組の文、言語が混ざるか組が無ければ言語を問わない文になる |
+| `checks.repo.arch` | 「依存の向き」の表の前置きに、検査の道具の名前を書く |
 
 ## F2 (genArchTests) が読むキー
 
-- `rules[].arch_test.{from, to, effect}`。forbid → forbidden ルール、allow → allowed。名前は `adr-<id>-<n>`。
+- `rules[].arch_test.{from, to, effect}`。forbid → 禁止の規則、allow → 許可の規則。名前は `adr-<id>-<n>`。
+- 機械チェックの ADR の `checks.repo.arch` (書かなければティアの言語の組の既定) で、作る生成物が決まる。選ばなかった道具の生成物は消す。
+
+  | `checks.repo.arch` | 生成物 | 読むもの |
+  |---|---|---|
+  | `dependency-cruiser` (typescript の組の既定) | `.dependency-cruiser.cjs` | JS / TS の import |
+  | `text` (bash の組の既定) | `scripts/arch-text-check.mjs` | 読み込み文と、関数の定義とほかのファイルでの同じ名前の参照。読み方は言語の組の `arch.text` |
+  | 両方の並び (言語が混ざるリポ) | 両方 | それぞれの言語のティア |
+  | `none` か `{cmd}` | 作らない | — |
+
 - **`arch_test.level` (`tier` | `layer`) は読まない**。level は d2-decide の `validateAdr` が
   「ティア構成 ADR は level: tier を、app scope があれば level: layer を最低 1 つ持つ」を検査するための
-  宣言であり、生成される dependency-cruiser ルールには影響しない (from/to/effect だけが規則になる)。
+  宣言であり、生成される規則には影響しない (from/to/effect だけが規則になる)。
 
 ## ティア構成 ADR (accepted かつ非空の `tiers[]` を持つ 1 本)
 
@@ -48,6 +59,7 @@ scope: [system]             # ティア構成 ADR は scope に system を含む
 tiers:
   - { id: backend-api, dir: apps/backend-api, kind: backend, lang: typescript, provides: [api], consumes: [db] }
   - { id: frontend, dir: apps/frontend, kind: frontend, lang: typescript, provides: [], consumes: [api] }
+  - { id: ops, dir: ops, kind: cli, lang: bash, provides: [], consumes: [db] }   # リポ直下のフォルダ・別の言語でもよい
 datastore_owner: backend-api
 ```
 
@@ -57,7 +69,8 @@ datastore_owner: backend-api
 - `validateAdr` はティア構成 ADR **以外**が `tiers` キーを持つこと (空配列を含む) を禁止する。
   基盤が取り違える入力は検証段階で弾かれる前提。
 - F1: `tiers[].kind` の集合で tier ルールファイルを絞る。
-- F5: `tiers[]` から config の `tiers[]` と apps 骨格、`datastore_owner` を作る。
+- F5: `tiers[]` から config の `tiers[]` とティアの骨格 (フォルダは `dir`。中身は言語の組が決める。組が無い言語はフォルダだけ)、`datastore_owner` を作る。
+- F5: 機械チェックの ADR の `checks` から、ティアとリポ全体のコマンド、レポートの形 (`reports`)、CI の準備 (`ci.setup`)、単体テストのファイルの glob (`tiers[].unit_tests`。`test` の `files` を書いたティアだけ) を作る。
 - F5: ADR の `ui` (`framework` / `rendering` / `styling` / `brand.name`。`collectUi` が accepted のうち scope に ui を含む最初の 1 本、無ければ ui を持つ最初の 1 本を読む。d2-design と同じ) が
   React の SPA・Tailwind (省略時・`ui` が無いときは react / spa / tailwind。d2-design の既定と同じ) なら、genSkeleton が frontend ティアに画面の土台を置く (0.3.0。`index.html`・`vite.config.ts`・`src/main.tsx`・`src/App.tsx`・`src/routes.tsx`・`src/styles.css`、build を vite に)。
   スタイルの入口は Tailwind を直接読み、画面部品を取り込んだら (F6) importUi が書く `packages/ui/entry.css` を読む形に替わる。それ以外の組み合わせでは置かず、

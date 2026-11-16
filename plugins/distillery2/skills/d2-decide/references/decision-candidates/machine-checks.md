@@ -24,12 +24,48 @@
 ## 道具の選び方
 
 - **選択肢 (TypeScript のティア)**: format・lint は `biome` / build は `tsc` / test は `vitest` / security は `dependency-audit` (npm audit。ワークスペースごと) と `sast` (qlty の有効な検査をティアのパスに当てる)
-- **選択肢 (リポ全体)**: format は `biome` / lint は `qlty` / security は `secrets` (qlty の trufflehog)
+- **選択肢 (bash のティア)**: format は `shfmt` / lint は `shellcheck` / build は `bash-n` (構文の検査) / test は `bats` / contract は `node-test` / security は `sast`
+- **選択肢 (リポ全体)**: format は `biome` (TypeScript のティアがあるとき。無ければ既定は `none`) / lint は `qlty` / security は `secrets` (qlty の trufflehog)
+- 書かなかった観点は、ティアの言語の組の既定になる。同梱の組が無い言語のティアには既定が無い (下の「同梱の組が無い言語のティア」)
 - **選択肢 (依存の向きの検査。`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `text` (文字ベース。読み込み文と、関数の定義と参照を見る。bash など、言語の組に設定がある言語) / `none` (回さない)。言語が混ざるリポは `[dependency-cruiser, text]` と並べる。書かなければティアの言語の既定になる (TypeScript は `dependency-cruiser`、bash は `text`)。`text` は、設定のある言語のティアが無いと validateAdr が誤りにする
-- ほかの道具は `{cmd: "<コマンド>"}` で書く (ティアは `{dir}` が `apps/` の下の名前になる)。リポ全体の format は `{files}` を書くと、hook ではコミットするファイル、ci では `.` が入る (`{files}` の無い独自のコマンドは hook で回さない)
-- **向く条件 (既定のまま)**: TypeScript のモノレポ (段階③ の骨格のまま)
-- **向く条件 (ティアで上書き)**: ティアの言語が違う (Python なら `{cmd: "ruff format --check apps/{dir}"}` など)・SAST の道具をティアの性質で変える (外部入力を受けるティアだけ強い検査)
+- ほかの道具は `{cmd: "<コマンド>"}` で書く (ティアのコマンドの `{dir}` はティアのフォルダ、`{name}` はその末尾の名前、`{report}` はレポートの出力先に置き換わる。test と contract は `report` にレポートの形 `vitest-json` / `cucumber-json` / `junit-xml` / `tap` を書く)。リポ全体の format は `{files}` を書くと、hook ではコミットするファイル、ci では `.` が入る (`{files}` の無い独自のコマンドは hook で回さない)
+- **向く条件 (既定のまま)**: 同梱の組がある言語のティアだけの構成 (段階③ の骨格のまま)
+- **向く条件 (ティアで上書き)**: 組の既定と違う道具を使う・SAST の道具をティアの性質で変える (外部入力を受けるティアだけ強い検査)
 - 依存の脆弱性は、UC と無関係に脆弱性情報の更新で落ちる。d2-run のゲートでは止めずに報告し (advisory)、CI (ci モード) で止める
+
+## 同梱の組が無い言語のティア
+
+同梱の組 (typescript / bash) が無い言語のティアには、道具の既定が無い。そのティアの 6 つの観点をすべて書く (書き忘れは validateAdr が誤りにする。別の言語の道具に落とさない)。
+
+```yaml
+checks:
+  repo:
+    arch: none                       # その言語の依存の検査の道具があれば {cmd: "..."}
+  tiers:
+    api:                             # lang: go のティア
+      format: {cmd: "test -z \"$(gofmt -l {dir})\""}
+      lint: {cmd: "go vet ./{dir}/..."}
+      build: {cmd: "go build ./{dir}/..."}
+      test:
+        cmd: "gotestsum --junitfile {report} ./{dir}/..."   # 例。道具の出力が下のレポートの形のどれでもなければ、その形で書き出せる道具を使う
+        report: junit-xml
+        files: ["**/*_test.go"]      # 単体テストのファイルの glob (ティアのフォルダからの相対)。必須
+      contract: none                 # 契約を提供するなら、契約テストを回すコマンド
+      security: [sast]
+  ci:
+    setup:
+      - {name: "Go を入れる", uses: "actions/setup-go@v5", with: {go-version: "1.23"}}
+      - {name: "gotestsum を入れる", run: "go install gotest.tools/gotestsum@v1.12.0"}
+```
+
+| 欄 | 決まり |
+|---|---|
+| 6 つの観点 | `{cmd}` か `none`。security は空にできない (`sast` はどの言語でも使える) |
+| `test` と `contract` の `report` | `vitest-json` / `cucumber-json` / `junit-xml` / `tap` のどれか。ゲートは、このレポートの失敗の数と件数で判定する |
+| `test` の `files` | 単体テストのファイルの glob の並び。足場の段の受理が「単体テスト以外を変えていないか」を見分けるのに使う。同梱の組がある言語は組が持つので、書くのは組の既定と違う置き場にするときだけ |
+| `ci.setup` | 必ず書く (下の節) |
+
+例のコマンドは書き方を示すもので、その言語の道具の引数は公式の文書で確かめて書く。
 
 ## CI の準備の手順 `checks.ci.setup`
 

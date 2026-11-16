@@ -18,8 +18,7 @@ description: >-
 
 ## 呼び出し
 
-通常は d2-run が呼ぶ。
-単体でも `phase=` を指定して動かせる。
+通常は d2-run が呼ぶ (単体でも `phase=` を指定して動かせる)。
 
 ```
 phase=all | finish | F1..F9   # 既定 all
@@ -48,23 +47,21 @@ d2-run は、段階③で 2 回呼ぶ。
 | 他スキルのスクリプト | F4 と F8 は、他のスキルのスクリプトを呼ぶ (d2-contract の genContractTests、d2-decide の genArchitectureDoc) |
 | git | 自分で git コマンドを打たない。commit は d2-run が行う |
 
-git の例外は、genQlty.js の内部の git だけである。
-読み取りと、qlty init に未追跡ファイルを見せるための一時的な `git add -N` を行う。
-終わったら index を書き戻す。
+git の例外は、genQlty.js の内部の git だけである (読み取りと、qlty init に未追跡ファイルを見せる一時的な `git add -N`。終わったら index を書き戻す)。
 
 ## phase が読むもの・書くもの
 
 | phase | スクリプト | 読む | 書く |
 |---|---|---|---|
-| F1 | `genRules.js` | `docs/adr/*.md` (`rules[]`・`tiers[].kind`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` |
+| F1 | `genRules.js` | `docs/adr/*.md` (`rules[]`・`tiers[]`)、`references/rule-templates/`、`<skills>/d2-common/profiles/<組>/rules.md` | `docs/rules/{index,common,testing,tier-<kind>}.md` |
 | F2 | `genArchTests.js` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs` (選んだ道具の分) |
 | F3 | `genTestSupport.js` | `docs/adr/*.md` (`tiers[]`・testing の `capabilities`・`testing`)、`templates/` | `packages/test-support/**`、`features/support/**`、`cucumber.js`、`tsx-register.js`、`cucumber.cjs`、`features/package.json` (後ろの 2 つは step が JavaScript のとき) |
-| F4 | `genContractTests.js` (d2-contract のスクリプト。骨格分) | `contracts/**`、`.distillery/config.yaml` | `apps/*/test/contract/**`、`packages/contracts/**` |
-| F5 | `genConfig.js` / `genSkeleton.js` / `genCi.js` / `genCheck.js` / `genQlty.js` | `docs/adr/*.md` (`tiers[]`・`datastore_owner`・testing `capabilities`・機械チェックの `checks`)、`contracts/contracts.json`、`.distillery/config.yaml` (genConfig が書いたものを genCi と genCheck が読む) | `.distillery/config.yaml`、`package.json`、`tsconfig.base.json`、`.gitignore`、`biome.json`、`apps/*/` (ADR の `ui` が React の SPA・Tailwind なら frontend に画面の土台)、`packages/*/`、`.github/workflows/ci.yml`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`.qlty/qlty.toml` |
-| F6 | `importUi.js` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` (画面の土台が読む CSS の入口)、`apps/*/src/styles.css` (genSkeleton が置いた形のままなら入口を読む形に替える) |
-| F7 | `npm install` → `installTierPackages.js` → `genQlty.js --refresh` | `package.json`、`package-lock.json`、`.qlty/qlty.toml`、`docs/adr/*.md` (`tiers[].packages`・`dev_packages`) | `package-lock.json`、`apps/*/package.json` (依存)、`.qlty/qlty.toml` |
+| F4 | `genContractTests.js` (d2-contract のスクリプト。骨格分) | `contracts/**`、`.distillery/config.yaml` | `<tier-dir>/test/contract/**`、`packages/contracts/**` |
+| F5 | `genConfig.js` / `genSkeleton.js` / `genCi.js` / `genCheck.js` / `genQlty.js` | `docs/adr/*.md` (`tiers[]`・`datastore_owner`・testing `capabilities`・機械チェックの `checks`)、`contracts/contracts.json`、`.distillery/config.yaml` (genConfig が書いたものを genCi と genCheck が読む) | `.distillery/config.yaml`、`package.json`、`tsconfig.base.json`、`.gitignore`、`biome.json`、`<tier-dir>/` (ADR の `ui` が React の SPA・Tailwind なら frontend に画面の土台)、`packages/*/`、`.github/workflows/ci.yml`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`.qlty/qlty.toml` |
+| F6 | `importUi.js` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` (画面の土台が読む CSS の入口)、`<tier-dir>/src/styles.css` (genSkeleton が置いた形のままなら入口を読む形に替える) |
+| F7 | `npm install` → `installTierPackages.js` → `genQlty.js --refresh` | `package.json`、`package-lock.json`、`.qlty/qlty.toml`、`docs/adr/*.md` (`tiers[].packages`・`dev_packages`) | `package-lock.json`、`<tier-dir>/package.json` (依存)、`.qlty/qlty.toml` |
 | F8 | `genConfig.js` → `genCi.js` → `genCheck.js` → `genArchitectureDoc.js` (d2-decide のスクリプト) | `docs/adr/*.md`、`contracts/contracts.json`、`docs/requirements/rdra/**`、`.distillery/config.yaml` | `.distillery/config.yaml`、`.github/workflows/**`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`docs/adr/architecture.md` |
-| F9 | `runGates.js --uc bootstrap --upto static` | `.distillery/config.yaml`、`package.json`、`.qlty/qlty.toml`、`apps/*/test/contract/**`、`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`、`<run>/reports/**` | `<run>/reports/**` |
+| F9 | `runGates.js --uc bootstrap --upto static` | `.distillery/config.yaml`、`package.json`、`.qlty/qlty.toml`、`<tier-dir>/test/contract/**`、`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`、`<run>/reports/**` | `<run>/reports/**` |
 
 phase ごとの注意:
 
@@ -85,15 +82,14 @@ F9 で、止めない扱い (生成物の鮮度と security) のジョブだけ�
 
 ## 言語ごとの組
 
-骨格、CI、一括チェック、qlty の予備の検査器、依存の導入は、ティアの言語ごとの組 (同梱は typescript と bash) に従って作る。
-ティアのフォルダは、ADR の `dir` をそのまま使う (上の表の `apps/*/` はこのフォルダを指す)。
-`tsconfig.base.json`、`biome.json`、`packages/*/` は、TypeScript のティアがあるときだけ作る。
+開発ルール、骨格、CI、一括チェック、qlty の予備の検査器、依存の導入は、ティアの言語の組 (同梱は typescript と bash) に従って作る。
+表の `<tier-dir>/` はティアのフォルダで、ADR の `dir` をそのまま使う。
+`tsconfig.base.json`、`biome.json`、`packages/*/` は TypeScript のティアがあるときだけ作る。
 細目は [references/profiles.md](references/profiles.md) にある。
 
 ## phase=all の手順
 
-順番は F1 → F2 → F3 → F5 → F7 である。
-F7 は、契約の骨格より前に済ませる (契約の骨格が使う redocly が F7 で入るため)。
+順番は F1 → F2 → F3 → F5 → F7 である。F7 は、契約の骨格より前に済ませる (契約の骨格が使う redocly が F7 で入るため)。
 
 ```
 node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd <repo>
@@ -109,16 +105,13 @@ node <skills>/d2-foundation/scripts/installTierPackages.js --adr docs/adr --cwd 
 node <skills>/d2-foundation/scripts/genQlty.js --refresh --cwd <repo>   # F7。提案で増えた plugins だけ足す
 ```
 
-F5 の中の順は genConfig → genSkeleton → genCi → genCheck → genQlty である。
-genCi は config.yaml を読むので、genConfig の後に走らせる。
-genQlty は、F5 の **最後** に走らせる。
+F5 の中の順は genConfig → genSkeleton → genCi → genCheck → genQlty である (genCi は config.yaml を読むので genConfig の後。genQlty は **最後**)。
 
 F1 と F2 のスクリプトは `--check` を持つ (書かずに、生成物が古ければ exit 1)。
 
 ## phase=finish の手順
 
-契約の骨格と画面部品が揃ってから回す。
-config と CI は契約 (`contracts/contracts.json`) を読む。
+契約の骨格と画面部品が揃ってから回す。config と CI は契約 (`contracts/contracts.json`) を読む。
 C4 図は、契約の矢印をこの時点で初めて描ける。
 
 | 順 | phase | すること |
@@ -129,7 +122,7 @@ C4 図は、契約の矢印をこの時点で初めて描ける。
 | 4 | F4 | 骨格分の契約テストを生成する |
 | 5 | F9 | チェックポイント。`runGates.js --uc bootstrap --upto static` が exit 0 を返す |
 
-F6 を飛ばす条件:
+F6 を飛ばす条件
 
 - `ui=false` なら F6 と次の F7 を飛ばす。前の実行の `docs/design/` が残っていても取り込まない (画面の有無は d2-run の判断に従う)
 - `ui=true` なのに出力が無ければ、F6 と F7 を飛ばし、その旨を報告する。d2-design が「画面を持たない」と判断して skip した場合である
@@ -166,7 +159,7 @@ node <skills>/d2-common/scripts/runGates.js --uc bootstrap --upto static   # F9 
 - F9 は、F7 (`npm install`) の後に回す
 - `genRules.js` を 2 回実行して、diff が無いことを確かめる
 
-理由: static ゲートの依存の向きの検査は、入れた依存を使う。未インストールだと fail する (skip はされない)。
+理由: static ゲートの検査は入れた依存を使い、未インストールだと fail する。
 
 ## 引き継ぎファイル
 
@@ -185,7 +178,7 @@ node <skills>/d2-common/scripts/runGates.js --uc bootstrap --upto static   # F9 
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を確かめるとき | 実行設定の形 |
 | [references/rule-templates/](references/rule-templates/) | 開発ルールの土台を確かめるとき | 開発ルールの土台 |
 | [references/test-infra.md](references/test-infra.md) | テスト基盤を確かめるとき | テストの土台の方式と置くファイル、ライブラリの版 |
-| [references/profiles.md](references/profiles.md) | TypeScript 以外のティアがあるとき | 言語ごとの組から取るもの、組が無い言語の扱い |
+| [references/profiles.md](references/profiles.md) | TypeScript 以外のティアがあるとき | 組から取るもの、組が無い言語の扱い |
 | [references/repo-layout.md](references/repo-layout.md) | 配置を確かめるとき | 対象リポのレイアウト |
 | [references/ci.md](references/ci.md) | CI を確かめるとき | CI の job 構成と準備の手順 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | qlty と biome で踏んだ問題と回避策 |

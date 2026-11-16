@@ -11,7 +11,8 @@
       "contract": { "vitest": { "cmd": "npm run test:contract -w {dir} -- --run --reporter=json --outputFile={report}", "report": "vitest-json" } },
       "security": { "dependency-audit": { "cmd": "npm audit -w {dir} --audit-level=high --omit=dev" } }
     },
-    "defaults": { "format": "biome", "lint": "biome", "build": "tsc", "test": "vitest", "contract": "vitest", "security": ["dependency-audit", "sast"] }
+    "defaults": { "format": "biome", "lint": "biome", "build": "tsc", "test": "vitest", "contract": "vitest", "security": ["dependency-audit", "sast"] },
+    "unit_tests": ["src/**/*.test.ts", "src/**/*.test.tsx"]
   },
   "repo": {
     "tools": { "format": { "biome": { "cmd": "npx biome format ." } } },

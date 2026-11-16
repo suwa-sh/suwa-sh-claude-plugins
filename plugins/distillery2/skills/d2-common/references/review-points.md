@@ -10,12 +10,12 @@
 | 基盤 (`foundation`) | ③ の仕上げの受理の後、確認ページの前 | `docs/rules/`・`contracts/`・`docs/design/`・`.distillery/config.yaml` | 直す場所の担当 (下の「反証して直す派遣の引数」) |
 | シナリオ (`scenario`) | ④ scenario の受理の後、確認ページの前 | その UC の feature と受入シナリオ | d2-implement mode=scenario |
 | 契約 (`contract`) | ④ contract の受理の後 | その UC の契約の差分 (`git diff <base_head> -- contracts/`) | d2-contract mode=uc |
-| 実装 (`implementation`) | ④ verify の最初 (検証役の派遣の前。レビューの直しを終えてから検証役が検証する)。ティアごとに 1 依頼を**順に**回す (同じ workspace では runner が 1 つずつしか動かない。スクリプトはロックで断られたら待って起動し直す) | そのティアの変更ファイル (verify の一覧と同じ。`--targets-file <一覧> --prefix apps/<tier>/`) | d2-implement mode=tier |
+| 実装 (`implementation`) | ④ verify の最初 (検証役の派遣の前。レビューの直しを終えてから検証役が検証する)。ティアごとに 1 依頼を**順に**回す (同じ workspace では runner が 1 つずつしか動かない。スクリプトはロックで断られたら待って起動し直す) | そのティアの変更ファイル (verify の一覧と同じ。`--targets-file <一覧> --tier <tier>`。ティアのフォルダは実行設定から引く) | d2-implement mode=tier |
 | as-built (`asbuilt`) | ④ asbuilt の受理の後 | `docs/as-built/<業務>/<UC>/` と `docs/as-built/_system/` | d2-asbuilt |
 
 ## 回し方
 
-1. `reviewStep.js run --point <場所> (--target <パス> ... | --targets-file <一覧> [--prefix <前方一致>]) --out <場所の置き場> [--known <課題ファイル> ...]` (Bash の timeout は 600000 ms。スクリプトは 540 秒で切り上げる)。場所の置き場は機能の中なら `<run>/reviews/<場所>[-<tier>]/`、上流なら `.distillery/reviews/<場所>/` (どちらも追跡する)。
+1. `reviewStep.js run --point <場所> (--target <パス> ... | --targets-file <一覧> [--tier <ティアの id> | --prefix <前方一致>]) --out <場所の置き場> [--known <課題ファイル> ...]` (Bash の timeout は 600000 ms。スクリプトは 540 秒で切り上げる)。場所の置き場は機能の中なら `<run>/reviews/<場所>[-<tier>]/`、上流なら `.distillery/reviews/<場所>/` (どちらも追跡する)。
    スクリプトが `<場所の置き場>/<n>/round<k>.md` に書く (1 ラウンド目は新しい `<n>`、2 ラウンド目は同じ `<n>`。結果の `dir`)。同じ場所を同じ起動で 2 回回しても前の結果を上書きしない。
    課題にした指摘 (この場所の成果物への課題ファイル) は `--known` で渡す (依頼文の「既知 (報告不要)」に載り、次のラウンドで出直さない)。
    `--known` に渡すのは課題ファイル (`docs/feedback/*.md`・`<run>/issues/*.md`) だけである。前のレビューの結果 (`round<k>.md`) は渡さない (同じ回の 2 ラウンド目は `--previous` で渡す。巻き戻しや写し直しの後のレビューは新しい回として回し、前の回の指摘のうち課題にしたものだけを `--known` で渡す)

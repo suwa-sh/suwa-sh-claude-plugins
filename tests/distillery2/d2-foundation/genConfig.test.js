@@ -98,6 +98,17 @@ test('0.3.0: 契約を提供しないティア (画面) には contract のコ�
   assert.equal(declared.tiers[0].commands.contract, undefined, 'ADR が provides を宣言していても、カタログに契約が無ければ出さない');
 });
 
+test('0.5.0: 単体テストのファイルの glob は、機械チェックの ADR の test の files に書いたティアだけ設定の tiers[].unit_tests に出る (組の既定どおりなら出ない)', () => {
+  const { buildConfig } = require(script);
+  const tiers = [{ id: 'backend-api', kind: 'backend' }, { id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'svc', dir: 'services/svc', kind: 'backend', lang: 'go' }];
+  const checks = { tiers: { svc: { format: 'none', lint: 'none', build: 'none', test: { cmd: 'go test ./{dir}/...', files: ['**/*_test.go'] }, contract: 'none', security: ['sast'] } } };
+  const cfg = buildConfig({ tiers }, [], {}, [], checks);
+  assert.equal(cfg.tiers[0].unit_tests, undefined, 'TypeScript の組の既定 (設定は 0.4.0 までと同じ)');
+  assert.equal(cfg.tiers[1].unit_tests, undefined, 'bash の組の既定');
+  assert.deepEqual(cfg.tiers[2].unit_tests, ['**/*_test.go']);
+  assert.equal(cfg.tiers[2].commands.unit, 'go test ./services/svc/...', 'files はコマンドに混ざらない');
+});
+
 test('0.5.0: 機械チェックの ADR に書いた検査コマンドが、設定に出る (0.4.0 までは ADR の読み方の食い違いで常に既定に落ちていた)', () => {
   const c = tmp();
   const adr = path.join(c, 'docs/adr');

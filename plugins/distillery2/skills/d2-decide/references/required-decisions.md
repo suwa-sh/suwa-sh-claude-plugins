@@ -5,9 +5,9 @@ d2-decide は最低限、次の 14 領域 (1〜8・10〜15) を ADR で覆う。
 
 | # | 決定領域 | scope | 該当カタログ | 補足 |
 |---|---|---|---|---|
-| 1 | ティア構成 | system | [tiers.md](decision-candidates/tiers.md) | frontend / backend-api / worker の分割。**arch_test 必須** |
+| 1 | ティア構成 | system | [tiers.md](decision-candidates/tiers.md) | frontend / backend-api / worker / cli の分割と、ティアのフォルダ (`dir`)。**arch_test 必須** |
 | 2 | 各ティアのレイヤ構成と依存方向 | app | [app-layers.md](decision-candidates/app-layers.md) | 5/3/2 層と依存方向。**arch_test 必須** |
-| 3 | 言語 / フレームワーク | system, app | [tiers.md](decision-candidates/tiers.md) | 未定ならその旨を ADR に明記 |
+| 3 | 言語 / フレームワーク | system, app | [tiers.md](decision-candidates/tiers.md) | ティアごとの言語 (`tiers[].lang`) と枠組み。同梱の言語の組 (typescript / bash) が無い言語は、機械チェックとテスト方針の ADR に書くことが増える (カタログの「言語と道具」)。未定ならその旨を ADR に明記 |
 | 4 | データストアと migration | data | [data.md](decision-candidates/data.md) | エンティティ分類・ストレージ種別・移行方針 |
 | 5 | テスト方針 | testing | [testing-stack.md](decision-candidates/testing-stack.md) | 4 段 = 受入 / UC BDD / 契約 / 単体。契約テストは契約から生成、ティア BDD は無い |
 | 6 | メッセージング | app, system | [messaging.md](decision-candidates/messaging.md) | AsyncAPI が要るときのみ (同期完結なら「不要」ADR) |

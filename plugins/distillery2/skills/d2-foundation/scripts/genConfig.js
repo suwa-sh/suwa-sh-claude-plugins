@@ -20,7 +20,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, collectTiers, collectCapabilities, collectTesting } = require('./adr');
-const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, repoCheckCommands, repoCheckReports } = require('./checks');
+const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, tierUnitTests, repoCheckCommands, repoCheckReports } = require('./checks');
 const { tierDir } = require('../../d2-common/scripts/lib/profiles');
 const { testingForConfig } = require('../../d2-common/scripts/lib/testing');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
@@ -82,6 +82,9 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
     const reports = explicitReports(tierCheckReports(checks, t));
     if (!isProvider) delete reports.contract;
     if (Object.keys(reports).length) entry.reports = reports;
+    // 単体テストのファイルの glob。組の既定どおりなら書かない (読む側は組の tier.unit_tests で補う。checkScaffoldChanges.js)
+    const unitTests = tierUnitTests(checks, t);
+    if (unitTests && unitTests.declared) entry.unit_tests = unitTests.globs;
     return entry;
   });
   const repoReports = explicitReports(repoCheckReports(checks, tiers));

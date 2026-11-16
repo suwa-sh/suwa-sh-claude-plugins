@@ -94,8 +94,8 @@ contracts/
 
 やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい。
 
-手順 6 の生成先は、ティアのフォルダの `test/contract/**`、`datastore_owner` のティアのフォルダの `migrations/**`、`packages/contracts/**` である。
-ティアのフォルダは実行設定の `tiers[].dir` である (TypeScript の既定では `apps/*/test/contract/**` と `apps/<datastore_owner>/migrations/**` になる)。
+手順 6 の生成先は、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`packages/contracts/**` である。
+`<tier-dir>` はティアのフォルダ (実行設定の `tiers[].dir`)、`<owner-dir>` は `datastore_owner` のティアのフォルダである (書き方の決まりは d2-common の「パスの書き方」)。
 生成するファイルは、ティアの言語の組で決まる ([references/contract-registry.md](references/contract-registry.md) の「種類の一覧」)。
 生成のスクリプトの結果に `unsupported` があれば、その組の作り方がまだ無い。引き継ぎファイルの `upstream_issues` に書く (戻し先 `plugin`)。
 どれも生成物なので、手で直さない。

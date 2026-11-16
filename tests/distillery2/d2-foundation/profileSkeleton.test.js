@@ -56,7 +56,7 @@ function generate(root) {
 }
 const pluginsOf = (toml) => [...toml.matchAll(/^\[\[plugin\]\]\nname = "([^"]+)"/gm)].map((m) => m[1]);
 const BASH = (id, dir = id) => ({ id, dir, kind: 'cli', lang: 'bash' });
-const GO_CHECKS = { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test ./{dir}/...' }, contract: 'none', security: ['sast'] };
+const GO_CHECKS = { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test ./{dir}/...', files: ['**/*_test.go'] }, contract: 'none', security: ['sast'] };
 
 test('TypeScript の出力は 0.4.0 と 1 バイトも変わらない (骨格・設定・CI・一括チェック・qlty の予備の検査器。作業の前の出力を控えた golden と比べる)', () => {
   const root = tmp();

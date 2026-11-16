@@ -36,7 +36,8 @@
 
 ## migration
 
-- スキーマは移行ファイル (DDL) で管理し、後段の d2-contract が DB 契約から生成する。サンプルは pglite で検証 (docker 不要)。
+- スキーマは移行ファイル (DDL) で管理し、後段の d2-contract が DB 契約から生成する。移行ファイルは `datastore_owner` のティアのフォルダの `migrations/` に置く。
+- テストでの検証は、テスト方針の決定の `testing.db` が選んだ起こし方で行う (プロセスの中の pglite か、一時の PostgreSQL。どちらも docker 不要。[testing-stack.md](testing-stack.md))。
 - レガシー連携は Anti-Corruption Layer、段階移行は Strangler Fig (NFR D 移行性)。
 - **派生するルール例**:
   ```yaml

@@ -169,7 +169,7 @@ test('0.5.0 checks.js: 同梱の組が無い言語は、全部の観点を書か
   assert.throws(() => checks.tierCheckCommands(null, svc), /同梱の組が無く、観点 format \/ lint \/ build \/ test \/ contract \/ security/);
   const partial = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, test: { cmd: 'go test ./{dir}/...' } } } };
   assert.match(checks.validateChecks(partial, [svc]).join('\n'), /観点 lint \/ build \/ contract \/ security が決まっていない/);
-  const noCi = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}' }, contract: 'none', security: ['sast'] } } };
+  const noCi = { tiers: { svc: { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}', files: ['**/*_test.go'] }, contract: 'none', security: ['sast'] } } };
   // CI の準備の手順も、組が無い言語では書かないと誤り (準備が要らなければ空の並び)
   assert.match(checks.validateChecks(noCi, [svc]).join('\n'), /^checks\.ci\.setup: 言語 "go" \(ティア svc\) に同梱の組が無く、CI の準備の手順が決まっていない/);
   assert.deepEqual(checks.validateChecks({ ...noCi, ci: { setup: [] } }, [svc]), []);
@@ -185,7 +185,30 @@ test('0.5.0 checks.js: 同梱の組が無い言語は、全部の観点を書か
   assert.match(bad('apt-get install go'), /checks\.ci\.setup は並び/);
   assert.match(checks.validateChecks({ ci: { install: [] } }).join('\n'), /checks\.ci\.install: setup だけ/);
   assert.equal(checks.tierCheckCommands(full, svc).build, 'go build ./services/svc/...');
-  assert.match(checks.validateChecks({ tiers: { svc: { ...full.tiers.svc, test: { cmd: 'go test', report: 'xunit' } } } }, [svc]).join('\n'), /report は vitest-json/);
+  assert.match(checks.validateChecks({ tiers: { svc: { ...full.tiers.svc, test: { cmd: 'go test', report: 'xunit', files: ['**/*_test.go'] } } } }, [svc]).join('\n'), /report は vitest-json/);
+});
+
+test('0.5.0 checks.js: 単体テストのファイルの glob は組の tier.unit_tests。組が無い言語は test の files に書かないと誤り', () => {
+  const ts = { id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript' };
+  const facade = { id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' };
+  const svc = { id: 'svc', dir: 'services/svc', kind: 'backend', lang: 'go' };
+  assert.deepEqual(checks.tierUnitTests(null, ts), { globs: ['src/**/*.test.ts', 'src/**/*.test.tsx'], declared: false });
+  assert.deepEqual(checks.tierUnitTests(null, facade), { globs: ['test/**/*.bats', 'test/**/*.bash'], declared: false });
+  // 組がある言語でも、ADR の files が優先する
+  assert.deepEqual(checks.tierUnitTests({ tiers: { facade: { test: { cmd: 'bats {dir}/spec', files: ['spec/**/*.bats'] } } } }, facade), { globs: ['spec/**/*.bats'], declared: true });
+  // 単体テストを回さないティアには glob が無い
+  assert.equal(checks.tierUnitTests({ tiers: { facade: { test: 'none' } } }, facade), null);
+  const go = (test) => ({ tiers: { svc: { format: 'none', lint: 'none', build: 'none', test, contract: 'none', security: ['sast'] } }, ci: { setup: [] } });
+  assert.match(checks.validateChecks(go({ cmd: 'go test ./{dir}/...' }), [svc]).join('\n'), /checks の tiers\.svc\.test: 言語 "go" に同梱の組が無く、単体テストのファイルの glob が決まっていない/);
+  assert.deepEqual(checks.validateChecks(go({ cmd: 'go test ./{dir}/...', files: ['**/*_test.go'] }), [svc]), []);
+  assert.deepEqual(checks.validateChecks(go('none'), [svc]), []);
+  assert.deepEqual(checks.tierUnitTests(go({ cmd: 'go test ./{dir}/...', files: ['./**/*_test.go'] }), svc), { globs: ['**/*_test.go'], declared: true });
+  // files の形の誤りと、書けない場所
+  for (const files of ['**/*_test.go', [], ['/abs/*_test.go'], ['../x/*_test.go'], [1]]) {
+    assert.match(checks.validateChecks(go({ cmd: 'go test', files }), [svc]).join('\n'), /files は、ティアのフォルダからの相対の glob の並び/, JSON.stringify(files));
+  }
+  assert.match(checks.validateChecks({ tiers: { facade: { lint: { cmd: 'shellcheck', files: ['**/*.sh'] } } } }, [facade]).join('\n'), /files \(単体テストのファイルの glob\) を書けるのは、ティアの test だけ/);
+  assert.match(checks.validateChecks({ repo: { format: { cmd: 'x', files: ['a'] } } }, [facade]).join('\n'), /ティアの test だけ/);
 });
 
 test('0.5.0 checks.js: リポ全体のコマンド。依存の向きの検査・シナリオ・取り込む前のコマンドも ADR から決まる', () => {

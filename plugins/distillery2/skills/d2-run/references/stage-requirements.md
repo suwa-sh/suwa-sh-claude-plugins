@@ -166,5 +166,5 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 - scenario: 既存の feature に、網羅されていない受入基準のシナリオを足す (`acceptance_changed` なら、UC の受入基準をすべて既存のシナリオと照らし合わせ、文面が変わった受入基準のシナリオを直す。網羅の検査は番号しか見ないので、照らし合わせた結果を報告に書く)
 - contract: 既存の operation も直してよい (d2-contract の UC モード)
-- scaffold: 既存の `<slug>.steps.ts` は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
+- scaffold: 既存の step 定義のファイル (`<slug>.steps.<ext>`) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
 - tier 以降: 新しい UC と同じ

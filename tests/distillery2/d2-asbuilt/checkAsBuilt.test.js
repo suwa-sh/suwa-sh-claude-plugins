@@ -9,6 +9,16 @@ const { check, visibleLength } = require(path.join(SCRIPTS, 'checkAsBuilt'));
 const wrap = (name, body) => `<!-- 要約:begin ${name} -->\n${body}\n<!-- 要約:end -->`;
 const table = (rows) => ['| 項目 | 内容 | 根拠 |', '|---|---|---|', ...rows].join('\n');
 
+test('visibleLength は拡張子の無いファイルのコード位置 (bin/foo:12) も数えない。行番号の無いパスと、フォルダの無い名前は数える', () => {
+  assert.equal(visibleLength('入口で引数を読む (facade/bin/relay-gate:12)'), 8);
+  assert.equal(visibleLength('bin/foo:12, :30'), 0);
+  assert.equal(visibleLength('facade/src/usecase/check.sh:7 と ops/bin/ops-status:3'), 1);
+  assert.equal(visibleLength('bin/foo'), 7); // 行番号が無ければ表示文
+  assert.equal(visibleLength('foo:12'), 6); // フォルダも拡張子も無い名前は、文と見分けられないので数える
+  const md = wrap('概要', table(['| 誰が | 運用者 (' + 'facade/bin/relay-gate:12' + ')' + 'あ'.repeat(36) + ' | x |']));
+  assert.deepEqual(check(md).violations, []);
+});
+
 test('visibleLength はコード位置・URL・強調記号を数えず、code の中身と句読点は数える', () => {
   assert.equal(visibleLength('貸出を記録する (apps/backend-api/src/usecase/loan/register-loan.ts:48)'), 7);
   assert.equal(visibleLength('x.ts:1, :5, :9 と https://example.com/x'), 1);
