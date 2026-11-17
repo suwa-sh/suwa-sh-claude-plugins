@@ -9,7 +9,9 @@
  * 写しは `<repo>/.distillery/logs/break-check/<名前>/` (git 管理外) に作る。
  *  1. `git clone` で、commit 済みの中身と git の管理情報を写す (検査の道具には、git のリポでないと動かないものがある)
  *  2. 作業ツリーの commit していない変更 (変えたファイル・新しいファイル・消したファイル) を、写しに重ねる
- *     (基盤の担当は commit しないので、clone だけでは担当が作ったものが写らない)
+ *     (基盤の担当は commit しないので、clone だけでは担当が作ったものが写らない)。
+ *     数えるのは、HEAD と作業ツリーの差 (stage したものも、していないものも) と、追跡していないファイル。中身は作業ツリーから写す
+ *     (stage の有無で写しが変わらない。stage した新しいファイル・削除・名前の付け替えも写る)
  * 対象リポの git の状態 (index・branch・作業ツリー) は変えない。
  *
  * headless の実行では、`cp -R`・`rsync`・リポの外への書き込み・`VAR=値 コマンド` の形が許可で止まる。このスクリプトは node の 1 コマンドで済む。
@@ -51,11 +53,14 @@ function run(o) {
   git(root, ['clone', '-q', '--no-hardlinks', root, dest]);
   // 2. commit していない変更を重ねる。写しの置き場そのものは .distillery/logs/ の下なので、未追跡の一覧に出ない (git 管理外)
   const inside = (f) => f.split('/').join(path.sep).startsWith(`${BASE_REL}${path.sep}`);
-  const changed = [...new Set([...list(root, ['ls-files', '-m']), ...list(root, ['ls-files', '-o', '--exclude-standard'])])].filter((f) => !inside(f));
-  const deleted = new Set(list(root, ['ls-files', '-d']));
+  // HEAD と作業ツリーの差 (stage 済みと未 stage の両方。名前の付け替えは、元の削除と先の追加に分ける) と、追跡していないファイル
+  const paths = [...new Set([...list(root, ['diff', '--name-only', '--no-renames', 'HEAD']), ...list(root, ['ls-files', '-o', '--exclude-standard'])])].filter((f) => !inside(f));
+  const present = (f) => { try { fs.lstatSync(path.join(root, f)); return true; } catch { return false; } };
+  const changed = paths.filter(present);
+  // 作業ツリーに無いパスは、消したファイル (stage した削除も、していない削除も)
+  const deleted = paths.filter((f) => !present(f));
   let overlaid = 0, removed = 0;
   for (const f of changed) {
-    if (deleted.has(f)) continue;
     const src = path.join(root, f);
     const st = fs.lstatSync(src);
     // 入れ子の git のリポ (未追跡のフォルダ) は写さない
@@ -69,7 +74,9 @@ function run(o) {
   }
   for (const f of deleted) {
     const to = path.join(dest, f);
-    if (fs.existsSync(to)) { fs.rmSync(to, { force: true }); removed++; }
+    let there = false;
+    try { fs.lstatSync(to); there = true; } catch { there = false; }
+    if (there) { fs.rmSync(to, { force: true }); removed++; }
   }
   return { dir: path.relative(root, dest).split(path.sep).join('/'), overlaid, removed };
 }
