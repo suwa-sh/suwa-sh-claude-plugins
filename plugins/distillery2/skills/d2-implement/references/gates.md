@@ -7,7 +7,7 @@
 |---|---|---|---|
 | 1 | static | 生成のコマンド (差分が出たら落とす) → 整形・lint・秘密情報 (リポ全体の qlty)、ティアごとの format_check / lint / build (設定にあるものだけ)、arch_test (依存方向。設定にあれば)。ティアごとの security と生成物の鮮度は advisory | tier 実装者 (自ティア限定・check-only)、d2-run |
 | 2 | unit | 各ティアの単体テスト (ティア並列) | tier 実装者、d2-run |
-| 3 | contract | 空の DB を用意する → 移行を流す → 契約を提供するティアの契約テスト (担当が書く。契約の例どおりに振る舞うことを確かめる)。機能が使う契約の要素ごとに、通った契約テストがあること (保留・飛ばしたテストは数えない) | d2-run |
+| 3 | contract | 空の DB を用意する → 移行を流す → 契約を提供するティアの契約テスト (担当が書く。契約の例どおりに振る舞うことを確かめる)。機能が使う契約の要素ごとに、通った契約テストがあること (保留・飛ばしたテストは数えない) | d2-run。DB の移行ファイルを持つティアの実装者は、記録を残さない試し回し (`--only contract --trial`) で回す |
 | 4 | uc-bdd | `@uc:<slug>` のシナリオを、テスト方針の決定が選んだ道具で実行 (テスト用の DB は、実行設定の `test_db` のコマンドで用意する)。タグに当たるシナリオが 0 本なら落ちる | integrate、d2-run |
 | 5 | acceptance | `@uc:<slug> and @acceptance` のシナリオ (`@acceptance` は受入基準タグを持つシナリオに併記する印)。`@browser` は capabilities.browser のときだけブラウザドライバで | integrate、d2-run |
 
@@ -25,9 +25,10 @@
 
 ## check-only 規約 (ティア並列中)
 
-- tier 実装者は自ティアに限定した check-only コマンドだけ実行する。書き換えを伴う formatter (道具の書き換えのモード。`--write` / `--fix` / `-w` など) は禁止
+- 検査とゲートは、ファイルを書き換えない。tier 実装者は、自ティアに限定した check-only のコマンドだけを実行する。検査のコマンドの書き換えのモード (`--write` / `--fix` / `-w` など) は使わない
 - tier 実装者が回すのは、自ティアの `format_check` / `lint` / `build` / `unit` / `contract` (設定にあるものだけ) と、リポ全体の `commands.arch_test` (依存方向。読むだけ) である。`commands.format`・`commands.quality`・`commands.secrets`・生成物の鮮度は d2-run が static ゲートで回す
-- 整形が必要なら実装者が自分のコードを直す。リポ全体の整形は d2-run が barrier 後に単一 writer として行う
+- 整形が必要なら、実装者が、自分が書いた・変えたファイルを名指しして、開発ルールの整形のコマンドで整える。ファイルを名指ししない整形 (リポ全体・フォルダ全体) はしない (並列ティアの write-set を侵す)
+- テスト用の DB の要るテストは、DB の移行ファイルを持つティアの実装者だけが、`runGates.js --uc <slug> --tiers <tier> --only contract --trial` で回す (記録を残さない試し回し。レポートは `.distillery/logs/gate-trial-<slug>-<tier>/`)。環境変数をコマンドの前に置く書き方は使わない
 
 ## 失敗時
 

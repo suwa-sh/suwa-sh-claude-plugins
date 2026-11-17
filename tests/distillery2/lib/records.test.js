@@ -99,6 +99,10 @@ test('validate --report: 決めたことが無いときは「なし」の 1 行�
   }
   assert.ok(H.checkReport(none, '## 決めたこと\n\nなし。ただし並び順は開始時刻にした\n').some((e) => /D<n> で始まらない行/.test(e)), '「なし」の後に判断を書いた行は拒む');
   assert.ok(H.checkReport(HO, '## 決めたこと\n\nなし (手順書どおり)\n').some((e) => /件数/.test(e)));
+  // 見出しが無い報告 (英語の見出しで返った報告) は、決めたことが 0 件でも受理しない
+  for (const text of ['## Files\n- x\n\n## Decisions\n\nNone\n', '作ったもの: x\n']) {
+    assert.ok(H.checkReport(none, text).some((e) => /報告に「決めたこと」の見出しが無い \(報告は日本語で書き/.test(e)), text);
+  }
 });
 
 test('decisionLog add --decision: 決めたことを同じ D<n> で記録し、list と md の一覧に残る (担当が決めた)', () => {

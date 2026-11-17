@@ -655,3 +655,27 @@ test('0.5.0 記録に残す出力から、ゲートが渡した環境変数 (テ
   assert.match(normalized, /stock_movements: <DATABASE_URL> に接続できない/);
   assert.ok(fs.readFileSync(path.join(reports, 'contract.tool.tap'), 'utf8').includes(DB_URL));
 });
+
+test('--trial: 記録を残さない試し回し。テスト用の DB の用意・接続先・停止は同じに回し、機能の実行の記録 (gates.json) には書かない', () => {
+  const repo = delegatedRepo();
+  // 先に、進行役の記録付きのゲート (単体) の証跡を作る
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'unit']).code, 0);
+  const recorded = path.join(repo, '.distillery/runs/record-receipt/reports/gates.json');
+  const before = fs.readFileSync(recorded, 'utf8');
+  fs.rmSync(path.join(repo, 'gates.log'));
+  // 担当の試し回し: 契約のゲートだけ、自ティアだけ
+  const r = run(repo, ['--uc', 'record-receipt', '--tiers', 'tool', '--only', 'contract', '--contract-tests', 'present', '--trial']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /trial: 記録を残さない試し回し \(結果は \.distillery\/logs\/gate-trial-record-receipt-tool\/gates\.json\)/);
+  assert.deepEqual(logOf(repo), [`db-prepare:${DB_URL}`, `db-migrate:${DB_URL}`, `contract:${DB_URL}`, `db-stop:${DB_URL}`], '用意 → 移行 → 契約テスト → 停止。接続先の環境変数はスクリプトが渡す');
+  assert.equal(fs.readFileSync(recorded, 'utf8'), before, '記録付きのゲートの証跡を変えない');
+  assert.ok(!fs.existsSync(path.join(repo, '.distillery/runs/record-receipt/reports/contract.tool.json')), 'レポートも記録の置き場に書かない');
+  const trial = JSON.parse(fs.readFileSync(path.join(repo, '.distillery/logs/gate-trial-record-receipt-tool/gates.json'), 'utf8'));
+  assert.equal(trial.trial, true);
+  assert.equal(trial.gates.find((g) => g.name === 'contract').status, 'pass');
+  assert.ok(fs.existsSync(path.join(repo, '.distillery/logs/gate-trial-record-receipt-tool/contract.tool.json')));
+  // 落ちたときも、記録には残さない (終了コードと試し回しの gates.json で読む)
+  put(repo, 'fail-db-migrate', '');
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--tiers', 'tool', '--only', 'contract', '--trial']).code, 1);
+  assert.equal(fs.readFileSync(recorded, 'utf8'), before);
+});

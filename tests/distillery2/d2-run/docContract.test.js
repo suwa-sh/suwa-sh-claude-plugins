@@ -1158,3 +1158,58 @@ test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まる�
   assert.doesNotMatch(gd, /`git status --porcelain=v1 --untracked-files=all` が空/, '「未追跡を含めて何も無い」の条件を残さない');
   assert.equal((gd.match(/`implPaths\.js dirty` の `clean` が `true`/g) || []).length, 2, '開始条件と squash の前');
 });
+
+test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まった形、環境変数を前に置かない、決定の担当はひな形と言語ごとの組を読まない、DB の要るテストは試し回しで回す', () => {
+  const t = raw(TEMPLATE);
+  const common = t.slice(t.indexOf('## 共通テンプレート'), t.indexOf('## 引き継ぎファイルの置き場'));
+  assert.match(common, /報告は日本語で書いてください[^\n]*見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください/);
+  assert.match(common, /コマンドの前に環境変数を置く書き方 \(`VAR=値 コマンド`\) を使わないでください/);
+  const rowOf = (name) => t.split('\n').find((l) => l.startsWith(`| ${name} |`));
+  assert.match(rowOf('② 決定'), /このプラグインの中のひな形と、前の版の言語ごとの組 \(templates\/ と <skills>\/d2-common\/profiles\/\) を読まない・写さない・決定の根拠にしない/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /「② 決定」の行の `このプラグインの中のひな形と…` も、同じ文のまま追記する/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /`この直しで足した決定の記録: </);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /`記録付きの runGates\.js は使わない/);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /runGates\.js --uc <slug> --tiers <tier> --only contract --trial で回す/);
+  // 反証して直すは、元の派遣の追記をそのまま持つ (決定の反証の担当にも「読まない」が届く)
+  assert.match(rowOf('反証して直す'), /元の派遣の additional_instructions に/);
+  // 決定の手引きにも同じ決まり
+  assert.match(raw('skills/d2-decide/SKILL.md'), /\| 根拠にしないもの \| このプラグインの中のひな形と、前の版の言語ごとの組 \(`templates\/`・`<skills>\/d2-common\/profiles\/`\) を読まない・写さない・決定の根拠にしない/);
+});
+
+test('0.5.0: 決定の手引き。生成物を整形と lint から外す決まりは 1 か所を指す。後の段が頼る細目を先に書く。1 回の直しの中で同じ決定への変更を 1 本にまとめる', () => {
+  const gen = raw('skills/d2-common/references/generated-files.md');
+  for (const p of ['`.distillery/**`', '`scripts/check.mjs`', '`scripts/arch-text-check.mjs`', '`.dependency-cruiser.cjs`', '`.githooks/**`', '`contracts/contracts.json`', '`contracts/generated/**`', '`docs/rules/**`', '`docs/as-built/**`']) {
+    assert.ok(gen.includes(p), `外すパスの一覧に ${p}`);
+  }
+  assert.match(gen, /`contracts\/\*\*` と `docs\/\*\*` を丸ごと外さない/);
+  assert.match(gen, /秘密情報の検出からは外さない/);
+  // 生成器の表 (作り直せる生成物) の出力は、どれも一覧のどれかに入る
+  const { GENERATORS } = require(path.join(PLUGIN, 'skills/d2-common/scripts/lib/generators.js'));
+  const listed = [...gen.matchAll(/`([^`\s]+)`/g)].map((m) => m[1]).filter((p) => /[/.]/.test(p) && !p.startsWith('[['));
+  const covers = (sample) => listed.some((p) => (p.endsWith('/**') ? sample.startsWith(p.slice(0, -2)) : p === sample));
+  const samples = { contracts: 'contracts/generated/openapi.bundle.yaml', rules: 'docs/rules/index.md', 'arch-tests': '.dependency-cruiser.cjs' };
+  for (const g of GENERATORS) {
+    const sample = samples[g.id];
+    if (!sample) continue;
+    assert.ok(g.outputs.some((re) => re.test(sample)), `${g.id}: 見本のパスが生成物の表に当たる`);
+    assert.ok(covers(sample), `${g.id} の生成物 ${sample} が、外すパスの一覧に入っている`);
+  }
+  assert.ok(covers('scripts/arch-text-check.mjs') && covers('scripts/check.mjs'));
+  // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
+  assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
+  assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);
+  // 後の段が頼る細目
+  const req = raw('skills/d2-decide/references/required-decisions.md');
+  assert.match(req, /## 後の段が頼る細目 \(決定の記録に先に書く\)/);
+  for (const w of ['保留の付け方', 'テストが対象を組み立てる入口の名前と返すもの', '言語の動かし方', 'hook を clone した人に入れる手順', 'CI の実行環境']) assert.ok(req.includes(w), w);
+  // 1 回の直しの中で、同じ決定への変更を 1 本にまとめる (検査つき)
+  const fb = raw('skills/d2-decide/references/feedback.md');
+  assert.match(fb, /1 回の決定の直し \(1 つの branch で、課題を順に直す\) の中では、同じ決定への変更を 1 本の ADR にまとめる/);
+  assert.match(routingSection('### 決定の差分'), /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js docs\/adr --base <1 で branch を切ったときの main の commit>` が exit 0/);
+  // 上流への課題は 1 回の確認ページにまとめて聞く
+  assert.match(routingSection('## 人に返すとき'), /上流への課題は、1 回の確認ページにまとめて聞く。/);
+  // 壊して確かめる写しは、スクリプトで作る (cp -R と rsync を使わない)
+  const bi = raw('skills/d2-foundation/references/build-items.md');
+  assert.match(bi, /`node <skills>\/d2-foundation\/scripts\/breakCopy\.js --name <名前> --cwd <repo>` で写しを作る/);
+  assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
+});

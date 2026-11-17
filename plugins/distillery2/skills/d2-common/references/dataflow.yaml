@@ -571,17 +571,17 @@ processes:
       - "`.gitignore` (管理ブロックの外にだけ行を足す)"
       - "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)"
       - "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)"
-      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
     reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui]
     writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
     allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
-    scripts: [checkFoundation.js, genDocsReadme.js]
+    scripts: [checkFoundation.js, genDocsReadme.js, breakCopy.js]
     notes:
       - "見本のシナリオだけ"
       - "管理ブロックの外にだけ行を足す"
       - "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない"
       - "自分で確かめる checkFoundation.js が書く。slug は foundation-sample"
-      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
   # ================= ④ UC =================
   - id: implement.precheck
     name: 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)
@@ -654,13 +654,13 @@ processes:
     write_set:
       - "`<tier-dir>/**`"
       - "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
-      - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     reads: [rules, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations]
     allowed_writes: [tier-src, migrations, assumptions]
     notes:
       - "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない"
-      - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
   - id: implement.integrate
     name: 結合
     skill: d2-implement
@@ -978,7 +978,7 @@ processes:
     stage: decide
     kind: orchestrator
     actor: d2-run
-    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js, configDrift.js]
+    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js, configDrift.js, checkAdrDiff.js]
     run_table_row: "② の決定の差分の取り込み"
     reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, arch-text-check, contracts-catalog]
     writes: [adr, rules, depcruise-config, arch-text-check, reports, feedback-docs]

@@ -78,7 +78,7 @@ node <skills>/d2-common/scripts/runGates.js --uc <sample> --contract-elements al
 ## 目で確かめる項目
 
 受理の検査が通ってから、進行役が確かめる。1 つでも満たさなければ、担当に差し戻す。
-壊して確かめる項目は、**対象リポではなく写しで行う** (対象リポを clone し、写しの上で壊して検査を回す。テスト用の DB の接続先が同じなので、対象リポの検査と同時には回さない)。
+壊して確かめる項目は、**対象リポではなく写しで行う** (`node <skills>/d2-foundation/scripts/breakCopy.js --name <名前> --cwd <repo>` で写しを作り、写しの上で壊して検査を回す。作り方と扱いの決まりは [build-items.md](build-items.md) の「壊して確かめる写し」。テスト用の DB の接続先が同じなので、対象リポの検査と同時には回さない)。
 
 | # | 確かめること | 確かめ方 |
 |---|---|---|

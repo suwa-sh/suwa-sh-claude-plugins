@@ -6,9 +6,14 @@
  *
  * Usage:
  *   node runGates.js --uc <slug> [--upto <gate>] [--from <gate>] [--only <gate>] [--expect-red <gate>] [--tiers a,b]
- *                    [--contract-elements uc|all] [--contract-tests passed|present]
+ *                    [--contract-elements uc|all] [--contract-tests passed|present] [--trial]
  *                    [--config .distillery/config.yaml] [--cwd <repo>] [--json]
  *
+ * - --trial: 記録を残さない試し回し (実装の担当が、テスト用の DB の要るテストを自分で確かめるための口)。
+ *   レポートと gates.json を、機能の実行の記録 (.distillery/runs/<slug>/reports/) ではなく
+ *   .distillery/logs/gate-trial-<slug>[-<ティア>]/ (git 管理外) に書く。進行役の記録付きのゲートの証跡を上書きしない。
+ *   テスト用の DB の用意・移行・接続先の環境変数・停止は、記録付きのゲートと同じにスクリプトが行う
+ *   (担当が `VAR=値 コマンド` の形で環境変数を渡すと、headless の許可で止まる)
  * - --tiers: ティア単位のジョブ (static / unit / contract) を UC に関与するティアだけに絞る
  * - --contract-elements / --contract-tests: 契約ゲートの「契約の要素と契約テストの照合」の範囲と厳しさ (0.5.0)。
  *   要素 (operation・メッセージ・表・コマンド) ごとに、要素の ID を名前に持つ契約テストが要る。
@@ -78,6 +83,7 @@ function parseArgs(argv) {
     else if (a === '--config') o.config = next();
     else if (a === '--cwd') o.cwd = path.resolve(next());
     else if (a === '--json') o.json = true;
+    else if (a === '--trial') o.trial = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   if (!ELEMENT_SCOPES.includes(o.contractElements)) throw new Error(`--contract-elements は ${ELEMENT_SCOPES.join(' / ')}: ${o.contractElements}`);
@@ -497,7 +503,10 @@ async function main(argv) {
   if (!fs.existsSync(configPath)) { console.error(`config not found: ${configPath}`); return 2; }
   const config = parseYaml(fs.readFileSync(configPath, 'utf8'));
   const runDir = path.join(o.cwd, '.distillery', 'runs', o.uc);
-  const reportsDir = path.join(runDir, 'reports');
+  // --trial: 記録を残さない試し回し。機能の実行の記録には書かない
+  const reportsDir = o.trial
+    ? path.join(o.cwd, '.distillery', 'logs', `gate-trial-${o.uc}${o.tiers ? `-${o.tiers.join('-')}` : ''}`)
+    : path.join(runDir, 'reports');
   fs.mkdirSync(reportsDir, { recursive: true });
   if (o.tiers) {
     const known = new Set((config.tiers || []).map(t => t.id));
@@ -516,7 +525,8 @@ async function main(argv) {
   const gatesFile = path.join(reportsDir, 'gates.json');
   const previous = fs.existsSync(gatesFile) ? safeJson(fs.readFileSync(gatesFile, 'utf8')) : null;
   const kept = previous && Array.isArray(previous.gates) ? previous.gates.filter(g => !selected.includes(g.name)) : [];
-  const summary = { uc: o.uc, started_at: new Date().toISOString(), expect_red: o.expectRed, run_gates: selected, gates: [] };
+  const summary = { uc: o.uc, ...(o.trial ? { trial: true } : {}), started_at: new Date().toISOString(), expect_red: o.expectRed, run_gates: selected, gates: [] };
+  if (o.trial && !o.json) console.log(`trial: 記録を残さない試し回し (結果は ${path.relative(o.cwd, gatesFile)})`);
   let ok = true;
   for (const gate of selected) {
     const r = await runGate(gate, config, ctx);
