@@ -83,3 +83,18 @@ test('genGitignore: 終わりの印が無い古い形の管理ブロックは、
   assert.ok(read(c).split('\n').includes('.distillery/private.env'));
   assert.equal(run(c, ['--check']).status, 0);
 });
+
+test('genGitignore: 管理ブロックの始まりは、distillery2 が書く始まりの行と完全に一致する行だけ。文言を含むだけの利用者のコメントを始まりと取り違えない (外部レビュー 2 回目 指摘 4)', () => {
+  // 管理ブロックより前に、同じ文言を含む利用者のコメントと、利用者の除外の規則がある
+  const text = ['# distillery2 実行状態 の説明: 下のブロックは触らない', 'private.env', '', ...G.MANAGED, 'coverage/', ''].join('\n');
+  assert.equal(G.withManaged(text), text, '最新なら何も変えない (private.env を消さない)');
+  const stale = text.replace('.distillery/logs/\n', '');
+  assert.equal(G.withManaged(stale), text, '古ければ、本物の管理ブロックだけを直す');
+  // 文言を含む行しか無い (管理ブロックが無い) なら、末尾に足す
+  const none = '# distillery2 実行状態 の説明\nprivate.env\n';
+  assert.equal(G.replaceManaged(none), null);
+  assert.equal(G.withManaged(none), `${none}\n${BLOCK}`);
+  // 前の版が書いた始まりの行は、完全に一致すれば始まりとして読む
+  for (const start of G.STARTS) assert.equal(G.withManaged([start, '.distillery/runs/*/reports/', 'keep.me', ''].join('\n')), [...G.MANAGED, 'keep.me', ''].join('\n'), start);
+  assert.ok(G.STARTS.has(G.MANAGED[0]));
+});

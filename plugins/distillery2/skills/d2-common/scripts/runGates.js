@@ -20,7 +20,7 @@
  *   契約テストを回したのに照合できない (contracts/ が無い・対応表が読めない・all で契約のまとめが読めない) ときも落ちる
  *   (contract_elements.checked: false と reason)。契約テストを回していない構成 (契約を提供するティアが無い) は、照合の対象が無いので落とさない。
  *   種類の違う要素で ID が重なっていると、照合が取り違えるので落ちる (contract_elements.duplicate_ids)
- * - 記録と画面に出す出力 (output_tail・failed_tests) からは、ゲートが渡した環境変数 (test_db.env) の値を伏せ、`<変数の名前>` に置き換える (4 文字未満の値は置き換えない)
+ * - 記録と画面に出す出力 (output_tail・failed_tests) と、直して書くレポート (`<名前>.json`) からは、ゲートが渡した環境変数 (test_db.env) の値を伏せ、`<変数の名前>` に置き換える (4 文字未満の値は置き換えない)
  * - テスト用の DB (設定の test_db。0.5.0): DB の契約に表がある構成では、契約・機能のシナリオ・受入のゲートの前に、
  *   空の DB を用意する (test_db.prepare) → 移行を流す (test_db.migrate) を順に回し、ゲートの後で止める (test_db.stop)。
  *   用意・移行・テストのコマンドに、同じ接続先の環境変数 (test_db.env) を渡す
@@ -425,7 +425,8 @@ async function runGate(gate, config, ctx) {
     }
     // JSON でない形のレポートは、vitest の JSON の最小の形に直して `<名前>.json` に置く (読めなければ置かない = レポートなしの扱い)
     if (job.raw_report && fs.existsSync(job.raw_report)) {
-      const summary = summarize(fs.readFileSync(job.raw_report, 'utf8'), job.report_format);
+      // テストの名前などに接続先の値が入っていても、直して書くレポートには残さない (元のレポートは、コマンドが書いたままにする)
+      const summary = summarize(redactEnv(fs.readFileSync(job.raw_report, 'utf8'), job.env), job.report_format);
       if (summary) fs.writeFileSync(job.report, JSON.stringify(toVitestJson(summary), null, 2) + '\n');
     }
     // 必須の契約テストが 0 件で通るのを認めない (テストのファイルが 1 つも無くても exit 0 を返すランナーがある。

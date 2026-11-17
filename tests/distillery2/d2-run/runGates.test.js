@@ -648,4 +648,10 @@ test('0.5.0 記録に残す出力から、ゲートが渡した環境変数 (テ
   const contract = gate.jobs.find((j) => j.name === 'contract');
   assert.match(contract.output_tail, /using <DATABASE_URL>/);
   assert.deepEqual(contract.failed_tests, ['stock_movements: <DATABASE_URL> に接続できない']);
+  // 直して書くレポート (<名前>.json) にも、値を残さない (外部レビュー 2 回目 指摘 2)。元のレポート (コマンドが書いた .tap) はそのまま
+  const reports = path.join(repo, '.distillery/runs/record-receipt/reports');
+  const normalized = fs.readFileSync(path.join(reports, 'contract.tool.json'), 'utf8');
+  assert.ok(!normalized.includes('54329'), normalized);
+  assert.match(normalized, /stock_movements: <DATABASE_URL> に接続できない/);
+  assert.ok(fs.readFileSync(path.join(reports, 'contract.tool.tap'), 'utf8').includes(DB_URL));
 });

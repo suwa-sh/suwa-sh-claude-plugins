@@ -183,7 +183,7 @@ test('0 PR の状態ごとの次の手順: 取り込み済み → 片付け / CI
   const step = (state, extra) => NA.decide(root, { prStatus: statusOf('upstream/d1', 3, state, extra) });
   assert.deepEqual(['merged', 'ci_pending', 'ci_passed', 'ci_failed', 'closed', 'behind', 'needs_push', 'no_local_branch'].map((s) => step(s).step), ['finish', 'wait', 'merge', 'failed', 'closed', 'rebase', 'open', 'stop']);
   // 取り込み先が main でない PR と、CI が全部飛ばされた PR は、取り込まず・待たずに止まる (外部レビュー 指摘 1・2)
-  assert.deepEqual(['wrong_base', 'ci_skipped'].map((s) => [step(s).step, step(s).state]), [['stop', 'wrong_base'], ['stop', 'ci_skipped']]);
+  assert.deepEqual(['wrong_base', 'ci_skipped', 'no_check_ci'].map((s) => [step(s).step, step(s).state]), [['stop', 'wrong_base'], ['stop', 'ci_skipped'], ['stop', 'no_check_ci']]);
   const failed = step('ci_failed', { checks: { total: 2, failed: 1, failing: [{ name: 'check', workflow: 'ci', link: 'https://example/checks' }] } });
   assert.deepEqual(failed.failing, [{ name: 'check', workflow: 'ci', link: 'https://example/checks' }], '落ちた CI を報告に載せられる');
   assert.equal(failed.kind, 'upstream');

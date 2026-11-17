@@ -64,12 +64,13 @@ test('3 つの操作と決まり: main と控えの ref は push しない。上
   assert.match(s, /- CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じときだけ認める/);
   // 状態ごとの扱い: 落ちたら止まる・待ちには上限・main が進んだら取り込まない
   assert.match(s, /\| `ci_failed` \| 止まって報告する \(`checks\.failing` の名前とリンクを添える。/);
-  assert.match(s, /`checks\.total` が 0 のまま 2 回続けて時間切れになったら、CI が PR で起動していない見込みなので止まって報告する。合わせて 6 回時間切れになっても止まって報告する/);
+  assert.match(s, /`checks\.total` か `checks\.required_total` が 0 のまま 2 回続けて時間切れになったら、CI \(一括チェックを呼ぶ CI\) が PR で起動していない見込みなので止まって報告する。合わせて 6 回時間切れになっても止まって報告する/);
   assert.match(s, /\| `behind` \| 取り込まずに載せ直す \(下の「main が進んだとき」\) \|/);
   // 外部レビューの指摘 1〜3: 取り込み先が main でない PR・全部飛ばされた CI は取り込まずに止まる。origin の作業ブランチは、取り込んだ commit のままのときだけ消す
-  assert.match(s, /\| `ci_skipped` \| 止まって報告する \(CI が全部飛ばされ、通ったものが 1 件も無い。/);
+  assert.match(s, /\| `ci_skipped` \| 止まって報告する \(一括チェックを呼ぶ CI が飛ばされ、通ったものが 1 件も無い。ほかの CI が通っていても取り込まない。/);
+  assert.match(s, /\| `no_check_ci` \| 止まって報告する \(PR の先頭の commit に、一括チェックを呼ぶ CI の定義が無い。/);
   assert.match(s, /\| `wrong_base` \| 止まって報告する \(PR の取り込み先が main でない。/);
-  assert.match(s, /- CI は、通ったものが 1 件以上あるときだけ通った扱いにする。飛ばされたもの \(skipping\) は数えない/);
+  assert.match(s, /- CI は、一括チェックを呼ぶ CI に通ったものが 1 件以上あるときだけ通った扱いにする。飛ばされたもの \(skipping\) は数えない。/);
   assert.match(s, /- `merge` が `origin` の作業ブランチを消すのは、`origin` の先頭が取り込んだ commit のままのときだけである。/);
   assert.match(s, /`open` の `reason: not_deliverable` は、機能の作業ブランチが「機能をまとめた commit \+ 完了の記録の commit」の 2 つの形でないことを示す/);
 });

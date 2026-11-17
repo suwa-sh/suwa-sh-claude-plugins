@@ -17,8 +17,11 @@ function g(root, ...args) { return execFileSync('git', args, { cwd: root, encodi
 function w(root, rel, text) { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
 function commitAll(root, msg) { g(root, 'add', '-A'); g(root, 'commit', '-q', '-m', msg); return g(root, 'rev-parse', 'HEAD'); }
 
-/** 手元のリポ + origin (bare) + 偽の gh の状態。config は delivery を書かない (既定の pr) */
-function makeRepo({ config = 'tiers: []\n', origin = true, pushMain = true, state = {} } = {}) {
+// 一括チェックを呼ぶ CI の定義 (名前は ci。偽の gh は、CI の結果の workflow の欄に、指定が無ければ ci を入れる)
+const CI_YML = 'name: ci\non:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n';
+
+/** 手元のリポ + origin (bare) + 偽の gh の状態。config は delivery を書かない (既定の pr)。ci: false で、CI の定義を置かない */
+function makeRepo({ config = 'tiers: []\n', origin = true, pushMain = true, state = {}, ci = true } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-pr-'));
   const root = path.join(base, 'repo');
   fs.mkdirSync(root);
@@ -28,6 +31,7 @@ function makeRepo({ config = 'tiers: []\n', origin = true, pushMain = true, stat
   w(root, '.gitignore', '.distillery/logs/\n');
   if (config !== null) w(root, '.distillery/config.yaml', config);
   w(root, 'a.txt', 'a\n');
+  if (ci) w(root, '.github/workflows/ci.yml', CI_YML);
   commitAll(root, 'base');
   const bare = path.join(base, 'origin.git');
   if (origin) {
@@ -138,7 +142,7 @@ test('gh が使えない・認証が無い・GitHub のリポでないときは�
 });
 
 test('check --require-ci: PR で起動する CI の定義 (on: pull_request) が無ければ落とす (基盤の受理で確かめる)', () => {
-  const r = makeRepo();
+  const r = makeRepo({ ci: false });
   const none = r.run('check', r.root, '--require-ci');
   assert.equal(none.code, 1);
   assert.equal(none.json.reason, 'ci_not_on_pull_request');
@@ -530,4 +534,71 @@ test('取り込んだ後の origin の作業ブランチは、先頭が取り込
   g(r3.bare, 'update-ref', '-d', 'refs/heads/upstream/i1'); // GitHub の「取り込んだらブランチを消す」設定
   const m3 = r3.run('merge', r3.root, '--branch', 'upstream/i1');
   assert.deepEqual({ code: m3.code, remote_branch_deleted: m3.json.remote_branch_deleted, remote_branch: m3.json.remote_branch }, { code: 0, remote_branch_deleted: true, remote_branch: 'absent' });
+});
+
+test('一括チェックを呼ぶ CI が今の先頭の commit で通っていなければ取り込まない: ほかの CI が通っていても、飛ばされていれば ci_skipped (外部レビュー 2 回目 指摘 1)', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  const st = () => r.run('status', r.root).json.prs[0];
+  // 一括チェックの CI (workflow: ci) は飛ばされ、関係のない軽い CI (workflow: labeler) だけが通った
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'skipping', workflow: 'ci' }, { name: 'label', bucket: 'pass', workflow: 'labeler' }]; });
+  const skipped = st();
+  assert.equal(skipped.state, 'ci_skipped');
+  assert.deepEqual({ required_workflows: skipped.checks.required_workflows, required_total: skipped.checks.required_total, required_passed: skipped.checks.required_passed, passed: skipped.checks.passed }, { required_workflows: ['ci'], required_total: 1, required_passed: 0, passed: 1 });
+  const m = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ code: m.code, reason: m.json.reason, merged: m.json.merged }, { code: 5, reason: 'ci_skipped', merged: false });
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'merge'));
+  // ほかの CI の結果だけが先に出て、一括チェックの CI の結果がまだ無い: 待つ
+  r.setGh((s) => { s.checks[head] = [{ name: 'label', bucket: 'pass', workflow: 'labeler' }]; });
+  const early = st();
+  assert.deepEqual({ state: early.state, required_total: early.checks.required_total }, { state: 'ci_pending', required_total: 0 });
+  assert.match(early.checks.note, /一括チェックを呼ぶ CI \(ci\) の結果が、まだ 1 件も無い/);
+  // 一括チェックの CI が通れば、取り込める (ほかの CI が飛ばされていてもよい)
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass', workflow: 'ci' }, { name: 'label', bucket: 'skipping', workflow: 'labeler' }]; });
+  assert.equal(st().state, 'ci_passed');
+  assert.equal(r.run('merge', r.root, '--branch', 'upstream/i1').code, 0);
+});
+
+test('一括チェックを呼ぶ CI の定義は、PR の先頭の commit から読む。名前が無ければファイルのパスで照合し、定義が無ければ取り込まずに止まる (外部レビュー 2 回目 指摘 1)', () => {
+  // 定義に name が無い: CI の結果の workflow の欄は、定義のファイルのパス
+  const r = makeRepo({ ci: false });
+  w(r.root, '.github/workflows/checks.yml', 'on: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n');
+  commitAll(r.root, 'ci');
+  g(r.root, 'push', '-q', 'origin', 'main');
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass', workflow: 'ci' }]; });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_pending', '名前の違う CI が通っても、通った扱いにしない');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass', workflow: '.github/workflows/checks.yml' }]; });
+  const ok = r.run('status', r.root).json.prs[0];
+  assert.deepEqual({ state: ok.state, required_workflows: ok.checks.required_workflows }, { state: 'ci_passed', required_workflows: ['.github/workflows/checks.yml'] });
+  // 一括チェックを呼ぶ定義が無い (echo するだけ・絞って呼ぶだけ・PR で起動しない): 何が通っても取り込まない
+  for (const yml of [null,
+    'name: ci\non: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo node scripts/check.mjs --mode ci\n',
+    'name: ci\non: pull_request\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci --only test\n',
+    'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n']) {
+    const n = makeRepo({ ci: false });
+    if (yml) { w(n.root, '.github/workflows/ci.yml', yml); commitAll(n.root, 'ci'); g(n.root, 'push', '-q', 'origin', 'main'); }
+    const h = branch(n.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+    n.run('open', n.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+    checks(n, h, 'pass');
+    const st = n.run('status', n.root).json.prs[0];
+    assert.equal(st.state, 'no_check_ci', String(yml));
+    assert.match(st.checks.note, /一括チェック \(node scripts\/check\.mjs --mode ci\) を絞らずに呼ぶ定義が無い/);
+    const w2 = n.run('wait', n.root, '--branch', 'upstream/i1');
+    assert.deepEqual({ timed_out: w2.json.timed_out, state: w2.json.state }, { timed_out: false, state: 'no_check_ci' }, '待ち続けない');
+    const m = n.run('merge', n.root, '--branch', 'upstream/i1');
+    assert.deepEqual({ code: m.code, reason: m.json.reason }, { code: 5, reason: 'no_check_ci' });
+    assert.ok(!n.gh().calls.some((c) => c[1] === 'merge'));
+  }
+  // 作業ブランチが定義を足した PR は、その定義 (先頭の commit のもの) で照合する
+  const add = makeRepo({ ci: false });
+  g(add.root, 'switch', '-q', '-c', 'foundation/bootstrap');
+  w(add.root, '.github/workflows/ci.yml', CI_YML);
+  const fh = commitAll(add.root, 'foundation: rules, tests, config');
+  g(add.root, 'switch', '-q', 'main');
+  add.run('open', add.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
+  checks(add, fh, 'pass');
+  assert.equal(add.run('status', add.root).json.prs[0].state, 'ci_passed');
 });

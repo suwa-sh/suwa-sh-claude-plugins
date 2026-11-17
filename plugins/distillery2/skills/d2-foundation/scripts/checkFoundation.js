@@ -28,7 +28,9 @@
  *   migration_files     DB の契約に表があるなら、移行ファイルの glob に当たるファイルが 1 つ以上ある
  *   hook                commit のときの hook が入っている (core.hooksPath が .githooks で、.githooks/commit-msg がある)
  *   ci                  CI の定義が PR で起動し、その job の手順 (steps[].run) が一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ
- *                       (定義を YAML として読む。env の値やコメントに文字列があるだけでは認めない)。実行設定の準備の手順の uses を持つ。
+ *                       (定義を YAML として読み、コマンドの先頭にある呼び出しだけを数える。env の値・コメント・echo の引数に文字列があるだけでは認めない。
+ *                       シェルの条件で実行されない書き方 (if false; then ...) は見分けない。実際に走ったことは、PR の取り込みが CI の結果で確かめる)。
+ *                       実行設定の準備の手順の uses を持つ。
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
  *                       契約は全要素に、保留でもテストがあること。表の契約テストは通っていること。見本のシナリオが 1 本以上回ること)
@@ -247,64 +249,13 @@ function checkHook(ctx) {
   return pass(details);
 }
 
-const CHECK_CALL_RE = /scripts\/check\.mjs\s+--mode\s+ci\b/;
-const CHECK_NARROW_RE = /--only\b|--no-codegen\b/;
-const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
-
-/**
- * job か手順の if が、PR では動かないと読める形か。式は評価しない。はっきり読める形だけを見る:
- * false / github.event_name != 'pull_request' / pull_request 以外の出来事とだけ比べる (== 'push' など。|| でつないだ式は見ない)
- */
-function skipsPullRequest(cond) {
-  if (cond === false) return true;
-  if (typeof cond !== 'string') return false;
-  const c = cond.replace(/^\s*\$\{\{|\}\}\s*$/g, '').trim();
-  if (c === 'false') return true;
-  if (/github\.event_name\s*!=\s*['"]pull_request['"]/.test(c)) return true;
-  return !c.includes('||') && /github\.event_name\s*==\s*['"]/.test(c) && !/github\.event_name\s*==\s*['"]pull_request/.test(c);
-}
-
-/**
- * CI の定義 (YAML として読んだもの) の job の手順 (jobs.<id>.steps[].run) のうち、一括チェックを呼ぶ行。
- * 文字列がどこかにあるだけ (env の値・name・コメント) では数えない。PR で動かない job と手順 (if)、
- * 落ちても CI を落とさない job と手順 (continue-on-error: true) も数えない。
- * 戻り値: { calls, narrowed } (narrowed は、--only や --no-codegen で絞った呼び出し)
- */
-function checkCalls(doc) {
-  let calls = 0, narrowed = 0;
-  const jobs = isObject(doc) && isObject(doc.jobs) ? Object.values(doc.jobs) : [];
-  const counts = (x) => isObject(x) && !skipsPullRequest(x.if) && x['continue-on-error'] !== true && x['continue-on-error'] !== 'true';
-  for (const job of jobs) {
-    if (!counts(job) || !Array.isArray(job.steps)) continue;
-    for (const step of job.steps) {
-      if (!counts(step) || typeof step.run !== 'string') continue;
-      // 手順の中のコメントの行は数えない
-      for (const line of step.run.split('\n').filter((l) => !/^\s*#/.test(l) && CHECK_CALL_RE.test(l))) {
-        calls++;
-        if (CHECK_NARROW_RE.test(line)) narrowed++;
-      }
-    }
-  }
-  return { calls, narrowed };
-}
-
-/** CI の定義 (.github/workflows/*.yml) ごとの、起動条件と一括チェックの呼び出し。YAML として読めない定義は、呼び出し 0 件で parse_error を付ける */
-function readWorkflows(root) {
-  const dir = path.join(root, '.github', 'workflows');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort().map((name) => {
-    const text = fs.readFileSync(path.join(dir, name), 'utf8');
-    let doc = null, parseError = null;
-    try { doc = parseYaml(text) || {}; } catch (e) { parseError = e.message; }
-    const on = isObject(doc) ? doc.on : null;
-    const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on.map(String) : on && typeof on === 'object' ? Object.keys(on) : [];
-    return { file: `.github/workflows/${name}`, text, pull_request: events.includes('pull_request'), ...checkCalls(doc), ...(parseError ? { parse_error: parseError } : {}) };
-  });
-}
+// CI の定義の読み手は、PR の取り込み (deliverPr.js) と共通 (d2-common/scripts/lib/ciWorkflows.js)。
+// 手順の run の中で、コマンドの先頭にある呼び出しだけを数える (echo の引数に出てくるだけのものは数えない)
+const { readWorkflows, checkCalls, skipsPullRequest } = require('../../d2-common/scripts/lib/ciWorkflows');
 
 function checkCi(ctx) {
   const workflows = readWorkflows(ctx.root);
-  const summary = workflows.map(({ text, ...w }) => w);
+  const summary = workflows.map(({ text, name, full, ...w }) => w);
   let delivery;
   try { delivery = deliveryMode(ctx.root, ctx.configRel); } catch (e) { return fail(e.message, { workflows: summary }); }
   const details = { delivery, workflows: summary };
@@ -312,8 +263,8 @@ function checkCi(ctx) {
   if (!workflows.length) problems.push('CI の定義 (.github/workflows/*.yml) が無い');
   const onPr = workflows.filter((w) => w.pull_request);
   if (workflows.length && !onPr.length) problems.push('PR で起動する CI の定義が無い (起動条件に pull_request が要る)');
-  const full = onPr.filter((w) => w.calls - w.narrowed >= 1);
-  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (PR で動く job の手順の run で、node scripts/check.mjs --mode ci を、--only や --no-codegen を付けずに 1 回呼ぶ。env の値やコメントに書いただけ・if で PR を外した・continue-on-error を付けた手順は数えない)');
+  const full = onPr.filter((w) => w.full);
+  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (PR で動く job の手順の run で、node scripts/check.mjs --mode ci を、--only や --no-codegen を付けずに 1 回呼ぶ。コマンドの先頭に書く。env の値・コメント・echo の引数に書いただけ、if で PR を外した・continue-on-error を付けた手順は数えない)');
   const unreadable = workflows.filter((w) => w.parse_error);
   if (unreadable.length) problems.push(`CI の定義を YAML として読めない: ${unreadable.map((w) => `${w.file} (${w.parse_error})`).join(', ')}`);
   // 実行設定の準備の手順のうち、uses (公開されている手順) は、CI の定義に同じものがあること。run の手順の中身は、目と最初の PR の CI で確かめる

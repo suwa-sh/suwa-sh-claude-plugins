@@ -433,3 +433,24 @@ test('.gitignore の管理ブロック: 管理外にする置き場 (実行の�
   g(r.root, 'add', '.distillery/runs/foundation-sample/attempt-1/handoff.md');
   assert.equal(r.run(['--only', 'gitignore']).by.gitignore.status, 'pass');
 });
+
+test('CI: 一括チェックの呼び出しに数えるのは、コマンドの先頭にあるものだけ。echo の引数に出てくるだけの行は数えない (外部レビュー 2 回目 指摘 3)', () => {
+  const W = require(path.join(SKILLS, 'd2-common/scripts/lib/ciWorkflows.js'));
+  const count = (run) => W.checkCalls({ jobs: { a: { steps: [{ run }] } } });
+  for (const run of ['echo node scripts/check.mjs --mode ci', 'echo "node scripts/check.mjs --mode ci"', 'printf "%s" node scripts/check.mjs --mode ci', 'cat scripts/check.mjs --mode ci', 'if false; then node scripts/check.mjs --mode ci; fi', 'true || node scripts/check.mjs --mode ci', 'node scripts/check.mjs --mode hook', 'node other/scripts/check.mjs --mode ci']) {
+    assert.deepEqual(count(run), { calls: 0, narrowed: 0 }, run);
+  }
+  for (const run of ['node scripts/check.mjs --mode ci', '  node ./scripts/check.mjs --mode ci', 'DATABASE_URL=postgresql://x/y node scripts/check.mjs --mode ci', 'npx node scripts/check.mjs --mode ci', 'env CI=true node --no-warnings scripts/check.mjs --mode=ci', 'npm ci && node scripts/check.mjs --mode ci', 'npm ci; node scripts/check.mjs --mode ci', 'npm ci\nnode scripts/check.mjs --mode ci\n']) {
+    assert.deepEqual(count(run), { calls: 1, narrowed: 0 }, run);
+  }
+  assert.deepEqual(count('node scripts/check.mjs --mode ci --only test'), { calls: 1, narrowed: 1 });
+  assert.deepEqual(count('node scripts/check.mjs --mode ci --no-codegen'), { calls: 1, narrowed: 1 });
+  // 受理の検査でも落ちる
+  const r = makeRepo();
+  put(r.root, '.github/workflows/ci.yml', CI_OK.replace('      - run: node scripts/check.mjs --mode ci\n', '      - run: echo node scripts/check.mjs --mode ci\n'));
+  const out = r.run(['--only', 'ci']);
+  assert.equal(out.code, 1);
+  assert.match(out.by.ci.reason, /一括チェックを絞らずに呼んでいない/);
+  // 受理の検査の読み手は、PR の取り込みと同じもの
+  assert.equal(C.checkCalls, W.checkCalls);
+});
