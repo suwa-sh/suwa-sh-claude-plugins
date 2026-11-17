@@ -198,3 +198,39 @@ test('既存 use-cases の no_acceptance_reason (受入基準 0 件の理由) �
   const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
   assert.ok(schema.$defs.use_case.properties.no_acceptance_reason);
 });
+
+test('画面を持たない製品 (interface_kind が gui 以外) では、画面の行があっても frontend の見込みを付けない', () => {
+  const { inferTiers, readInterfaceKind } = require(path.join(SCRIPTS, 'genUseCases'));
+  for (const kind of ['api', 'cli', 'batch']) {
+    const byUc = Object.fromEntries(generate(reqData, bucText, new Map(), { interfaceKind: kind }).use_cases.map(u => [u.uc, u]));
+    assert.deepEqual(byUc['貸出を登録する'].tiers_hint, ['backend'], kind);
+    assert.deepEqual(byUc['リマインドを送信する'].tiers_hint, ['backend', 'worker'], kind);
+  }
+  assert.deepEqual(inferTiers({ screen: true, timer: false }), ['frontend', 'backend'], '既定は gui');
+  // システム概要が無い・読めない・欄が無いときは gui
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2uc-'));
+  const p = path.join(dir, 'システム概要.json');
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, '{broken');
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, JSON.stringify({ system_name: 'x' }));
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, JSON.stringify({ interface_kind: 'API' }));
+  assert.equal(readInterfaceKind(p), 'api');
+});
+
+test('genUseCases は BUC.tsv の隣のシステム概要から製品の種類を読む', () => {
+  const run = (overview) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2uc-'));
+    fs.copyFileSync(path.join(FIX, 'requirements-pass.yaml'), path.join(dir, 'requirements.yaml'));
+    fs.copyFileSync(path.join(FIX, 'BUC.tsv'), path.join(dir, 'BUC.tsv'));
+    if (overview) fs.writeFileSync(path.join(dir, 'システム概要.json'), JSON.stringify(overview));
+    const out = path.join(dir, 'use-cases.yaml');
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'genUseCases.js'), path.join(dir, 'requirements.yaml'), path.join(dir, 'BUC.tsv'), out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return parseYaml(fs.readFileSync(out, 'utf8')).use_cases.find(u => u.uc === '貸出を登録する').tiers_hint;
+  };
+  assert.deepEqual(run({ system_name: 'x', interface_kind: 'api' }), ['backend']);
+  assert.deepEqual(run({ system_name: 'x', interface_kind: 'gui' }), ['frontend', 'backend']);
+  assert.deepEqual(run(null), ['frontend', 'backend']);
+});

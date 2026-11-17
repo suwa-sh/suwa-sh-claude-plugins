@@ -15,7 +15,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | `uc_id` | 業務・BUC・UC の canonical JSON 配列（NFC 正規化）の sha256 先頭 8 桁。衝突時は全 UC で 12 桁 |
 | `business` / `buc` / `uc` | BUC.tsv の 業務 / BUC / UC 列 |
 | `actors` | BUC.tsv の「アクター」関連オブジェクト |
-| `tiers_hint` | 画面あり→frontend、タイマーあり→worker、常に backend（暫定ヒント。ティアは d2-decide が決める）|
+| `tiers_hint` | 画面あり→frontend、タイマーあり→worker、常に backend（暫定ヒント。ティアは d2-decide が決める）。frontend を付けるのは、`rdra/システム概要.json` の `interface_kind` が `gui`（省略時も `gui`）のときだけ。画面を持たない製品（`cli` / `api` / `batch`）では、BUC.tsv に「画面」の行（API の応答・コマンドの出力）があっても付けない |
 | `spec_ids` | **スクリプトはフロー（BUC）単位で候補を当てる**。LLM が UC が実現する SPEC へ絞り込む。**原則 1 件以上**（空は下記 `no_spec_reason` を書いた UC だけ許す）|
 | `no_spec_reason` | 対応 SPEC が無い UC の理由。書くと `spec_ids` を空にでき、その UC は `status: blocked` にする（`validateUseCases` が両方を強制）|
 | `spec_ids_rejected` | **LLM が `spec_ids` から外した SPEC の置き場**（スクリプトは空配列を置く）。再生成で uc_id を引き継ぎ、却下済みは `spec_ids` へ戻さない |
