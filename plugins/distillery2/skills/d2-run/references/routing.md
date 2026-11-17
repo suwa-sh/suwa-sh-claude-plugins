@@ -24,6 +24,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | 終わったとき | 完了報告 | 完了報告と、推奨で決めたものの一覧の確認ページ 1 枚 (`<D> list --root . --since <起動の時刻> --format md`) |
 
 `mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ (要求の承認と人レビューも推奨で承認する)。それ以外の止まりは不具合として報告する。
+上流への課題のうち、決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない (「決定の差分」の「実行設定の差」)。
 人に返すときは human-html-review の確認ページを出して止まる。確認ページには、人に返す問いをすべて載せ、選択肢ごとに影響を、問いごとに推奨 (初期選択) を書く。
 **推奨の無い確認ページを作らない** (推奨が決まらない問いだけは「推奨なし (理由)」と書く)。人が答えたら `--by human` で記録する。
 
@@ -152,14 +153,26 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 4. 決定のレビュー (下の「縦・横レビュー」の `decide`。指摘のうち戻し先が decide のものは、次の決定の差分にせず、この差分の「反証して直す」で扱う。戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に**同じ branch のまま**下の「基盤の差分」の 2〜4 で直してから確定する (5 の 3。課題ファイルは `--chain-from` を付けてこの branch に書き、基盤の差分の 4 で消す。連鎖の上限は同じ。0.3.0: 指摘が次の上流の差分を生み続けて往復が長くなった) → 確認ページ (`page:decide:approve`。足した ADR (表だけの訂正なら直した表の項目と根拠) を載せる。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
 5. 2 回に分けて commit する (生成物の basis が、入力の ADR を入れた commit を指すように):
    1. `git add -A -- docs/adr docs/nfr` → `decide: feedback (adr)` (足した ADR と索引、直した非機能グレード表)
-   2. 開発ルールとアーキテストを 3 と同じコマンドで作り直す (basis が 1 の commit になる) → 反映した課題を `git rm` → genDocsReadme → `node <skills>/d2-common/scripts/implPaths.js add-upstream` (docs・.distillery・依存の向きの検査の生成物を `git add -A` する。生成物は選んだ道具のものだけが在る) → `decide: feedback` で commit (trailer `Feedback-Consumed:`)。main マージ済みの UC の run は退避しない (下の「STALE の UC の扱い」)
-   3. 4 で基盤向けの指摘を残したなら、ここでは確定せず、同じ branch のまま「基盤の差分」の 2〜4 を回す (基盤の差分の 4 の確定が、この branch のただ 1 回の確定になる)。残していなければ「上流の差分の branch」の 3 で main へ確定する
+   2. 開発ルールとアーキテストを 3 と同じコマンドで作り直す (basis が 1 の commit になる) → 実行設定の差を調べる (下の「実行設定の差」) → 反映した課題を `git rm` → genDocsReadme → `node <skills>/d2-common/scripts/implPaths.js add-upstream` (docs・.distillery・依存の向きの検査の生成物を `git add -A` する。生成物は選んだ道具のものだけが在る) → `decide: feedback` で commit (trailer `Feedback-Consumed:`)。main マージ済みの UC の run は退避しない (下の「STALE の UC の扱い」)
+   3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず、同じ branch のまま「基盤の差分」の 2〜4 を回す (基盤の差分の 4 の確定が、この branch のただ 1 回の確定になる)。どちらも無ければ「上流の差分の branch」の 3 で main へ確定する
 6. 上流で止めた機能の feature は消さない。自動選択をもう一度呼ぶと、止めた課題がすべて main から消えた機能を `resume` で選ぶ (下の「写し直し」)
+
+実行設定の差 (5 の 2):
+
+決定の差分が作り直すのは、開発ルールと依存の向きの検査の設定だけである。
+決定が、実行設定に出る欄 (コマンド・テスト用の DB・CI の準備・取り込みの方式など) を変えると、実行設定と、それを元にした一括チェック・CI の定義・hook が古いまま残る。
+これを機械で見つける (進行役が気づくことに頼らない)。
+
+1. `node <skills>/d2-foundation/scripts/configDrift.js --cwd . --file-issue --chain-from <この差分で直している 1 件目の課題ファイル>` (JSON 1 行。今の実行設定は書き換えない。基盤の段の前で実行設定がまだ無ければ回さない)
+2. `changed: false` なら何もしない
+3. `changed: true` なら、基盤への課題ファイル (`issue`。変わった欄の一覧が本文に入る) ができている。5 の 2 の commit に入れ、5 の 3 のとおり同じ branch のまま「基盤の差分」の 2〜4 で直す。
+   直し方は、進行役が実行設定と一括チェックを作り直し (③ の 5 の 1 のスクリプト)、続けて基盤の担当を派遣する (担当が作った CI の定義・hook の導入・道具の設定を、変わった欄に合わせる)
+4. この課題は、確認ページで承認した決定の機械的な帰結である。「人に返すとき」の表の上流への課題として人に聞かない (auto でも止まらない)。`<D> add --root . --page page:upstream:<課題> --question "決定の直しで変わった実行設定を基盤に反映するか" --answer "反映する" --by rule` で記録する
 
 ### 基盤の差分 (`upstream.foundation`)
 
 1. 前提は決定の差分と同じ
-2. 課題の推奨の直し方に合う直し方を選ぶ: 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) は進行役がスクリプトを回し直す (`<skills>/d2-foundation/references/scripts.md`)、骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) は sub `d2-foundation` (派遣表「③ 基盤」。派遣文に、直す課題と `受理の検査の --base: <派遣の前の HEAD>` を添える)、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
+2. 課題の推奨の直し方に合う直し方を選ぶ (実行設定の差の課題は、スクリプトの回し直しと基盤の担当の派遣の両方を行う): 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) は進行役がスクリプトを回し直す (`<skills>/d2-foundation/references/scripts.md`)、骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) は sub `d2-foundation` (派遣表「③ 基盤」。派遣文に、直す課題と `受理の検査の --base: <派遣の前の HEAD>` を添える)、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
    契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
    基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す

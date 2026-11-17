@@ -968,13 +968,13 @@ processes:
     allowed_writes: [adr-dir, nfr, decide-result]
     scripts: [validateAdr.js, genAdrIndex.js, validateNfrGrade.js, generateNfrGradeMd.js]
   - id: run.decide-diff
-    name: 決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除)
+    name: 決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)
     stage: decide
     kind: orchestrator
     actor: d2-run
-    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js]
+    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js, configDrift.js]
     run_table_row: "② の決定の差分の取り込み"
-    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, arch-text-check]
+    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, arch-text-check, contracts-catalog]
     writes: [adr, rules, depcruise-config, arch-text-check, reports, feedback-docs]
   # ================= ③ 基盤の差分 (0.2.0。派遣は ③ の行 (契約の骨格・画面部品・基盤) を回し直す。ここは d2-run の直接作業だけ) =================
   - id: run.foundation-diff

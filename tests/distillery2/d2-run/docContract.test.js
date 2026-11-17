@@ -379,7 +379,12 @@ test('0.2.0: 決定の差分・基盤の差分: clean な main で回し、決�
   // 0.3.0: 決定のレビューの基盤向けの指摘は main に戻さず、同じ branch で基盤の差分まで回して確定する (指摘の連鎖を断つ)
   assert.match(dd, /戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する/);
   // 基盤向けの指摘を残したら、決定の差分では確定しない (確定は基盤の差分の 4 の 1 回だけ)
-  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したなら、ここでは確定せず');
+  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず');
+  // 決定の直しで実行設定に出る欄が変わったら、機械で見つけて基盤への課題にする (進行役が気づくことに頼らない。人には聞かない)
+  assert.match(dd, /開発ルールとアーキテストを 3 と同じコマンドで作り直す[^\n]*→ 実行設定の差を調べる \(下の「実行設定の差」\) → 反映した課題を `git rm`/);
+  assert.match(dd, /`node <skills>\/d2-foundation\/scripts\/configDrift\.js --cwd \. --file-issue --chain-from <この差分で直している 1 件目の課題ファイル>`/);
+  assert.match(dd, /「人に返すとき」の表の上流への課題として人に聞かない \(auto でも止まらない\)/);
+  assert.match(routingSection('## 人に返すとき'), /決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない/);
   assert.ok(s3 > dd.indexOf('`decide: feedback` で commit') && s3 < dd.indexOf('「上流の差分の branch」の 3 で main へ確定する'), '確定の前に基盤の差分へ分岐する');
   assert.match(dd, /非機能グレード表の根拠だけの訂正 \(レベルを変えない\) なら ADR は足さず表だけを直す/);
   const fd = routingSection('### 基盤の差分');
