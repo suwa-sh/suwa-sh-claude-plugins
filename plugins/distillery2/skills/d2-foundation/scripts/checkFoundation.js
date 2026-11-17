@@ -28,8 +28,8 @@
  *   migration_files     DB の契約に表があるなら、移行ファイルの glob に当たるファイルが 1 つ以上ある
  *   hook                commit のときの hook が入っている (core.hooksPath が .githooks で、.githooks/commit-msg がある)
  *   ci                  CI の定義が PR で起動し、その job の手順 (steps[].run) が一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ
- *                       (定義を YAML として読み、コマンドの先頭にある呼び出しだけを数える。env の値・コメント・echo の引数に文字列があるだけでは認めない。
- *                       シェルの条件で実行されない書き方 (if false; then ...) は見分けない。実際に走ったことは、PR の取り込みが CI の結果で確かめる)。
+ *                       (定義を YAML として読む。数えるのは「一括チェックだけを実行する手順」: run が呼び出しの 1 行だけで、
+ *                       手順に if・continue-on-error・shell が無く、job に if・continue-on-error が無いもの。d2-common/scripts/lib/ciWorkflows.js)。
  *                       実行設定の準備の手順の uses を持つ。
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
@@ -250,12 +250,12 @@ function checkHook(ctx) {
 }
 
 // CI の定義の読み手は、PR の取り込み (deliverPr.js) と共通 (d2-common/scripts/lib/ciWorkflows.js)。
-// 手順の run の中で、コマンドの先頭にある呼び出しだけを数える (echo の引数に出てくるだけのものは数えない)
-const { readWorkflows, checkCalls, skipsPullRequest } = require('../../d2-common/scripts/lib/ciWorkflows');
+// 決まり: 一括チェックは、それだけを実行する手順に書く (run が呼び出しの 1 行だけで、手順と job に条件が無いものだけを数える)
+const { readWorkflows, checkCalls } = require('../../d2-common/scripts/lib/ciWorkflows');
 
 function checkCi(ctx) {
   const workflows = readWorkflows(ctx.root);
-  const summary = workflows.map(({ text, name, full, ...w }) => w);
+  const summary = workflows.map(({ text, name, full, jobs, ...w }) => w);
   let delivery;
   try { delivery = deliveryMode(ctx.root, ctx.configRel); } catch (e) { return fail(e.message, { workflows: summary }); }
   const details = { delivery, workflows: summary };
@@ -264,7 +264,7 @@ function checkCi(ctx) {
   const onPr = workflows.filter((w) => w.pull_request);
   if (workflows.length && !onPr.length) problems.push('PR で起動する CI の定義が無い (起動条件に pull_request が要る)');
   const full = onPr.filter((w) => w.full);
-  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (PR で動く job の手順の run で、node scripts/check.mjs --mode ci を、--only や --no-codegen を付けずに 1 回呼ぶ。コマンドの先頭に書く。env の値・コメント・echo の引数に書いただけ、if で PR を外した・continue-on-error を付けた手順は数えない)');
+  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (一括チェックは、それだけを実行する手順に書く: run は node scripts/check.mjs --mode ci の 1 行だけ。--only や --no-codegen を付けない。前に置けるのは環境変数の代入だけで、&&・||・;・|・リダイレクト・行の継続があれば数えない。その手順に if・continue-on-error・shell があるもの、job に if・continue-on-error があるものも数えない。準備は別の手順に、環境変数は手順の env に書く)');
   const unreadable = workflows.filter((w) => w.parse_error);
   if (unreadable.length) problems.push(`CI の定義を YAML として読めない: ${unreadable.map((w) => `${w.file} (${w.parse_error})`).join(', ')}`);
   // 実行設定の準備の手順のうち、uses (公開されている手順) は、CI の定義に同じものがあること。run の手順の中身は、目と最初の PR の CI で確かめる
@@ -369,4 +369,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, checkCalls, skipsPullRequest, trackedButIgnored, providerIds, run, main, UsageError };
+module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, checkCalls, trackedButIgnored, providerIds, run, main, UsageError };
