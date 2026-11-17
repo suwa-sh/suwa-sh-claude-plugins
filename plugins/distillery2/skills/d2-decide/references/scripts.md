@@ -23,7 +23,10 @@
 
 - accepted な ADR (ティア構成 ADR の `tiers[]` / `datastore_owner` / 任意の `contexts[]`)
 - `contracts/contracts.json`
-- RDRA の `アクター.tsv` / `外部システム.tsv`
+- RDRA の `アクター.tsv` / `外部システム.tsv` / `BUC.tsv`
+
+システムコンテキスト図のアクターのうち、`BUC.tsv` で UC のある行に出てこないアクター (システムを操作しない) には、矢印を描かずに「システムを操作しない」と添える。
+`BUC.tsv` が無ければ、全員に矢印を描く。
 
 出力する図:
 

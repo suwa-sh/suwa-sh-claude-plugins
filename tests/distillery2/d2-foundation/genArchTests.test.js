@@ -49,6 +49,20 @@ test('globToRe converts ** and escapes dots', () => {
   assert.equal(globToRe('a/*/b'), '^a/[^/]*/b');
 });
 
+test('globToRe は波括弧の並び {a,b} を展開する (文字のまま扱うと、規則がどのファイルにも当たらず検査されない)', () => {
+  const re = new RegExp(globToRe('facade/src/{repository,gateway}/**'));
+  assert.equal(globToRe('facade/src/{repository,gateway}/**'), '^facade/src/(?:repository|gateway)/.*');
+  assert.ok(re.test('facade/src/repository/a.ts'));
+  assert.ok(re.test('facade/src/gateway/b.ts'));
+  assert.ok(!re.test('facade/src/domain/c.ts'));
+  // 中に * と . があってもよい。入れ子も展開する
+  assert.equal(globToRe('src/**/*.{ts,tsx}'), '^src/.*[^/]*\\.(?:ts|tsx)');
+  assert.equal(globToRe('a/{b,c/{d,e}}/x'), '^a/(?:b|c/(?:d|e))/x');
+  // `,` の無いもの・閉じていないものは文字として扱う (これまでどおり)
+  assert.equal(globToRe('a/{b}/c'), '^a/\\{b\\}/c');
+  assert.equal(globToRe('a/{b,c'), '^a/\\{b,c');
+});
+
 // --check は還流の受理 (d2-run) が使う。書かずに古さだけ見る (0.1.24)
 test('genArchTests --check: 生成直後は exit 0、arch_test を変えると exit 1、書き込みは起きない', () => {
   const c = tmp();

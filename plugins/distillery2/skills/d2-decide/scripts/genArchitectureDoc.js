@@ -4,7 +4,7 @@
  *
  * 「決めたもの」の C4 図を docs/adr/architecture.md に決定論的に生成する。
  * ADR (ティア構成 ADR の tiers[] / datastore_owner / contexts) と、任意で
- * contracts/contracts.json (provider/consumers) と RDRA の アクター.tsv / 外部システム.tsv を入力にする。
+ * contracts/contracts.json (provider/consumers) と RDRA の アクター.tsv / 外部システム.tsv / BUC.tsv を入力にする。
  *
  * 図 (C4 モデルのレベル 1 / 2 を Mermaid の graph で描く。C4Context / C4Container 記法はレンダラで崩れて読みづらい (0.1.9 で廃止)):
  *   (a) システムコンテキスト図 (graph LR): アクター → システム → 外部システム
@@ -106,9 +106,32 @@ function readActors(rdraDir) {
   const { header, rows } = parseTsv(t);
   const nameCol = header.includes('アクター') ? 'アクター' : header[1];
   const kindCol = header.includes('社内外') ? '社内外' : null;
-  const out = rows.map((r) => ({ name: r[nameCol], external: kindCol ? /社外/.test(r[kindCol]) : false })).filter((a) => a.name);
+  // システムを操作するか: BUC.tsv で、UC のある行 (システムの機能) にアクターとして出てくるか。
+  // BUC.tsv が無ければ分からないので、操作するものとして描く
+  const operating = readOperatingActors(rdraDir);
+  const out = rows.map((r) => ({ name: r[nameCol], external: kindCol ? /社外/.test(r[kindCol]) : false, operates: operating ? operating.has(r[nameCol]) : true })).filter((a) => a.name);
   out.sort((a, b) => cmpStr(a.name, b.name));
   return out;
+}
+
+/**
+ * RDRA BUC.tsv → システムを操作するアクターの名前の集合。BUC.tsv が無いか、UC の列が無ければ null。
+ * UC が空の行は、システムを使わない仕事 (人どうしのやり取り) なので、その行のアクターは数えない。
+ * アクターの立場 (受益者 / 提供者) では決めない: 受益者でも、自分でシステムを操作するアクターがいる。
+ */
+function readOperatingActors(rdraDir) {
+  const t = readTextIfExists(path.join(rdraDir, 'BUC.tsv'));
+  if (t == null) return null;
+  const { header, rows } = parseTsv(t);
+  if (!header.includes('UC')) return null;
+  const names = new Set();
+  for (const r of rows) {
+    if (!r.UC) continue;
+    for (const [m, o] of [['関連モデル1', '関連オブジェクト1'], ['関連モデル2', '関連オブジェクト2']]) {
+      if (r[m] === 'アクター' && r[o]) names.add(r[o]);
+    }
+  }
+  return names;
 }
 
 /** RDRA 外部システム.tsv → [name] (昇順)。 */
@@ -151,6 +174,7 @@ const CLASS_DEFS = [
 /**
  * システムコンテキスト図 (C4 のレベル 1 を Mermaid の graph で描く。C4Context 記法はレンダラで読みづらいため使わない)。
  * アクターは丸端の箱、外部システムは灰色。社外のアクターは "(社外)" を添える。
+ * システムを操作しないアクター (どの UC にも出てこない) は、箱に "(システムを操作しない)" を添え、矢印を描かない。
  */
 function renderContextDiagram(sysName, actors, externals) {
   const L = [];
@@ -158,10 +182,10 @@ function renderContextDiagram(sysName, actors, externals) {
   const extAlias = (i) => `ext_${i + 1}`;
   L.push('```mermaid');
   L.push('graph LR');
-  actors.forEach((a, i) => L.push(`  ${actorAlias(i)}(["${c4Label(a.name)}${a.external ? '<br/>(社外)' : ''}"]):::actor`));
+  actors.forEach((a, i) => L.push(`  ${actorAlias(i)}(["${c4Label(a.name)}${a.external ? '<br/>(社外)' : ''}${a.operates === false ? '<br/>(システムを操作しない)' : ''}"]):::actor`));
   L.push(`  sys["${c4Label(sysName)}"]:::system`);
   externals.forEach((e, i) => L.push(`  ${extAlias(i)}["${c4Label(e)}"]:::external`));
-  actors.forEach((a, i) => L.push(`  ${actorAlias(i)} -->|利用する| sys`));
+  actors.forEach((a, i) => { if (a.operates !== false) L.push(`  ${actorAlias(i)} -->|利用する| sys`); });
   externals.forEach((e, i) => L.push(`  sys -->|連携する| ${extAlias(i)}`));
   for (const d of CLASS_DEFS) L.push(`  ${d}`);
   L.push('```');
