@@ -214,11 +214,17 @@ const routingSection = (head) => {
 const autoSelect = () => section(SKILL, '自動選択 (起動時に作業 branch と段階を決める)', '## 原則');
 const NEXT_ACTION = 'skills/d2-common/scripts/nextAction.js';
 
-test('0.1.26: 手順書に gh (PR / issue) が出てこない', () => {
-  for (const rel of [SKILL, DELIVERY, RUN_STATE, TEMPLATE, 'skills/d2-decide/SKILL.md', 'skills/d2-contract/SKILL.md', 'skills/d2-foundation/SKILL.md']) {
-    assert.doesNotMatch(read(rel), /\bgh (pr|issue|auth)\b/, `${rel} に gh のコマンドがある`);
+const PR_DELIVERY = 'skills/d2-run/references/pr-delivery.md';
+
+test('0.5.0: 手順書に gh のコマンドを直接書かない (GitHub に依存する操作は deliverPr.js に閉じ込める)。issue は使わない', () => {
+  for (const rel of [SKILL, DELIVERY, PR_DELIVERY, RUN_STATE, TEMPLATE, 'skills/d2-run/references/routing.md', 'skills/d2-run/references/troubleshooting.md', 'skills/d2-decide/SKILL.md', 'skills/d2-contract/SKILL.md', 'skills/d2-foundation/SKILL.md']) {
+    assert.doesNotMatch(read(rel), /\bgh (pr|issue|auth|repo)\b/, `${rel} に gh のコマンドがある`);
   }
-  assert.match(read(SKILL), /PR \/ issue は作らない/);
+  const t = read(SKILL);
+  assert.doesNotMatch(t, /PR \/ issue は作らない/);
+  assert.match(t, /main へは PR で取り込む \(実行設定の `delivery: pr`。既定。GitHub flow\)。GitHub に置かないリポは `delivery: local` にして、手元で取り込む。issue は使わない \(課題はファイルにする\)。/);
+  assert.match(read(PR_DELIVERY), /GitHub に依存する操作 \(push・PR の作成・CI の結果・取り込み\) は `<PR>` だけが行う。進行役は GitHub の CLI を直接呼ばない/);
+  assert.match(read(PR_DELIVERY), /issue は使わない \(課題はファイル。/);
 });
 
 test('0.1.27: UC は main マージで終わる。main マージの squash の前に UC の課題を課題ファイルにする', () => {

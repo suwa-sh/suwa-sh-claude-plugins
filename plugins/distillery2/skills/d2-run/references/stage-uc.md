@@ -215,7 +215,8 @@ main に取り込んだ後のコードを as-built-atlas で分析して見る�
 ### deliver の手順
 
 [main-merge.md](main-merge.md) のとおり。
-UC の課題を課題ファイルにし、squash して main へ ff merge し、main の上で main マージの done を commit する (PR を作らない)。
+UC の課題を課題ファイルにし、squash して、main へ取り込む。
+取り込み方は実行設定の `delivery` で決まる: `pr` (既定) は main マージの done を feature の上で commit して PR で取り込み、`local` は main へ ff merge して main の上で commit する。
 UC はここで終わる (課題は次の起動の自動選択が戻し先で振り分ける)
 
 ## ゲートが落ちたとき

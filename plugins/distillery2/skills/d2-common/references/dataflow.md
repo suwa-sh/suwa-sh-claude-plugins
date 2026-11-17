@@ -819,27 +819,23 @@ flowchart LR
 ```mermaid
 flowchart LR
   p_run_next_action["次に何をするかを決める (起動時の自動選択。読むだけ)<br/>nextAction.js"]
-  s_use_cases[("UC 一覧<br/>docs/requirements/use-cases.yaml")]
-  s_adr[("ADR<br/>docs/adr/*.md")]
-  s_config[("実行設定<br/>.distillery/config.yaml")]
-  s_run_events[("実行の記録 (events / done / 退避した done)<br/>#lt;run#gt;/events.jsonl")]
-  s_feedback_docs[("課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)<br/>docs/feedback/**")]
-  s_decisions_upstream[("決めたことの記録 (上流の段)<br/>.distillery/decisions.jsonl")]
-  s_resume_journal[("写し直しの処理の記録 (gitignore。途中で止まったら続きから行う)<br/>.distillery/logs/resume-#lt;slug#gt;.json")]
-  s_run_archive[("やり直した UC の前の run (runState.js reopen が移す。0.1.35)<br/>.distillery/archive/runs/#lt;slug#gt;/**")]
-  s_use_cases --> p_run_next_action
-  s_adr --> p_run_next_action
-  s_config --> p_run_next_action
-  s_run_events --> p_run_next_action
-  s_feedback_docs --> p_run_next_action
-  s_decisions_upstream --> p_run_next_action
-  s_resume_journal --> p_run_next_action
-  s_run_archive --> p_run_next_action
+  g_requirements[("要求<br/>UC 一覧")]
+  g_decisions[("決定 (NFR・ADR)<br/>ADR")]
+  g_settings[("基盤の設定<br/>実行設定")]
+  g_run[("実行の記録<br/>実行の記録 (events / done / 退避した done)・写し直しの処理の記録 (gitignore。途中で止まったら続きから行う)・やり直した UC の前の run (runState.js reopen が移す。0.1.35)・PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)・PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)")]
+  g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)")]
+  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>決めたことの記録 (上流の段)")]
+  g_requirements --> p_run_next_action
+  g_decisions --> p_run_next_action
+  g_settings --> p_run_next_action
+  g_run --> p_run_next_action
+  g_docs --> p_run_next_action
+  g_records --> p_run_next_action
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**` | — |
+| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json` | — |
 
 #### 旧形式の run の課題を課題ファイルにする (起動時の移行)
 
@@ -909,6 +905,26 @@ flowchart LR
 | `.distillery/logs/feedback/<b>/**`<br>`.distillery/worktrees/**`<br>`docs/feedback/**` | `.distillery/logs/feedback/<b>/**`<br>`.distillery/worktrees/**` |
 
 ### どの段でも (引き継ぎファイル・決めたことの記録・縦横レビュー)
+
+#### PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)
+
+```mermaid
+flowchart LR
+  p_run_deliver_pr["PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)<br/>deliverPr.js"]
+  s_config[("実行設定<br/>.distillery/config.yaml")]
+  s_ci[("CI<br/>.github/workflows/**")]
+  s_pr_records[("PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)<br/>.distillery/logs/pr/**")]
+  s_pr_status[("PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)<br/>.distillery/logs/pr-status.json")]
+  s_config --> p_run_deliver_pr
+  s_ci --> p_run_deliver_pr
+  s_pr_records --> p_run_deliver_pr
+  p_run_deliver_pr --> s_pr_records
+  p_run_deliver_pr --> s_pr_status
+```
+
+| 読む | 書く |
+|---|---|
+| `.distillery/config.yaml`<br>`.github/workflows/**`<br>`.distillery/logs/pr/**` | `.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json` |
 
 #### 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり)
 
@@ -1343,10 +1359,10 @@ flowchart LR
 | Cucumber の support | テスト基盤 | `features/support/**` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F3 テスト基盤、結合 | テスト足場の生成、結合、ゲートの実行 |
 | Cucumber 設定 | 基盤の設定 | `cucumber.js` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F3 テスト基盤 | ゲートの実行 |
 | Cucumber の ESM ローダ (cucumber.js が読む) | 基盤の設定 | `tsx-register.js` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F3 テスト基盤 | ゲートの実行 |
-| 実行設定 | 基盤の設定 | `.distillery/config.yaml` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図)、F4 契約テストの生成 (骨格分)、F9 基盤のチェックポイント、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、結合、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、d2-run (③)、骨格分の契約テストの鮮度 (受理時の検査)、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約の生成物以外が変わっていないこと)、ゲートの実行、文書の入口の更新 (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| 実行設定 | 基盤の設定 | `.distillery/config.yaml` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図)、F4 契約テストの生成 (骨格分)、F9 基盤のチェックポイント、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、結合、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、d2-run (③)、骨格分の契約テストの鮮度 (受理時の検査)、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約の生成物以外が変わっていないこと)、ゲートの実行、文書の入口の更新 (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | リポの骨格 (package.json・ティアのフォルダ・packages/*) | 基盤の設定 | `package.json` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、F7 依存の導入 (npm install・qlty の提案)、基盤の仕上げ (F8→F6→F7→F4→F9)、F6 画面部品の取り込み、F7 依存の導入 (F6 の後) | 基盤の生成 (F1→F2→F3→F5→F7)、F7 依存の導入 (npm install・qlty の提案)、基盤の仕上げ (F8→F6→F7→F4→F9)、F7 依存の導入 (F6 の後)、F9 基盤のチェックポイント、ゲートの実行、qlty の提案を足す (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除) |
 | 依存の lockfile | 基盤の設定 | `package-lock.json` | 生成 | 基盤の生成 (F1→F2→F3→F5→F7)、F7 依存の導入 (npm install・qlty の提案)、基盤の仕上げ (F8→F6→F7→F4→F9)、F7 依存の導入 (F6 の後) | 基盤の生成 (F1→F2→F3→F5→F7)、F7 依存の導入 (npm install・qlty の提案)、基盤の仕上げ (F8→F6→F7→F4→F9)、F7 依存の導入 (F6 の後)、ゲートの実行、qlty の提案を足す (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除) |
-| CI | 基盤の設定 | `.github/workflows/**` | 生成 (最終成果物) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図) | — |
+| CI | 基盤の設定 | `.github/workflows/**` | 生成 (最終成果物) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図) | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) |
 | 機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0) | 基盤の設定 | `scripts/check.mjs` | 生成 (最終成果物) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | — |
 | コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) | 基盤の設定 | `.githooks/**` | 生成 (最終成果物) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | — |
 | CI が生成物の鮮度を確かめるために取る distillery2 の commit (genCheck.js が書く) | 基盤の設定 | `.distillery/distillery2.lock.json` | 生成 (最終成果物) | 基盤の生成 (F1→F2→F3→F5→F7)、F5 設定・骨格・CI・qlty、基盤の仕上げ (F8→F6→F7→F4→F9)、F8 契約込みの再生成 (設定・CI・C4 図)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | — |
@@ -1390,3 +1406,5 @@ flowchart LR
 | 縦・横レビューの依頼文と結果 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/reviews/**` | 生成 (最終成果物) | 縦・横レビュー (上流の段: 要求・決定・基盤) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | 写し直しで統合できなかった機能側の差分 (担当が反映するか取り下げる) | 実行の記録 | `<run>/resume/**` | 生成 | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) |
 | 写し直しの処理の記録 (gitignore。途中で止まったら続きから行う) | 実行の記録 | `.distillery/logs/resume-<slug>.json` | 生成 | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 次に何をするかを決める (起動時の自動選択。読むだけ)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) |
+| PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit) | 実行の記録 | `.distillery/logs/pr/**` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) |
+| PR の状態の照合の結果 (gitignore。次の作業の判定に渡す) | 実行の記録 | `.distillery/logs/pr-status.json` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ) |

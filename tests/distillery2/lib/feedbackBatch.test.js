@@ -19,7 +19,7 @@ function issueFile(fm, body = '## 事実\n\n- 課題の本文\n') {
   return `---\n${lines.join('\n')}\n---\n\n${body}`;
 }
 
-function makeRepo({ issues = {}, origin = false } = {}) {
+function makeRepo({ issues = {}, origin = false, delivery = 'local' } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-fb-'));
   const root = path.join(base, 'repo');
   fs.mkdirSync(root);
@@ -31,6 +31,8 @@ function makeRepo({ issues = {}, origin = false } = {}) {
   w('docs/adr/0001-base.md', '# base\n');
   w('docs/requirements/requirements.yaml', 'r: 1\n');
   w('contracts/openapi/openapi.yaml', 'openapi: 3.1.0\n');
+  // origin を付けるテストは、手元で main を早送りして push する方式 (delivery: local) の動きを確かめる。既定 (pr) は main へ push しない
+  if (origin && delivery) w('.distillery/config.yaml', `delivery: ${delivery}\n`);
   for (const [id, fm] of Object.entries(issues)) w(`docs/feedback/${id}.md`, issueFile({ title: `${id} の課題`, from_uc: 'register-loan', status: 'open', created: '2026-09-30T00:00:00Z', ...fm }));
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
@@ -151,6 +153,19 @@ test('abandon: 取り込み済み (cleanup) のバッチは拒み、merge で pu
   assert.equal(m.json.pushed, true);
   assert.equal(git(r.root, 'rev-parse', 'main'), git(r.root, 'rev-parse', 'origin/main'));
   assert.deepEqual(exists(r, 'b5', fbDir), { worktree: false, branch: false, state: false });
+});
+
+test('0.5.0: PR で取り込む方式 (delivery の欄が無い = 既定の pr) では、merge の後始末は main へ push しない', () => {
+  const r = makeRepo({ issues: { 'c1': { kind: 'contract' } }, origin: true, delivery: null });
+  const fbDir = makeBatch(r, 'b6', ['c1']);
+  consumeIssue(r, 'b6', 'c1');
+  git(r.wt, 'commit', '-q', '--allow-empty', '-m', 'feedback(b6): regenerate');
+  git(r.root, 'merge', '-q', '--ff-only', 'feedback/b6');
+  const m = r.fb('merge');
+  assert.equal(m.code, 0, JSON.stringify(m.json));
+  assert.deepEqual({ merged: m.json.merged, pushed: m.json.pushed, delivery: m.json.delivery }, { merged: true, pushed: false, delivery: 'pr' });
+  assert.notEqual(git(r.root, 'rev-parse', 'main'), git(r.root, 'rev-parse', 'origin/main'), 'origin の main は動かさない');
+  assert.deepEqual(exists(r, 'b6', fbDir), { worktree: false, branch: false, state: false });
 });
 
 test('broken: branch の無い worktree は、変化も先の commit も無ければ消し、あれば消さない', () => {

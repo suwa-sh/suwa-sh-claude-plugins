@@ -1,0 +1,439 @@
+'use strict';
+// 0.5.0: GitHub に依存する操作 (deliverPr.js)。偽の gh (fixtures/fake-gh.js) と、手元の bare リポを origin にして確かめる。実際の GitHub には触れない
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+
+const PLUGIN = path.resolve(__dirname, '../../../plugins/distillery2/skills');
+const SCRIPT = path.join(PLUGIN, 'd2-common/scripts/deliverPr.js');
+const D = require(path.join(PLUGIN, 'd2-common/scripts/lib/delivery'));
+const FAKE_GH = path.join(__dirname, 'fixtures/fake-gh.js');
+fs.chmodSync(FAKE_GH, 0o755);
+
+function g(root, ...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+function w(root, rel, text) { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+function commitAll(root, msg) { g(root, 'add', '-A'); g(root, 'commit', '-q', '-m', msg); return g(root, 'rev-parse', 'HEAD'); }
+
+/** 手元のリポ + origin (bare) + 偽の gh の状態。config は delivery を書かない (既定の pr) */
+function makeRepo({ config = 'tiers: []\n', origin = true, pushMain = true, state = {} } = {}) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-pr-'));
+  const root = path.join(base, 'repo');
+  fs.mkdirSync(root);
+  g(root, 'init', '-q', '-b', 'main');
+  g(root, 'config', 'user.email', 't@example.com');
+  g(root, 'config', 'user.name', 't');
+  w(root, '.gitignore', '.distillery/logs/\n');
+  if (config !== null) w(root, '.distillery/config.yaml', config);
+  w(root, 'a.txt', 'a\n');
+  commitAll(root, 'base');
+  const bare = path.join(base, 'origin.git');
+  if (origin) {
+    g(base, 'init', '-q', '--bare', '-b', 'main', bare);
+    g(root, 'remote', 'add', 'origin', bare);
+    if (pushMain) g(root, 'push', '-q', 'origin', 'main');
+  }
+  const stateFile = path.join(base, 'gh-state.json');
+  fs.writeFileSync(stateFile, JSON.stringify({ auth: true, repo: true, bare, prs: [], checks: {}, ...state }));
+  const env = { ...process.env, D2_GH: FAKE_GH, FAKE_GH_STATE: stateFile };
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env });
+    let json = null;
+    try { json = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { /* 下で落ちる */ }
+    return { code: r.status, json, stderr: r.stderr };
+  };
+  const gh = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const setGh = (fn) => { const s = gh(); fn(s); fs.writeFileSync(stateFile, JSON.stringify(s)); };
+  return { root, bare, run, gh, setGh, env };
+}
+
+/**
+ * 作業ブランチを切って commit を足す (main に戻る)。先頭の commit の ID を返す。
+ * 機能の作業ブランチ (feature/<slug>) は「機能をまとめた commit + 完了の記録の commit」の 2 つにする (PR を開くときの形)
+ */
+function branch(root, name, file = 'f.txt', subject = 'feat: 予約する') {
+  g(root, 'switch', '-q', '-c', name);
+  w(root, file, `${name}\n`);
+  let sha = commitAll(root, `${subject}\n\nUC-Slug: book-room\nGates: static=pass`);
+  if (name.startsWith('feature/')) {
+    const slug = name.replace('feature/', '');
+    w(root, `.distillery/runs/${slug}/stages/deliver.done.yaml`, 'stage: deliver\n');
+    sha = commitAll(root, `impl(${slug}): delivered`);
+  }
+  g(root, 'switch', '-q', 'main');
+  return sha;
+}
+const checks = (r, sha, bucket) => r.setGh((s) => { s.checks[sha] = [{ name: 'check', bucket }]; });
+/** origin の main を、手元を通さずに 1 commit 進める (ほかの人の取り込み) */
+function advanceOriginMain(r) {
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-pr-other-'));
+  g(other, 'clone', '-q', r.bare, 'c');
+  const c = path.join(other, 'c');
+  g(c, 'config', 'user.email', 'o@example.com');
+  g(c, 'config', 'user.name', 'o');
+  w(c, 'other.txt', 'other\n');
+  commitAll(c, 'other');
+  g(c, 'push', '-q', 'origin', 'main');
+  return g(c, 'rev-parse', 'HEAD');
+}
+
+test('取り込みの方式: 欄が無ければ pr、local と書けば local、ほかの値は誤り。remote の有無では決めない', () => {
+  const r = makeRepo({ origin: false });
+  assert.deepEqual(r.run('mode', r.root).json, { ok: true, delivery: 'pr' }, 'remote が無くても既定は pr');
+  w(r.root, '.distillery/config.yaml', 'delivery: local\ntiers: []\n');
+  assert.deepEqual(r.run('mode', r.root).json, { ok: true, delivery: 'local' });
+  w(r.root, '.distillery/config.yaml', 'delivery: squash\ntiers: []\n');
+  const bad = r.run('mode', r.root);
+  assert.equal(bad.code, 1);
+  assert.match(bad.json.error, /delivery は pr か local/);
+  fs.rmSync(path.join(r.root, '.distillery/config.yaml'));
+  assert.equal(r.run('mode', r.root).json.delivery, 'pr', '実行設定がまだ無いとき (基盤より前) も pr');
+});
+
+test('delivery: local では PR の操作をしない (exit 2)。check は gh を呼ばずに通る', () => {
+  const r = makeRepo({ config: 'delivery: local\ntiers: []\n' });
+  branch(r.root, 'feature/book-room');
+  assert.deepEqual(r.run('check', r.root).json, { ok: true, delivery: 'local' });
+  for (const args of [['open', r.root, '--branch', 'feature/book-room'], ['status', r.root], ['merge', r.root, '--branch', 'feature/book-room']]) {
+    const x = r.run(...args);
+    assert.equal(x.code, 2, args[0]);
+    assert.equal(x.json.reason, 'delivery_local');
+  }
+  assert.deepEqual(r.gh().calls || [], [], 'gh を 1 回も呼ばない');
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/'), '', '何も push しない');
+});
+
+test('gh が使えない・認証が無い・GitHub のリポでないときは、終了コードを分けて分かる文で止まる', () => {
+  const r = makeRepo();
+  const missing = spawnSync(process.execPath, [SCRIPT, 'check', r.root], { encoding: 'utf8', env: { ...r.env, D2_GH: path.join(r.root, 'no-such-gh') } });
+  assert.equal(missing.status, 3);
+  assert.match(JSON.parse(missing.stdout).error, /gh が見つからない/);
+  r.setGh((s) => { s.auth = false; });
+  const auth = r.run('check', r.root);
+  assert.equal(auth.code, 3);
+  assert.equal(auth.json.reason, 'gh_auth');
+  assert.match(auth.json.error, /認証が無い/);
+  r.setGh((s) => { s.auth = true; s.repo = false; });
+  const repo = r.run('check', r.root);
+  assert.equal(repo.code, 4);
+  assert.equal(repo.json.reason, 'not_github');
+  r.setGh((s) => { s.repo = true; s.mergeCommitAllowed = false; });
+  const mc = r.run('check', r.root);
+  assert.equal(mc.code, 4);
+  assert.equal(mc.json.reason, 'merge_commit_disabled');
+  const noOrigin = makeRepo({ origin: false });
+  const no = noOrigin.run('check', noOrigin.root);
+  assert.equal(no.code, 4);
+  assert.equal(no.json.reason, 'no_origin');
+  const empty = makeRepo({ pushMain: false });
+  const em = empty.run('check', empty.root);
+  assert.equal(em.code, 4);
+  assert.equal(em.json.reason, 'no_origin_main');
+  const okRepo = makeRepo();
+  const ok = okRepo.run('check', okRepo.root);
+  assert.equal(ok.code, 0);
+  assert.deepEqual({ delivery: ok.json.delivery, repo: ok.json.repo, origin_main: ok.json.origin_main }, { delivery: 'pr', repo: 'example/repo', origin_main: g(okRepo.root, 'rev-parse', 'main') });
+});
+
+test('check --require-ci: PR で起動する CI の定義 (on: pull_request) が無ければ落とす (基盤の受理で確かめる)', () => {
+  const r = makeRepo();
+  const none = r.run('check', r.root, '--require-ci');
+  assert.equal(none.code, 1);
+  assert.equal(none.json.reason, 'ci_not_on_pull_request');
+  // push でしか起動しない定義 (PR を作らなかった頃の形) は数えない
+  w(r.root, '.github/workflows/ci.yml', "name: ci\non:\n  push:\n    branches: [main, 'feature/**']\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n");
+  const push = r.run('check', r.root, '--require-ci');
+  assert.equal(push.code, 1);
+  assert.deepEqual(push.json.ci, [{ file: '.github/workflows/ci.yml', pull_request: false, calls_check: true }]);
+  assert.equal(r.run('check', r.root).code, 0, '--require-ci を付けなければ、読んだ結果を返すだけ');
+  for (const on of ['on: pull_request\n', 'on: [push, pull_request]\n', 'on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n']) {
+    w(r.root, '.github/workflows/ci.yml', `name: ci\n${on}jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n`);
+    const ok = r.run('check', r.root, '--require-ci');
+    assert.equal(ok.code, 0, on);
+    assert.deepEqual(ok.json.ci, [{ file: '.github/workflows/ci.yml', pull_request: true, calls_check: true }]);
+  }
+});
+
+test('open: 作業ブランチを push して PR を作り、控えを書く。main には push しない。もう一度回すと同じ PR を使う', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'feature/book-room');
+  const mainBefore = g(r.bare, 'rev-parse', 'refs/heads/main');
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(o.code, 0, JSON.stringify(o.json));
+  assert.deepEqual({ created: o.json.created, pushed: o.json.pushed, number: o.json.number, kind: o.json.kind, slug: o.json.slug, head: o.json.head }, { created: true, pushed: 'new', number: 1, kind: 'feature', slug: 'book-room', head });
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), head);
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/main'), mainBefore, 'main は動かさない');
+  const pr = r.gh().prs[0];
+  assert.equal(pr.title, 'feat: 予約する', '題名は commit の件名');
+  assert.match(pr.body, /^UC-Slug: book-room\nGates: static=pass\n$/, '本文は commit の trailer');
+  assert.equal(pr.base, 'main');
+  const rec = D.readRecord(r.root, 'feature/book-room');
+  assert.deepEqual({ branch: rec.branch, number: rec.number, head: rec.head, kind: rec.kind }, { branch: 'feature/book-room', number: 1, head, kind: 'feature' });
+  assert.equal(g(r.root, 'status', '--porcelain'), '', '控えは git の管理外 (.distillery/logs/)');
+  // 2 回目: PR を作り直さず、題名と本文を合わせる
+  w(r.root, '.distillery/logs/body.md', '新しい本文\n');
+  const again = r.run('open', r.root, '--branch', 'feature/book-room', '--title', '題名を直した', '--body-file', '.distillery/logs/body.md');
+  assert.deepEqual({ created: again.json.created, pushed: again.json.pushed, number: again.json.number }, { created: false, pushed: 'unchanged', number: 1 });
+  assert.equal(r.gh().prs.length, 1);
+  assert.equal(r.gh().prs[0].title, '題名を直した');
+  assert.equal(D.readRecord(r.root, 'feature/book-room').opened_at, rec.opened_at, '同じ PR なら開いた時刻を変えない');
+  assert.ok(!r.gh().calls.some((c) => c[0] === 'pr' && c[1] === 'merge'));
+});
+
+test('open: 題名と本文を渡さなければ、機能は「機能をまとめた commit」(先頭の 1 つ前)、ほかは先頭の commit から作る。開いている PR の題名は変えない', () => {
+  const r = makeRepo();
+  branch(r.root, 'feature/book-room');
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(o.code, 0, JSON.stringify(o.json));
+  assert.equal(r.gh().prs[0].title, 'feat: 予約する', '完了の記録の commit ではなく、機能をまとめた commit の件名');
+  assert.match(r.gh().prs[0].body, /^UC-Slug: book-room/);
+  branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1');
+  assert.equal(r.gh().prs[1].title, 'decide: feedback');
+  // push し直すだけの呼び出し (main を取り込んだ後など): 題名と本文を変えない
+  g(r.root, 'switch', '-q', 'upstream/i1');
+  g(r.root, 'commit', '-q', '--allow-empty', '-m', 'merge: main を取り込む');
+  g(r.root, 'switch', '-q', 'main');
+  const again = r.run('open', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ created: again.json.created, pushed: again.json.pushed, title: again.json.title }, { created: false, pushed: 'updated', title: 'decide: feedback' });
+  assert.equal(r.gh().prs[1].title, 'decide: feedback');
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'edit'));
+});
+
+test('機能の作業ブランチは「機能をまとめた commit + 完了の記録の commit」の形でなければ push しない (ゲートを通していない直しを、そのまま main に運ばない)', () => {
+  const r = makeRepo();
+  // まとめただけで、完了の記録が無い
+  g(r.root, 'switch', '-q', '-c', 'feature/view-rooms');
+  w(r.root, 'v.txt', 'v\n');
+  commitAll(r.root, 'feat: 一覧を見る');
+  g(r.root, 'switch', '-q', 'main');
+  const one = r.run('open', r.root, '--branch', 'feature/view-rooms');
+  assert.equal(one.code, 5);
+  assert.deepEqual({ reason: one.json.reason, commits: one.json.commits }, { reason: 'not_deliverable', commits: 1 });
+  // PR を開いた後に、直しの commit を足した (CI が落ちた後など): push し直さない
+  const head = branch(r.root, 'feature/book-room');
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room').code, 0);
+  g(r.root, 'switch', '-q', 'feature/book-room');
+  w(r.root, 'fix.txt', 'fix\n');
+  commitAll(r.root, 'impl(book-room): CI の落ちを直す');
+  g(r.root, 'switch', '-q', 'main');
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'needs_push');
+  const fix = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(fix.code, 5);
+  assert.equal(fix.json.reason, 'not_deliverable');
+  assert.match(fix.json.error, /main マージの手順 1 からやり直してから開く/);
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), head, 'origin の作業ブランチは前のまま');
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/view-rooms'), '');
+});
+
+test('open が拒むもの: distillery2 の作業ブランチでないブランチ (main を含む)、題名と本文の不足、土台が古いブランチ', () => {
+  const r = makeRepo();
+  branch(r.root, 'feature/book-room');
+  for (const b of ['main', 'someone/topic', 'feature/']) {
+    const x = r.run('open', r.root, '--branch', b, '--from-commit', 'HEAD');
+    assert.equal(x.code, 2, b);
+    assert.match(x.json.error, /distillery2 の作業ブランチではない/);
+  }
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room', '--title', '題名だけ').code, 2);
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'no-such-rev').code, 2);
+  assert.equal(r.run('open', r.root, '--branch', 'feature/none', '--from-commit', 'HEAD').code, 1);
+  assert.deepEqual(r.gh().prs, []);
+  const main = advanceOriginMain(r);
+  const stale = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(stale.code, 5);
+  assert.deepEqual({ reason: stale.json.reason, main: stale.json.main }, { reason: 'rebase_needed', main });
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/'), '', '土台が古いブランチは push しない');
+});
+
+test('status: CI の結果を PR の先頭の commit で読む (まだ無い → 待ち / 途中 → 待ち / 落ちた / 通った)。結果を pr-status.json に書く', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  const st = () => r.run('status', r.root).json.prs[0];
+  assert.deepEqual({ state: st().state, total: st().checks.total }, { state: 'ci_pending', total: 0 }, 'CI がまだ 1 件も無いときは待ち');
+  checks(r, head, 'pending');
+  assert.equal(st().state, 'ci_pending');
+  checks(r, head, 'fail');
+  const failed = st();
+  assert.equal(failed.state, 'ci_failed');
+  assert.deepEqual(failed.checks.failing.map((f) => f.name), ['check']);
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass' }, { name: 'docs', bucket: 'skipping' }]; });
+  const passed = r.run('status', r.root);
+  assert.deepEqual({ state: passed.json.prs[0].state, kind: passed.json.prs[0].kind, head: passed.json.prs[0].head, pr_head: passed.json.prs[0].pr_head }, { state: 'ci_passed', kind: 'upstream', head, pr_head: head });
+  assert.equal(passed.json.file, '.distillery/logs/pr-status.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, passed.json.file), 'utf8')).prs[0].state, 'ci_passed');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass' }, { name: 'lint', bucket: 'cancel' }]; });
+  assert.equal(st().state, 'ci_failed', '取り消された CI は落ちた扱い');
+  // 控えが無ければ PR は無い
+  const none = makeRepo();
+  assert.deepEqual(none.run('status', none.root).json.prs, []);
+});
+
+test('CI は commit の ID で照合する: 古い ID の成功を認めない (push していない commit / push し直した commit / 結果を読む間に先頭が変わった)', () => {
+  const r = makeRepo();
+  const old = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback (adr)');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  checks(r, old, 'pass');
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_passed');
+  // 手元に commit を足した (まだ push していない): 古い commit の成功では取り込まない
+  g(r.root, 'switch', '-q', 'upstream/i1');
+  w(r.root, 'docs/rules/common.md', 'rule\n');
+  const next = commitAll(r.root, 'decide: feedback');
+  g(r.root, 'switch', '-q', 'main');
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'needs_push');
+  const m1 = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.equal(m1.code, 5);
+  assert.equal(m1.json.reason, 'needs_push');
+  // push し直した: 新しい commit の CI はまだ無いので待ち
+  const o = r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  assert.deepEqual({ pushed: o.json.pushed, created: o.json.created, head: o.json.head }, { pushed: 'updated', created: false, head: next });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_pending');
+  const m2 = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.equal(m2.code, 5);
+  assert.equal(m2.json.reason, 'ci_pending');
+  // 結果を読む間に PR の先頭が変わった: 読んだ成功を認めない
+  checks(r, next, 'pass');
+  r.setGh((s) => { s.afterChecks = { branch: 'upstream/i1', sha: old }; });
+  const raced = r.run('status', r.root).json.prs[0];
+  assert.equal(raced.state, 'ci_pending');
+  assert.match(raced.checks.note, /PR の先頭が変わった/);
+  assert.ok(!r.gh().prs.some((p) => p.state === 'MERGED'));
+});
+
+test('merge: CI が今の先頭で通っていれば merge commit で取り込み、手元の main を進め、作業ブランチと控えを片付ける。commit の ID は main でも変わらない', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
+  const pending = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.equal(pending.code, 5, 'CI が通る前は取り込まない');
+  assert.deepEqual({ reason: pending.json.reason, merged: pending.json.merged }, { reason: 'ci_pending', merged: false });
+  checks(r, head, 'fail');
+  assert.equal(r.run('merge', r.root, '--branch', 'feature/book-room').json.reason, 'ci_failed');
+  checks(r, head, 'pass');
+  g(r.root, 'switch', '-q', 'feature/book-room'); // 作業ブランチにいても、main へ切り替えて片付ける
+  const m = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.equal(m.code, 0, JSON.stringify(m.json));
+  assert.deepEqual({ merged: m.json.merged, already: m.json.already, head_in_main: m.json.head_in_main, branch_deleted: m.json.branch_deleted, remote_branch_deleted: m.json.remote_branch_deleted }, { merged: true, already: false, head_in_main: true, branch_deleted: true, remote_branch_deleted: true });
+  const merge = r.gh().calls.find((c) => c[1] === 'merge');
+  assert.deepEqual(merge.slice(2), ['1', '--merge', '--match-head-commit', head], '確かめた ID のときだけ取り込む (merge commit)');
+  assert.equal(g(r.root, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.equal(g(r.root, 'rev-parse', 'main'), g(r.bare, 'rev-parse', 'refs/heads/main'), '手元の main を進める');
+  assert.equal(g(r.root, 'rev-parse', 'main^2'), head, 'main の merge commit の 2 つ目の親が、手元でまとめた commit そのもの');
+  assert.equal(m.json.merge_commit, g(r.root, 'rev-parse', 'main'));
+  assert.equal(g(r.root, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/'), '');
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/'), '');
+  assert.equal(D.readRecord(r.root, 'feature/book-room'), null);
+  assert.equal(r.run('merge', r.root, '--branch', 'feature/book-room').code, 2, '控えが無ければ取り込みの操作をしない');
+});
+
+test('merge: 土台が今の origin/main の先頭でなければ、CI が通っていても取り込まずに「載せ直しが要る」を返す', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
+  checks(r, head, 'pass');
+  const main = advanceOriginMain(r);
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'behind');
+  const m = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.equal(m.code, 5);
+  assert.deepEqual({ reason: m.json.reason, merged: m.json.merged, main: m.json.main, kind: m.json.kind }, { reason: 'rebase_needed', merged: false, main, kind: 'feature' });
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/main'), main, '取り込んでいない');
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'merge'));
+  assert.ok(D.readRecord(r.root, 'feature/book-room'), '控えは残る');
+});
+
+test('merge: 取り込み済みの PR (人が取り込んだ・前の起動が取り込んだ直後に止まった) は、手元の片付けだけを行う', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'main-work/reopen-book-room', 'docs/x.md', 'impl(book-room): reopen');
+  r.run('open', r.root, '--branch', 'main-work/reopen-book-room', '--from-commit', 'main-work/reopen-book-room');
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { env: r.env });
+  const st = r.run('status', r.root).json.prs[0];
+  assert.equal(st.state, 'merged');
+  assert.equal(st.merge_commit, g(r.bare, 'rev-parse', 'refs/heads/main'));
+  const before = r.gh().calls.filter((c) => c[1] === 'merge').length;
+  const m = r.run('merge', r.root, '--branch', 'main-work/reopen-book-room');
+  assert.equal(m.code, 0, JSON.stringify(m.json));
+  assert.deepEqual({ merged: m.json.merged, already: m.json.already, kind: m.json.kind }, { merged: true, already: true, kind: 'main-work' });
+  assert.equal(r.gh().calls.filter((c) => c[1] === 'merge').length, before, 'もう一度は取り込まない');
+  assert.equal(g(r.root, 'rev-parse', 'main'), g(r.bare, 'rev-parse', 'refs/heads/main'));
+  assert.equal(g(r.root, 'for-each-ref', '--format=%(refname)', 'refs/heads/main-work/'), '');
+  assert.deepEqual(D.readRecords(r.root), []);
+});
+
+test('merge: 取り込み済みでも、作業ブランチに追跡済みの変更があれば片付けずに止まり、直した後に同じコマンドで終わる', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  checks(r, head, 'pass');
+  g(r.root, 'switch', '-q', 'upstream/i1');
+  w(r.root, 'a.txt', 'dirty\n');
+  const m = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.equal(m.code, 1);
+  assert.deepEqual({ merged: m.json.merged, reason: m.json.reason }, { merged: true, reason: 'local_dirty' });
+  assert.ok(D.readRecord(r.root, 'upstream/i1'), '控えは残る (次の起動が片付けを続ける)');
+  g(r.root, 'checkout', '--', 'a.txt');
+  const again = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ code: again.code, already: again.json.already }, { code: 0, already: true });
+  assert.equal(g(r.root, 'rev-parse', 'main'), g(r.bare, 'rev-parse', 'refs/heads/main'));
+});
+
+test('上書きの push は、機能の作業ブランチが最後に push した commit のままのときだけ (main とほかのブランチには使わない)', () => {
+  const r = makeRepo();
+  const first = branch(r.root, 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
+  // 載せ直して commit の ID が変わった
+  g(r.root, 'switch', '-q', 'feature/book-room');
+  g(r.root, 'commit', '-q', '--amend', '-m', 'impl(book-room): delivered\n\n載せ直し');
+  const second = g(r.root, 'rev-parse', 'HEAD');
+  g(r.root, 'switch', '-q', 'main');
+  assert.notEqual(second, first);
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.deepEqual({ code: o.code, pushed: o.json.pushed, created: o.json.created, head: o.json.head }, { code: 0, pushed: 'forced', created: false, head: second });
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), second);
+  // origin の作業ブランチを、ほかの人が動かしていた: 上書きしない
+  g(r.bare, 'update-ref', 'refs/heads/feature/book-room', first);
+  g(r.root, 'switch', '-q', 'feature/book-room');
+  g(r.root, 'commit', '-q', '--amend', '-m', 'impl(book-room): delivered\n\nもう一度');
+  g(r.root, 'switch', '-q', 'main');
+  const refused = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(refused.code, 1);
+  assert.equal(refused.json.reason, 'diverged');
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), first);
+  // 機能の作業ブランチ以外は、控えどおりでも上書きしない (段ごとの commit の ID を変えない)
+  const up = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  g(r.root, 'switch', '-q', 'upstream/i1');
+  g(r.root, 'commit', '-q', '--amend', '-m', 'decide: feedback (書き換え)');
+  g(r.root, 'switch', '-q', 'main');
+  const up2 = r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  assert.equal(up2.code, 1);
+  assert.match(up2.json.error, /上書きの push は機能の作業ブランチ/);
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/upstream/i1'), up);
+});
+
+test('閉じられた PR: status は closed、merge は取り込まない。forget で控えを消せる', () => {
+  const r = makeRepo();
+  branch(r.root, 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
+  r.setGh((s) => { s.prs[0].state = 'CLOSED'; s.prs[0].head = 'x'; });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'closed');
+  const m = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.equal(m.code, 5);
+  assert.equal(m.json.reason, 'closed');
+  assert.deepEqual(r.run('forget', r.root, '--branch', 'feature/book-room').json, { ok: true, action: 'forget', branch: 'feature/book-room', removed: true });
+  assert.deepEqual(D.readRecords(r.root), []);
+  assert.ok(g(r.root, 'rev-parse', 'feature/book-room'), '作業ブランチは消さない');
+});
+
+test('wait: CI が終わるまで待つ。時間切れなら待ちのまま返し、終わっていればすぐ返す', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'foundation/bootstrap', 'docs/rules/index.md', 'foundation: rules, tests, config');
+  r.run('open', r.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
+  const t = r.run('wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '0', '--interval', '0');
+  assert.deepEqual({ code: t.code, timed_out: t.json.timed_out, state: t.json.state, kind: t.json.kind }, { code: 0, timed_out: true, state: 'ci_pending', kind: 'foundation' });
+  checks(r, head, 'pass');
+  const done = r.run('wait', r.root, '--branch', 'foundation/bootstrap');
+  assert.deepEqual({ timed_out: done.json.timed_out, state: done.json.state }, { timed_out: false, state: 'ci_passed' });
+  assert.equal(r.run('wait', r.root, '--branch', 'feature/none').code, 2);
+});

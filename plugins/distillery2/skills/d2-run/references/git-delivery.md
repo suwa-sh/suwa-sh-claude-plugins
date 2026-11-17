@@ -2,9 +2,16 @@
 
 v1 (dist-impl-run「UCのsquash・push・PR作成」) を次の点で簡素化した:
 lease と review HTML の追跡除外を廃止 (`.distillery/runs/*/reports` は .gitignore)、trailer で系譜を残す。
-0.1.26 から **PR / issue を作らない** (git とファイルだけで完結する。GitHub 以外のホストや remote の無いリポでも同じ手順):
-UC は squash して main へ ff merge し、課題は `docs/feedback/` のファイルにする。課題は戻し先 (`target_step`) で振り分け、上流の差分 (要求・決定・基盤) か開き直した UC の main マージが反映して消す (0.2.0。0.1.27〜0.1.36 の還流は廃止)。
-**git 操作はオーケストレータ (d2-run) だけが行う** (単一コミッタ)。サブエージェントには git 禁止を必ず伝える。
+main への取り込み方は、実行設定の `delivery` で決まる (0.5.0。GitHub flow):
+
+| `delivery` | 取り込み方 |
+|---|---|
+| `pr` (既定) | UC は squash して、PR で main に取り込む (CI が通ってから merge commit で)。上流の差分・基盤・課題だけの取り込みも PR にする。main へ直接 push しない。手順は [pr-delivery.md](pr-delivery.md) |
+| `local` | UC は squash して main へ ff merge する (この文書の「手順 (main への取り込み)」)。remote の無いリポや GitHub 以外のホストで使う |
+
+この文書は、どちらにも共通の約束と、`local` の取り込みの手順を書く。「main へ ff merge する」「main の上で commit する」「push する」と書いた所は、`pr` のときは pr-delivery.md の「`pr` と `local` で分かれるところ」のとおりに読み替える。
+issue は使わない: 課題は `docs/feedback/` のファイルにする。課題は戻し先 (`target_step`) で振り分け、上流の差分 (要求・決定・基盤) か開き直した UC の main マージが反映して消す (0.2.0。0.1.27〜0.1.36 の還流は廃止)。
+**git 操作はオーケストレータ (d2-run) だけが行う** (単一コミッタ)。サブエージェントには git 禁止を必ず伝える。GitHub に依存する操作は `deliverPr.js` だけが行う。
 
 ## commit の attribution (0.1.30)
 
@@ -34,14 +41,14 @@ d2-run が作る**すべての commit** (簿記の commit `impl(<slug>): <stage>
    clean のときだけ switch。`base_head` (`runState.js status` の `base_head`。写し直した後は写し直した先の main) が HEAD の祖先でなければ停止する。
    main マージ 1 の 2 で止まった後に人が feature に足した commit (UC と無関係な static の落ちの修正。main-merge.md「手順 1: 3 つの作業」) も件名は `impl(<slug>): ` なので件名の検査を通り、squash で UC の 1 commit に入る (0.1.32 実走 P1)
 4. main マージの done がある UC は終わっている (feature は main マージの最後に消す。残っていれば起動時の自動選択の `cleanup` が片付ける)。remote `origin` があり `origin/main..main` に commit があれば、
-   自動選択の `push` が `git push origin main` をやり直す (main マージ・上流の差分のどれの後でも同じ)
+   自動選択の `push` が `git push origin main` をやり直す (main マージ・上流の差分のどれの後でも同じ。`delivery: local` のときだけ。`pr` のときは main へ push せず、自動選択は取り込み待ちの PR を `pr` で返す)
 
 ## 段階ごとの commit
 
 段階の done を書いたら、その段階の write-set を `impl(<slug>): <stage>` で commit する
 (例 `impl(register-loan): scaffold`)。`.distillery/runs/<slug>/` の events / done / attempt は含める。
 reports は .gitignore 済みで含めない。シナリオ承認は `req(<slug>): scenarios` で commit する。
-main マージの done は main の上で commit する (`impl(<slug>): delivered`)。UC の課題は main マージの squash の前に feature の上で課題ファイルにして commit する (`impl(<slug>): issues to feedback`)。
+main マージの done は main の上で commit する (`impl(<slug>): delivered`。`delivery: pr` のときは feature の上で commit し、PR が main に運ぶ)。UC の課題は main マージの squash の前に feature の上で課題ファイルにして commit する (`impl(<slug>): issues to feedback`)。
 上流の差分の commit (`req: feedback`・`decide: feedback`・`foundation: feedback`) は一時の branch `upstream/<課題の名前>` で作って main へ ff する (下の「要求の差分」)。開き直しの commit (`impl(<slug>): reopen`) は main の上で作る (下の「開き直しと上流で止めるとき」)。
 
 ## squash と main への取り込みの条件
@@ -51,7 +58,7 @@ main マージの done は main の上で commit する (`impl(<slug>): delivere
 - 最新のレビュー証跡に対する人の承認 (`review_approved`) が有効で、要回答の前提がすべて回答済み
 - `reports/gates.json` の `result: pass`、findings の open blocker が 0
 - 現在 branch が `feature_branch`、working tree と index が clean、`base_head` が HEAD の祖先
-- remote `origin` があれば、`git fetch origin` の後に `origin/main` が `main` の祖先か同じ
+- remote `origin` があれば、`git fetch origin` の後に `origin/main` が `main` の祖先か同じ (`delivery: pr` のときは、満たさなければ載せ直してから。pr-delivery.md「main が進んだとき」)
 
 - UC の課題がすべて課題ファイルになっている (`runState.js status` の `unfiled_issues` が空。`feedbackBatch.js file-issues <run>` が作る)
 
@@ -77,9 +84,11 @@ main マージの done は main の上で commit する (`impl(<slug>): delivere
 
 ## 手順 (main への取り込み)
 
+`delivery: local` の手順である。`pr` のときは、feature の上で main マージの done を commit し、PR を作り、CI を待って取り込む (pr-delivery.md「機能の取り込み」。main と控えの ref は push しない)。
+
 1. `git switch main` → `git merge --ff-only feature/<slug>`。ff できなければ (main が `base_head` から進んでいる) 止まって報告する (rebase は人が判断)
 2. main の上で main マージの done (`runState.js done <run> deliver '{"squash":"<フル sha>","base_head":"<base_head>"}'`。sha は短縮しない) と、④ の冒頭で遅らせた場合だけの `models_resolved` (遅らせた = run の events に解決済み ID の `models_resolved` が無い。冒頭で記録済みなら無いことはないので記録しない。0.1.29 実走 M2・0.1.32 O1) と README を
-   `impl(<slug>): delivered` で commit する。**main マージ済みの正は `stages/deliver.done.yaml`** (GitHub の PR ではない)
+   `impl(<slug>): delivered` で commit する。**main マージ済みの正は main にある `stages/deliver.done.yaml`** (GitHub の PR の状態ではない。`pr` のときも、PR が取り込まれてこのファイルが main に入ったときが完了)
 3. remote `origin` があれば `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'`。拒否されたら止まって報告する (保護された main など。force push はしない)
 4. `git branch -d feature/<slug>`
 5. 次の UC は main から新しい run で始める (自動では続けない)
@@ -123,7 +132,7 @@ main マージの done の commit と 4 の間で止まると、feature が残�
 
 手順の正本は stage-requirements.md の「要求の差分」。ここには git の約束だけを書く。
 
-- 一時の branch `upstream/<課題の名前>` で行い、確定してから `git merge --ff-only` で main を進める (進行中の UC が無いときだけ。決定の差分・基盤の差分も同じ。routing.md「上流の差分の branch」)。段ごとの commit は squash しない (basis が commit の ID を使う)。途中で止まっても main は汚れず、自動選択の `continue-upstream` が同じ branch で続ける
+- 一時の branch `upstream/<課題の名前>` で行い、確定してから `git merge --ff-only` で main を進める (進行中の UC が無いときだけ。決定の差分・基盤の差分も同じ。routing.md「上流の差分の branch」。`delivery: pr` のときは、その branch を PR で取り込む)。段ごとの commit は squash しない (basis が commit の ID を使う。PR も merge commit で取り込むので ID は変わらない)。途中で止まっても main は汚れず、自動選択の `continue-upstream` が同じ branch で続ける
 - 反映した課題ファイルと取り下げた課題ファイルを `git rm` し、要求の変更と同じ commit (`req: feedback`) にする。trailer は `Feedback-Consumed:` / `Feedback-Dismissed:`。
   本文は `.distillery/logs/` の本文ファイルに書いて `git commit -F` で作る (main マージの squash と同じ書き方)
 - main マージ済みなのに課題ファイルにしていない run の課題 (移行) は、起動時の自動選択 (`migrate`) で `feedbackBatch.js file-issues` が課題ファイルにし、`impl(<slug>): issues to feedback` で main に commit する (要求の差分より前)
@@ -136,7 +145,8 @@ main マージの done の commit と 4 の間で止まると、feature が残�
 - 開き直し (`runState.js reopen --from <段>`) は main の上で行い、`impl(<slug>): reopen` で commit する。その UC は main から新しい feature で始まる。きっかけの課題ファイルは、その UC の main マージで `git rm` して squash の 1 commit に入れる (`Feedback-Consumed:`)
 - 機能の中の巻き戻し (`runState.js rewind`) は feature の上で行い、`impl(<slug>): rewind <段>` で commit する (main は動かさない)
 - 上流で止めるとき、課題ファイルは main に commit する。feature の上にいるので、一時の worktree (`.distillery/worktrees/<slug>/<issue>`、branch `feedback-req/<slug>/<issue>`) で commit し、
-  `git fetch . feedback-req/<slug>/<issue>:main` で main を ff する (main を checkout しない)
+  `git fetch . feedback-req/<slug>/<issue>:main` で main を ff する (main を checkout しない。`delivery: pr` のときは、その branch を PR で取り込む)
+- `delivery: pr` のとき、main の上で作る commit (開き直し・移行など) は `main-work/<短い名前>` の branch で作り、PR で取り込む (pr-delivery.md「main の上で作る commit」)
 - 0.1.x の途中で止まった還流のバッチは、取り込み済みなら `FB merge` で後始末、そうでなければ `FB abandon` で branch・worktree・状態を消す (課題ファイルは main に残る)
 
 ## 写し直し (上流で止めた機能を新しい main の上へ運ぶ)
@@ -147,7 +157,9 @@ main マージの done の commit と 4 の間で止まると、feature が残�
   feature には merge commit が入らず、`<新しい base_head>..HEAD` の件名はすべて `impl(<slug>): ` のままなので、main マージ 1 の件名の検査と squash がそのまま通る
 - 有効な base_head は `runState.js status` の `base_head`: 最後の `resumed_after_upstream` の `base_head` (写し直した先の main)、無ければ `branch_started` の `base_head`。件名の検査・squash の `reset --soft`・`prTrailers.js --base`・verify の変更ファイル・契約のレビューの対象はすべてこれを使う
 - 付け替える前の feature は `refs/distillery2/paused/<slug>/<ts>` に控える (消さない)
-- remote `origin` があれば、main を push するたびに続けて `git push origin 'refs/distillery2/*:refs/distillery2/*'` で控えの ref (`paused/`・`pre-squash/`・`legacy/`) も push する (既定の push に乗らず、手元にしか残らないため)
+- remote `origin` があれば、main を push するたびに続けて `git push origin 'refs/distillery2/*:refs/distillery2/*'` で控えの ref (`paused/`・`pre-squash/`・`legacy/`) も push する (既定の push に乗らず、手元にしか残らないため。`delivery: local` のときだけ。`pr` のときは main も控えの ref も push しない)
+- 入口は 2 つ: 上流で止めた機能 (止めた課題がすべて main から消えた) と、main が進んだ機能 (`--reason main-advanced`。`delivery: pr` で、取り込む前にほかの取り込みで main が進んだとき。止めた課題が無くても回せる)。処理の中身は同じで、`resumed_after_upstream` に `reason: main_advanced` が残る。
+  main が進んだだけで衝突が無ければ、続きの段は `deliver` (main マージの done だけを退避する。載せ直すと commit の ID が変わるので、main マージをやり直して作り直す)
 - 統合できなかったファイルは main の側を採り、機能側の差分を `<run>/resume/<n>/` に残す (担当が反映するか、理由を付けて取り下げる)。機能の run の記録 (`.distillery/runs/<slug>/`) が衝突したら写し直さずに止まる
 - 写し直しの途中で main が進んだら、付け替えの前なら新しい main で作り直し、付け替えの後なら止まる (人が main に commit したときだけ起きる)
 - 処理の記録は `.distillery/logs/resume-<slug>.json` (git 管理外)。途中で止まったら同じコマンドで続きから終わる。写し直しは 1 つの機能で 3 回まで (超えたら exit 3。人に返す)

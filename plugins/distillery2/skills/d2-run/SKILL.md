@@ -3,7 +3,7 @@ name: d2-run
 description: >-
   distillery2 のオーケストレータ。要求→決定→基盤→UC 縦切りの段階を振り分け、サブエージェントを派遣し、
   ゲートを安い順に実行し、人の判断が要る場面だけ確認ページ (human-html-review) を出す。
-  UC 単位で 1 commit に squash して main へ取り込む (PR / issue は作らない。git とファイルだけで完結する)。通常はこのスキルだけ呼べばよい。
+  UC 単位で 1 commit に squash して、PR で main へ取り込む (GitHub に置かないリポは手元で取り込む。issue は使わず、課題はファイルにする)。通常はこのスキルだけ呼べばよい。
   「要求から実装まで回して」「次の UC を実装して」「<UC 名> を実装して」などで発動。
 ---
 
@@ -14,8 +14,9 @@ distillery2 の進行役である。
 自分は、派遣、受理の検査、ゲートの実行、git の操作、人への確認だけを行う。
 
 通常は、このスキルだけを呼べばよい。
-PR / issue は作らない。
-git とファイルだけで完結する。
+main へは PR で取り込む (実行設定の `delivery: pr`。既定。GitHub flow)。
+GitHub に置かないリポは `delivery: local` にして、手元で取り込む。
+issue は使わない (課題はファイルにする)。
 
 ## 引数
 
@@ -67,13 +68,14 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 | action | すること |
 |---|---|
+| `pr` | 取り込み待ちの PR を進める。`step` ごとの手順は [references/pr-delivery.md](references/pr-delivery.md)「取り込み待ちの PR」(同じ段を作り直さない) |
 | `requirements` / `decide` / `foundation` | ① / ② / ③ |
 | `cleanup` | `features` ごとに、その feature を checkout していれば clean を確かめて `git switch main`。`legacy: true` なら `git update-ref refs/distillery2/legacy/<slug>/<ts> feature/<slug>` で退避してから `git branch -D`、それ以外は `git branch -d`。`upstream` の branch は `git branch -d` |
 | `continue-feature` | その UC の ④ を続ける (起動シーケンス 4〜5) |
 | `resume` / `finish-resume` | 写し直し (routing.md「写し直し」)。終わったらその UC の ④ を続ける |
 | `continue-upstream` | その branch で上流の差分を続ける (routing.md「上流の差分」) |
 | `switch-main` | clean なら `git switch main` (clean でなければ整理を依頼して止まる) |
-| `push` | `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref も残す。拒否されたら止まって報告する。force push はしない) |
+| `push` | `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref も残す。拒否されたら止まって報告する。force push はしない。`delivery: local` のときだけ返る) |
 | `legacy` / `migrate` / `batch` | main-merge.md「旧形式の run」/ 下の「移行」/ routing.md「途中で止まった還流」 |
 | `limit-chain` | 人に返す (`page:limit:chain:<chain>`。推奨は止めて見直す。続けるなら答えを「続ける」で記録する) |
 | `requirements-diff` / `decide-diff` / `foundation-diff` | stage-requirements.md「要求の差分」/ routing.md「上流の差分」 |
@@ -81,7 +83,9 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | `uc` | その UC の ④ (`reopened: true` は stage-requirements.md「やり直し」) |
 | `delivered` / `refuse` / `none` | 報告して終わる (`delivered` で `notes.uncovered_done` に入っていれば stage-requirements.md「やり直し」。`refuse` は `pending` か `waiting_on` を添える。`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる) |
 
-判定の順 (進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
+`delivery: pr` のときは、表と手順書の「main の上で commit する」「main へ確定する」「push する」を、pr-delivery.md の PR の手順に読み替える (main へ直接 push しない)。
+
+判定の順 (取り込み待ちの PR → 進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
 
 移行 (`migrate`): run ごとに `FB file-issues <run>` → `genDocsReadme.js` → `git add -A -- docs .distillery/runs/<slug>` → `impl(<slug>): issues to feedback` で main に commit する (remote `origin` があれば push)。
 `FB` = `node <skills>/d2-common/scripts/feedbackBatch.js --cwd <リポのルート>` である。
@@ -175,8 +179,9 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | [references/subagent-template.md](references/subagent-template.md) | 派遣する前 | 派遣の変数と write-set |
 | [references/run-state.md](references/run-state.md) | 実行状態を読み書きするとき | events / done / attempt |
 | [references/git-delivery.md](references/git-delivery.md) | git を操作する前 | branch / squash / main への取り込み / worktree / trailer |
+| [references/pr-delivery.md](references/pr-delivery.md) | main へ取り込む前、自動選択が `pr` を返したとき | PR での取り込み (`delivery: pr`)、CI の待ち、main が進んだときの載せ直し、`local` との違い |
 | [references/direct-io.md](references/direct-io.md) | 入出力を確かめるとき | d2-run が直接読み書きするもの (処理ごと) |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境 (headless の許可、npm、補助スクリプト) で踏んだ問題と回避策 |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を読むとき | `.distillery/config.yaml` |
 
-使うスクリプト: `<skills>/d2-common/scripts/runGates.js`、`prTrailers.js`、`tokenReport.js`、`handoff.js`、`decisionLog.js`、`reviewStep.js`、`lib/runState.js`、`lib/basis.js`
+使うスクリプト: `<skills>/d2-common/scripts/runGates.js`、`prTrailers.js`、`deliverPr.js`、`tokenReport.js`、`handoff.js`、`decisionLog.js`、`reviewStep.js`、`lib/runState.js`、`lib/basis.js`

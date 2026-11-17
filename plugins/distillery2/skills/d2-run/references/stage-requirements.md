@@ -111,7 +111,7 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 
 次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
 trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>.md`、取り下げた課題ごとに `Feedback-Dismissed: docs/feedback/<issue>.md`、最後に attribution 行 (git-delivery.md「commit の attribution」)。
-続けて routing.md「上流の差分の branch」の 3 で main へ確定する (push を含む)
+続けて routing.md「上流の差分の branch」の 3 で main へ確定する (push を含む。`delivery: pr` のときは、同じ 3 のとおり PR で取り込む)
 
 #### design の受理
 
@@ -160,7 +160,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 | 場面 | 回す場所と commit |
 |---|---|
 | 要求の差分の中 | 要求担当の反映の後の作業ツリー (未 commit) のまま回し、同じ `req: feedback` の commit に入れる |
-| 名指しの起動 | clean な main で回し、`genDocsReadme.js` → `git add -A -- docs .distillery/runs .distillery/archive` → `req(<slug>): reopen` で commit する |
+| 名指しの起動 | clean な main で回し、`genDocsReadme.js` → `git add -A -- docs .distillery/runs .distillery/archive` → `req(<slug>): reopen` で commit する (`delivery: pr` のときは、pr-delivery.md「main の上で作る commit」の branch で commit して PR で取り込む) |
 
 手順 3 で、段ごとに変わること:
 

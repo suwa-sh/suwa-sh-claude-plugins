@@ -8,7 +8,12 @@
  * CLI (結果は JSON 1 行):
  *   node resumeAfterUpstream.js run <root> <slug> [--override-limit] [--co-author "<attribution の値>"]
  *     前提: 作業ツリーが clean、今の branch が main、feature/<slug> の run の最後の止まりが blocked_on_upstream で、その課題ファイルがすべて main から消えている (反映か取り下げ)
- *     出力: {slug, from_stage, conflicts, diffs, regenerated, resumes, limit, base_head, from_head, commit}
+ *     出力: {slug, reason, from_stage, conflicts, diffs, regenerated, resumes, limit, base_head, from_head, commit}
+ *   node resumeAfterUpstream.js run <root> <slug> --reason main-advanced [--override-limit] [--co-author "<attribution の値>"]
+ *     main が進んだことを理由にした入口 (0.5.0。PR で取り込む前に、ほかの取り込みで main が進んだとき)。止めた課題が無くても回せる。処理の中身は同じ。
+ *     前提: 作業ツリーが clean、今の branch が main、手元の main が feature/<slug> の有効な base_head より先に進んでいる、上流で止めた機能ではない。
+ *     続きの段は、衝突したパスと古くなった生成物の段・まだ終わっていない段の最も早いもの。どれも無ければ deliver (main マージをやり直す。ゲートは main マージ 1 が全段を回し直す)。
+ *     完了の記録 (deliver の done) は退避されるので、載せ直した後の commit の ID で作り直す。途中で止まった続きは --reason を付けなくても同じ理由で終わる
  *   node resumeAfterUpstream.js check-diffs <runDir> --handoff <引き継ぎファイル> [--handoff ...] [--stage scenario|contract|tier|integrate] [--tier <id>]
  *     最後の写し直しの差分ファイル (統合できなかった機能側の変更) を担当が扱ったかを確かめる。--stage (と --tier) はその段 (とティア) が受け持つ差分だけを見る
  *     (段ごとの受理。受け持ちは差分のパスの最も早い段)。全件は全担当の引き継ぎファイルを渡して確かめる: 引き継ぎファイルの resume_diffs に全件あり、
@@ -43,6 +48,9 @@ const COMMIT_PATHS = ['docs', 'contracts', 'apps', 'packages', 'features', '.dep
 /** commit に入れるパス。ティアのフォルダは実行設定から引く (apps/ の下とは限らない。0.5.0) */
 const commitPaths = (tiers, layout = null) => [...new Set([...COMMIT_PATHS, ...tierTopDirs(tiers), ...scenarioTopDirs(layout)])];
 const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;
+// 写し直しの理由 (処理の記録と resumed_after_upstream に残す)。upstream = 上流で止めた課題が消えた / main_advanced = 取り込む前に main が進んだ (0.5.0)
+const REASON_UPSTREAM = 'upstream';
+const REASON_MAIN = 'main_advanced';
 
 // 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)
 const { GENERATORS: REGENERABLE, generatorsFor } = require('./lib/generators');
@@ -250,15 +258,17 @@ function step8(ctx, j) {
   j.stale = stale;
   const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout)), ...stale.map((p) => stageOfPath(p, ctx.tiers, ctx.layout))];
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
-  j.from_stage = earliest(candidates) || 'tier';
+  // main が進んだだけ (衝突も古い生成物も無く、全段が済んでいる) なら、main マージだけをやり直す
+  j.from_stage = earliest(candidates) || (j.reason === REASON_MAIN ? 'deliver' : 'tier');
 }
 
 function step9(ctx, j) {
   const events = runState.readEvents(ctx.runDir);
   const last = [...events].reverse().find((e) => e.type === 'resumed_after_upstream');
   if (!(last && last.from_head === j.old_head)) {
-    runState.invalidateFrom(ctx.runDir, j.from_stage, `上流の直しの後に写し直した (${j.resume_no} 回目)`, { reviews: true });
+    runState.invalidateFrom(ctx.runDir, j.from_stage, j.reason === REASON_MAIN ? `main が進んだので載せ直した (${j.resume_no} 回目)` : `上流の直しの後に写し直した (${j.resume_no} 回目)`, { reviews: true });
     runState.appendEvent(ctx.runDir, 'resumed_after_upstream', {
+      ...(j.reason === REASON_MAIN ? { reason: REASON_MAIN } : {}),
       base_head: j.main_sha, from_head: j.old_head, from_stage: j.from_stage, paused_ref: j.paused_ref,
       issues: j.issues, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), diff_paths: Object.fromEntries(j.diffs.map((d) => [d.diff, d.paths])), regenerated: j.regenerated, stale: j.stale,
     });
@@ -292,13 +302,15 @@ function reconcile(ctx, j, journal) {
 
 function finish(ctx, j, journal) {
   fs.rmSync(journal, { force: true });
-  return { slug: ctx.slug, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, stale: j.stale, resumes: j.resume_no, limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
+  return { slug: ctx.slug, reason: j.reason || REASON_UPSTREAM, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, stale: j.stale, resumes: j.resume_no, limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
 }
 
 /** stopAfter はテスト用: その段を行った直後 (処理の記録に段を足す前) に止まる。途中で落ちた起動を再現する */
-function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table = null, stopAfter = null } = {}) {
+function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table = null, stopAfter = null, reason = null } = {}) {
   const root = path.resolve(rootArg);
   if (!/^[a-z][a-z0-9-]*$/.test(String(slug || ''))) throw new Fail(`slug が不正: ${slug}`, 2);
+  if (reason && reason !== 'main-advanced') throw new Fail(`--reason は main-advanced だけ: ${reason}`, 2);
+  const mainAdvanced = reason === 'main-advanced';
   // ティアのフォルダは実行設定から引く (生成物の表・段の判定・commit するパス)
   const tiers = loadTiers(root);
   const layout = loadScenarios(root);
@@ -324,7 +336,9 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     if (dirty.length) throw new Fail(`作業ツリーに追跡済みの変更がある: ${dirty.join(', ')}`);
     const events = eventsAt(root, tip, slug);
     const paused = runState.pausedEvent(events);
-    if (!paused) throw new Fail(`feature/${slug} は上流で止まっていない`);
+    // 入口は 2 つ: 上流で止めた機能 (止めた課題がすべて main から消えた) と、main が進んだ機能 (--reason main-advanced。止めた課題が無くても回せる)
+    if (mainAdvanced && paused) throw new Fail(`feature/${slug} は上流で止まっている。止めた課題が main から消えてから、--reason を付けずに写し直す`);
+    if (!mainAdvanced && !paused) throw new Fail(`feature/${slug} は上流で止まっていない`);
     const resumes = events.filter((e) => e.type === 'resumed_after_upstream').length;
     if (resumes >= runState.MAX_RESUMES && !overrideLimit) throw new Fail(`写し直しが上限 (${runState.MAX_RESUMES} 回) に達した (${resumes} 回)。人に返す`, 3, { limit_reached: true });
     const issues = runState.blockedIssues(paused);
@@ -332,7 +346,12 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     if (left.length) throw new Fail(`止めた課題がまだ main に残っている (上流の差分で反映か取り下げをしてから): ${left.map((i) => i.id).join(', ')}`);
     const base = runState.effectiveBaseHead(events);
     if (!base) throw new Fail(`feature/${slug} の run に branch_started の base_head が無い`);
-    j = { slug, main_sha: revParse(root, 'main'), old_head: tip, base_head: base, resume_no: resumes + 1, issues, done_steps: [], started_at: new Date().toISOString() };
+    const mainSha = revParse(root, 'main');
+    if (mainAdvanced) {
+      if (mainSha === base) throw new Fail(`main は feature/${slug} の分岐元 (${base}) から進んでいない (載せ直すものが無い。手元の main を origin/main へ早送りしてから回す)`);
+      if (!git(root, ['merge-base', '--is-ancestor', base, mainSha], { allowFail: true }).ok) throw new Fail(`手元の main (${mainSha}) が feature/${slug} の分岐元 (${base}) の先に無い。人が確かめる`);
+    }
+    j = { slug, reason: mainAdvanced ? REASON_MAIN : REASON_UPSTREAM, main_sha: mainSha, old_head: tip, base_head: base, resume_no: resumes + 1, issues, done_steps: [], started_at: new Date().toISOString() };
     writeJournal(journal, j);
   }
   for (;;) {
@@ -435,6 +454,7 @@ function main(argv) {
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--override-limit') o.overrideLimit = true;
     else if (rest[i] === '--co-author') o.coAuthor = rest[++i];
+    else if (rest[i] === '--reason') o.reason = rest[++i];
     else if (rest[i] === '--handoff') (o.handoff = o.handoff || []).push(rest[++i]);
     else if (rest[i] === '--stage') o.stage = rest[++i];
     else if (rest[i] === '--tier') o.tier = rest[++i];
@@ -442,7 +462,7 @@ function main(argv) {
     else pos.push(rest[i]);
   }
   if (cmd === 'run') {
-    if (pos.length !== 2) throw new Fail('run <root> <slug> [--override-limit] [--co-author <値>]', 2);
+    if (pos.length !== 2) throw new Fail('run <root> <slug> [--reason main-advanced] [--override-limit] [--co-author <値>]', 2);
     return { out: resume(pos[0], pos[1], o), code: 0 };
   }
   if (cmd === 'check-diffs') {

@@ -72,6 +72,50 @@
 
 - CI は、単体テストが 0 件のティアを落とさない。契約を提供するティアの契約テストは、ゲートが 0 件を通さない
 
+## PR の CI が落ちた (`delivery: pr`)
+
+- 症状: `deliverPr.js wait` か `status` の `state` が `ci_failed`、`merge` が exit 5 (`reason: ci_failed`)。自動選択は `pr` の `step: failed` を返す
+- 見方: 結果の `checks.failing` (落ちた CI の名前・ワークフロー・リンク) を報告に添える。手元のゲートは通っているので、手元と CI の差 (道具の版、テスト用の DB やサービスの用意、秘密の値) を疑う。推測で直さない
+- 一時の失敗 (通信・実行環境) と見たら、人が GitHub で CI を回し直す。通れば、次の起動の自動選択が `pr` の `step: merge` を返して続く (同じ commit の ID の結果なので認める)
+- 直すとき (機能の PR):
+
+| 順 | すること |
+|---|---|
+| 1 | feature の上で直し、件名 `impl(<slug>): <内容>` で commit する |
+| 2 | `node runState.js invalidate <run> deliver "<理由>"` で main マージの done を退避し、`impl(<slug>): redo deliver` で commit する |
+| 3 | main マージの手順 1 からやり直す (もう一度 1 commit にまとめ、done の commit を作り直す)。前にまとめた commit (`feat: <UC 名>`) は件名の検査で UC の commit として通す |
+| 4 | `deliverPr.js open` が、最後に push した commit のままであることを確かめて上書きで push し直す。CI は新しい commit の ID で回り直す |
+
+- 直すとき (機能以外の PR): 作業ブランチの上で、その段の件名 (`foundation: <内容>` など) で commit を足し、`deliverPr.js open` で push し直す (上書きはしない)。CI の定義や準備が原因なら、基盤の担当に差し戻す
+- 直した commit を足すと `state` は `needs_push` になり、古い commit の CI の成功では取り込まれない
+
+## PR が閉じられた (`delivery: pr`)
+
+- 症状: `state` が `closed` (取り込まれずに閉じられた)。自動選択は `pr` の `step: closed` を返し続ける
+- 原因: 人が GitHub で閉じた。進行役は PR を閉じない
+- 回避: 人に返す (推奨なし。閉じた理由は進行役には分からない)。人の答えで分かれる:
+
+| 人の答え | すること |
+|---|---|
+| 続ける | 人が GitHub で PR を開き直す。次の起動が同じ PR の続きから進む |
+| 新しい PR にする | `node <skills>/d2-common/scripts/deliverPr.js forget <リポのルート> --branch <branch>` で控えを消し、`open` をもう一度回す |
+| この作業を捨てる | `forget` で控えを消す。作業ブランチは消さない (機能なら、自動選択が進行中の機能として選ぶ。捨て方は人が決める) |
+
+## 取り込む前に main が進んだ (`delivery: pr`)
+
+- 症状: `state` が `behind`、`merge` か `open` が exit 5 (`reason: rebase_needed`)。CI が通っていても取り込まれない
+- 原因: PR を開いた後に、ほかの取り込みで `origin` の main が進んだ (人が別の PR を取り込んだ・別の作業コピーが取り込んだ)
+- 回避: 手順どおり (pr-delivery.md「main が進んだとき」)。機能は `resumeAfterUpstream.js run <リポのルート> <slug> --reason main-advanced` で載せ直して main マージからやり直す。機能以外は作業ブランチに main を取り込む。
+  どちらも、ゲートを回し直してから push し直し、CI は新しい commit の ID で通ったものだけを認める
+- 手元の main を `origin/main` へ早送りできない (`reason: main_diverged`) ときは、手元の main に `origin` に無い commit がある。進行役は main を書き換えない。人に返す
+
+## PR の操作が exit 3 / exit 4 で止まる (`delivery: pr`)
+
+| 終了コード | 原因 | 回避 |
+|---|---|---|
+| 3 (`gh_missing` / `gh_auth`) | GitHub の CLI が入っていないか、認証が無い | 人が入れて認証する (進行役は認証しない) |
+| 4 (`no_origin` / `not_github` / `no_origin_main` / `merge_commit_disabled`) | remote `origin` が無い、GitHub のリポとして読めない、`origin` に main が無い、リポが merge commit を許していない | 人がリポの設定を直す。GitHub に置かないリポは、決定の差分で `delivery: local` にする |
+
 ## 手順書に書いていない扱い (迷ったら)
 
 試し運転で進行役が迷ったが、自分で正しく処理できた事象 (0.1.35 で手順書の本文には足さず、ここにまとめた)。迷ったらこのとおりに扱う。

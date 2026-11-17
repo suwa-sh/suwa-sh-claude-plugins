@@ -3,16 +3,22 @@
  * nextAction.js — d2-run の起動時の自動選択 (次に何をするか) を決める (0.3.0)。読むだけで、git も作業ツリーも変えない
  *
  * Usage:
- *   node nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation]
+ *   node nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--pr-status <deliverPr.js status の出力のファイル>]
  *   出力: JSON 1 行 {action, ...}。進行役は action ごとの手順 (d2-run SKILL.md の「自動選択」の表) を行い、終わったらもう一度呼ぶ
  *
  * 順 (上から最初に当たるもの):
+ *   0  取り込み待ちの PR  取り込みの方式が pr (実行設定の delivery。既定) で、PR の控え (.distillery/logs/pr/) がある  → pr。ほかのどの判定より先 (同じ段を作り直さない)。
+ *                        このスクリプトは gh を呼ばない: --pr-status が無ければ step: check (進行役が deliverPr.js status を回し、その出力のファイルを --pr-status に付けて呼び直す)。
+ *                        あれば、最初に開いた PR の状態から step を決める: merged → finish (手元の main を進めて先へ) / ci_pending → wait / ci_passed → merge /
+ *                        behind (main が進んだ) → rebase / needs_push → open / ci_failed → failed (止まって報告) / closed → closed (止まって報告) / ほか → stop。
+ *                        作り直しの途中の機能 (作業ブランチの先頭に完了の記録が無い) の控えは数えない (3 の continue-feature が続け、PR を開き直す)
  *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)
- *   2  片付け            main の run に main マージの done がある feature/* (legacy なら退避して -D)、先端が main に入った upstream/*  → cleanup
+ *   2  片付け            main の run に main マージの done がある feature/* (legacy なら退避して -D)、先端が main に入った upstream/*・main-work/*・foundation/*  → cleanup。
+ *                        pr で、main に入っていない main-work/* (commit した後、PR を開く前に止まった) があれば  → pr (step: open)
  *   3  進行中の機能      run の最後の止まりが上流の止め (blocked_on_upstream) でない feature/* (写し直しの記録が残るものは 4)  → continue-feature
  *   4  途中の写し直し・上流の直し   .distillery/logs/resume-<slug>.json → finish-resume / main に入っていない upstream/* → continue-upstream
  *   ここまでは branch と ref だけを読む。5 からは main の作業ツリー (docs/feedback/・runs) を読むので、今の branch が main でなければ switch-main を返す
- *   5  push のやり直し   origin があり origin/main..main が 0 でない  → push
+ *   5  push のやり直し   取り込みの方式が local で、origin があり origin/main..main が 0 でない  → push (pr のときは main へ push しないので、この判定をしない)
  *   6  写し直し待ち      上流で止めた課題がすべて main から消えた feature/*  → resume (resumeAfterUpstream.js run)
  *   7  旧形式・移行      scan の legacy_runs → legacy、unfiled_runs → migrate、batch.point が none 以外 → batch
  *   8  連鎖の上限超え    scan の limit_reached  → limit-chain (人に返す)
@@ -30,6 +36,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
+const delivery = require('./lib/delivery');
 const { cmdScan } = require('./feedbackBatch');
 
 function git(root, args) {
@@ -66,8 +73,41 @@ function useCases(root) {
   try { return (parseYaml(fs.readFileSync(f, 'utf8')) || {}).use_cases || []; } catch { return []; }
 }
 
-function decide(rootArg, { uc = null, stage = null } = {}) {
+/**
+ * 取り込み待ちの PR (控え。開いた順)。作り直しの途中の機能 (作業ブランチはあるが、その先頭に完了の記録が無い) は数えない:
+ * main が進んで載せ直した後は、機能の続き (continue-feature) が main マージをやり直し、PR を開き直す
+ */
+function pendingPrs(root) {
+  return delivery.readRecords(root).filter((r) => {
+    if (r.kind !== 'feature' || !r.slug) return true;
+    if (!git(root, ['rev-parse', '--verify', '-q', `refs/heads/${r.branch}^{commit}`]).ok) return true;
+    // 載せ直しの途中 (処理の記録が残る): 付け替えた直後は、完了の記録を退避する前の tree が先頭にある。途中の写し直し (finish-resume) に任せる
+    if (fs.existsSync(path.join(root, '.distillery', 'logs', `resume-${r.slug}.json`))) return false;
+    return existsAt(root, r.branch, `.distillery/runs/${r.slug}/stages/deliver.done.yaml`);
+  });
+}
+
+// PR の状態 (deliverPr.js status の prs[].state) → 進行役の次の手順
+const PR_STEP = { merged: 'finish', closed: 'closed', needs_push: 'open', behind: 'rebase', ci_failed: 'failed', ci_pending: 'wait', ci_passed: 'merge' };
+
+/** 取り込み待ちの PR の次の手順。状態 (prStatus) が無いか、最初の PR の状態が載っていなければ、状態の照合 (step: check) を返す */
+function prAction(pending, prStatus) {
+  const brief = (r) => ({ branch: r.branch, number: r.number, kind: r.kind, ...(r.slug ? { slug: r.slug } : {}) });
+  const rec = pending[0];
+  const st = prStatus && Array.isArray(prStatus.prs) ? prStatus.prs.find((p) => p && p.branch === rec.branch && Number(p.number) === Number(rec.number)) : null;
+  if (!st) return { action: 'pr', step: 'check', prs: pending.map(brief) };
+  const failing = st.checks && Array.isArray(st.checks.failing) && st.checks.failing.length ? { failing: st.checks.failing } : {};
+  return { action: 'pr', step: PR_STEP[st.state] || 'stop', state: st.state, ...brief(rec), ...(st.url ? { url: st.url } : {}), ...failing, ...(pending.length > 1 ? { others: pending.slice(1).map(brief) } : {}) };
+}
+
+function decide(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
   const root = path.resolve(rootArg);
+  // 0 取り込み待ちの PR (ほかのどの判定より先)
+  const mode = delivery.deliveryMode(root);
+  if (mode === 'pr') {
+    const pending = pendingPrs(root);
+    if (pending.length) return prAction(pending, prStatus);
+  }
   // 1 最初の段
   if (!fs.existsSync(path.join(root, 'docs', 'requirements', 'use-cases.yaml'))) return { action: 'requirements' };
   if (!fs.existsSync(path.join(root, 'docs', 'adr'))) return { action: 'decide' };
@@ -77,8 +117,15 @@ function decide(rootArg, { uc = null, stage = null } = {}) {
   const fs_ = features(root);
   const upstreams = refs(root, 'refs/heads/upstream/');
   const cleanFeatures = fs_.filter((f) => f.state === 'delivered').map((f) => ({ slug: f.slug, legacy: f.legacy }));
-  const cleanUpstream = upstreams.filter((b) => isAncestor(root, b, 'main'));
+  // main へ直接入れる commit の作業ブランチ (main-work/*) と基盤の作業ブランチ (foundation/*) は、PR で取り込むときだけ作る。片付け方は upstream/* と同じ
+  const works = [...refs(root, 'refs/heads/main-work/'), ...refs(root, 'refs/heads/foundation/')];
+  const cleanUpstream = [...upstreams, ...works].filter((b) => isAncestor(root, b, 'main'));
   if (cleanFeatures.length || cleanUpstream.length) return { action: 'cleanup', features: cleanFeatures, upstream: cleanUpstream };
+  // commit した後、PR を開く前に止まった main-work/* (控えが無い)。開けば 0 の判定に乗る
+  if (mode === 'pr') {
+    const unopened = refs(root, 'refs/heads/main-work/').filter((b) => !isAncestor(root, b, 'main'));
+    if (unopened.length) return { action: 'pr', step: 'open', branch: unopened[0], kind: 'main-work' };
+  }
   const active = fs_.filter((f) => f.state === 'active');
   const journals = fs_.filter((f) => f.state === 'journal');
   const ready = fs_.filter((f) => f.state === 'paused' && f.ready);
@@ -116,8 +163,8 @@ function decide(rootArg, { uc = null, stage = null } = {}) {
   // ここから main の作業ツリーを読む
   const head = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
   if (head !== 'main') return { action: 'switch-main', from: head };
-  // 5 push のやり直し
-  if (git(root, ['remote', 'get-url', 'origin']).ok) {
+  // 5 push のやり直し (手元で main を早送りする方式だけ。PR で取り込む方式は main へ push しない)
+  if (mode === 'local' && git(root, ['remote', 'get-url', 'origin']).ok) {
     const n = git(root, ['rev-list', '--count', 'origin/main..main']);
     if (n.ok && Number(n.out) > 0) return { action: 'push', ahead: Number(n.out) };
   }
@@ -156,10 +203,15 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--uc') o.uc = argv[++i];
     else if (argv[i] === '--stage') o.stage = argv[++i];
+    else if (argv[i] === '--pr-status') {
+      const f = argv[++i];
+      if (!f || !fs.existsSync(f)) throw new Error(`--pr-status のファイルが無い (deliverPr.js status の出力): ${f}`);
+      o.prStatus = JSON.parse(fs.readFileSync(f, 'utf8'));
+    }
     else if (argv[i].startsWith('--')) throw new Error(`不明な引数: ${argv[i]}`);
     else pos.push(argv[i]);
   }
-  if (pos.length !== 1) throw new Error('nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation]');
+  if (pos.length !== 1) throw new Error('nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--pr-status <ファイル>]');
   if (o.stage && !['requirements', 'decide', 'foundation'].includes(o.stage)) throw new Error(`--stage は requirements|decide|foundation: ${o.stage}`);
   return decide(pos[0], o);
 }
@@ -169,4 +221,4 @@ if (require.main === module) {
   catch (e) { console.log(JSON.stringify({ action: 'error', error: e.message })); process.exit(2); }
 }
 
-module.exports = { decide, features };
+module.exports = { decide, features, pendingPrs, prAction };
