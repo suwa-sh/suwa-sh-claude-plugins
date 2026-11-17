@@ -364,9 +364,9 @@ test('0.5.0 計画: config のコマンドから組む。{report} と {slug} を
   assert.equal(GC.stripReport('npx cucumber-js --format json:{report}'), 'npx cucumber-js --format json:{report}', '道具の引数は落とさない');
   assert.equal(GC.ciCucumber, undefined, 'cucumber の引数の読み替えは持たない');
   // 機能の一覧の取り先は、機能のシナリオの置き場 (受入のシナリオの置き場は除く)
-  assert.deepEqual(plan.scenarios.features, { root: 'features', include: '^features\\/(?:.*\\/)?[^/]*\\.feature$', exclude: ['^features\\/acceptance\\/(?:.*\\/)?[^/]*\\.feature$'] });
+  assert.deepEqual(plan.scenarios.features, { place: 'features/<業務>/<slug>.feature', root: 'features', include: '^features\\/(?:.*\\/)?[^/]*\\.feature$', exclude: ['^features\\/acceptance\\/(?:.*\\/)?[^/]*\\.feature$'] });
   const custom = GC.buildPlan({ ...config, testing: { scenarios: { uc: 'spec/uc/<slug>.feature', acceptance: ['spec/atdd/**/*.feature'], steps: 'spec/steps/<slug>.py' } } });
-  assert.deepEqual(custom.scenarios.features, { root: 'spec/uc', include: '^spec\\/uc\\/[^/]*\\.feature$', exclude: ['^spec\\/atdd\\/(?:.*\\/)?[^/]*\\.feature$'] });
+  assert.deepEqual(custom.scenarios.features, { place: 'spec/uc/<slug>.feature', root: 'spec/uc', include: '^spec\\/uc\\/[^/]*\\.feature$', exclude: ['^spec\\/atdd\\/(?:.*\\/)?[^/]*\\.feature$'] });
 });
 
 test('シナリオの検査を回さない構成 (設定にコマンドが無い) では、一括チェックもシナリオを回さない (既定のコマンドを持たない)', () => {
@@ -418,14 +418,21 @@ test('ci のシナリオと受入: ゲートと同じコマンドを、機能ご
   assert.match(bad.stdout, /FAIL \[test\] scenarios Bad_Slug/);
 });
 
-test('ci のシナリオ: 機能が 1 つも無ければ「対象なし」と出して通す。基盤の見本のシナリオ (機能のシナリオと同じ置き場) は回す', () => {
+test('ci のシナリオ: シナリオのコマンドがあるのに、機能のシナリオの置き場にタグが 1 つも無ければ落とす (黙って通さない)。基盤の見本のシナリオ (機能のシナリオと同じ置き場) は回す。hook は対象外', () => {
   const root = repo();
   reconfigure(root, (cfg) => { cfg.commands.uc_bdd = `node -e "require('fs').appendFileSync('check.log','uc '+process.argv[1]+'\\n')" {slug}`; });
   fs.rmSync(path.join(root, 'features'), { recursive: true });
   fs.rmSync(path.join(root, 'check.log'), { force: true });
   const none = check(root, ['--mode', 'ci', '--only', 'test']);
-  assert.equal(none.status, 0, none.stdout + none.stderr);
-  assert.match(none.stdout, /\[test\] scenarios: skip \(対象なし/);
+  assert.equal(none.status, 1, none.stdout + none.stderr);
+  assert.match(none.stdout, /FAIL \[test\] scenarios — 機能のシナリオの置き場 \(features\/<業務>\/<slug>\.feature\) に、タグ @uc:<slug> を持つシナリオのファイルが 1 つも無い/);
+  // ほかの観点だけを回すとき (--only) と、hook (シナリオを回さない) では落とさない
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'build']).status, 0);
+  g(root, 'add', '-A');
+  const hook = check(root, ['--mode', 'hook']);
+  assert.equal(hook.status, 0, hook.stdout + hook.stderr);
+  assert.doesNotMatch(hook.stdout, /scenarios/);
+  fs.rmSync(path.join(root, 'check.log'), { force: true });
   assert.ok(!log(root).some((l) => l.startsWith('uc ') || l === 'acceptance'), '{slug} の無いコマンドも、機能が無ければ回さない');
   w(root, 'features/sample/smoke.feature', '@uc:foundation-sample\nFeature: 見本\n');
   fs.rmSync(path.join(root, 'check.log'), { force: true });

@@ -11,7 +11,8 @@
  *   ci   : 全ティア・全観点 (test は単体・契約・機能のシナリオ・受入、security は依存の脆弱性と SAST と秘密情報)
  *          シナリオと受入は、ゲートと同じコマンド (設定の commands.uc_bdd / acceptance_*) を、機能ごとに {slug} を入れて回す。
  *          機能の一覧は、機能のシナリオの置き場 (設定の testing.scenarios.uc) にあるファイルの、タグ @uc:<slug> から取る
- *          (基盤の見本のシナリオも同じ置き場にあるので回る)。1 つも無ければ「対象なし」と出して通す。
+ *          (基盤の見本のシナリオも同じ置き場にあるので回る)。タグが 1 つも無ければ落とす
+ *          (基盤は見本のシナリオを必ず置くので、基盤ができた後にタグが 0 なのは、シナリオのファイルかタグが消えたとき。黙って通すと、シナリオを 1 本も回さない CI が通る)。
  *          設定にコマンドが無い観点は回さない (既定のコマンドは持たない)
  *   hook : コミットするファイルに関わるものだけ (変えたティアの format・lint・build・単体テスト、文書類の format・lint、生成物の鮮度、秘密情報)
  * generate が見るもの (0.5.0):
@@ -110,7 +111,7 @@ function buildPlan(config) {
   // 機能の一覧の取り先: 機能のシナリオの置き場 (受入のシナリオの置き場は除く)
   const layout = scenariosOf(config);
   const ucGlob = templateGlob(layout.uc);
-  const features = { root: staticRoot(ucGlob), include: globToRe(ucGlob).source, exclude: layout.acceptance.map((g) => globToRe(g).source) };
+  const features = { place: layout.uc, root: staticRoot(ucGlob), include: globToRe(ucGlob).source, exclude: layout.acceptance.map((g) => globToRe(g).source) };
   // テスト用の DB。DB の契約のまとめ (表があるときだけ作られる) があれば、ci のテストの前に用意と移行を回す
   const db = config.test_db && typeof config.test_db === 'object' ? config.test_db : null;
   const testDb = db && db.prepare && db.migrate ? {
@@ -338,7 +339,12 @@ if (mode === 'ci') {
     if (runs.length && (!only || only === 'test')) {
       const { slugs, invalid } = featureSlugs();
       for (const t of invalid) { results.push({ aspect: 'test', name: \`scenarios \${t}\`, status: 'fail', note: '機能のシナリオのタグ @uc:<slug> の slug が kebab-case でない' }); console.log(\`[test] scenarios: FAIL (slug が kebab-case でないタグ: @uc:\${t})\`); }
-      if (!slugs.length && !invalid.length) step('test', 'scenarios', '', { skip: '対象なし (機能のシナリオの置き場に、タグ @uc:<slug> を持つファイルが無い)' });
+      // タグが 1 つも無ければ落とす (基盤は見本のシナリオを必ず置く。シナリオのコマンドがあるのに回すものが無いのは、ファイルかタグが消えたとき)
+      if (!slugs.length && !invalid.length) {
+        const note = \`機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) に、タグ @uc:<slug> を持つシナリオのファイルが 1 つも無い。シナリオと受入を 1 本も回せない (基盤の見本のシナリオ @uc:foundation-sample か、機能のシナリオのファイルとタグが消えていないかを確かめる)\`;
+        results.push({ aspect: 'test', name: 'scenarios', status: 'fail', note });
+        console.log(\`[test] scenarios: FAIL (\${note})\`);
+      }
       for (const [name, c] of runs) {
         // {slug} の無いコマンドは、機能で絞れないので 1 回だけ回す
         if (!c.includes('{slug}')) { if (slugs.length) step('test', name, whole(c), { env }); continue; }
