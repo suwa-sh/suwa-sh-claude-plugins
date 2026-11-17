@@ -35,7 +35,8 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 |---|---|
 | 有効にする検査器 (lint・セキュリティ) と整形器 | `rules[]` (`scope: common`) に名前を書く。基盤の担当が `.qlty/qlty.toml` に設定する |
 | 整形の検査のコマンド | `checks.repo.format` に、整形器を `--filter` で絞ったコマンド |
-| 除外するフォルダ | `rules[]` に書く (契約のまとめ `contracts/generated/**`、依存のフォルダなど) |
+| 除外するフォルダ | `rules[]` に書く (依存のフォルダ、ビルドの出力など) |
+| distillery2 の生成物を、整形と lint の対象から外す | 決まりである (選ばない)。`rules[]` (`scope: common`) に「`<skills>/d2-common/references/generated-files.md` の一覧のパスを、整形器と lint の検査器の対象から外す。秘密情報の検出からは外さない」と書く。一覧は書き写さない。`contracts/**` や `docs/**` を丸ごと外すと書かない |
 
 - **整形器は `qlty init` では有効にならない。** `.qlty/qlty.toml` に `[[plugin]] name = "<整形器>"` を足すことを、`rules[]` に書く
 - **整形の検査と lint の検査は、分けて書く** (落とす水準が違い、1 つのコマンドにまとめられない)

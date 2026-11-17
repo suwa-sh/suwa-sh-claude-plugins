@@ -76,6 +76,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | [references/assumption-record.md](references/assumption-record.md) | AssumptionRecord (実装者が仕様に無くて自分で決めた前提の記録) の形。書き手は d2-implement (tier)、読み手は d2-verify と `validateAssumptions.js` |
 | [references/adr-inputs.md](references/adr-inputs.md) | ADR の front matter のうち、基盤の段のスクリプトが読むキー。書き手は d2-decide、読み手は d2-foundation (`adr.js`) |
 | [references/contract-tests.md](references/contract-tests.md) | 契約テストを誰がいつ書くか、共通の決まり、契約のテスト用の例の書き方と読み方。書き手は d2-contract (例) と、基盤・機能の担当 (契約テスト) |
+| [references/generated-files.md](references/generated-files.md) | distillery2 の生成物のうち、整形と lint の対象から外すパスの一覧と、外し方の決まり。書き手は d2-decide (決まりを決定の記録に書く)、読み手は d2-foundation (検査器の設定) |
 | [references/handoff.md](references/handoff.md) | 担当の引き継ぎファイルの形と、「前のステップの課題にする線」 |
 | [references/review-points.md](references/review-points.md) | 成果物の縦・横レビューの観点 |
 | [references/writing.md](references/writing.md) | 人が読む文章の書き方の決まり。文章を書くすべての担当が読む (派遣文が渡す) |
@@ -91,7 +92,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/feedbackBatch.js` | 課題ファイルの作成 (`file-issues`)、振り分けの材料 (`scan`)、0.1.x の途中の還流の片付け。d2-run が回す |
 | `scripts/handoff.js` | 担当の引き継ぎファイルの検査、振り分け、課題の下書き |
 | `scripts/checkScaffoldChanges.js` | 足場の段の受理。既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていれば exit 1。`--globs` はティアごとのフォルダと単体テストの glob、`--migrations --base <rev>` は既存の移行ファイルの書き換え |
-| `scripts/implPaths.js` | 実装のフォルダ (ティアのフォルダ・packages・contracts・シナリオの置き場) を実行設定から引いて、git の操作に使う |
+| `scripts/implPaths.js` | 実装のフォルダ (ティアのフォルダ・packages・contracts・シナリオの置き場) を実行設定から引いて、git の操作に使う。`dirty` は作業ツリーの clean 判定 |
 | `scripts/decisionLog.js` | 決めたことの記録。推奨で決めたものも、人が答えたものも記録する |
 | `scripts/reviewStep.js` | 成果物の縦・横レビュー (別系統のモデル) |
 | `scripts/genDocsReadme.js` | `docs/README.md` と課題の一覧の生成。d2-run が各段階の commit 前に回す |
