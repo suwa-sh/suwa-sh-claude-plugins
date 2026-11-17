@@ -195,6 +195,40 @@ test('verify-list: 追跡表が無ければ共有の候補は「なし」', () =
   assert.equal(r.uncommitted, 0);
 });
 
+test('verify-list: ほかの機能との重なりは、実行の記録 (計装) なしで出る。追跡表の files は、抽出が git の差分から作る', () => {
+  const { run: extract } = require(path.join(PLUGIN, 'd2-asbuilt/scripts/extractAsBuilt'));
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', UCS.replace('    slug: view-rooms\n', '    slug: view-rooms\n    business: 会議室\n    uc: 会議室を見る\n'));
+  commitAll(root, 'req');
+  // 先の機能 view-rooms: 実装して、実装の記録を作る。run に traces/ は無い (シナリオの実行は記録しない)
+  const base1 = g(root, 'rev-parse', 'main');
+  g(root, 'switch', '-q', '-c', 'feature/view-rooms');
+  const run1 = rs.openRun(root, 'view-rooms');
+  rs.appendEvent(run1, 'branch_started', { base_head: base1 });
+  w(root, 'apps/backend-api/src/shared.ts', 'export const a = 1;\n');
+  w(root, 'apps/backend-api/src/rooms.ts', 'export const rooms = 1;\n');
+  commitAll(root, 'impl(view-rooms): tier');
+  assert.equal(fs.existsSync(path.join(run1, 'traces')), false, 'run を開いても traces/ を作らない');
+  extract({ cwd: root, run: run1, config: '.distillery/config.yaml' });
+  const idx = JSON.parse(fs.readFileSync(path.join(root, 'docs/as-built/_system/traceability-index.json'), 'utf8'));
+  assert.ok(idx.ucs['view-rooms'].files.includes('apps/backend-api/src/shared.ts'), '変更ファイルは git の差分から');
+  commitAll(root, 'impl(view-rooms): asbuilt');
+  g(root, 'switch', '-q', 'main');
+  g(root, 'merge', '-q', '--ff-only', 'feature/view-rooms');
+  // 次の機能 book-room: 先の機能が変えたファイルを変える
+  const base2 = g(root, 'rev-parse', 'main');
+  g(root, 'switch', '-q', '-c', 'feature/book-room');
+  const run2 = rs.openRun(root, 'book-room');
+  rs.appendEvent(run2, 'branch_started', { base_head: base2 });
+  w(root, 'apps/backend-api/src/shared.ts', 'export const a = 2;\n');
+  w(root, 'apps/backend-api/src/reserve.ts', 'export const r = 1;\n');
+  commitAll(root, 'impl(book-room): tier');
+  const r = rs.verifyList(run2);
+  const lines = fs.readFileSync(path.join(root, r.list), 'utf8').split('\n');
+  assert.deepEqual(lines.slice(lines.indexOf('') + 1).filter(Boolean), ['共有の候補:', 'apps/backend-api/src/shared.ts — view-rooms']);
+  assert.equal(r.shared, 1);
+});
+
 test('verify-list: base_head が commit の ID の形でなければ拒む (git のオプションとして渡さない)', () => {
   const root = repo();
   g(root, 'switch', '-q', '-c', 'feature/book-room');

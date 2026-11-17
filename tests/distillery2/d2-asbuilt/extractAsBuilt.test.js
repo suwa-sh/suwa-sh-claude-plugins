@@ -9,6 +9,8 @@ const SCRIPTS = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-
 const LIB = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/lib');
 const { run, buildIndexMd, collect, extractPreserved, latestDecisions, decisionFor, buildDependencyGraph } = require(path.join(SCRIPTS, 'extractAsBuilt'));
 const { writeCanonicalJson, readCanonicalJson } = require(path.join(LIB, 'canonicalJson'));
+const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require(path.join(LIB, 'atlasNotice'));
+const { checkSections } = require(path.join(SCRIPTS, 'checkAsBuilt'));
 
 // --- フェイクリポジトリを組み立てる -----------------------------------------
 
@@ -66,24 +68,13 @@ const SCREENS = `screens:
     variants: [default, error]
 `;
 
-const SC1 = 'register-loan#在庫ありの書籍を貸し出す';
-const SC2 = 'register-loan#上限を超える貸出を拒否する';
-
-function traceLine(scenario, kind, name, meta) { return JSON.stringify({ ts: '2026-09-23T10:00:00.000Z', scenario, kind, name, meta }); }
-
-const TRACE1 = [
-  traceLine(SC1, 'http.in', 'backend-api', { method: 'POST', path: '/loans', status: 201, operationId: 'createLoan', tier: 'backend-api' }),
-  traceLine(SC1, 'call', null, { component: 'LoanService', fn: 'register', tier: 'backend-api' }),
-  traceLine(SC1, 'db.query', null, { sql: 'SELECT * FROM books WHERE id=$1', tables: ['books'], component: 'LoanRepo' }),
-  traceLine(SC1, 'db.query', null, { sql: 'SELECT * FROM books WHERE id=$1', tables: ['books'], component: 'LoanRepo' }),
-  traceLine(SC1, 'db.query', null, { sql: 'INSERT INTO loans (id) VALUES ($1)', tables: ['loans'], component: 'LoanRepo' }),
-  traceLine(SC1, 'publish', null, { message: 'loan.registered', channel: 'loans', component: 'LoanService' }),
-].join('\n') + '\n';
-
-const TRACE2 = [
-  traceLine(SC2, 'http.in', 'backend-api', { method: 'POST', path: '/loans', status: 422, operationId: 'createLoan', tier: 'backend-api' }),
-  traceLine(SC2, 'db.query', null, { sql: 'SELECT count(*) FROM loans', tables: ['loans'], component: 'LoanRepo' }),
-].join('\n') + '\n';
+const UC_INDEX = `schema_version: distillery2.uc-index/v1
+ucs:
+  - slug: register-loan
+    operations: [createLoan]
+    messages: [LoanRegistered]
+    tables: [books, loans]
+`;
 
 const UC_BDD = [
   {
@@ -196,13 +187,12 @@ function buildRepo() {
   W(dir, '.distillery/runs/register-loan/reports/uc-bdd.json', UC_BDD);
   W(dir, '.distillery/runs/register-loan/reports/unit.backend-api.json', UNIT);
   W(dir, '.distillery/runs/register-loan/reports/contract.backend-api.json', CONTRACT);
-  W(dir, '.distillery/runs/register-loan/traces/sc1.jsonl', TRACE1);
-  W(dir, '.distillery/runs/register-loan/traces/sc2.jsonl', TRACE2);
   W(dir, '.distillery/runs/register-loan/attempt-1/assumptions.backend-api.yaml', ASSUMPTIONS);
   W(dir, '.distillery/runs/register-loan/attempt-1/findings.backend-api.yaml', FINDINGS);
   W(dir, '.distillery/runs/register-loan/issues/001_limit.md', ISSUE);
   W(dir, 'contracts/generated/slices/register-loan/contract-slice.json', SLICE);
   W(dir, 'contracts/generated/openapi.bundle.yaml', OPENAPI_BUNDLE);
+  W(dir, 'contracts/uc-index.yaml', UC_INDEX);
   W(dir, 'changed.txt', CHANGED);
   return { dir, runDir, changed: path.join(dir, 'changed.txt') };
 }
@@ -236,7 +226,7 @@ test('index.md は読者の問いの順の節と、名前付きの要約ブロ�
   const repo = buildRepo();
   run(opts(repo));
   const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  const headings = ['## 結果 (抽出)', '## 入口 (抽出)', '## どう動くか (抽出)', '### データの流れ', '## 何を守るか (要約)', '## 決めたこと (転記)', '## 課題 (抽出 + 要約)', '## 証跡 (抽出)', '## 付録 (抽出)'];
+  const headings = ['## 結果 (抽出)', '## 入口 (抽出)', `## ${HOW_IT_WORKS_HEADING}`, '## 何を守るか (要約)', '## 決めたこと (転記)', '## 課題 (抽出 + 要約)', '## 証跡 (抽出)', '## 付録 (抽出)'];
   let last = -1;
   for (const h of headings) { const i = md.indexOf(h); assert.ok(i >= 0, `missing: ${h}`); assert.ok(i > last, `順序が違う: ${h}`); last = i; }
   for (const n of ['概要', '整合性', '課題']) assert.ok(md.includes(`<!-- 要約:begin ${n} -->`), `要約ブロック ${n}`);
@@ -250,7 +240,10 @@ test('index.md は読者の問いの順の節と、名前付きの要約ブロ�
   // 結果の表
   assert.match(md, /\| ゲート \| 5 段すべて pass \|/);
   assert.match(md, /\| 受入基準 \| 2 \/ 2 をシナリオが覆う \|/);
-  assert.match(md, /\| 計装の範囲 \(backend-api\) \| 部品名のみ \|/);
+  // 実行の記録に由来する行は出ない
+  assert.doesNotMatch(md, /計装|トレース/);
+  // 残した節がそろっている (実装の記録の段の完了条件)
+  assert.deepEqual(checkSections(md), []);
   // 変更ファイルは付録の折りたたみ
   assert.match(md, /<summary>変更ファイル \(3\)<\/summary>/);
 });
@@ -267,37 +260,69 @@ test('front matter に basis / generated_at / code / uc / slug がある', () =>
   assert.match(fm, /slug: register-loan/);
 });
 
-test('抽出節にトレース由来の operation / table / message / 前提が出る', () => {
+test('入口は、契約と機能の対応表 (uc-index) が宣言した操作・コマンド・メッセージから拾う (実行して観測したものではない)', () => {
   const repo = buildRepo();
   run(opts(repo));
   const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md, /\| API \| createLoan \(POST \/loans\) \|/); // slice からパス
-  assert.match(md, /loan\.registered/);
-  assert.match(md, /\[\(books\)\]/); // データフロー図のテーブル
+  assert.match(md, /\| API \| createLoan \(POST \/loans\) \|/); // 操作は対応表から、メソッドとパスは slice から
+  assert.match(md, /\| コマンド \| なし \|/);
+  assert.match(md, /\| メッセージ \| LoanRegistered \|/);
   assert.match(md, /\| 画面 \| 貸出登録画面 \|/);
+  assert.match(md, /API・コマンド・メッセージは、契約と機能の対応表 \(`contracts\/uc-index\.yaml`\) が宣言したものである。実行して観測したものではない。/);
+  assert.doesNotMatch(md, /主要な部品|発行イベント|前準備/);
   assert.match(md, /\| backend-api \| 永続化 \| 単一トランザクションで登録 \| \*\*仕様に無い \(major\)\*\* \| registerLoan\.ts:40 \|/); // 表は見出し
   assert.match(md, /- \*\*単一トランザクションで登録\*\* \(backend-api\): 貸出は単一トランザクションで登録する/); // 全文は折りたたみ
   assert.match(md, /- 上限チェックの位置 \(backend-api\)/); // 指摘は見出し
   assert.match(md, /\| ルール \| 貸出上限のルールが契約に無い \|/); // issues
   assert.match(md, /apps\/backend-api\/src\/usecase\/registerLoan\.ts/); // 付録の変更ファイル
-  assert.match(md, /主要な部品 .*\n\n- backend-api: LoanService/);
+  // コマンドを使う機能は、コマンドの ID が入口に出る
+  const cli = buildRepo();
+  W(cli.dir, 'contracts/uc-index.yaml', 'schema_version: distillery2.uc-index/v1\nucs:\n  - slug: register-loan\n    commands: [validate-config.sh]\n');
+  run(opts(cli));
+  const md2 = fs.readFileSync(path.join(cli.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
+  assert.match(md2, /\| API \| なし \|/);
+  assert.match(md2, /\| コマンド \| validate-config\.sh \|/);
 });
 
-test('sequence.md はトレースごとに 1 つの sequenceDiagram を持ち、index には正常系 1 本と分岐表が出る', () => {
+test('対応表が無い・その機能が無いときは、宣言した要素は空 (入口は「なし」)', () => {
+  const { declaredElements, declaredOperationUsers } = require(path.join(SCRIPTS, 'extractAsBuilt'));
+  const empty = { operations: [], messages: [], tables: [], commands: [] };
+  assert.deepEqual(declaredElements(null, 'register-loan'), empty);
+  assert.deepEqual(declaredElements({ ucs: [{ slug: 'other', operations: ['x'] }] }, 'register-loan'), empty);
+  assert.deepEqual(declaredElements({ ucs: [{ slug: 'register-loan', operations: ['b', 'a', 'b'], commands: ['c'] }] }, 'register-loan'), { ...empty, operations: ['a', 'b'], commands: ['c'] });
+  assert.deepEqual(declaredOperationUsers({ ucs: [{ slug: 'z', operations: ['op'] }, { slug: 'a', operations: ['op', 'only-a'] }] }), { op: ['a', 'z'], 'only-a': ['a'] });
+  assert.deepEqual(declaredOperationUsers(null), {});
   const repo = buildRepo();
+  fs.rmSync(path.join(repo.dir, 'contracts/uc-index.yaml'));
   run(opts(repo));
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/sequence.md'), 'utf8');
-  const diagrams = md.match(/sequenceDiagram/g) || [];
-  assert.equal(diagrams.length, 2);
-  assert.match(md, /SELECT books \(x2\)/); // db collapse
-  // 見出しは slug# を外したシナリオ名、アクターは use-cases.yaml の actors
-  assert.match(md, /## 在庫ありの書籍を貸し出す/);
-  assert.doesNotMatch(md, /## register-loan#/);
-  assert.match(md, /actor p0 as 司書/);
-  const index = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(index, /正常系: 在庫ありの書籍を貸し出す/);
-  assert.equal((index.match(/sequenceDiagram/g) || []).length, 1);
-  assert.match(index, /\| 上限を超える貸出を拒否する \| 422 \| なし \| なし \|/);
+  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
+  assert.match(md, /\| API \| なし \|/);
+  assert.match(md, /\| メッセージ \| なし \|/);
+});
+
+test('「どう動くか」には図を出さず、案内の文だけを置く。sequence.md と data-flow.md は作らず、前の版が書いたものは消す', () => {
+  const repo = buildRepo();
+  // 実行の記録が残っていても読まない (0.4.0 までの run)
+  W(repo.dir, '.distillery/runs/register-loan/traces/sc1.jsonl', JSON.stringify({ ts: 't', seq: 1, scenario: 'register-loan#x', kind: 'http.in', name: '/loans', meta: { method: 'POST', path: '/loans', status: 201, operationId: 'returnLoan', tier: 'backend-api' } }) + '\n');
+  W(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/sequence.md', 'old\n');
+  W(repo.dir, 'docs/as-built/_system/data-flow.md', 'old\n');
+  run(opts(repo));
+  const ucDir = path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する');
+  const sysDir = path.join(repo.dir, 'docs/as-built/_system');
+  assert.deepEqual(fs.readdirSync(ucDir), ['index.md']);
+  assert.deepEqual(fs.readdirSync(sysDir).sort(), ['api-inventory.md', 'dependency-graph.md', 'index.md', 'traceability-index.json']);
+  const md = fs.readFileSync(path.join(ucDir, 'index.md'), 'utf8');
+  assert.doesNotMatch(md, /```mermaid|sequenceDiagram|flowchart|sequence\.md|データの流れ|正常系:/, '機能ごとの実装の記録に図を出さない');
+  assert.doesNotMatch(md, /returnLoan/, '残っている実行の記録を読まない');
+  // 案内の文は 1 か所 (atlasNotice.js) の定義がそのまま出る
+  const i = md.indexOf(`## ${HOW_IT_WORKS_HEADING}\n\n${ATLAS_NOTICE_LINES.join('\n')}\n\n## 何を守るか (要約)`);
+  assert.ok(i > 0, md);
+  assert.ok(ATLAS_NOTICE_LINES.length <= 2, '案内は 1〜2 行');
+  assert.match(ATLAS_NOTICE_LINES.join(''), /as-built-atlas/);
+  // 全体横断の一覧にも、図への案内だけを置く (データフローへのリンクは無い)
+  const sys = fs.readFileSync(path.join(sysDir, 'index.md'), 'utf8');
+  for (const line of ATLAS_NOTICE_LINES) assert.ok(sys.includes(line));
+  assert.doesNotMatch(sys, /data-flow|データフロー/);
 });
 
 test('受入基準 → シナリオの対応は index.md の証跡に出る (coverage.md は作らない・古いものは消す)', () => {
@@ -310,22 +335,26 @@ test('受入基準 → シナリオの対応は index.md の証跡に出る (cov
   assert.ok(!fs.existsSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/coverage.md')));
 });
 
-test('traceability-index.json は canonical で、他 UC のエントリとマージする', () => {
+test('traceability-index.json は canonical で、他 UC のエントリとマージする。実行の記録に由来する欄は持たない (前の版の欄も落とす)', () => {
   const repo = buildRepo();
-  // 既存の別 UC エントリ (canonical) を先に置く
+  // 既存の別 UC エントリ (0.4.0 までの形。canonical) を先に置く
   const idxPath = path.join(repo.dir, 'docs/as-built/_system/traceability-index.json');
   fs.mkdirSync(path.dirname(idxPath), { recursive: true });
   writeCanonicalJson(idxPath, sortDeep({
-    acceptance: {}, operations: {}, tables: {},
-    ucs: { 'return-loan': { as_built: 'docs/as-built/貸出業務/返却を登録する/', business: '貸出業務', files: [], gates: 'pass', generated_at: '2026-09-20T00:00:00.000Z', messages: [], operations: ['returnLoan'], scenarios: [], spec_ids: ['SPEC-001-02'], tables: ['loans'], uc: '返却を登録する' } },
+    acceptance: {}, operations: { returnLoan: { provider_tier: 'backend-api', ucs: ['return-loan'] } }, tables: { loans: { ucs: ['return-loan'] } },
+    ucs: { 'return-loan': { as_built: 'docs/as-built/貸出業務/返却を登録する/', business: '貸出業務', files: ['apps/backend-api/src/usecase/returnLoan.ts'], gates: 'pass', generated_at: '2026-09-20T00:00:00.000Z', messages: [], operations: ['returnLoan'], scenarios: [], spec_ids: ['SPEC-001-02'], tables: ['loans'], tables_rw: { loans: ['write'] }, setup_tables_rw: {}, setup_operations: [], instrumentation_gaps: [], instrumentation_happy_gaps: [], uc: '返却を登録する' } },
   }));
   run(opts(repo));
   const idx = readCanonicalJson(idxPath); // canonical でなければ throw
-  assert.ok(idx.ucs['register-loan']);
+  assert.deepEqual(Object.keys(idx).sort(), ['acceptance', 'ucs'], '横断の対応は受入基準だけ (操作と表の対応は contracts/uc-index.yaml が正本)');
   assert.ok(idx.ucs['return-loan'], '既存 UC が消えた');
-  assert.deepEqual(idx.operations.createLoan, { provider_tier: 'backend-api', ucs: ['register-loan'] });
-  assert.deepEqual(idx.operations.returnLoan.ucs, ['return-loan']);
-  assert.deepEqual(idx.tables.loans.ucs, ['register-loan', 'return-loan']); // マージして昇順
+  // 機能ごとの欄は、シナリオ・変更ファイル・ゲートと、見出しの情報だけ
+  const KEYS = ['as_built', 'business', 'files', 'gates', 'gates_complete', 'generated_at', 'scenarios', 'spec_ids', 'uc'];
+  assert.deepEqual(Object.keys(idx.ucs['register-loan']).sort(), KEYS);
+  assert.deepEqual(Object.keys(idx.ucs['return-loan']).sort(), KEYS.filter((k) => k !== 'gates_complete'), '前の版の欄 (観測した操作・表の読み書き・前準備・計装の抜け) を落とす');
+  assert.doesNotMatch(fs.readFileSync(idxPath, 'utf8'), /tables_rw|setup_|instrumentation|"operations"|"tables"|"messages"/);
+  assert.deepEqual(idx.ucs['register-loan'].files, ['README.md', 'apps/backend-api/src/domain/loan.ts', 'apps/backend-api/src/usecase/registerLoan.ts']);
+  assert.deepEqual(idx.ucs['return-loan'].files, ['apps/backend-api/src/usecase/returnLoan.ts'], '他 UC の変更ファイルは残す (検証役へ渡す重なりの元)');
   assert.deepEqual(idx.acceptance['SPEC-001-01-1'], { scenarios: ['在庫ありの書籍を貸し出す'], ucs: ['register-loan'] });
 });
 
@@ -346,12 +375,23 @@ test('部分実行 (missing ゲート) は総合を pass とせず部分実行�
   assert.equal(idx.ucs['register-loan'].gates_complete, false);
 });
 
-test('api-inventory は未使用・未実装を印付けする', () => {
+test('api-inventory の「使う UC」は対応表の宣言から、「実装済み」は機能の完了の記録から決める', () => {
   const repo = buildRepo();
-  run(opts(repo));
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/_system/api-inventory.md'), 'utf8');
-  assert.match(md, /createLoan \| POST \/loans \| backend-api \| register-loan \| 実装済み/);
-  assert.match(md, /returnLoan \| POST \/loans\/\{id\}\/return \| backend-api \| - \| 未実装, 未使用/);
+  const inv = () => { run(opts(repo)); return fs.readFileSync(path.join(repo.dir, 'docs/as-built/_system/api-inventory.md'), 'utf8'); };
+  // どの機能も宣言していない操作は「未使用」。いま記録を作っている機能が使う操作は「実装済み」
+  let md = inv();
+  assert.match(md, /\| createLoan \| POST \/loans \| backend-api \| register-loan \| 実装済み \|/);
+  assert.match(md, /\| returnLoan \| POST \/loans\/\{id\}\/return \| backend-api \| - \| 未使用 \|/);
+  assert.match(md, /「使う UC」は、契約と機能の対応表 \(`contracts\/uc-index\.yaml`\) が宣言した対応である/);
+  // 別の機能が宣言したが、その機能が完了していなければ「未実装」(使う UC には出る)
+  W(repo.dir, 'contracts/uc-index.yaml', UC_INDEX + '  - slug: return-loan\n    operations: [returnLoan, createLoan]\n');
+  md = inv();
+  assert.match(md, /\| createLoan \| POST \/loans \| backend-api \| register-loan, return-loan \| 実装済み \|/);
+  assert.match(md, /\| returnLoan \| POST \/loans\/\{id\}\/return \| backend-api \| return-loan \| 未実装 \|/);
+  // 完了の記録 (stages/deliver.done.yaml) があれば「実装済み」
+  W(repo.dir, '.distillery/runs/return-loan/stages/deliver.done.yaml', 'stage: deliver\n');
+  md = inv();
+  assert.match(md, /\| returnLoan \| POST \/loans\/\{id\}\/return \| backend-api \| return-loan \| 実装済み \|/);
 });
 
 test('2 回目の実行はバイト一致する (generated_at は最新イベント ts で固定)', () => {
@@ -359,9 +399,9 @@ test('2 回目の実行はバイト一致する (generated_at は最新イベン
   run(opts(repo));
   const files = [
     'docs/as-built/貸出業務/貸出を登録する/index.md',
-    'docs/as-built/貸出業務/貸出を登録する/sequence.md',
     'docs/as-built/_system/traceability-index.json',
-    'docs/as-built/_system/data-flow.md',
+    'docs/as-built/_system/index.md',
+    'docs/as-built/_system/dependency-graph.md',
     'docs/as-built/_system/api-inventory.md',
   ];
   const before = files.map((f) => fs.readFileSync(path.join(repo.dir, f)));
@@ -388,7 +428,7 @@ test('手書きの 要約 ブロックは名前で再実行に持ち越され、
   assert.deepEqual(extractPreserved(legacy), { '整合性': 'A', '課題': 'B' });
 });
 
-test('入力が欠けても落ちない (トレース・レポートなし)', () => {
+test('入力が欠けても落ちない (レポート・契約なし)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2ab-min-'));
   W(dir, '.distillery/config.yaml', CONFIG);
   W(dir, 'docs/requirements/use-cases.yaml', USE_CASES);
@@ -397,7 +437,9 @@ test('入力が欠けても落ちない (トレース・レポートなし)', ()
   const r = run({ cwd: dir, run: runDir, config: '.distillery/config.yaml' });
   assert.equal(r.slug, 'register-loan');
   const md = fs.readFileSync(path.join(dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md, /トレースなし/);
+  assert.match(md, /\| API \| なし \|/);
+  assert.match(md, /\| シナリオ \| レポートなし \|/);
+  assert.deepEqual(checkSections(md), [], '入力が欠けても節はそろう');
 });
 
 test('acceptance-browser.json のシナリオを証跡・追跡表に取り込む (Finding 7)', () => {
@@ -418,24 +460,6 @@ test('acceptance-browser.json のシナリオを証跡・追跡表に取り込�
   const idx = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
   const names = idx.ucs['register-loan'].scenarios.map((s) => s.name);
   assert.ok(names.includes('ブラウザで貸出する'), 'browser scenario merged into traceability');
-});
-
-test('計装の範囲: 全トレースに無いティアは「計装なし」、正常系に call が無いティアは「正常系に部品なし」', () => {
-  const { instrumentationCoverage } = require(path.join(SCRIPTS, 'extractAsBuilt'));
-  const ev = (kind, meta, status) => ({ ts: 't', seq: 1, scenario: 's', kind, name: 'n', meta: { status, ...meta } });
-  const uc = { tiers: ['backend-api', 'frontend-staff', 'worker'] };
-  const traces = [
-    { scenario: 'ok', lines: [ev('http.in', { tier: 'backend-api', path: '/x', method: 'POST' }, 201)] },
-    { scenario: 'ng', lines: [ev('http.out', { tier: 'frontend-staff', url: '/x', method: 'POST' }, 409), ev('call', { tier: 'frontend-staff', component: 'S', fn: 'f' })] },
-  ];
-  const r = instrumentationCoverage(uc, { byTier: {} }, traces, {});
-  assert.deepEqual(r.gaps, ['worker']);
-  // 正常系 (201 の ok) に call が無い backend-api / frontend-staff は正常系の不備
-  assert.deepEqual(r.happy_gaps, ['backend-api', 'frontend-staff']);
-  const repo = buildRepo();
-  run(opts(repo));
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md, /\| 計装の範囲 \(backend-api\) \| 部品名のみ \|/);
 });
 
 test('入口の上流リンク (要求 / シナリオ / 契約) は as-built から見た相対パスで、セグメントごとに URL エンコードする', () => {
@@ -584,22 +608,7 @@ function sortDeep(v) {
   return v;
 }
 
-test('--dry-run は何も書かずに計装の集計だけ返す (integrate 担当が docs/as-built を書かないため。0.1.16)', () => {
-  const repo = buildRepo();
-  const before = fs.existsSync(path.join(repo.dir, 'docs/as-built'));
-  const r = run({ ...opts(repo), dryRun: true });
-  assert.equal(r.dry_run, true);
-  assert.equal(typeof r.scenarios, 'number');
-  assert.ok(Array.isArray(r.instrumentation_gaps));
-  assert.equal(fs.existsSync(path.join(repo.dir, 'docs/as-built')), before, 'dry-run で docs/as-built を作らない');
-  assert.ok(!fs.existsSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md')));
-  assert.ok(!fs.existsSync(path.join(repo.runDir, 'reports/asbuilt.json')), 'dry-run で集計ファイルを書かない');
-  // 本番実行は書く
-  run(opts(repo));
-  assert.ok(fs.existsSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md')));
-});
-
-test('集計ファイル reports/asbuilt.json に、どの実行の結果かと計装の集計を書く (d2-run が受理時に読む。0.1.22)', () => {
+test('集計ファイル reports/asbuilt.json に、どの実行の結果かを書く (d2-run が受理時に読む。0.1.22)。計装の集計は持たない', () => {
   const repo = buildRepo();
   const r = run(opts(repo));
   const file = path.join(repo.runDir, 'reports/asbuilt.json');
@@ -608,8 +617,9 @@ test('集計ファイル reports/asbuilt.json に、どの実行の結果かと�
   assert.equal(rep.slug, path.basename(repo.runDir));
   assert.equal(rep.attempt, require(path.join(LIB, 'runState')).currentAttempt(repo.runDir), 'attempt は runState と同じ数え方');
   assert.equal(typeof rep.generated_at, 'string');
-  assert.deepEqual(rep.instrumentation_gaps, r.instrumentation_gaps);
-  assert.deepEqual(rep.instrumentation_happy_gaps, r.instrumentation_happy_gaps);
+  assert.deepEqual(Object.keys(rep).sort(), ['attempt', 'generated_at', 'operations', 'scenarios', 'slug', 'summary_violations']);
+  assert.equal(rep.operations, 1, '対応表が宣言した操作の数');
+  assert.equal(rep.scenarios, 2);
   assert.equal(rep.summary_violations, r.summary_violations);
   assert.deepEqual(fs.readdirSync(path.dirname(file)).filter(n => n.includes('.tmp-')), [], '一時ファイルを残さない');
 });
@@ -669,28 +679,7 @@ test('片付いた課題は未決に数えない: 上流の差分が反映か取
   assert.match(md3, /未決の課題なし。\n\n片付いた課題 1 件は数えない \(上流の差分で反映か取り下げ 1\)。/);
 });
 
-test('取り消された書き込み (result が error の db.query) は、分岐の表・データの流れ・traceability-index の tables_rw に数えない (実地確認)', () => {
-  const repo = buildRepo();
-  const SC3 = 'register-loan#同じ書籍の貸出が重なると拒否する';
-  const trace3 = [
-    traceLine(SC3, 'http.in', 'backend-api', { method: 'POST', path: '/loans', status: 409, operationId: 'createLoan', tier: 'backend-api' }),
-    traceLine(SC3, 'db.query', null, { sql: 'SELECT * FROM books WHERE id=$1', tables: ['books'], component: 'LoanRepo', result: 'ok' }),
-    traceLine(SC3, 'db.query', null, { sql: 'INSERT INTO loan_slots (id) VALUES ($1)', tables: ['loan_slots'], component: 'LoanRepo', result: 'error' }),
-  ].join('\n') + '\n';
-  W(repo.dir, '.distillery/runs/register-loan/traces/sc3.jsonl', trace3);
-  run(opts(repo));
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md, /\| 同じ書籍の貸出が重なると拒否する \| 409 \| なし \| なし \|/, '分岐の表の書き込みは「なし」');
-  assert.ok(!md.includes('[(loan_slots)]'), 'データの流れに取り消された書き込みの表を描かない');
-  const index = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
-  assert.deepEqual(index.ucs['register-loan'].tables_rw, { books: ['read'], loans: ['read', 'write'] });
-  assert.ok(!index.ucs['register-loan'].tables.includes('loan_slots'));
-  assert.ok(!('loan_slots' in index.tables));
-  const seqMd = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/sequence.md'), 'utf8');
-  assert.match(seqMd, /INSERT loan_slots \(失敗\)/, '全シナリオの図では、失敗した文と分かる');
-});
-
-// --- 警告扱いで通った検査・前準備で呼んだ他の UC の操作 (実地確認の課題) ---------------------------
+// --- 警告扱いで通った検査 (実地確認の課題) ---------------------------
 
 test('警告扱い (advisory) で通った検査を、結果のゲートの行と証跡に名前と終了コードで出す (実地確認: generate が exit 1 でも「すべて pass」と出た)', () => {
   const { gateAdvisories, gatesSummary } = require(path.join(SCRIPTS, 'extractAsBuilt'));
@@ -722,184 +711,6 @@ test('警告扱い (advisory) で通った検査を、結果のゲートの行�
   // 要約ブロックの書式の検査は、抽出節の警告の行を違反にしない
   const { check } = require(path.join(SCRIPTS, 'checkAsBuilt'));
   assert.deepEqual(check(md).violations.filter((v) => !/R1/.test(v.rule)), []);
-});
-
-function spanLine(scenario, seq, parent, kind, name, meta) {
-  return JSON.stringify({ ts: '2026-11-15T00:00:00.000Z', ts_end: '2026-11-15T00:00:00.001Z', seq, seq_end: seq + 1, parent, scenario, kind, name, meta });
-}
-
-/** 一覧の UC の体: 自分の操作は createLoan だけ。シナリオは前準備で他の UC の操作 returnLoan を呼ぶ */
-function setupOpsRepo() {
-  const repo = buildRepo();
-  W(repo.dir, 'contracts/uc-index.yaml', 'schema_version: distillery2.uc-index/v1\nucs:\n  - slug: other-uc\n    operations: [returnLoan]\n  - slug: register-loan\n    operations:\n      - createLoan\n    messages: []\n    tables: [books, loans]\n');
-  const B = { tier: 'backend-api' };
-  const SC = 'register-loan#返却した書籍をもう一度貸し出す';
-  const trace = [
-    // 前準備: 他の UC の操作 (returnLoan)。loans を書き、returns を書き、発行する
-    spanLine(SC, 1, undefined, 'http.in', '/loans/1/return', { method: 'POST', path: '/loans/1/return', status: 200, operationId: 'returnLoan', ...B }),
-    spanLine(SC, 2, 1, 'call', 'ReturnLoan.execute', { component: 'ReturnLoan', fn: 'execute', result: 'ok', ...B }),
-    spanLine(SC, 3, 2, 'db.query', 'query', { sql: 'UPDATE loans SET returned_at = now()', tables: ['loans'], component: 'LoanRepo', result: 'ok', ...B }),
-    spanLine(SC, 4, 2, 'db.query', 'query', { sql: 'INSERT INTO returns (id) VALUES ($1)', tables: ['returns'], component: 'LoanRepo', result: 'ok', ...B }),
-    spanLine(SC, 5, 2, 'publish', 'loan.returned', { message: 'loan.returned', channel: 'loans', component: 'ReturnLoan', ...B }),
-    // UC 自身の操作 (createLoan)
-    spanLine(SC, 6, undefined, 'http.in', '/loans', { method: 'POST', path: '/loans', status: 201, operationId: 'createLoan', ...B }),
-    spanLine(SC, 7, 6, 'call', 'RegisterLoan.execute', { component: 'RegisterLoan', fn: 'execute', result: 'ok', ...B }),
-    spanLine(SC, 8, 7, 'db.query', 'query', { sql: 'SELECT * FROM books', tables: ['books'], component: 'LoanRepo', result: 'ok', ...B }),
-    spanLine(SC, 9, 7, 'db.query', 'query', { sql: 'INSERT INTO loans (id) VALUES ($1)', tables: ['loans'], component: 'LoanRepo', result: 'ok', ...B }),
-    // 操作を特定できない出来事: http.in の外の db.query と、operationId の無い http.in の下の db.query は UC 自身の分
-    spanLine(SC, 10, undefined, 'db.query', 'query', { sql: 'UPDATE outbox SET sent = true', tables: ['outbox'], component: 'Worker', result: 'ok', ...B }),
-    spanLine(SC, 11, undefined, 'http.in', '/health-data', { method: 'GET', path: '/health-data', status: 200, ...B }),
-    spanLine(SC, 12, 11, 'db.query', 'query', { sql: 'SELECT * FROM settings', tables: ['settings'], component: 'LoanRepo', result: 'ok', ...B }),
-  ].join('\n') + '\n';
-  fs.rmSync(path.join(repo.runDir, 'traces'), { recursive: true, force: true });
-  W(repo.dir, '.distillery/runs/register-loan/traces/sc1.jsonl', TRACE1);
-  W(repo.dir, '.distillery/runs/register-loan/traces/sc9.jsonl', trace);
-  return repo;
-}
-
-test('前準備で呼んだ他の UC の操作の読み書きは、UC の読み書きに数えない: 全体の表と tables_rw は UC 自身の操作の分だけ (実地確認: 一覧の UC に取消の書き込みが載った)', () => {
-  const repo = setupOpsRepo();
-  run(opts(repo));
-  const index = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
-  const e = index.ucs['register-loan'];
-  // returns は前準備だけが書くので UC の表に出ない。loans は自身の操作が書くので write
-  assert.deepEqual(e.tables_rw, { books: ['read'], loans: ['write'], outbox: ['write'], settings: ['read'] });
-  assert.deepEqual(e.tables, ['books', 'loans', 'outbox', 'settings']);
-  assert.deepEqual(e.setup_tables_rw, { loans: ['write'], returns: ['write'] });
-  assert.deepEqual(e.setup_operations, ['returnLoan']);
-  assert.deepEqual(e.messages, ['loan.registered'], '前準備の操作の発行は UC の発行に数えない');
-  assert.ok(!('returns' in index.tables), '表ごとの UC の一覧にも、前準備だけの表は出ない');
-  const system = fs.readFileSync(path.join(repo.dir, 'docs/as-built/_system/data-flow.md'), 'utf8');
-  assert.doesNotMatch(system, /returns/);
-  assert.match(system, /\| loans \| W \|/);
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  // 入口: 前準備の操作は区別する
-  assert.match(md, /\| API \| createLoan \(POST \/loans\)、returnLoan \(前準備\) \|/);
-  assert.match(md, /\| 発行イベント \| loan\.registered \|/);
-  // 分岐の表: 書き込みと発行は UC 自身の分と前準備の分を分ける
-  const { summarizeScenario, parseTraceLines } = require(path.join(SCRIPTS, 'renderSequence'));
-  const sc9 = parseTraceLines(fs.readFileSync(path.join(repo.runDir, 'traces/sc9.jsonl'), 'utf8'));
-  assert.deepEqual(summarizeScenario(sc9, { ownOps: ['createLoan'] }), { status: '200 → 201 → 200', reads: ['books', 'settings'], writes: ['loans', 'outbox'], messages: [], setupWrites: ['loans', 'returns'], setupMessages: ['loan.returned'] });
-  // このシナリオが正常系 (図) に選ばれるので、分岐の表にはもう 1 本が載る。前準備の無いシナリオには (前準備: …) を付けない
-  assert.match(md, /\| 在庫ありの書籍を貸し出す \| 201 \| loans \| loan\.registered \|/);
-  // 分岐の表に載る側にしたときは、前準備の分を括弧で分ける
-  const repo2 = setupOpsRepo();
-  const big = TRACE1 + Array.from({ length: 30 }, () => traceLine(SC1, 'db.query', null, { sql: 'SELECT * FROM books WHERE id=$1', tables: ['books'], component: 'LoanRepo' })).join('\n') + '\n';
-  W(repo2.dir, '.distillery/runs/register-loan/traces/sc1.jsonl', big);
-  run(opts(repo2));
-  const md2 = fs.readFileSync(path.join(repo2.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md2, /\| 返却した書籍をもう一度貸し出す \| 200 → 201 → 200 \| loans, outbox \(前準備: loans, returns\) \| なし \(前準備: loan\.returned\) \|/);
-  // UC の図: 前準備の読み書きは別の線。注記を出す
-  assert.match(md, /「前準備」の線は、シナリオが前準備で呼んだ他の UC の操作の読み書きである。この UC の読み書きには数えない。/);
-  const id = (label) => md.match(new RegExp(`(n\\d+)\\[\\(${label}\\)\\]`))[1];
-  const comp = (label) => md.match(new RegExp(`(n\\d+)\\[${label}\\]`))[1];
-  assert.match(md, /\[returnLoan （POST \/loans\/1\/return） （前準備）\]/);
-  assert.ok(md.includes(`${comp('ReturnLoan')} -. 前準備 Write .-> ${id('returns')}\n`));
-  assert.ok(md.includes(`${comp('ReturnLoan')} -. 前準備 Write .-> ${id('loans')}\n`));
-  assert.ok(md.includes(`${comp('RegisterLoan')} == Write ==> ${id('loans')}\n`), 'UC 自身の操作の書き込みは今までどおりの線');
-  assert.match(md, new RegExp(`${comp('ReturnLoan')} -\\. 前準備 Publish \\.-> n\\d+`));
-  assert.ok(!md.includes(`== Write ==> ${id('returns')}`));
-});
-
-test('UC 自身の操作が分からないとき (uc-index が無い・その UC が無い) は前準備を分けず、今までどおりすべて UC の読み書きに数える', () => {
-  const { ownOperations } = require(path.join(SCRIPTS, 'extractAsBuilt'));
-  assert.equal(ownOperations(null, 'register-loan'), null);
-  assert.equal(ownOperations({ ucs: [{ slug: 'other', operations: ['x'] }] }, 'register-loan'), null);
-  assert.deepEqual(ownOperations({ ucs: [{ slug: 'register-loan', operations: ['createLoan'] }] }, 'register-loan'), ['createLoan']);
-  const repo = setupOpsRepo();
-  fs.rmSync(path.join(repo.dir, 'contracts/uc-index.yaml'));
-  run(opts(repo));
-  const e = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json')).ucs['register-loan'];
-  assert.deepEqual(e.tables_rw, { books: ['read'], loans: ['write'], outbox: ['write'], returns: ['write'], settings: ['read'] });
-  assert.deepEqual(e.setup_tables_rw, {});
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.doesNotMatch(md, /前準備/);
-});
-
-test('operationScope: いちばん外側の http.in の操作で決める (自身の操作が中で呼ぶ別の操作は、自身の処理)', () => {
-  const { buildTree, operationScope } = require(path.join(SCRIPTS, 'traceTree'));
-  const J = (seq, parent, kind, meta) => ({ ts: 't', seq, parent, scenario: 's', kind, name: 'n', meta });
-  const tree = buildTree([
-    J(1, undefined, 'http.in', { operationId: 'own' }),
-    J(2, 1, 'http.out', { url: 'http://other/x' }),
-    J(3, 2, 'http.in', { operationId: 'inner' }),
-    J(4, 3, 'db.query', { sql: 'INSERT INTO t (a) VALUES (1)', tables: ['t'] }),
-    J(5, undefined, 'http.in', { operationId: 'someoneElse' }),
-    J(6, 5, 'db.query', { sql: 'INSERT INTO u (a) VALUES (1)', tables: ['u'] }),
-  ]);
-  const own = new Set(['own']);
-  const by = (seq) => tree.nodes.find((n) => n.seq === seq);
-  assert.equal(operationScope(by(4), own), 'own');
-  assert.equal(operationScope(by(3), own), 'own');
-  assert.equal(operationScope(by(6), own), 'setup');
-  assert.equal(operationScope(by(5), own), 'setup');
-  assert.equal(operationScope(by(6), null), 'own', 'UC 自身の操作が分からなければ分けない');
-  // 同じ部品が UC 自身の操作と前準備の操作の両方から同じ表を触るときは、線を 2 本に分ける
-  const { buildFlows, renderFlowchart } = require(path.join(SCRIPTS, 'renderDataFlow'));
-  const shared = [
-    J(1, undefined, 'http.in', { operationId: 'own', tier: 'b' }), J(2, 1, 'call', { component: 'Repo', tier: 'b' }), J(3, 2, 'db.query', { sql: 'SELECT * FROM t', tables: ['t'] }),
-    J(4, undefined, 'http.in', { operationId: 'someoneElse', tier: 'b' }), J(5, 4, 'call', { component: 'Repo', tier: 'b' }), J(6, 5, 'db.query', { sql: 'UPDATE t SET a = 1', tables: ['t'] }),
-  ];
-  const text = renderFlowchart(buildFlows([{ scenario: 's', lines: shared }], { ownOps: ['own'] }));
-  const repoId = text.match(/(n\d+)\[Repo\]/)[1]; const tId = text.match(/(n\d+)\[\(t\)\]/)[1];
-  assert.ok(text.includes(`${repoId} -. Read .-> ${tId}\n    ${repoId} -. 前準備 Write .-> ${tId}`), text);
-  assert.doesNotMatch(renderFlowchart(buildFlows([{ scenario: 's', lines: shared }], {})), /前準備/);
-});
-
-test('前準備で呼んだ他の UC の操作は、横断索引と API インベントリで「その UC が使う操作」にしない (外部レビュー)。分けられないときは今までどおり', () => {
-  const repo = setupOpsRepo();
-  run(opts(repo));
-  const index = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
-  assert.deepEqual(index.ucs['register-loan'].operations, ['createLoan']);
-  assert.deepEqual(index.ucs['register-loan'].setup_operations, ['returnLoan']);
-  assert.deepEqual(Object.keys(index.operations), ['createLoan'], '操作 → 使う UC に、前準備の操作を載せない');
-  const inv = fs.readFileSync(path.join(repo.dir, 'docs/as-built/_system/api-inventory.md'), 'utf8');
-  assert.match(inv, /\| createLoan \| POST \/loans \| backend-api \| register-loan \| 実装済み \|/);
-  assert.match(inv, /\| returnLoan \| POST \/loans\/\{id\}\/return \| backend-api \| - \| 未実装, 未使用 \|/, '前準備で呼んだだけの操作は、この UC が使う操作に数えない');
-  // 入口には、前準備の操作も区別して出す
-  const md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
-  assert.match(md, /\| API \| createLoan \(POST \/loans\)、returnLoan \(前準備\) \|/);
-  // uc-index にその UC が無ければ分けられないので、今までどおりすべて UC の操作
-  const noIndex = setupOpsRepo();
-  fs.rmSync(path.join(noIndex.dir, 'contracts/uc-index.yaml'));
-  run(opts(noIndex));
-  const index2 = readCanonicalJson(path.join(noIndex.dir, 'docs/as-built/_system/traceability-index.json'));
-  assert.deepEqual(index2.ucs['register-loan'].operations, ['createLoan', 'returnLoan']);
-  assert.deepEqual(index2.ucs['register-loan'].setup_operations, []);
-  assert.deepEqual(Object.keys(index2.operations), ['createLoan', 'returnLoan']);
-});
-
-test('同じ操作が UC 自身の処理の中と前準備の両方に現れるときは、データの流れで別のノードに描く (外部レビュー: 前準備のラベルが消えた)', () => {
-  const { buildFlows, renderFlowchart } = require(path.join(SCRIPTS, 'renderDataFlow'));
-  const { deriveFromTraces } = require(path.join(SCRIPTS, 'buildTraceIndex'));
-  const J = (seq, parent, kind, meta) => ({ ts: 't', seq, parent, scenario: 's', kind, name: 'n', meta });
-  const B = { tier: 'b' };
-  const lines = [
-    // UC 自身の操作 own が、処理の中で操作 lookup を呼ぶ (自身の処理)
-    J(1, undefined, 'http.in', { operationId: 'own', method: 'POST', path: '/own', ...B }),
-    J(2, 1, 'http.out', { url: 'http://b/lookup', ...B }),
-    J(3, 2, 'http.in', { operationId: 'lookup', method: 'GET', path: '/lookup', ...B }),
-    J(4, 3, 'db.query', { sql: 'SELECT * FROM t', tables: ['t'] }),
-    // シナリオが前準備で、同じ操作 lookup を独立に呼ぶ
-    J(5, undefined, 'http.in', { operationId: 'lookup', method: 'GET', path: '/lookup', ...B }),
-    J(6, 5, 'db.query', { sql: 'SELECT * FROM u', tables: ['u'] }),
-  ];
-  for (const order of [lines, [...lines.slice(4), ...lines.slice(0, 4)]]) {
-    const text = renderFlowchart(buildFlows([{ scenario: 's', lines: order }], { ownOps: ['own'] }));
-    const plain = text.match(/(n\d+)\[lookup （GET \/lookup）\]/);
-    const setup = text.match(/(n\d+)\[lookup （GET \/lookup） （前準備）\]/);
-    assert.ok(plain && setup, `自身の処理の中の lookup と、前準備の lookup の両方を描く\n${text}`);
-    assert.notEqual(plain[1], setup[1]);
-    const id = (t) => text.match(new RegExp(`(n\\d+)\\[\\(${t}\\)\\]`))[1];
-    assert.ok(text.includes(`${plain[1]} -. Read .-> ${id('t')}`), text);
-    assert.ok(text.includes(`${setup[1]} -. 前準備 Read .-> ${id('u')}`), text);
-  }
-  // 索引でも、自身の処理の中で呼んだ分は UC の操作、前準備で呼んだ分は setup に入る
-  const d = deriveFromTraces([{ scenario: 's', lines }], { ownOps: ['own'] });
-  assert.deepEqual(d.operations, ['lookup', 'own']);
-  assert.deepEqual(d.setup.operations, ['lookup']);
-  assert.deepEqual(d.tables, [{ name: 't', modes: ['read'] }]);
-  assert.deepEqual(d.setup.tables, [{ name: 'u', modes: ['read'] }]);
 });
 
 test('受入基準の対応: acceptance_ids がある UC は、割り当てた受入基準の行だけ出す (割り当て外は「未カバー」の行にしない。0 件なら表を出さない)', () => {

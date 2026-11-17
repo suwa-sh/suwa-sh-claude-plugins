@@ -381,7 +381,7 @@ function build(ctx) {
   } else out.push('未着手 (基盤の段階で契約の骨格が作られる)。\n');
 
   // 5. 横断
-  const sys = [['index.md', 'as-built 一覧'], ['api-inventory.md', 'API インベントリ'], ['data-flow.md', 'データフロー (UC × テーブル)'], ['dependency-graph.md', '依存グラフ (実態)'], ['traceability-index.json', '追跡表 (機械向け)']]
+  const sys = [['index.md', 'as-built 一覧'], ['api-inventory.md', 'API インベントリ'],['dependency-graph.md', '依存グラフ (実態)'], ['traceability-index.json', '追跡表 (機械向け)']]
     .map(([f, label]) => ref(D('as-built', '_system', f), label)).filter(Boolean);
   if (sys.length) {
     out.push('## 横断して見る');

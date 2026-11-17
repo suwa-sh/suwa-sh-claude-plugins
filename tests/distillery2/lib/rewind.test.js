@@ -79,19 +79,20 @@ test('rewind implementation: attempt を 1 つ上げて tier から (契約ゲ�
   assert.throws(() => rs.rewind(dir, 'tier'), /scenario \/ contract \/ implementation/);
 });
 
-test('上限: 巻き戻しと as-built からの差し戻しを合わせて 3 回で止まり、--override-limit のときだけ越える (CLI は exit 3)', () => {
+test('上限: 巻き戻しは 3 回で止まり、--override-limit のときだけ越える (CLI は exit 3)。結合の段へ戻す操作 (0.4.0 まで) は無い', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-rewind-'));
   const dir = rs.openRun(root, 'resubmit');
   const doneAll = () => { for (const st of rs.STAGES.slice(0, -1)) if (!rs.isDone(dir, st)) rs.markDone(dir, st); };
   doneAll();
   rs.rewind(dir, 'implementation');
   doneAll();
-  rs.returnToIntegrate(dir, {});
+  rs.rewind(dir, 'scenario');
   doneAll();
   rs.rewind(dir, 'contract');
   doneAll();
   assert.throws(() => rs.rewind(dir, 'contract'), (e) => e instanceof rs.LimitError && /上限 \(3 回\)/.test(e.message));
-  assert.throws(() => rs.returnToIntegrate(dir, {}), rs.LimitError);
+  assert.equal(rs.returnToIntegrate, undefined);
+  assert.equal(run([RS, 'return-to-integrate', dir, '{}']).code, 2, '無い操作は使い方を出して exit 2');
   const r = run([RS, 'rewind', dir, 'scenario']);
   assert.equal(r.code, 3);
   assert.equal(JSON.parse(r.out).limit_reached, true);

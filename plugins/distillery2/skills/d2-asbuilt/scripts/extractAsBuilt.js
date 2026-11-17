@@ -4,28 +4,28 @@
  *
  * 入力 (すべて任意。無ければ該当節に「なし」と書く):
  *   .distillery/config.yaml                       ティア・契約・docs_root
- *   docs/requirements/use-cases.yaml              UC 一覧 (run の slug で該当 UC を引く。actors / tiers)
+ *   docs/requirements/use-cases.yaml              UC 一覧 (run の slug で該当 UC を引く)
  *   docs/requirements/requirements.yaml           受入基準
- *   docs/adr/*.md                                 レイヤ規則 (arch_test.level: layer) → 計装の範囲の期待値
  *   <run>/reports/gates.json / *.json             ゲート結果 (警告扱いで通った検査 = job の advisory を含む)・cucumber JSON・vitest JSON
- *   <run>/traces/<scenario>.jsonl                 実行トレース (traceTree.js の形)
  *   <run>/attempt-<n>/assumptions.<tier>.yaml     AssumptionRecord
  *   <run>/attempt-<n>/findings.<tier>.yaml        Verifier の findings
  *   <run>/events.jsonl                            review_approved の決定・generated_at の元・片付いた課題 (resumed_after_upstream / carried_issues)
  *   <run>/issues/*.md                             仕様起因の課題 (front matter kind/title)。イベントで片付いたと分かる課題は未決に数えない
  *   contracts/generated/slices/<slug>/contract-slice.json
- *   contracts/uc-index.yaml                       UC 自身の操作 (operations)。前準備で呼んだ他の UC の操作の読み書きを分ける
+ *   contracts/uc-index.yaml                       契約と機能の対応表。機能が使うと宣言した操作・コマンド・メッセージ (入口と API の一覧の元)
  *   contracts/generated/openapi.bundle.yaml       api-inventory.md 用
+ *   .distillery/runs/<他の slug>/stages/deliver.done.yaml  完了の記録 (api-inventory.md の「実装済み」の元)
  *   docs/design/screens.yaml                      画面 ↔ UC
  *   <run>/reports/depcruise.json (または --depcruise)  dependency-graph.md 用
  *
  * 出力:
- *   docs/as-built/<業務>/<UC>/{index.md, sequence.md}
- *   docs/as-built/_system/{traceability-index.json, api-inventory.md, dependency-graph.md, data-flow.md, index.md}
- *   <run>/reports/asbuilt.json                    抽出の集計 (slug・attempt・計装なしのティア)。d2-run が受理時に読む
- *   (--dry-run では何も書かない)
+ *   docs/as-built/<業務>/<UC>/index.md
+ *   docs/as-built/_system/{traceability-index.json, api-inventory.md, dependency-graph.md, index.md}
+ *   <run>/reports/asbuilt.json                    抽出の集計 (slug・attempt)。d2-run が受理時に読む
  *
- * index.md は読者の問いの順 (何をする → 結果 → 入口 → どう動く → 何を守る → 決めたこと → 課題 → 証跡 → 付録)。
+ * シナリオの実行は記録しない。入口からの呼び出しと読み書きは載せず、「どう動くか」の節には案内だけを置く
+ * (案内の文の正本は ../../d2-common/scripts/lib/atlasNotice.js)。
+ * index.md は読者の問いの順 (何をする → 結果 → 入口 → どう動く (案内) → 何を守る → 決めたこと → 課題 → 証跡 → 付録)。
  * 決定論: 同じ入力なら同じ出力。generated_at のみ最新イベント ts (壁時計ではない)。
  * 要約節は `<!-- 要約:begin <名前> -->…<!-- 要約:end -->` の中身を再実行でも保存する。
  *
@@ -41,14 +41,12 @@ const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
-const { readEvents, currentAttempt } = require('../../d2-common/scripts/lib/runState');
+const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
 const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
-const { renderScenario, pickHappyPath, summarizeScenario } = require('./renderSequence');
-const { buildFlows, renderFlowchart, renderSystemDataFlow, hasSetupFlows } = require('./renderDataFlow');
-const { buildTree, observedPlacements, cmpStr } = require('./traceTree');
+const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
 const { check: checkSummaries } = require('./checkAsBuilt');
-const { deriveFromTraces, groupChangedFiles, changedFilesFromGit, loadTraces } = require('./buildTraceIndex');
+const { cmpStr, sortUnique, groupChangedFiles, changedFilesFromGit } = require('./changedFiles');
 
 // ---------------------------------------------------------------------------
 // 小道具
@@ -200,10 +198,9 @@ function collect(opts) {
     contractByTier[t.id] = parseVitestReport(readJsonIfExists(path.join(reportsDir, `contract.${t.id}.json`)));
   }
 
-  const traces = loadTraces(path.join(runDir, 'traces'));
-  // UC 自身の操作 (uc-index)。シナリオが前準備で呼んだ他の UC の操作の読み書きを、この UC の読み書きに数えないために使う
-  const ownOps = ownOperations(readYamlIfExists(path.resolve(cwd, 'contracts/uc-index.yaml')), slug);
-  const derived = deriveFromTraces(traces, { ownOps });
+  // 契約と機能の対応表 (uc-index)。機能が使うと宣言した契約の要素を、入口と API の一覧の元にする (実行して観測したものではない)
+  const ucIndex = readYamlIfExists(path.resolve(cwd, 'contracts/uc-index.yaml'));
+  const declared = declaredElements(ucIndex, slug);
 
   const events = readEvents(runDir);
   const generatedAt = events.length ? events[events.length - 1].ts : '';
@@ -239,15 +236,11 @@ function collect(opts) {
 
   const basis = stamp({ requirements: path.join(docsRoot, 'requirements'), adr: path.join(docsRoot, 'adr'), contracts: 'contracts' }, cwd);
 
-  const actor = (Array.isArray(uc.actors) && uc.actors.length ? String(uc.actors[0]) : null) || 'シナリオ実行者';
-  const adrLayers = layersFromAdr(docs('adr'), tiers);
-  const instrumentation = instrumentationCoverage(uc, files, traces, adrLayers);
-
   return {
     cwd, runDir, slug, config, docsRoot, docs, uc, reqDoc, gates, scenarios,
-    tiers, unitByTier, contractByTier, traces, derived, generatedAt, decisions,
+    tiers, unitByTier, contractByTier, ucIndex, declared, generatedAt, decisions,
     attempt, assumptions, findings, issues, settledIssues: settledIssueList, slice, openapiBundle, screens, files, depcruise, basis,
-    head: headSha(cwd), actor, adrLayers, instrumentation, models, ownOps,
+    head: headSha(cwd), models,
   };
 }
 
@@ -437,62 +430,6 @@ function openapiProvider(config) {
   return c ? c.provider : null;
 }
 
-/**
- * ADR の arch_test (level: layer) の glob から、ティアごとのレイヤ名を拾う。
- * glob は `<ティアのフォルダ or glob>/src/<layer>/**` の形を期待する (例: `apps/backend-api/src/domain/`、`facade/src/domain/`。ティアの部分はワイルドカードでもよい)。それ以外は無視。
- * @returns {Record<string, string[]>} tierId → layers (昇順)
- */
-function layersFromAdr(adrDir, tiers) {
-  const out = {};
-  if (!fs.existsSync(adrDir)) return out;
-  const dirOf = (t) => String(t.dir || `apps/${t.id}`).replace(/\/+$/, '');
-  const matchTiers = (tierGlob) => {
-    const re = new RegExp('^' + tierGlob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
-    return (tiers || []).filter((t) => re.test(dirOf(t)) || re.test(t.id)).map((t) => t.id);
-  };
-  for (const f of fs.readdirSync(adrDir).filter((n) => /^\d{4}-.*\.md$/.test(n)).sort()) {
-    const { data } = parseFrontMatter(fs.readFileSync(path.join(adrDir, f), 'utf8'));
-    if (!data || data.status !== 'accepted') continue;
-    for (const r of data.rules || []) {
-      const at = r && r.arch_test;
-      if (!at || at.level !== 'layer') continue;
-      for (const g of [at.from, at.to]) {
-        const m = String(g || '').match(/^(.+?)\/src\/([^/*]+)\//);
-        if (!m) continue;
-        for (const id of matchTiers(m[1])) (out[id] = out[id] || new Set()).add(m[2]);
-      }
-    }
-  }
-  for (const k of Object.keys(out)) out[k] = [...out[k]].sort(cmpStr);
-  return out;
-}
-
-/**
- * 計装の範囲: UC が通るはずのティア (use-cases.yaml の tiers、無ければ変更ファイルのティア) と、
- * トレースに現れたティア・レイヤを突き合わせる。
- */
-function instrumentationCoverage(uc, files, traces, adrLayers) {
-  const expected = (Array.isArray(uc.tiers) && uc.tiers.length ? uc.tiers.slice() : Object.keys(files.byTier)).sort(cmpStr);
-  const observed = new Map();
-  for (const tr of traces) for (const p of observedPlacements(buildTree(tr.lines))) {
-    if (!observed.has(p.tier)) observed.set(p.tier, new Set());
-    for (const l of p.layers) observed.get(p.tier).add(l);
-  }
-  const rows = [];
-  for (const t of [...new Set([...expected, ...observed.keys()])].sort(cmpStr)) {
-    const layers = observed.has(t) ? [...observed.get(t)].sort(cmpStr) : null;
-    const known = adrLayers[t] || [];
-    rows.push({ tier: t, expected: expected.includes(t), observed: observed.has(t), layers: layers || [], adr_layers: known, missing_layers: layers ? known.filter((l) => !layers.includes(l)) : known });
-  }
-  // 正常系 1 本に、期待する全ティアの部品 (call) が現れるか (integrate.md の完了条件と同じ判定)
-  const happy = pickHappyPath(traces);
-  const happyTiers = new Set();
-  if (happy) for (const l of happy.lines) if (l.kind === 'call' && l.meta && l.meta.tier) happyTiers.add(l.meta.tier);
-  const gaps = rows.filter((r) => r.expected && !r.observed).map((r) => r.tier);
-  const happyGaps = happy ? expected.filter((t) => !happyTiers.has(t) && !gaps.includes(t)) : [];
-  return { expected, rows, gaps, happy_gaps: happyGaps };
-}
-
 // ---------------------------------------------------------------------------
 // index.md
 // ---------------------------------------------------------------------------
@@ -506,14 +443,31 @@ function yamlScalar(s) {
   return /[:#\[\]{}]|^\s|\s$/.test(str) ? JSON.stringify(str) : str;
 }
 
+/** 契約と機能の対応表のキー (契約の種類ごとに 1 つ) */
+const DECLARED_KEYS = ['operations', 'messages', 'tables', 'commands'];
+
 /**
- * contracts/uc-index.yaml のその UC の operations (UC 自身の操作)。uc-index が無い・その UC が無いときは null (前準備を分けない)。
+ * 契約と機能の対応表 (contracts/uc-index.yaml) の、その機能が使うと宣言した契約の要素。
+ * 対応表が無い・その機能が無いときは、どのキーも空の配列。
+ * @returns {{operations:string[], messages:string[], tables:string[], commands:string[]}}
  */
-function ownOperations(ucIndex, slug) {
+function declaredElements(ucIndex, slug) {
   const ucs = ucIndex && Array.isArray(ucIndex.ucs) ? ucIndex.ucs : [];
-  const entry = ucs.find((u) => u && u.slug === slug);
-  if (!entry || !Array.isArray(entry.operations)) return null;
-  return entry.operations.map(String);
+  const entry = ucs.find((u) => u && u.slug === slug) || {};
+  const out = {};
+  for (const k of DECLARED_KEYS) out[k] = sortUnique((Array.isArray(entry[k]) ? entry[k] : []).map(String));
+  return out;
+}
+
+/** 契約と機能の対応表から、操作 → それを使うと宣言した機能の slug (昇順) */
+function declaredOperationUsers(ucIndex) {
+  const map = {};
+  for (const u of (ucIndex && Array.isArray(ucIndex.ucs) ? ucIndex.ucs : [])) {
+    if (!u || !u.slug) continue;
+    for (const op of Array.isArray(u.operations) ? u.operations : []) (map[String(op)] = map[String(op)] || []).push(String(u.slug));
+  }
+  for (const k of Object.keys(map)) map[k] = sortUnique(map[k]);
+  return map;
 }
 
 /**
@@ -642,83 +596,36 @@ function buildIndexMd(ctx, preserved) {
   L.push(`| 実装者が決めた前提 | ${ctx.assumptions.length ? `${ctx.assumptions.length} 件 (${decParts.join('、')})` : 'なし'} |`);
   const issueParts = Object.keys(issueKinds).sort(cmpStr).map((k) => `${ja(KIND_JA, k, k)} ${issueKinds[k]}`);
   L.push(`| 未決の課題 | ${ctx.issues.length ? `${ctx.issues.length} 件 (${issueParts.join('、')})` : 'なし'} |`);
-  const ins = ctx.instrumentation;
-  const insRows = ins.rows.filter((r) => r.observed);
-  for (const r of insRows) L.push(`| 計装の範囲 (${r.tier}) | ${r.layers.length ? r.layers.join(', ') : '部品名のみ'} |`);
-  for (const t of ins.gaps) L.push(`| 計装の範囲 (${t}) | **計装なし** |`);
-  for (const t of ins.happy_gaps) L.push(`| 計装の範囲 (${t}) | **正常系に部品なし** |`);
-  if (!insRows.length && !ins.gaps.length) L.push('| 計装の範囲 | トレースなし |');
   L.push('');
 
   // 入口
   L.push('## 入口 (抽出)');
   L.push('');
   const opPaths = operationPaths(ctx.slice);
-  // シナリオが前準備で呼んだ他の UC の操作は、この UC の入口ではない。名前の後ろに (前準備) を付けて区別する
-  const opText = (op, setup) => { const p = opPaths[op]; return `${op}${p ? ` (${p.method} ${p.path})` : ''}${setup ? ' (前準備)' : ''}`; };
-  const setupOnly = ((ctx.derived.setup && ctx.derived.setup.operations) || []).filter((op) => !ctx.derived.operations.includes(op));
-  const ops = [...ctx.derived.operations.map((op) => opText(op, false)), ...setupOnly.map((op) => opText(op, true))];
+  const opText = (op) => { const p = opPaths[op]; return `${op}${p ? ` (${p.method} ${p.path})` : ''}`; };
+  const cell = (list) => (list.length ? list.map(mdEscape).join('、') : 'なし');
   const subs = sliceSubscriptions(ctx.slice);
   L.push('| 種類 | 名前 |');
   L.push('|---|---|');
-  L.push(`| API | ${ops.length ? ops.map(mdEscape).join('、') : 'なし'} |`);
-  L.push(`| 画面 | ${ctx.screens.length ? ctx.screens.map((s) => mdEscape(s.name || s.screen || s.id)).join('、') : 'なし'} |`);
-  L.push(`| 発行イベント | ${ctx.derived.messages.length ? ctx.derived.messages.map(mdEscape).join('、') : 'なし'} |`);
-  L.push(`| 購読イベント | ${subs.length ? subs.map(mdEscape).join('、') : 'なし'} |`);
+  L.push(`| API | ${cell(ctx.declared.operations.map(opText))} |`);
+  L.push(`| コマンド | ${cell(ctx.declared.commands)} |`);
+  L.push(`| 画面 | ${cell(ctx.screens.map((s) => s.name || s.screen || s.id))} |`);
+  L.push(`| メッセージ | ${cell(ctx.declared.messages)} |`);
+  L.push(`| 購読イベント | ${cell(subs)} |`);
   // 上流へのリンク (下流から要求・シナリオ・契約へ戻れるように)
   const up = upstreamLinks(ctx);
   L.push(`| 要求 | ${up.requirements} |`);
   L.push(`| シナリオ | ${up.features} |`);
   L.push(`| 契約 | ${up.contract} |`);
   L.push('');
-  const comps = componentsByTier(ctx.traces);
-  if (comps.length) {
-    L.push('主要な部品 (トレースに現れたもの):');
-    L.push('');
-    for (const c of comps) L.push(`- ${c.tier}: ${c.components.map(mdEscape).join('、')}`);
-  } else L.push('計装した部品なし (`traced()` で包んだ部品がここと図の参加者になる)。');
+  L.push('API・コマンド・メッセージは、契約と機能の対応表 (`contracts/uc-index.yaml`) が宣言したものである。実行して観測したものではない。');
   L.push('');
 
-  // どう動くか
-  L.push('## どう動くか (抽出)');
+  // どう動くか: 図は描かない。案内だけを置く (文の正本は atlasNotice.js)
+  L.push(`## ${HOW_IT_WORKS_HEADING}`);
   L.push('');
-  const happy = pickHappyPath(ctx.traces);
-  if (happy) {
-    L.push(`正常系: ${mdEscape(scenarioTitle(happy.scenario, ctx.slug))}`);
-    L.push('');
-    L.push('```mermaid');
-    L.push(renderScenario(happy.lines, { actor: ctx.actor }));
-    L.push('```');
-    L.push('');
-    const others = ctx.traces.filter((t) => t !== happy);
-    if (others.length) {
-      L.push('分岐 (他のシナリオとの違い):');
-      L.push('');
-      L.push('| シナリオ | 応答 | 書き込み | 発行 |');
-      L.push('|---|---|---|---|');
-      for (const t of others) {
-        const s = summarizeScenario(t.lines, { ownOps: ctx.ownOps });
-        // 前準備で呼んだ他の UC の操作の書き込み・発行は、この UC のものと分けて書く
-        const cell = (own, setup) => `${own.length ? mdEscape(own.join(', ')) : 'なし'}${setup && setup.length ? ` (前準備: ${mdEscape(setup.join(', '))})` : ''}`;
-        L.push(`| ${mdEscape(scenarioTitle(t.scenario, ctx.slug))} | ${mdEscape(s.status)} | ${cell(s.writes, s.setupWrites)} | ${cell(s.messages, s.setupMessages)} |`);
-      }
-      L.push('');
-    }
-    L.push('全シナリオの図は [sequence.md](sequence.md)。');
-  } else L.push('トレースなし。UC BDD を計装付きで実行すると図が出る。');
+  for (const line of ATLAS_NOTICE_LINES) L.push(line);
   L.push('');
-  if (ctx.traces.length) {
-    L.push('### データの流れ');
-    L.push('');
-    const flows = buildFlows(ctx.traces, { actor: ctx.actor, ownOps: ctx.ownOps });
-    L.push('全シナリオを合算。点線は Read、太線は Write。');
-    if (hasSetupFlows(flows)) L.push('「前準備」の線は、シナリオが前準備で呼んだ他の UC の操作の読み書きである。この UC の読み書きには数えない。');
-    L.push('');
-    L.push('```mermaid');
-    L.push(renderFlowchart(flows));
-    L.push('```');
-    L.push('');
-  }
 
   // 何を守るか
   L.push('## 何を守るか (要約)');
@@ -917,7 +824,7 @@ function buildIndexMd(ctx, preserved) {
     ? `実装 ${m.implementer || '不明'} / 検証 ${m.verifier || '不明'} / オーケストレータ ${m.session || '不明'}`
     : `実装 ${m.implementer || 'セッション既定 (未解決)'} / 検証 ${m.verifier || '不明'} (config の設定値。実行時の解決名は未記録)`;
   L.push(`- モデル: ${modelText}`);
-  L.push('- 凡例: (抽出) はスクリプトが生成、(要約) は LLM がコード位置を根拠に書く、(転記) は実行記録からの写し');
+  L.push('- 凡例: (抽出) はスクリプトが生成、(要約) は LLM がコード位置を根拠に書く、(転記) は実行記録からの写し、(案内) は別の道具で見るものの案内');
   L.push('');
   L.push('</details>');
   L.push('');
@@ -965,26 +872,6 @@ function shortTarget(t) {
   return String(t).split(/,\s*/).map((x) => x.trim().split('/').pop()).join(', ');
 }
 
-/** `slug#名前` → `名前`。 */
-function scenarioTitle(scenarioId, slug) {
-  const s = String(scenarioId || '');
-  return s.startsWith(`${slug}#`) ? s.slice(slug.length + 1) : s;
-}
-
-/** トレースに現れた部品 (call の component) をティアごとに。 */
-function componentsByTier(traces) {
-  const map = new Map();
-  for (const tr of traces) for (const l of tr.lines || []) {
-    if (l.kind !== 'call') continue;
-    const tier = (l.meta && l.meta.tier) || '(ティア不明)';
-    const comp = (l.meta && l.meta.component) || l.name;
-    if (!comp) continue;
-    if (!map.has(tier)) map.set(tier, new Set());
-    map.get(tier).add(String(comp));
-  }
-  return [...map.keys()].sort(cmpStr).map((t) => ({ tier: t, components: [...map.get(t)].sort(cmpStr) }));
-}
-
 function sliceSubscriptions(slice) {
   const out = [];
   const async = slice && slice.asyncapi;
@@ -1020,72 +907,33 @@ function extractPreserved(text) {
 }
 
 // ---------------------------------------------------------------------------
-// sequence.md
-// ---------------------------------------------------------------------------
-
-function basisComment(ctx) {
-  const basisVal = headerLine(ctx.basis).replace(/^basis:\s*/, '');
-  return `<!-- basis: ${basisVal} | generated_at: ${ctx.generatedAt} | slug: ${ctx.slug} -->`;
-}
-
-function buildSequenceMd(ctx) {
-  const L = [];
-  L.push(basisComment(ctx));
-  L.push('');
-  L.push(`# ${ctx.uc.business} / ${ctx.uc.uc} — 全シナリオのシーケンス (抽出)`);
-  L.push('');
-  if (!ctx.traces.length) { L.push('トレースなし。'); L.push(''); return L.join('\n'); }
-  L.push(`アクターは ${ctx.actor}。正常系は [index.md](index.md) の「どう動くか」にも載せている。`);
-  L.push('');
-  for (const tr of ctx.traces) {
-    L.push(`## ${scenarioTitle(tr.scenario, ctx.slug)}`);
-    L.push('');
-    L.push('```mermaid');
-    L.push(renderScenario(tr.lines, { actor: ctx.actor }));
-    L.push('```');
-    L.push('');
-  }
-  return L.join('\n');
-}
-
-// ---------------------------------------------------------------------------
 // _system/*
 // ---------------------------------------------------------------------------
 
+/** 追跡表の機能ごとの欄 (シナリオ・変更ファイル・ゲート)。契約の要素との対応は持たない (正本は contracts/uc-index.yaml) */
 function ucEntry(ctx) {
-  const tablesRw = {};
-  for (const t of ctx.derived.tables) tablesRw[t.name] = t.modes;
-  // 前準備で呼んだ他の UC の操作の読み書き (この UC の tables / tables_rw には入れない。全体の表にも出ない)
-  const setupTablesRw = {};
-  for (const t of (ctx.derived.setup && ctx.derived.setup.tables) || []) setupTablesRw[t.name] = t.modes;
   return {
     business: ctx.uc.business,
     uc: ctx.uc.uc,
     spec_ids: (ctx.uc.spec_ids || []).slice().sort(cmpStr),
     scenarios: ctx.scenarios.map((s) => ({ name: s.name, tags: s.tags, status: s.status })),
-    operations: ctx.derived.operations,
-    tables: ctx.derived.tables.map((t) => t.name),
-    tables_rw: tablesRw,
-    setup_tables_rw: setupTablesRw,
-    setup_operations: (ctx.derived.setup && ctx.derived.setup.operations) || [],
-    messages: ctx.derived.messages,
     files: ctx.files.all,
     gates: (ctx.gates && ctx.gates.result) || 'unknown',
     gates_complete: gatesAllRecorded(ctx.gates),
-    instrumentation_gaps: ctx.instrumentation.gaps,
-    instrumentation_happy_gaps: ctx.instrumentation.happy_gaps,
     generated_at: ctx.generatedAt,
     as_built: `${ctx.docsRoot}/as-built/${ctx.uc.business}/${ctx.uc.uc}/`,
   };
 }
 
-function rebuildIndex(index, config) {
-  const provider = openapiProvider(config);
+/** 0.4.0 までの追跡表が持っていた、実行の記録に由来する欄 (読み込んだ既存の機能の欄から落とす) */
+const DROPPED_UC_KEYS = ['operations', 'tables', 'tables_rw', 'setup_tables_rw', 'setup_operations', 'messages', 'instrumentation_gaps', 'instrumentation_happy_gaps'];
+
+/** 横断の対応 (受入基準 → 機能とシナリオ) を、全機能の欄から作り直す */
+function rebuildIndex(index) {
   const acceptance = {};
-  const operations = {};
-  const tables = {};
   for (const slug of Object.keys(index.ucs).sort(cmpStr)) {
     const e = index.ucs[slug];
+    for (const k of DROPPED_UC_KEYS) delete e[k];
     for (const sc of e.scenarios || []) {
       for (const tag of sc.tags || []) {
         if (tag.startsWith('@acceptance:')) {
@@ -1096,29 +944,26 @@ function rebuildIndex(index, config) {
         }
       }
     }
-    for (const op of e.operations || []) {
-      const rec = (operations[op] = operations[op] || { provider_tier: provider, ucs: [] });
-      if (!rec.ucs.includes(slug)) rec.ucs.push(slug);
-    }
-    for (const tbl of e.tables || []) {
-      const rec = (tables[tbl] = tables[tbl] || { ucs: [] });
-      if (!rec.ucs.includes(slug)) rec.ucs.push(slug);
-    }
   }
   for (const r of Object.values(acceptance)) { r.ucs.sort(cmpStr); r.scenarios.sort(cmpStr); }
-  for (const r of Object.values(operations)) r.ucs.sort(cmpStr);
-  for (const r of Object.values(tables)) r.ucs.sort(cmpStr);
   index.acceptance = acceptance;
-  index.operations = operations;
-  index.tables = tables;
   return index;
 }
 
-function buildApiInventory(ctx, index) {
+/** 機能が完了しているか: 完了の記録 (stages/deliver.done.yaml) があるか、いま記録を作っている機能か (人レビューまで済み、この記録と同じ commit で main に入る) */
+function isDelivered(ctx, slug) {
+  return slug === ctx.slug || isDone(runDirOf(ctx.cwd, slug), 'deliver');
+}
+
+function buildApiInventory(ctx) {
   const L = [];
   L.push('# API インベントリ (抽出)');
   L.push('');
   if (!ctx.openapiBundle) { L.push('openapi bundle なし。'); L.push(''); return L.join('\n'); }
+  L.push('「使う UC」は、契約と機能の対応表 (`contracts/uc-index.yaml`) が宣言した対応である (実行して観測したものではない)。');
+  L.push('「実装済み」は、使う UC のどれかが完了している (完了の記録がある。いま記録を作っている UC を含む) ことを指す。');
+  L.push('');
+  const users = declaredOperationUsers(ctx.ucIndex);
   const provider = openapiProvider(ctx.config);
   const ops = [];
   const paths = ctx.openapiBundle.paths || {};
@@ -1131,13 +976,9 @@ function buildApiInventory(ctx, index) {
   L.push('| operationId | method path | provider | 使う UC | 状態 |');
   L.push('|---|---|---|---|---|');
   for (const op of ops) {
-    const rec = index.operations[op.operationId];
-    const ucList = rec ? rec.ucs : [];
-    const impl = Boolean(rec);
-    const marks = [];
-    if (!impl) marks.push('未実装');
-    if (!ucList.length) marks.push('未使用');
-    L.push(`| ${op.operationId} | ${op.method} ${op.path} | ${provider || '-'} | ${ucList.join(', ') || '-'} | ${marks.join(', ') || '実装済み'} |`);
+    const ucList = users[op.operationId] || [];
+    const state = !ucList.length ? '未使用' : ucList.some((s) => isDelivered(ctx, s)) ? '実装済み' : '未実装';
+    L.push(`| ${op.operationId} | ${op.method} ${op.path} | ${provider || '-'} | ${ucList.join(', ') || '-'} | ${state} |`);
   }
   L.push('');
   return L.join('\n');
@@ -1231,7 +1072,9 @@ function buildSystemIndex(index) {
   const L = [];
   L.push('# 実装の記録 (UC ごと)');
   L.push('');
-  L.push('UC 名を押すと、その UC の記録 (概要 → 結果 → 入口 → どう動くか → 何を守るか → 決めたこと → 課題 → 証跡) に移る。');
+  L.push('UC 名を押すと、その UC の記録 (概要 → 結果 → 入口 → 何を守るか → 決めたこと → 課題 → 証跡) に移る。');
+  L.push('');
+  for (const line of ATLAS_NOTICE_LINES) L.push(line);
   L.push('');
   L.push('| 業務 | UC (記録へ) | ゲート | 生成日時 |');
   L.push('|---|---|---|---|');
@@ -1245,7 +1088,7 @@ function buildSystemIndex(index) {
     L.push(`| ${biz} | [${mdEscape(e.uc)}](${rel}) | ${e.gates || '-'} | ${e.generated_at || '-'} |`);
   }
   L.push('');
-  L.push('横断して見る: [API インベントリ](api-inventory.md) / [データフロー](data-flow.md) / [依存グラフ](dependency-graph.md) / [追跡表 (機械向け)](traceability-index.json)');
+  L.push('横断して見る: [API インベントリ](api-inventory.md) / [依存グラフ](dependency-graph.md) / [追跡表 (機械向け)](traceability-index.json)');
   L.push('');
   return L.join('\n');
 }
@@ -1264,36 +1107,30 @@ function run(opts) {
   const indexMd = buildIndexMd(ctx, preserved);
   // 引き継いだ要約 (旧形式の文章を含む) が書式規則を満たすか。違反は d2-asbuilt が書き直す (checkAsBuilt.js がゲート)
   const summaryViolations = checkSummaries(indexMd).violations.filter((v) => !/R1/.test(v.rule));
-  const summary = () => ({ asBuiltDir, systemDir, slug: ctx.slug, scenarios: ctx.scenarios.length, operations: ctx.derived.operations.length, instrumentation_gaps: ctx.instrumentation.gaps, instrumentation_happy_gaps: ctx.instrumentation.happy_gaps, summary_violations: summaryViolations.length });
-  // --dry-run: 何も書かずに集計だけ返す (integrate 担当が計装を確かめる用。docs/as-built を書くのは asbuilt 段だけ。0.1.13 実走 ④-5)
-  if (opts.dryRun) return { ...summary(), dry_run: true };
+  const summary = () => ({ asBuiltDir, systemDir, slug: ctx.slug, scenarios: ctx.scenarios.length, operations: ctx.declared.operations.length, summary_violations: summaryViolations.length });
   ensureWrite(indexPath, indexMd);
-  ensureWrite(path.join(asBuiltDir, 'sequence.md'), buildSequenceMd(ctx));
-  // 0.1.4 以前の coverage.md は index.md の「証跡」に統合した
-  const legacyCoverage = path.join(asBuiltDir, 'coverage.md');
-  if (fs.existsSync(legacyCoverage)) fs.rmSync(legacyCoverage);
+  // 前の版が書いた、いまは作らないファイルを消す (古い図を残さない): coverage.md (0.1.4 まで)、実行の記録から描いた図 (0.4.0 まで)
+  for (const stale of [path.join(asBuiltDir, 'coverage.md'), path.join(asBuiltDir, 'sequence.md'), path.join(systemDir, 'data-flow.md')]) fs.rmSync(stale, { force: true });
 
   // traceability-index.json (マージ)
   fs.mkdirSync(systemDir, { recursive: true });
   const indexJsonPath = path.join(systemDir, 'traceability-index.json');
-  let index = { ucs: {}, acceptance: {}, operations: {}, tables: {} };
+  let index = { ucs: {}, acceptance: {} };
   if (fs.existsSync(indexJsonPath)) {
     try { index = readCanonicalJson(indexJsonPath); } catch { index = JSON.parse(fs.readFileSync(indexJsonPath, 'utf8')); }
   }
   index.ucs = index.ucs || {};
   index.ucs[ctx.slug] = ucEntry(ctx);
-  rebuildIndex(index, ctx.config);
-  const ordered = { ucs: {}, acceptance: index.acceptance, operations: index.operations, tables: index.tables };
+  rebuildIndex(index);
+  const ordered = { ucs: {}, acceptance: index.acceptance };
   for (const slug of Object.keys(index.ucs).sort(cmpStr)) ordered.ucs[slug] = index.ucs[slug];
   writeCanonicalJson(indexJsonPath, sortKeysDeep(ordered));
 
-  ensureWrite(path.join(systemDir, 'api-inventory.md'), buildApiInventory(ctx, index));
+  ensureWrite(path.join(systemDir, 'api-inventory.md'), buildApiInventory(ctx));
   ensureWrite(path.join(systemDir, 'dependency-graph.md'), buildDependencyGraph(ctx));
-  ensureWrite(path.join(systemDir, 'data-flow.md'), renderSystemDataFlow(ordered));
   ensureWrite(path.join(systemDir, 'index.md'), buildSystemIndex({ ...index, __docsRoot: ctx.docsRoot }));
 
-  // 抽出の集計: d2-run が受理時に読み、計装なし / 正常系に部品なしなら integrate へ戻す (要約役の報告文に頼らない)。
-  // どの実行の結果かを slug・attempt・generated_at で示す。d2-run は派遣前に消し、受理時に slug と attempt を照合する。
+  // 抽出の集計: どの実行の結果かを slug・attempt・generated_at で示す。d2-run は派遣前に消し、受理時に slug と attempt を照合する。
   // 書き込みの途中で止まっても半端なファイルを残さないよう、一時ファイルに書いてから rename する
   const r = summary();
   const report = {
@@ -1302,8 +1139,6 @@ function run(opts) {
     generated_at: ctx.generatedAt,
     scenarios: r.scenarios,
     operations: r.operations,
-    instrumentation_gaps: r.instrumentation_gaps,
-    instrumentation_happy_gaps: r.instrumentation_happy_gaps,
     summary_violations: r.summary_violations,
   };
   const reportPath = path.join(ctx.runDir, 'reports', 'asbuilt.json');
@@ -1324,7 +1159,6 @@ function parseArgs(argv) {
     else if (a === '--docs-root') o.docsRoot = argv[++i];
     else if (a === '--depcruise') o.depcruise = argv[++i];
     else if (a === '--changed') o.changed = argv[++i];
-    else if (a === '--dry-run') o.dryRun = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   if (!o.run) throw new Error('--run <runDir> is required');
@@ -1336,18 +1170,16 @@ function main(argv) {
   let o;
   try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const r = run(o);
-  const gap = (r.instrumentation_gaps.length ? ` 計装なしのティア: ${r.instrumentation_gaps.join(', ')}` : '')
-    + (r.instrumentation_happy_gaps.length ? ` 正常系に部品 (call) が無いティア: ${r.instrumentation_happy_gaps.join(', ')}` : '');
   const sv = r.summary_violations ? ` 要約ブロックに書式違反 ${r.summary_violations} 件 (引き継いだ旧形式を含む。checkAsBuilt.js で確認し d2-asbuilt が書き直す)` : '';
-  console.log(`as-built${r.dry_run ? ' (dry-run: 書き込みなし)' : ''}: ${path.relative(o.cwd, r.asBuiltDir)} (scenarios=${r.scenarios}, operations=${r.operations})${gap}${sv}`);
+  console.log(`as-built: ${path.relative(o.cwd, r.asBuiltDir)} (scenarios=${r.scenarios}, operations=${r.operations})${sv}`);
   return 0;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
 module.exports = {
-  run, collect, buildIndexMd, buildSequenceMd, buildApiInventory, buildDependencyGraph,
+  run, collect, buildIndexMd, buildApiInventory, buildDependencyGraph,
   buildSystemIndex, rebuildIndex, ucEntry, extractPreserved, parseCucumberReport, parseVitestReport,
-  scenarioStatus, parseFrontMatter, latestDecisions, resolvedDecisions, decisionFor, loadAssumptions, layersFromAdr,
-  instrumentationCoverage, coverageRows, settledIssues, loadIssues, ownOperations, gateAdvisories, gatesSummary, main, SUMMARY_NAMES,
+  scenarioStatus, parseFrontMatter, latestDecisions, resolvedDecisions, decisionFor, loadAssumptions,
+  coverageRows, settledIssues, loadIssues, declaredElements, declaredOperationUsers, gateAdvisories, gatesSummary, main, SUMMARY_NAMES,
 };
