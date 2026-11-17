@@ -11,6 +11,8 @@
  *   1. front matter のスキーマ (schema-adr.json)
  *   2. id の一意性 (ディレクトリ横断)
  *   3. ファイル名の番号と front matter の id の一致
+ *  14. 名前の決まり (NNNN-<slug>.md) に合わない .md で、front matter に id があるものは誤り
+ *      (基盤の生成 d2-foundation/scripts/adr.js は、index.md 以外の .md を front matter の id で読む。検査の対象と、生成が読む対象をそろえる)
  *   4. supersedes / superseded_by の参照整合性 (双方向リンク)
  *   5. ステータス遷移 (superseded_by を持つなら status: superseded)
  *   6. rules[].scope の書式 (schema で検証)
@@ -63,11 +65,35 @@ function parseFrontMatter(text) {
   return parseYaml(lines.slice(start, end).join('\n'));
 }
 
+/**
+ * 名前の決まり (NNNN-<slug>.md) に合わないのに、生成側 (d2-foundation/scripts/adr.js の loadAdrs) が決定の記録として読むファイル。
+ * 生成側が読むのは、index.md 以外の .md で、front matter に id があるもの。読み飛ばすもの (索引 index.md、
+ * front matter の無い構成図 architecture.md やメモ、id の無いもの) は、ここでも数えない。
+ * front matter が YAML として読めないものは、どちらか分からないので数える
+ */
+function misnamedAdrFiles(dir, names) {
+  const out = [];
+  for (const f of names) {
+    if (!f.endsWith('.md') || f === 'index.md' || ADR_FILE_RE.test(f)) continue;
+    let fm;
+    try {
+      if (!fs.statSync(path.join(dir, f)).isFile()) continue;
+      fm = parseFrontMatter(fs.readFileSync(path.join(dir, f), 'utf8'));
+    } catch { out.push(f); continue; }
+    if (fm && typeof fm === 'object' && fm.id != null) out.push(f);
+  }
+  return out;
+}
+
 function loadAdrDir(dir) {
   const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'schema-adr.json'), 'utf8'));
-  const files = fs.readdirSync(dir).filter(f => ADR_FILE_RE.test(f)).sort();
+  const all = fs.readdirSync(dir).sort();
+  const files = all.filter(f => ADR_FILE_RE.test(f));
   const adrs = [];
   const errors = [];
+  for (const file of misnamedAdrFiles(dir, all)) {
+    errors.push({ file, message: 'ファイル名が決まり (NNNN-<slug>.md。番号は 4 桁) に合わない。このままだと、この検査は読み飛ばすのに、基盤の生成 (実行設定・開発ルールなど) は決定の記録として読む。名前を直すか、決定の記録でなければ front matter の id を外す' });
+  }
   for (const file of files) {
     const filePrefix = file.match(ADR_FILE_RE)[1];
     const text = fs.readFileSync(path.join(dir, file), 'utf8');
@@ -350,4 +376,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseFrontMatter, loadAdrDir, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, deliveryErrors, validateAdrDir };
+module.exports = { parseFrontMatter, loadAdrDir, misnamedAdrFiles, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, deliveryErrors, validateAdrDir };

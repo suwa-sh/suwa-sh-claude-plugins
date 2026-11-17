@@ -36,7 +36,7 @@ main への取り込み方は、実行設定 (`.distillery/config.yaml`) の最�
 |---|---|---|
 | 1 | `<PR> open <リポのルート> --branch <b>` | 作業ブランチを push し、PR を作る (同じブランチの開いている PR があれば、それを使う)。題名と本文は commit から作る (機能は機能をまとめた commit、ほかは先頭の commit)。PR の番号とブランチを `.distillery/logs/pr/` に控える (git の管理外) |
 | 2 | `<PR> wait <リポのルート> --branch <b>` | CI を待つ (1 回で最大 540 秒。Bash の timeout は 600000 ms) |
-| 3 | `<PR> merge <リポのルート> --branch <b>` | 土台と CI を今の先頭の commit で確かめ、merge commit で取り込む。手元の main を進め、作業ブランチ (手元と `origin`) と控えを片付ける |
+| 3 | `<PR> merge <リポのルート> --branch <b>` | 取り込み先・土台・CI を今の先頭の commit で確かめ、merge commit で取り込む。手元の main を進め、作業ブランチ (手元と `origin`) と控えを片付ける |
 
 `wait` の結果の `state` で次を決める。
 
@@ -45,11 +45,13 @@ main への取り込み方は、実行設定 (`.distillery/config.yaml`) の最�
 | `ci_passed` | 3 の `merge` |
 | `ci_pending` (`timed_out: true`) | もう一度 `wait`。`checks.total` が 0 のまま 2 回続けて時間切れになったら、CI が PR で起動していない見込みなので止まって報告する。合わせて 6 回時間切れになっても止まって報告する (次の起動が同じ PR の続きから待つ) |
 | `ci_failed` | 止まって報告する (`checks.failing` の名前とリンクを添える。[troubleshooting.md](troubleshooting.md)「PR の CI が落ちた」) |
+| `ci_skipped` | 止まって報告する (CI が全部飛ばされ、通ったものが 1 件も無い。`checks.skipped` を添える。CI の定義の起動条件を、基盤の担当か人が直す) |
 | `behind` | 取り込まずに載せ直す (下の「main が進んだとき」) |
 | `needs_push` | 1 の `open` をもう一度 |
 | `merged` | 3 の `merge` (人が取り込んでいた。手元の片付けだけを行う) |
 | `closed` | 止まって報告する (troubleshooting.md「PR が閉じられた」) |
 | `no_local_branch` | 止まって報告する (PR は開いているが、手元に作業ブランチが無い) |
+| `wrong_base` | 止まって報告する (PR の取り込み先が main でない。`pr_base` を添える。人が取り込み先を main に戻すか、PR を閉じて `forget` で控えを消す) |
 
 `open` と `merge` が exit 5 のときは、`reason` を上の表の `state` と同じに扱う (`rebase_needed` は `behind` と同じ)。
 `open` の `reason: not_deliverable` は、機能の作業ブランチが「機能をまとめた commit + 完了の記録の commit」の 2 つの形でないことを示す (PR を開いた後に commit を足した、など)。push せずに止まるので、troubleshooting.md「PR の CI が落ちた」の「直すとき」の 2 から行う。
@@ -60,6 +62,8 @@ main への取り込み方は、実行設定 (`.distillery/config.yaml`) の最�
 - main へ push しない。控えの ref (`refs/distillery2/*`) も push しない
 - 上書きの push (`--force-with-lease`) は `open` が判断する。機能の作業ブランチ (`feature/*`) を載せ直した後だけ行う。進行役が手で上書きの push をしない
 - CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じときだけ認める (`open` の後に commit を足したら、`state` は `needs_push` になる)
+- CI は、通ったものが 1 件以上あるときだけ通った扱いにする。飛ばされたもの (skipping) は数えない
+- `merge` が `origin` の作業ブランチを消すのは、`origin` の先頭が取り込んだ commit のままのときだけである。取り込んだ後に commit が足されていたら消さず、結果の `remote_branch` が `kept_moved` になる (`remote_branch_head` と `remote_branch_note` を完了報告に載せる)
 
 ## 機能の取り込み
 

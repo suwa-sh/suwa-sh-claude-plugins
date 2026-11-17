@@ -158,8 +158,12 @@ test('計装を前提にした記述が、手順書・手引き・組の定義�
   for (const f of [...walk(path.join(PLUGIN, 'skills')), ...walk(path.join(PLUGIN, 'agents'))].filter((x) => /\.(md|yaml|json|js|cjs|mjs|ts|tpl)$/.test(x))) {
     fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (GONE.test(l)) hits.push(`${path.relative(PLUGIN, f)}:${i + 1}`); });
   }
-  // 残してよいのは、前の版の欄を落とす処理 (extractAsBuilt.js の DROPPED_UC_KEYS) だけ
-  assert.deepEqual(hits.filter((h) => !/^skills\/d2-asbuilt\/scripts\/extractAsBuilt\.js:/.test(h)), []);
+  // 残してよいのは、前の版が書いたものを落とす処理だけ: extractAsBuilt.js の DROPPED_UC_KEYS (前の版の欄) と、
+  // genGitignore.js の WRITTEN (前の版が .gitignore の管理ブロックに書いていた行。終わりの印が無い古い形から消す行を決める)
+  assert.deepEqual(hits.filter((h) => !/^skills\/d2-asbuilt\/scripts\/extractAsBuilt\.js:/.test(h) && !/^skills\/d2-foundation\/scripts\/genGitignore\.js:/.test(h)), []);
+  const gitignoreHits = hits.filter((h) => /genGitignore\.js:/.test(h));
+  assert.equal(gitignoreHits.length, 1, 'genGitignore.js で当たるのは、前の版の行の一覧の 1 行だけ');
+  assert.ok(!require(path.join(PLUGIN, 'skills/d2-foundation/scripts/genGitignore.js')).MANAGED.some((l) => GONE.test(l)), '今の管理ブロックには、記録の置き場の行が無い');
 });
 
 test('検証役は、経路と副作用を、シナリオのレポート (どの step が通ったか) とコードの読み取りで確かめる (実行の記録を読まない)', () => {

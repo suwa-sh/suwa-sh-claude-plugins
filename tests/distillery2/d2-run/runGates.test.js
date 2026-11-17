@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { planGate, selectGates, GATES } = require('../../../plugins/distillery2/skills/d2-common/scripts/runGates');
+const { planGate, selectGates, GATES, duplicateElementIds, redactEnv } = require('../../../plugins/distillery2/skills/d2-common/scripts/runGates');
 
 const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/runGates.js');
 
@@ -452,6 +452,9 @@ test('0.5.0 テスト用の DB: DB の契約に表がある構成では、契約
   const stopFailed = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--contract-tests', 'present']);
   assert.equal(stopFailed.code, 0, stopFailed.out);
   assert.match(stopFailed.out, /test_db_stop: 落ちた \(exit 1。テスト用の DB の停止。止めずに報告\)/);
+  // 停止の失敗は、ゲートは落とさないが、記録 (gates.json) に見える形で残る (外部レビュー 指摘 6 は直さない。残ることだけ確かめる)
+  const stopJob = gateOf(repo, 'record-receipt', 'contract').jobs.find((j) => j.name === 'test_db_stop');
+  assert.deepEqual({ status: stopJob.status, exit: stopJob.exit, advisory: stopJob.advisory }, { status: 'pass', exit: 1, advisory: { kind: 'test_db_stop', exit: 1 } });
 });
 
 test('0.5.0 テスト用の DB: 表が無い間は用意と移行を回さない。表があるのに設定に test_db が無ければ、何も回さずに契約ゲートを落とす。シナリオのゲートも同じ手順', () => {
@@ -512,12 +515,9 @@ test('0.5.0 契約の要素の照合: 機能の受理 (既定) は、機能が�
   assert.deepEqual(ce.on_hold, [{ type: 'cli-command', id: 'stock-receive' }]);
   put(repo, 'contract.tap', ['# Subtest: stock_movements', '    ok 1 - 列', '    1..1', 'ok 1 - stock_movements', '# Subtest: stock-receive', '    not ok 1 - 例', '    1..1', 'ok 2 - stock-receive # TODO', '# Subtest: stock-issue', '    not ok 1 - 例', '    1..1', 'ok 3 - stock-issue # TODO', '1..3', ''].join('\n'));
   assert.equal(run(repo, ['--uc', 'bootstrap', '--only', 'contract', '--contract-elements', 'all', '--contract-tests', 'present']).code, 0);
-  // 対応表に無い機能は、照合する要素が無い。対応表が無ければ、照合できないことを記録に残す (落とさない)
+  // 対応表に無い機能は、照合する要素が無い
   assert.equal(run(repo, ['--uc', 'other-uc', '--only', 'contract']).code, 0);
   assert.equal(gateOf(repo, 'other-uc', 'contract').contract_elements.required, 0);
-  fs.rmSync(path.join(repo, 'contracts/uc-index.yaml'));
-  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'contract']).code, 0);
-  assert.deepEqual(gateOf(repo, 'record-receipt', 'contract').contract_elements, { scope: 'uc', level: 'passed', checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' });
   // 引数の誤り
   assert.equal(run(repo, ['--uc', 'x', '--contract-elements', 'some']).code, 2);
   assert.equal(run(repo, ['--uc', 'x', '--contract-tests', 'exists']).code, 2);
@@ -555,4 +555,97 @@ test('0.5.0 --expect-red: テスト用の DB の用意と移行は「通った�
   const broken = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--expect-red', 'contract']);
   assert.equal(broken.code, 1);
   assert.match(broken.out, /red baseline needs the setup to pass, but failed: test_db_prepare/);
+});
+
+const TAP_ALL_OK = ['# Subtest: stock_movements', '    ok 1 - stock_movements: 列', '    1..1', 'ok 1 - stock_movements', '# Subtest: stock-receive', '    ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive', '1..2', ''].join('\n');
+
+test('0.5.0 契約の要素の照合: 種類の違う要素で ID が重なっていたら、取り違えるので契約ゲートを落とす (外部レビュー 指摘 4)', () => {
+  // 照合する要素どうしの重なり
+  assert.deepEqual(duplicateElementIds([{ type: 'openapi', id: 'create' }, { type: 'cli-command', id: 'create' }, { type: 'rdb-schema', id: 'orders' }]), [{ id: 'create', types: ['cli-command', 'openapi'] }]);
+  // 照合しない要素 (契約のまとめにあるが、その機能は使わない) との重なりも取り違える
+  assert.deepEqual(duplicateElementIds([{ type: 'openapi', id: 'create' }], [{ type: 'cli-command', id: 'create' }, { type: 'cli-command', id: 'list' }]), [{ id: 'create', types: ['cli-command', 'openapi'] }]);
+  assert.deepEqual(duplicateElementIds([{ type: 'openapi', id: 'create' }], [{ type: 'openapi', id: 'create' }, { type: 'cli-command', id: 'list' }]), [], '同じ種類の同じ要素は重なりではない');
+  // 表とコマンドが同じ ID (stock-receive)。テストは 1 件だけで、両方に当たってしまう
+  const repo = delegatedRepo({ tables: ['stock_movements', 'stock-receive'], uc: { tables: ['stock_movements'], commands: ['stock-receive'] } });
+  put(repo, 'contract.tap', TAP_ALL_OK);
+  const r = run(repo, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /FAIL contract .* — 種類の違う契約の要素で ID が重なっている: stock-receive \(cli-command と rdb-schema\)/);
+  const ce = gateOf(repo, 'record-receipt', 'contract').contract_elements;
+  assert.deepEqual(ce.duplicate_ids, [{ id: 'stock-receive', types: ['cli-command', 'rdb-schema'] }]);
+  assert.deepEqual(ce.missing, [], 'テストは両方に当たるので、足りない要素には出ない (だから別に落とす)');
+  // 基盤の受理 (全要素) でも同じ
+  const all = run(repo, ['--uc', 'bootstrap', '--only', 'contract', '--contract-elements', 'all', '--contract-tests', 'present']);
+  assert.equal(all.code, 1, all.out);
+  assert.match(all.out, /ID が重なっている: stock-receive/);
+  // 重なりが無ければ通り、記録に duplicate_ids を出さない
+  const ok = delegatedRepo();
+  put(ok, 'contract.tap', TAP_ALL_OK);
+  assert.equal(run(ok, ['--uc', 'record-receipt', '--only', 'contract']).code, 0);
+  assert.equal('duplicate_ids' in gateOf(ok, 'record-receipt', 'contract').contract_elements, false);
+});
+
+test('0.5.0 契約の要素の照合: 契約テストを回したのに照合できない (対応表・契約のまとめ・contracts/ が読めない) ときは通さない。契約を提供するティアが無い構成は今までどおり通す (外部レビュー 指摘 5)', () => {
+  // 対応表が無い: 契約テストは通っているが、どの要素を確かめたか分からないので落とす
+  const noIndex = delegatedRepo();
+  put(noIndex, 'contract.tap', TAP_ALL_OK);
+  fs.rmSync(path.join(noIndex, 'contracts/uc-index.yaml'));
+  const a = run(noIndex, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(a.code, 1, a.out);
+  assert.match(a.out, /FAIL contract .* — 契約の要素と契約テストを照合できない \(contracts\/uc-index\.yaml が無いか読めない\)/);
+  assert.deepEqual(gateOf(noIndex, 'record-receipt', 'contract').contract_elements, { scope: 'uc', level: 'passed', checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' });
+  // 対応表が壊れている (版の欄が違う) ときも同じ
+  const badIndex = delegatedRepo();
+  put(badIndex, 'contract.tap', TAP_ALL_OK);
+  put(badIndex, 'contracts/uc-index.yaml', 'schema_version: x\nucs: []\n');
+  assert.equal(run(badIndex, ['--uc', 'record-receipt', '--only', 'contract']).code, 1);
+  // 基盤の受理 (全要素): 実行設定にある契約の種類のまとめが無ければ、「要素 0 件」として通さない
+  const noBundle = delegatedRepo();
+  put(noBundle, 'contract.tap', ['# Subtest: stock_movements', '    ok 1 - 列', '    1..1', 'ok 1 - stock_movements', '1..1', ''].join('\n'));
+  fs.rmSync(path.join(noBundle, 'contracts/generated/cli-command.bundle.yaml'));
+  const b = run(noBundle, ['--uc', 'bootstrap', '--only', 'contract', '--contract-elements', 'all', '--contract-tests', 'present']);
+  assert.equal(b.code, 1, b.out);
+  assert.match(b.out, /照合できない \(契約のまとめが無いか読めない: contracts\/generated\/cli-command\.bundle\.yaml\)/);
+  assert.equal(gateOf(noBundle, 'bootstrap', 'contract').contract_elements.checked, false);
+  // contracts/ が丸ごと無い (DB の表も読めないので、テスト用の DB は用意しない)
+  const noDir = delegatedRepo();
+  put(noDir, 'contract.tap', TAP_ALL_OK);
+  fs.rmSync(path.join(noDir, 'contracts'), { recursive: true });
+  const c = run(noDir, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(c.code, 1, c.out);
+  assert.match(c.out, /照合できない \(contracts\/ が無い\)/);
+  // 契約を提供するティアが無い構成 (契約テストを回さない): 照合の対象が無いので、今までどおり通す
+  const noProvider = makeRepo(['schema_version: "2.0"', 'tiers:', '  - id: tool', '    dir: tool', '    kind: cli', '    commands:', '      unit: node -e "process.exit(0)"', ''].join('\n'));
+  const d = run(noProvider, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(d.code, 0, d.out);
+  assert.deepEqual(gateOf(noProvider, 'record-receipt', 'contract').contract_elements, { scope: 'uc', level: 'passed', checked: false, reason: 'contracts/ が無い' });
+  // 使う側のティアだけに絞った実行 (契約テストを回さない) も、落とさない (skipped のまま)
+  const consumer = delegatedRepo();
+  const cfg = path.join(consumer, '.distillery/config.yaml');
+  fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8').replace(/^tiers:\n/m, 'tiers:\n  - id: web\n    dir: web\n    kind: frontend\n    commands:\n      unit: node tools/probe.js unit\n'));
+  fs.rmSync(path.join(consumer, 'contracts/uc-index.yaml'));
+  run(consumer, ['--uc', 'record-receipt', '--only', 'contract', '--tiers', 'web']);
+  assert.equal(gateOf(consumer, 'record-receipt', 'contract').status, 'skipped');
+});
+
+test('0.5.0 記録に残す出力から、ゲートが渡した環境変数 (テスト用の DB の接続先) の値を伏せる。4 文字未満の値は置き換えない (外部レビュー 指摘 7)', () => {
+  assert.equal(redactEnv('connect postgresql://u:pw@db/t failed', { DATABASE_URL: 'postgresql://u:pw@db/t' }), 'connect <DATABASE_URL> failed');
+  assert.equal(redactEnv('port 5432 / ssl y / yes', { PGPORT: '5432', PGSSL: 'y', A: 'yes' }), 'port <PGPORT> / ssl y / yes', '4 文字未満の値は、出力のあちこちに当たるので置き換えない');
+  assert.equal(redactEnv('secret-long と secret', { SHORT: 'secret', LONG: 'secret-long' }), '<LONG> と <SHORT>', '長い値から置き換える');
+  assert.equal(redactEnv('そのまま', null), 'そのまま');
+  // 道具 (用意・契約テスト) が接続先を出力し、落ちたテストの名前にも入っている
+  const repo = delegatedRepo();
+  put(repo, 'tools/probe.js', "const fs=require('fs');const n=process.argv[2];console.log('connecting to '+process.env.DATABASE_URL);console.error('ERR '+process.env.DATABASE_URL);process.exit(fs.existsSync('fail-'+n)?1:0);\n");
+  put(repo, 'tools/tap.js', "const fs=require('fs');console.log('using '+process.env.DATABASE_URL);fs.writeFileSync(process.argv[2],fs.readFileSync('contract.tap','utf8'));process.exit(1);\n");
+  put(repo, 'contract.tap', ['TAP version 13', `not ok 1 - stock_movements: ${DB_URL} に接続できない`, 'ok 2 - stock-receive', '1..2', ''].join('\n'));
+  const r = run(repo, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(r.code, 1, r.out);
+  const gate = gateOf(repo, 'record-receipt', 'contract');
+  const text = JSON.stringify(gate);
+  assert.ok(!text.includes(DB_URL) && !text.includes('54329'), '記録 (gates.json) に接続先の値が残らない');
+  assert.ok(!r.out.includes('54329'), '画面の出力にも残らない');
+  assert.match(gate.jobs.find((j) => j.name === 'test_db_prepare').output_tail, /connecting to <DATABASE_URL>\nERR <DATABASE_URL>|ERR <DATABASE_URL>\nconnecting to <DATABASE_URL>/);
+  const contract = gate.jobs.find((j) => j.name === 'contract');
+  assert.match(contract.output_tail, /using <DATABASE_URL>/);
+  assert.deepEqual(contract.failed_tests, ['stock_movements: <DATABASE_URL> に接続できない']);
 });

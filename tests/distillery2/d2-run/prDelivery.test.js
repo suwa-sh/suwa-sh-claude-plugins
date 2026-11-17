@@ -58,7 +58,7 @@ test('3 つの操作と決まり: main と控えの ref は push しない。上
   const s = section(pr(), '## 3 つの操作');
   assert.match(s, /\| 1 \| `<PR> open <リポのルート> --branch <b>` \| 作業ブランチを push し、PR を作る \(同じブランチの開いている PR があれば、それを使う\)。/);
   assert.match(s, /PR の番号とブランチを `\.distillery\/logs\/pr\/` に控える \(git の管理外\)/);
-  assert.match(s, /\| 3 \| `<PR> merge <リポのルート> --branch <b>` \| 土台と CI を今の先頭の commit で確かめ、merge commit で取り込む。手元の main を進め、作業ブランチ \(手元と `origin`\) と控えを片付ける \|/);
+  assert.match(s, /\| 3 \| `<PR> merge <リポのルート> --branch <b>` \| 取り込み先・土台・CI を今の先頭の commit で確かめ、merge commit で取り込む。手元の main を進め、作業ブランチ \(手元と `origin`\) と控えを片付ける \|/);
   assert.match(s, /- main へ push しない。控えの ref \(`refs\/distillery2\/\*`\) も push しない/);
   assert.match(s, /- 上書きの push \(`--force-with-lease`\) は `open` が判断する。機能の作業ブランチ \(`feature\/\*`\) を載せ直した後だけ行う。進行役が手で上書きの push をしない/);
   assert.match(s, /- CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じときだけ認める/);
@@ -66,6 +66,11 @@ test('3 つの操作と決まり: main と控えの ref は push しない。上
   assert.match(s, /\| `ci_failed` \| 止まって報告する \(`checks\.failing` の名前とリンクを添える。/);
   assert.match(s, /`checks\.total` が 0 のまま 2 回続けて時間切れになったら、CI が PR で起動していない見込みなので止まって報告する。合わせて 6 回時間切れになっても止まって報告する/);
   assert.match(s, /\| `behind` \| 取り込まずに載せ直す \(下の「main が進んだとき」\) \|/);
+  // 外部レビューの指摘 1〜3: 取り込み先が main でない PR・全部飛ばされた CI は取り込まずに止まる。origin の作業ブランチは、取り込んだ commit のままのときだけ消す
+  assert.match(s, /\| `ci_skipped` \| 止まって報告する \(CI が全部飛ばされ、通ったものが 1 件も無い。/);
+  assert.match(s, /\| `wrong_base` \| 止まって報告する \(PR の取り込み先が main でない。/);
+  assert.match(s, /- CI は、通ったものが 1 件以上あるときだけ通った扱いにする。飛ばされたもの \(skipping\) は数えない/);
+  assert.match(s, /- `merge` が `origin` の作業ブランチを消すのは、`origin` の先頭が取り込んだ commit のままのときだけである。/);
   assert.match(s, /`open` の `reason: not_deliverable` は、機能の作業ブランチが「機能をまとめた commit \+ 完了の記録の commit」の 2 つの形でないことを示す/);
 });
 

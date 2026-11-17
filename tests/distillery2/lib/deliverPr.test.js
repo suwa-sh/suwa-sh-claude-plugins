@@ -437,3 +437,97 @@ test('wait: CI が終わるまで待つ。時間切れなら待ちのまま返�
   assert.deepEqual({ timed_out: done.json.timed_out, state: done.json.state }, { timed_out: false, state: 'ci_passed' });
   assert.equal(r.run('wait', r.root, '--branch', 'feature/none').code, 2);
 });
+
+test('取り込み先が main でない PR (作った後に変えられた) は取り込まない: status は wrong_base、merge は exit 5 で止まる (外部レビュー 指摘 1)', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
+  checks(r, head, 'pass');
+  const mainBefore = g(r.bare, 'rev-parse', 'refs/heads/main');
+  // 人が gh pr edit --base で取り込み先を変えた
+  r.setGh((s) => { s.prs[0].base = 'develop'; });
+  const st = r.run('status', r.root).json.prs[0];
+  assert.deepEqual({ state: st.state, pr_base: st.pr_base }, { state: 'wrong_base', pr_base: 'develop' }, 'CI が通っていても、取り込める状態にしない');
+  const w = r.run('wait', r.root, '--branch', 'feature/book-room');
+  assert.deepEqual({ timed_out: w.json.timed_out, state: w.json.state }, { timed_out: false, state: 'wrong_base' }, '待ち続けない');
+  const m = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.equal(m.code, 5, JSON.stringify(m.json));
+  assert.deepEqual({ reason: m.json.reason, merged: m.json.merged, pr_base: m.json.pr_base }, { reason: 'wrong_base', merged: false, pr_base: 'develop' });
+  assert.match(m.json.error, /取り込み先が main でない \(今の取り込み先: develop\)/);
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'merge'), 'gh pr merge を呼ばない');
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/main'), mainBefore);
+  assert.ok(D.readRecord(r.root, 'feature/book-room'), '控えは残る');
+  // 別のブランチへ取り込み済みの PR も、main への取り込みとして片付けない (作業ブランチと控えを消さない)
+  r.setGh((s) => { Object.assign(s.prs[0], { state: 'MERGED', head, mergeCommit: head }); });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'wrong_base');
+  const merged = r.run('merge', r.root, '--branch', 'feature/book-room');
+  assert.deepEqual({ code: merged.code, reason: merged.json.reason }, { code: 5, reason: 'wrong_base' });
+  assert.equal(g(r.root, 'rev-parse', 'feature/book-room'), head, '手元の作業ブランチは消さない');
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), head, 'origin の作業ブランチも消さない');
+  // 取り込み先を main に戻せば、取り込める
+  r.setGh((s) => { Object.assign(s.prs[0], { state: 'OPEN', base: 'main', mergeCommit: null }); delete s.prs[0].head; });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_passed');
+  assert.equal(r.run('merge', r.root, '--branch', 'feature/book-room').code, 0);
+});
+
+test('CI が全部飛ばされた (skipping だけ) PR は、通った扱いにしない: status は ci_skipped、merge は取り込まない (外部レビュー 指摘 2)', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'skipping' }, { name: 'docs', bucket: 'skipping' }]; });
+  const st = r.run('status', r.root).json.prs[0];
+  assert.equal(st.state, 'ci_skipped');
+  assert.deepEqual({ total: st.checks.total, passed: st.checks.passed, skipped: st.checks.skipped }, { total: 2, passed: 0, skipped: 2 });
+  const w = r.run('wait', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ timed_out: w.json.timed_out, state: w.json.state }, { timed_out: false, state: 'ci_skipped' }, '結果は変わらないので待ち続けない');
+  const m = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.equal(m.code, 5);
+  assert.deepEqual({ reason: m.json.reason, merged: m.json.merged }, { reason: 'ci_skipped', merged: false });
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'merge'));
+  // 1 件でも通ったものがあれば、飛ばされたものが混ざっていても通る。飛ばされたものは「通った」に数えない
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass' }, { name: 'docs', bucket: 'skipping' }]; });
+  const ok = r.run('status', r.root).json.prs[0];
+  assert.deepEqual({ state: ok.state, passed: ok.checks.passed, skipped: ok.checks.skipped }, { state: 'ci_passed', passed: 1, skipped: 1 });
+  // 飛ばされたものと途中のものだけなら、まだ待つ
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pending' }, { name: 'docs', bucket: 'skipping' }]; });
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_pending');
+});
+
+test('取り込んだ後の origin の作業ブランチは、先頭が取り込んだ commit のままのときだけ消す。commit が足されていたら消さずに結果に出す (外部レビュー 指摘 3)', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'main-work/reopen-book-room', 'docs/x.md', 'impl(book-room): reopen');
+  r.run('open', r.root, '--branch', 'main-work/reopen-book-room', '--from-commit', 'main-work/reopen-book-room');
+  // 取り込まれた後、片付けの前に、ほかの人が同じブランチへ commit を足した
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { env: r.env });
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-pr-other-'));
+  g(other, 'clone', '-q', '-b', 'main-work/reopen-book-room', r.bare, 'c');
+  const c = path.join(other, 'c');
+  g(c, 'config', 'user.email', 'o@example.com');
+  g(c, 'config', 'user.name', 'o');
+  w(c, 'late.txt', 'まだ取り込まれていない作業\n');
+  const late = commitAll(c, 'late work');
+  g(c, 'push', '-q', 'origin', 'main-work/reopen-book-room');
+  const m = r.run('merge', r.root, '--branch', 'main-work/reopen-book-room');
+  assert.equal(m.code, 0, JSON.stringify(m.json));
+  assert.deepEqual({ merged: m.json.merged, already: m.json.already, remote_branch_deleted: m.json.remote_branch_deleted, remote_branch: m.json.remote_branch, remote_branch_head: m.json.remote_branch_head },
+    { merged: true, already: true, remote_branch_deleted: false, remote_branch: 'kept_moved', remote_branch_head: late });
+  assert.match(m.json.remote_branch_note, /取り込んだ後に commit が足されているので消さない/);
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/main-work/reopen-book-room'), late, 'origin の作業ブランチと、足された commit が残る');
+  assert.equal(m.json.branch_deleted, true, '手元の作業ブランチ (取り込み済み) は片付ける');
+  assert.deepEqual(D.readRecords(r.root), []);
+  // 先頭が取り込んだ commit のままなら消す。もう origin に無いときも、片付いた扱い
+  const r2 = makeRepo();
+  const head2 = branch(r2.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r2.run('open', r2.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  checks(r2, head2, 'pass');
+  const m2 = r2.run('merge', r2.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ code: m2.code, remote_branch_deleted: m2.json.remote_branch_deleted, remote_branch: m2.json.remote_branch }, { code: 0, remote_branch_deleted: true, remote_branch: 'deleted' });
+  assert.equal(g(r2.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/upstream/'), '');
+  const r3 = makeRepo();
+  const head3 = branch(r3.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r3.run('open', r3.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head3], { env: r3.env });
+  g(r3.bare, 'update-ref', '-d', 'refs/heads/upstream/i1'); // GitHub の「取り込んだらブランチを消す」設定
+  const m3 = r3.run('merge', r3.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ code: m3.code, remote_branch_deleted: m3.json.remote_branch_deleted, remote_branch: m3.json.remote_branch }, { code: 0, remote_branch_deleted: true, remote_branch: 'absent' });
+});

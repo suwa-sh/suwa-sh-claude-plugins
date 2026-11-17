@@ -379,3 +379,57 @@ test('引数と設定の誤りは exit 2 (検査できない)。--only で絞っ
   const partial = r.run(['--only', 'hook']);
   assert.deepEqual([partial.code, partial.json.partial, partial.json.checks.length], [0, true, 1]);
 });
+
+test('CI: 定義を YAML として読み、PR で動く job の手順 (steps[].run) が一括チェックを呼ぶことを確かめる。文字列がどこかにあるだけでは通さない (外部レビュー 指摘 8)', () => {
+  const CALL = '      - run: node scripts/check.mjs --mode ci\n';
+  const r = makeRepo();
+  const notCalled = [
+    ['env の値に書いただけ', CI_OK.replace('jobs:\n', 'env:\n  NOTE: "node scripts/check.mjs --mode ci"\njobs:\n').replace(CALL, '      - run: bats -r tool/test\n')],
+    ['手順の名前に書いただけ', CI_OK.replace(CALL, '      - name: node scripts/check.mjs --mode ci\n        run: bats -r tool/test\n')],
+    ['手順の env に書いただけ', CI_OK.replace(CALL, '      - run: bats -r tool/test\n        env:\n          CMD: node scripts/check.mjs --mode ci\n')],
+    ['PR では動かない job', CI_OK.replace('    runs-on: ubuntu-latest\n', "    runs-on: ubuntu-latest\n    if: github.event_name == 'push'\n")],
+    ['PR では動かない手順', CI_OK.replace(CALL, "      - if: github.event_name != 'pull_request'\n        run: node scripts/check.mjs --mode ci\n")],
+    ['落ちても CI を落とさない手順', CI_OK.replace(CALL, '      - continue-on-error: true\n        run: node scripts/check.mjs --mode ci\n')],
+    ['手順の中のコメント', CI_OK.replace(CALL, '      - run: |\n          # node scripts/check.mjs --mode ci\n          bats -r tool/test\n')],
+  ];
+  for (const [label, text] of notCalled) {
+    put(r.root, '.github/workflows/ci.yml', text);
+    const out = r.run(['--only', 'ci']);
+    assert.equal(out.code, 1, label);
+    assert.match(out.by.ci.reason, /一括チェックを絞らずに呼んでいない/, label);
+    assert.deepEqual(out.by.ci.details.workflows.map((w) => w.calls), [0], label);
+  }
+  // 複数行の手順の中で呼ぶ・PR のときだけ動く条件を付ける、は通る
+  const called = [
+    CI_OK.replace(CALL, '      - name: 一括チェック\n        run: |\n          npm ci\n          node scripts/check.mjs --mode ci\n'),
+    CI_OK.replace('    runs-on: ubuntu-latest\n', "    runs-on: ubuntu-latest\n    if: github.event_name == 'pull_request'\n"),
+    CI_OK.replace(CALL, '      - if: always()\n        run: node scripts/check.mjs --mode ci\n'),
+  ];
+  for (const text of called) {
+    put(r.root, '.github/workflows/ci.yml', text);
+    const out = r.run(['--only', 'ci']);
+    assert.equal(out.by.ci.status, 'pass', `${text}\n${out.by.ci.reason}`);
+    assert.deepEqual(out.by.ci.details.workflows, [{ file: '.github/workflows/ci.yml', pull_request: true, calls: 1, narrowed: 0 }]);
+  }
+  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1 });
+  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0 });
+});
+
+test('.gitignore の管理ブロック: 管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルがあれば落とす (外部レビュー 指摘 10)', () => {
+  const r = makeRepo();
+  assert.equal(r.run(['--only', 'gitignore']).by.gitignore.status, 'pass');
+  // 無視の規則があっても、追跡済みのファイルには効かない (git add -f や、規則を足す前の commit で入る)
+  put(r.root, '.distillery/logs/pr-status.json', '{}\n');
+  put(r.root, '.distillery/runs/foundation-sample/reports/gates.json', '{}\n');
+  g(r.root, 'add', '-f', '.distillery/logs/pr-status.json', '.distillery/runs/foundation-sample/reports/gates.json');
+  const out = r.run(['--only', 'gitignore']);
+  assert.equal(out.code, 1);
+  assert.equal(out.by.gitignore.status, 'fail');
+  assert.match(out.by.gitignore.reason, /管理外にする置き場に、git が追跡しているファイルがある .*\.distillery\/logs\/pr-status\.json/);
+  assert.deepEqual(out.by.gitignore.details.tracked, ['.distillery/logs/pr-status.json', '.distillery/runs/foundation-sample/reports/gates.json']);
+  // 追跡を外せば通る (ファイルは残っていてよい)。追跡する置き場 (attempt-*/) のファイルは数えない
+  g(r.root, 'rm', '-q', '--cached', '.distillery/logs/pr-status.json', '.distillery/runs/foundation-sample/reports/gates.json');
+  put(r.root, '.distillery/runs/foundation-sample/attempt-1/handoff.md', 'x\n');
+  g(r.root, 'add', '.distillery/runs/foundation-sample/attempt-1/handoff.md');
+  assert.equal(r.run(['--only', 'gitignore']).by.gitignore.status, 'pass');
+});

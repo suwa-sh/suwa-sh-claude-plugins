@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { validateAdrDir, parseFrontMatter, tierStructureErrors, testingCapabilityErrors, ruleCoverageErrors, checksErrors, deliveryErrors } = require('../../../plugins/distillery2/skills/d2-decide/scripts/validateAdr');
+const { validateAdrDir, misnamedAdrFiles, parseFrontMatter, tierStructureErrors, testingCapabilityErrors, ruleCoverageErrors, checksErrors, deliveryErrors } = require('../../../plugins/distillery2/skills/d2-decide/scripts/validateAdr');
 
 // tierStructureErrors / testingCapabilityErrors / ruleCoverageErrors はメモリ上の adrs
 // ([{file, fm}]) を受ける。fixture を増やさず個別ルールを直接検証する。
@@ -210,4 +210,30 @@ test('0.5.0: 取り込みの方式 (delivery) は pr か local。宣言する ac
   assert.match(validateAdrDir(dir).errors.map((e) => e.message).join('\n'), /\$\.delivery: Value "squash" not in enum \[pr, local\]/);
   write('delivery_mode: local');
   assert.match(validateAdrDir(dir).errors.map((e) => e.message).join('\n'), /\$\.delivery_mode: Unexpected property: delivery_mode/);
+});
+
+test('名前の決まり (NNNN-<slug>.md) に合わない .md が決定の記録として読まれるなら誤りにする。生成側が読み飛ばすもの (索引・front matter の無い文書) は数えない (外部レビュー 指摘 11)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { loadAdrs } = require('../../../plugins/distillery2/skills/d2-foundation/scripts/adr');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adr-names-'));
+  fs.cpSync(path.join(FIX, 'adr-pass'), dir, { recursive: true });
+  // 生成側が読み飛ばすもの: 索引、front matter の無い構成図とメモ、id の無い front matter
+  fs.writeFileSync(path.join(dir, 'index.md'), '# 索引\n');
+  fs.writeFileSync(path.join(dir, 'architecture.md'), '# 構成図\n');
+  fs.writeFileSync(path.join(dir, 'notes.md'), '---\ntitle: メモ\n---\n本文\n');
+  assert.deepEqual(validateAdrDir(dir).errors, [], '読み飛ばすものだけなら誤りにしない');
+  // 番号の桁を間違えた accepted の決定の記録: 生成側は読むので、検査が読み飛ばしてはいけない
+  fs.writeFileSync(path.join(dir, '012-machine-checks.md'), '---\nid: "0012"\ntitle: 機械チェック\nstatus: accepted\nscope: [system]\nchecks:\n  tiers: {}\n---\n本文\n');
+  assert.ok(loadAdrs(dir).some((a) => a.file === '012-machine-checks.md'), '生成側 (adr.js) は、この名前のファイルを決定の記録として読む');
+  const { errors } = validateAdrDir(dir);
+  assert.deepEqual(errors.filter((e) => e.file === '012-machine-checks.md').map((e) => e.message.slice(0, 44)), ['ファイル名が決まり (NNNN-<slug>.md。番号は 4 桁) に合わない。このま']);
+  assert.deepEqual(misnamedAdrFiles(dir, fs.readdirSync(dir)), ['012-machine-checks.md']);
+  // 検査が誤りにするものと、生成側が読むものがそろう: 生成側が読むファイルは、名前の決まりに合うか、誤りとして挙がる
+  const flagged = new Set(misnamedAdrFiles(dir, fs.readdirSync(dir)));
+  for (const a of loadAdrs(dir)) assert.ok(/^[0-9]{4}-.+\.md$/.test(a.file) || flagged.has(a.file), a.file);
+  // front matter が読めないものは、決定の記録かもしれないので誤りにする
+  fs.rmSync(path.join(dir, '012-machine-checks.md'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), '---\n{"id": \n---\n');
+  assert.deepEqual(misnamedAdrFiles(dir, fs.readdirSync(dir)), ['draft.md']);
 });

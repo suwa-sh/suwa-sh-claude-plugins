@@ -16,7 +16,11 @@
  *     all            契約のまとめ (contracts/generated/) にある全要素 (基盤の受理)
  *     passed (既定)  通ったテストが 1 件以上 (保留 `# TODO` / `# SKIP`・飛ばしたテストは数えない。機能の受理)
  *     present        保留でもテストが 1 件以上ある (基盤の受理。コマンドの契約テストは中身を書いて保留にし、機能の担当が外す)
- *   足りない要素は、ゲートの記録の contract_elements.missing に出て、契約ゲートが落ちる
+ *   足りない要素は、ゲートの記録の contract_elements.missing に出て、契約ゲートが落ちる。
+ *   契約テストを回したのに照合できない (contracts/ が無い・対応表が読めない・all で契約のまとめが読めない) ときも落ちる
+ *   (contract_elements.checked: false と reason)。契約テストを回していない構成 (契約を提供するティアが無い) は、照合の対象が無いので落とさない。
+ *   種類の違う要素で ID が重なっていると、照合が取り違えるので落ちる (contract_elements.duplicate_ids)
+ * - 記録と画面に出す出力 (output_tail・failed_tests) からは、ゲートが渡した環境変数 (test_db.env) の値を伏せ、`<変数の名前>` に置き換える (4 文字未満の値は置き換えない)
  * - テスト用の DB (設定の test_db。0.5.0): DB の契約に表がある構成では、契約・機能のシナリオ・受入のゲートの前に、
  *   空の DB を用意する (test_db.prepare) → 移行を流す (test_db.migrate) を順に回し、ゲートの後で止める (test_db.stop)。
  *   用意・移行・テストのコマンドに、同じ接続先の環境変数 (test_db.env) を渡す
@@ -92,6 +96,22 @@ function selectGates(o) {
   return GATES.slice(from, upto + 1);
 }
 
+/** 伏せる値の最小の長さ。これより短い値 (ポート番号の 1 桁や y など) は、出力のあちこちに当たるので置き換えない */
+const REDACT_MIN = 4;
+
+/**
+ * 文字列から、ゲートが渡した環境変数 (テスト用の DB の env) の値を伏せる。値は `<変数の名前>` に置き換える。
+ * 道具が接続先 (パスワード入りの URL など) を出力しても、実行の記録 (gates.json) と画面に値を残さないため。
+ * 長い値から置き換える (ある値が別の値の一部でも、長いほうを先に伏せる)。REDACT_MIN 文字未満の値は置き換えない
+ */
+function redactEnv(text, env) {
+  if (!env || text == null) return text;
+  const pairs = Object.entries(env).map(([k, v]) => [k, String(v)]).filter(([, v]) => v.length >= REDACT_MIN).sort((a, b) => b[1].length - a[1].length);
+  let out = String(text);
+  for (const [name, value] of pairs) out = out.split(value).join(`<${name}>`);
+  return out;
+}
+
 function runCommand(cmd, cwd, env = null) {
   return new Promise(resolve => {
     const started = Date.now();
@@ -99,8 +119,9 @@ function runCommand(cmd, cwd, env = null) {
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
-    child.on('close', code => resolve({ exit: code, duration_ms: Date.now() - started, output_tail: out.slice(-4000) }));
-    child.on('error', err => resolve({ exit: -1, duration_ms: Date.now() - started, output_tail: String(err.message) }));
+    // 末尾を切り出す前に伏せる (切り出しの境目で値が途中から残るのを防ぐ)
+    child.on('close', code => resolve({ exit: code, duration_ms: Date.now() - started, output_tail: redactEnv(out, env).slice(-4000) }));
+    child.on('error', err => resolve({ exit: -1, duration_ms: Date.now() - started, output_tail: redactEnv(String(err.message), env) }));
   });
 }
 
@@ -297,13 +318,56 @@ function matchContractElements(elements, tests, level) {
   return { required: elements.length, missing, on_hold: onHold };
 }
 
-/** 契約ゲートの後の照合。照合できないとき (契約が無い・対応表が無い・契約テストを回していない) は checked: false と理由を返す */
-function checkContractElements(results, ctx) {
+/**
+ * 種類の違う契約の要素で、同じ ID を持つもの ([{id, types}])。
+ * 照合はテスト名に入った ID だけで要素を探すので、種類が違って ID が同じ要素は取り違える
+ * (例: operation の create とコマンドの create。片方のテスト 1 件で、両方が「テストあり」になる)。
+ * elements は照合する要素、known は契約のまとめにある全要素 (照合しない要素と重なっていても取り違える)
+ */
+function duplicateElementIds(elements, known = []) {
+  const typesOf = new Map();
+  for (const e of [...elements, ...known]) {
+    if (!typesOf.has(e.id)) typesOf.set(e.id, new Set());
+    typesOf.get(e.id).add(e.type);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const e of elements) {
+    if (seen.has(e.id) || typesOf.get(e.id).size < 2) continue;
+    seen.add(e.id);
+    out.push({ id: e.id, types: [...typesOf.get(e.id)].sort() });
+  }
+  return out;
+}
+
+/** 実行設定の契約のうち、まとめ (contracts/generated/<種類>.bundle.yaml) が無いか読めない種類 (種類の表に無い種類は見ない) */
+function unreadableBundles(dir, config) {
+  const types = [...new Set(((config && config.contracts) || []).map(c => c && c.type).filter(Boolean))];
+  const out = [];
+  for (const type of types) {
+    const kind = contractKinds().kindOf(type);
+    if (!kind) continue;
+    let bundle = null;
+    try { bundle = kind.readBundle(dir); } catch { bundle = null; }
+    if (!bundle) out.push(kind.bundleFile);
+  }
+  return out;
+}
+
+/**
+ * 契約ゲートの後の照合。照合できないとき (契約が無い・対応表やまとめが読めない・契約テストを回していない) は checked: false と理由を返す。
+ * 契約テストを回したのに照合できなかったときは、呼び出し側 (runGate) がゲートを落とす (契約テストを回していないときは落とさない)。
+ * 種類の違う要素で ID が重なっていれば duplicate_ids に出す (呼び出し側がゲートを落とす)
+ */
+function checkContractElements(results, ctx, config = null) {
   const scope = ctx.contractElements || 'uc';
   const level = ctx.contractTests || 'passed';
   const base = { scope, level };
   const dir = contractsDirOf(ctx);
   if (!dir) return { ...base, checked: false, reason: 'contracts/ が無い' };
+  // 全要素を照合するとき (基盤の受理) は、実行設定にある契約の種類のまとめが、どれも読めること (読めない種類を「要素 0 件」として通さない)
+  const unreadable = scope === 'all' ? unreadableBundles(dir, config) : [];
+  if (unreadable.length) return { ...base, checked: false, reason: `契約のまとめが無いか読めない: ${unreadable.map(f => `contracts/generated/${f}`).join(', ')}` };
   const elements = scope === 'all' ? contractKinds().bundleElements(dir) : contractKinds().ucElements(dir, ctx.slug);
   if (elements === null) return { ...base, checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' };
   if (!elements.length) return { ...base, checked: true, required: 0, missing: [], on_hold: [] };
@@ -314,7 +378,8 @@ function checkContractElements(results, ctx) {
     const s = r.report && fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
     if (s) tests.push(...(s.tests || []));
   }
-  return { ...base, checked: true, ...matchContractElements(elements, tests, level) };
+  const duplicates = duplicateElementIds(elements, scope === 'all' ? [] : contractKinds().bundleElements(dir));
+  return { ...base, checked: true, ...matchContractElements(elements, tests, level), ...(duplicates.length ? { duplicate_ids: duplicates } : {}) };
 }
 
 /** シナリオのゲートで回ったシナリオの数 (レポートから)。レポートを書かないコマンドがあれば null (数えられない) */
@@ -343,7 +408,7 @@ async function runGate(gate, config, ctx) {
     const treeBefore = job.no_diff ? worktreeTree(ctx.cwd) : null;
     const r = await runCommand(job.cmd, ctx.cwd, job.env || null);
     const out = { ...job, ...r, status: r.exit === 0 ? 'pass' : 'fail' };
-    // 接続先の値は記録に残さない (変数の名前だけ)
+    // 接続先の値は記録に残さない (変数の名前だけ。出力の中の値は runCommand が伏せている)
     if (job.env) out.env = Object.keys(job.env);
     if (job.no_diff && out.status === 'pass' && treeBefore) {
       const treeAfter = worktreeTree(ctx.cwd);
@@ -371,7 +436,8 @@ async function runGate(gate, config, ctx) {
     }
     if (out.status === 'fail' && job.report && fs.existsSync(job.report)) {
       const names = failedTestNames(safeJson(fs.readFileSync(job.report, 'utf8')));
-      if (names.length) { out.failed_tests = names.slice(0, MAX_FAILED_TESTS); if (names.length > MAX_FAILED_TESTS) out.failed_tests_truncated = names.length; }
+      // 落ちたテストの名前にも、接続先の値が入ることがある (名前に URL を入れるテスト)。記録に残す前に伏せる
+      if (names.length) { out.failed_tests = names.slice(0, MAX_FAILED_TESTS).map(n => redactEnv(n, job.env)); if (names.length > MAX_FAILED_TESTS) out.failed_tests_truncated = names.length; }
     }
     return out;
   };
@@ -394,9 +460,19 @@ async function runGate(gate, config, ctx) {
   if (!failed && requiredSkipped.length) { out.status = 'fail'; out.note = `required job(s) skipped (no command in config): ${requiredSkipped.map(j => `${j.tier}:${j.name}`).join(', ')}`; }
   // 契約の要素ごとに、要素の ID を名前に持つ契約テストがあること (足りない要素を記録に出す)
   if (gate === 'contract' && !setupFailed) {
-    const ce = checkContractElements(results, ctx);
+    const ce = checkContractElements(results, ctx, config);
     out.contract_elements = ce;
-    if (ce.checked && ce.missing.length && out.status !== 'fail') {
+    const ranContract = results.some(r => r.name === 'contract' && !r.setup && r.status !== 'skipped');
+    if (out.status === 'fail') { /* 先に落ちた理由を残す */ }
+    else if (!ce.checked && ranContract) {
+      // 契約テストを回した (契約を提供するティアがある) のに照合できない: 照合せずに通さない。
+      // 契約テストを回していないとき (契約を提供するティアが無い構成・使う側のティアだけに絞った実行) は、今までどおり落とさない
+      out.status = 'fail';
+      out.note = `契約の要素と契約テストを照合できない (${ce.reason})。契約を提供するティアがあるので、照合せずには通さない (契約の段のスクリプトで、対応表と契約のまとめを作り直す)`;
+    } else if (ce.checked && ce.duplicate_ids && ce.duplicate_ids.length) {
+      out.status = 'fail';
+      out.note = `種類の違う契約の要素で ID が重なっている: ${ce.duplicate_ids.map(d => `${d.id} (${d.types.join(' と ')})`).join(', ')} (照合はテスト名に入った ID で要素を探すので、取り違える。契約の側で、どちらかの ID を変える)`;
+    } else if (ce.checked && ce.missing.length) {
       out.status = 'fail';
       out.note = `${ce.level === 'passed' ? '通った契約テストが無い' : '契約テストが無い'}契約の要素: ${ce.missing.map(m => m.id).join(', ')} (契約テストの名前に要素の ID を入れる。${ce.level === 'passed' ? '保留 (# TODO / # SKIP) と飛ばしたテストは数えない' : '保留のテストは数える'})`;
     }
@@ -530,4 +606,4 @@ function indent(s) { return String(s || '').split('\n').slice(-30).map(l => '   
 
 if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code));
 
-module.exports = { GATES, parseArgs, selectGates, planGate, runGate, applyExpectRed, countFailures, failedTestNames, advisoryFromSarif, testDbPlan, nameHasId, matchContractElements, worktreeTree, main };
+module.exports = { GATES, parseArgs, selectGates, planGate, runGate, applyExpectRed, countFailures, failedTestNames, advisoryFromSarif, testDbPlan, nameHasId, matchContractElements, duplicateElementIds, redactEnv, worktreeTree, main };

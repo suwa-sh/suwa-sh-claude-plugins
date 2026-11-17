@@ -43,16 +43,16 @@ node <skills>/d2-foundation/scripts/checkFoundation.js --base <担当を派遣�
 | 項目 (`id`) | 確かめること | 落ちたときに見る所 |
 |---|---|---|
 | `scope` | 担当の変更が、distillery2 が作るファイルに及んでいない。対象は、決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook・依存の向きの検査の生成物。入口の文書と課題の一覧は、進行役が作り直すので数えない | `details.violations` (ファイルと種類)。担当が直したかった内容は、引き継ぎファイルに書かせて上流へ戻す |
-| `gitignore` | `.gitignore` の distillery2 の管理ブロックが最新である (実行の記録の置き場が git の管理外) | `node <skills>/d2-foundation/scripts/genGitignore.js --cwd <repo>` で直す |
+| `gitignore` | `.gitignore` の distillery2 の管理ブロック (始まりの行から終わりの印まで) が最新である。管理ブロックが管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルが無い | 管理ブロックは `node <skills>/d2-foundation/scripts/genGitignore.js --cwd <repo>` で直す。追跡しているファイル (`details.tracked`) は `git rm --cached` で追跡を外す |
 | `commands` | 実行設定に、ゲートが回すコマンドがそろっている: ティアごとの単体テストと単体テストの glob、契約を提供するティアの契約テスト、機能のシナリオ、受入、秘密情報の検出。テストのコマンドは `{report}` に書く | `details.problems`。足りないのは決定の記録の書き漏れなので、戻し先は決定。`details.not_run` は、決定が回さないと決めた観点 (誤りではない) |
 | `unit_test_files` | ティアごとに、単体テストの glob に当たるファイルが 1 つ以上ある | `details.tiers` の glob と件数 |
 | `contract_test_files` | 契約を提供するティアごとに、契約テストの glob に当たるファイルが 1 つ以上ある | 同じ |
 | `migration_files` | DB の契約に表があるなら、移行ファイルの glob に当たるファイルが 1 つ以上ある。表が無ければ対象外 | `details.globs`。glob が実行設定に無ければ、戻し先は決定 |
 | `hook` | `git config core.hooksPath` が `.githooks` で、`.githooks/commit-msg` と `scripts/check.mjs` がある | `node <skills>/d2-foundation/scripts/genCheck.js --cwd <repo>` が作って入れる |
-| `ci` | CI の定義が PR で起動し、一括チェック (`node scripts/check.mjs --mode ci`) を、`--only` で絞らずに呼ぶ。実行設定の `ci.setup` の `uses` の手順が、CI の定義にある。取り込みの方式が `pr` なら、`node <skills>/d2-common/scripts/deliverPr.js check <repo> --require-ci` も通る | `details.workflows`、`details.pr_check`。`pr_check.exit` が 3 か 4 のときは、担当ではなく人に返す (GitHub の CLI・認証・リポの設定の問題) |
+| `ci` | CI の定義が PR で起動し、PR で動く job の手順 (`steps[].run`) が一括チェック (`node scripts/check.mjs --mode ci`) を、`--only` で絞らずに呼ぶ (定義を YAML として読む。`env` の値やコメントに書いただけ、`if` で PR を外した手順、`continue-on-error` を付けた手順は数えない)。実行設定の `ci.setup` の `uses` の手順が、CI の定義にある。取り込みの方式が `pr` なら、`node <skills>/d2-common/scripts/deliverPr.js check <repo> --require-ci` も通る | `details.workflows`、`details.pr_check`。`pr_check.exit` が 3 か 4 のときは、担当ではなく人に返す (GitHub の CLI・認証・リポの設定の問題) |
 | `gates` | ゲートを、基盤の受理の厳しさで回して通る (下の「ゲートの厳しさ」) | `details.gates` (ゲートごとの結果)、`details.failed_jobs` (落ちたジョブの出力の末尾と、落ちたテストの名前)、`details.contract_elements` |
 | `full_check` | 一括チェックを、絞らずに回して通る (`node scripts/check.mjs --mode ci`)。CI が回すものと同じである | `details.output_tail` |
-| `clean_tree` | ゲートと一括チェックを回した後で、作業ツリーに新しい変更が出ていない (検査が作るファイルが、無視の規則で管理外に出ている。検査が追跡しているファイルを書き換えない) | `details.files`。無視の規則を、担当が `.gitignore` の管理ブロックの外に足す |
+| `clean_tree` | ゲートと一括チェックを回した後で、作業ツリーに新しい変更が出ていない (検査が作るファイルが、無視の規則で管理外に出ている。検査が追跡しているファイルを書き換えない) | `details.files`。無視の規則を、担当が `.gitignore` の管理ブロックの外 (終わりの印の下) に足す |
 
 ### ゲートの厳しさ
 

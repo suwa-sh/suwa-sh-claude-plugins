@@ -28,16 +28,20 @@
  *   behind       土台が今の origin/main の先頭でない → 載せ直す (取り込まない)
  *   ci_failed    今の先頭の commit の CI が落ちた → 止まって報告する
  *   ci_pending   今の先頭の commit の CI が終わっていない (まだ 1 件も無いときも) → wait
- *   ci_passed    今の先頭の commit の CI がすべて通った → merge
+ *   ci_skipped   今の先頭の commit の CI に、通ったもの (pass) が 1 件も無い (全部が飛ばされた) → 止まって報告する (取り込まない)
+ *   ci_passed    今の先頭の commit の CI が 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
  *   no_local_branch  PR は開いているが手元に作業ブランチが無い → 止まって報告する
+ *   wrong_base   PR の取り込み先が main でない (PR を作った後に変えられた) → 止まって報告する (取り込まない。ほかの状態より先に見る)
  * CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じことを、結果を読む前と後の 2 回確かめて照合する (古い ID の成功を認めない)。
  * 取り込みは `gh pr merge --merge --match-head-commit <ID>` で、確かめた ID のときだけ行う。
+ * 取り込んだ後に origin の作業ブランチを消すのは、origin の先頭が取り込んだ commit のままのときだけ (`--force-with-lease=<ref>:<ID>` を付けた削除)。
+ * 違えば消さずに、結果の remote_branch (kept_moved) と remote_branch_head に出す (ほかの人が足した commit を消さない)。
  *
  * gh の差し替え: 環境変数 D2_GH に実行ファイルのパスを書くと、gh の代わりにそれを呼ぶ (テスト用。実際の GitHub に触れない)。
  *
  * 終了コード: 0 成功 / 1 失敗 (理由は JSON の error) / 2 使い方の誤り (delivery が local のときの PR の操作も) /
  *            3 gh が使えない (入っていない・認証が無い) / 4 GitHub のリポでない (origin が無い・GitHub のリポとして読めない・merge commit が許されていない・origin に main が無い) /
- *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | closed | no_local_branch |
+ *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | ci_skipped | closed | no_local_branch | wrong_base |
  *              not_deliverable = 機能の作業ブランチが「機能をまとめた commit + 完了の記録の commit」の形でない)
  */
 'use strict';
@@ -126,6 +130,8 @@ function requireBranch(o) {
 const PR_FIELDS = 'number,url,state,mergedAt,headRefOid,baseRefName,mergeCommit';
 const viewPr = (root, number) => ghJson(root, ['pr', 'view', String(number), '--json', PR_FIELDS]);
 const isMerged = (v) => v.state === 'MERGED' || Boolean(v.mergedAt);
+/** PR の取り込み先が main か (PR を作った後に、取り込み先を変えられることがある) */
+const baseIsMain = (v) => v.baseRefName === BASE;
 
 function findOpenPr(root, branch) {
   const list = ghJson(root, ['pr', 'list', '--head', branch, '--base', BASE, '--state', 'open', '--json', 'number,url,headRefOid,baseRefName', '--limit', '5']);
@@ -145,8 +151,10 @@ function readChecks(root, number) {
   const of = (...b) => rows.filter((x) => b.includes(String(x.bucket)));
   const failed = of('fail', 'cancel');
   const pending = rows.filter((x) => !['pass', 'skipping', 'fail', 'cancel'].includes(String(x.bucket)));
-  const checks = { total: rows.length, passed: of('pass', 'skipping').length, failed: failed.length, pending: pending.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
-  const state = failed.length ? 'ci_failed' : (pending.length || rows.length === 0) ? 'ci_pending' : 'ci_passed';
+  const passed = of('pass');
+  const checks = { total: rows.length, passed: passed.length, skipped: of('skipping').length, failed: failed.length, pending: pending.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
+  // 通った扱いにするのは、通ったもの (pass) が 1 件以上あるときだけ。飛ばされたもの (skipping) だけの CI は、何も確かめていない
+  const state = failed.length ? 'ci_failed' : (pending.length || rows.length === 0) ? 'ci_pending' : passed.length ? 'ci_passed' : 'ci_skipped';
   return { state, checks };
 }
 
@@ -163,6 +171,8 @@ function prStatus(root, rec) {
   const v = viewPr(root, rec.number);
   const local = revParse(root, `refs/heads/${rec.branch}`);
   const base = { branch: rec.branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null, head: local, pr_head: v.headRefOid || null, main: revParse(root, ORIGIN_MAIN) };
+  // 取り込み先が main でない PR は、開いていても取り込み済みでも、distillery2 の取り込みとして扱わない
+  if (!baseIsMain(v)) return { ...base, state: 'wrong_base', pr_base: v.baseRefName || null };
   if (isMerged(v)) return { ...base, state: 'merged', merge_commit: (v.mergeCommit && v.mergeCommit.oid) || null };
   if (v.state === 'CLOSED') return { ...base, state: 'closed' };
   if (!local) return { ...base, state: 'no_local_branch' };
@@ -317,6 +327,25 @@ function cmdWait(root, o) {
   }
 }
 
+/**
+ * origin の作業ブランチを消す。消すのは、origin の先頭が取り込んだ commit (merged) のままのときだけ。
+ * 取り込みから片付けまでの間に、ほかの人が同じブランチへ commit を足していたら消さない (まだ取り込まれていない作業を消さない)。
+ * 先頭を読んだ後に動いた場合も、`--force-with-lease=<ref>:<ID>` が origin の側で断る。
+ * 戻り値: { remote_branch_deleted, remote_branch: deleted | absent | kept_moved | kept_unknown | kept_error, remote_branch_head?, remote_branch_note? }
+ */
+function deleteRemoteBranch(root, branch, merged) {
+  const ref = `refs/heads/${branch}`;
+  const ls = git(root, ['ls-remote', 'origin', ref], { allowFail: true });
+  if (!ls.ok) return { remote_branch_deleted: false, remote_branch: 'kept_error', remote_branch_note: `origin の ${branch} の先頭を読めないので消さない: ${ls.err}` };
+  const remote = ls.out ? ls.out.split(/\s+/)[0] : null;
+  if (!remote) return { remote_branch_deleted: true, remote_branch: 'absent' };
+  if (!merged) return { remote_branch_deleted: false, remote_branch: 'kept_unknown', remote_branch_head: remote, remote_branch_note: `取り込んだ commit の ID が分からないので、origin の ${branch} を消さない。人が確かめる` };
+  if (remote !== merged) return { remote_branch_deleted: false, remote_branch: 'kept_moved', remote_branch_head: remote, remote_branch_note: `origin の ${branch} の先頭 (${remote}) が、取り込んだ commit (${merged}) と違う。取り込んだ後に commit が足されているので消さない。人が確かめる` };
+  const del = git(root, ['push', '-q', `--force-with-lease=${ref}:${merged}`, 'origin', `:${ref}`], { allowFail: true });
+  if (del.ok) return { remote_branch_deleted: true, remote_branch: 'deleted' };
+  return { remote_branch_deleted: false, remote_branch: 'kept_error', remote_branch_head: remote, remote_branch_note: `origin の ${branch} を消せなかった (先頭が動いたか、権限が無い): ${del.err}` };
+}
+
 /** 取り込み済みの PR の、手元の片付け: main を進め、作業ブランチ (手元と origin) と控えを消す。何度回しても同じ */
 function finishMerged(root, rec, v, { already }) {
   fetchMain(root);
@@ -335,12 +364,18 @@ function finishMerged(root, rec, v, { already }) {
   result.merge_commit = (v.mergeCommit && v.mergeCommit.oid) || result.main;
   result.head_in_main = Boolean(rec.head) && isAncestor(root, rec.head, BASE);
   if (!result.head_in_main) throw new Fail(`PR #${rec.number} は取り込み済みだが、作業ブランチの commit (${rec.head}) が ${BASE} の履歴に無い (merge commit 以外の方式で取り込まれた)。完了の記録が指す commit の ID が main に無いので、人が確かめる`, 1, { merged: true, reason: 'head_not_in_main', main: result.main });
-  result.remote_branch_deleted = git(root, ['push', '-q', 'origin', '--delete', `refs/heads/${branch}`], { allowFail: true }).ok;
+  Object.assign(result, deleteRemoteBranch(root, branch, v.headRefOid || rec.head));
   // 手元の作業ブランチは、main に入っているときだけ消える (-d)。別の worktree で開いているなどで消せなければ残して知らせる
   result.branch_deleted = !revParse(root, `refs/heads/${branch}`) || git(root, ['branch', '-q', '-d', branch], { allowFail: true }).ok;
   D.removeRecord(root, branch);
   fs.rmSync(D.recordPath(root, branch).replace(/\.json$/, '.body.md'), { force: true });
   return result;
+}
+
+/** PR の取り込み先が main でなければ、取り込まず・片付けずに止まる (exit 5、reason: wrong_base) */
+function requireBaseMain(v, rec, info) {
+  if (baseIsMain(v)) return;
+  throw new Fail(`PR #${rec.number} の取り込み先が ${BASE} でない (今の取り込み先: ${v.baseRefName || '不明'})。PR を作った後に変えられている。取り込まない。人が PR の取り込み先を ${BASE} に戻すか、PR を閉じて控えを消す (forget)`, 5, { reason: 'wrong_base', merged: false, pr_base: v.baseRefName || null, ...info });
 }
 
 function cmdMerge(root, o) {
@@ -351,8 +386,9 @@ function cmdMerge(root, o) {
   if (!rec) throw new Fail(`${branch} の PR の控えが無い (open で作る)`, 2);
   const pre = preflight(root);
   const v = viewPr(root, rec.number);
-  if (isMerged(v)) return finishMerged(root, rec, v, { already: true });
   const info = { branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null };
+  requireBaseMain(v, rec, info);
+  if (isMerged(v)) return finishMerged(root, rec, v, { already: true });
   if (v.state === 'CLOSED') throw new Fail(`PR #${rec.number} は取り込まれずに閉じられている`, 5, { reason: 'closed', merged: false, ...info });
   const head = revParse(root, `refs/heads/${branch}`);
   if (!head) throw new Fail(`PR #${rec.number} は開いているが、手元に ${branch} が無い`, 5, { reason: 'no_local_branch', merged: false, ...info });
@@ -363,6 +399,8 @@ function cmdMerge(root, o) {
   // CI を読む間に main が進んでいないかを、取り込む直前にもう一度確かめる
   const mainNow = fetchMain(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${mainNow}) の先頭でない。取り込まずに載せ直す`, 5, { reason: 'rebase_needed', merged: false, head, main: mainNow, ...info });
+  // 取り込み先も、取り込む直前にもう一度確かめる (gh pr merge は、その時点の取り込み先に取り込む)
+  requireBaseMain(viewPr(root, rec.number), rec, info);
   gh(root, ['pr', 'merge', String(rec.number), '--merge', '--match-head-commit', head]);
   return finishMerged(root, { ...rec, head }, viewPr(root, rec.number), { already: false });
 }
