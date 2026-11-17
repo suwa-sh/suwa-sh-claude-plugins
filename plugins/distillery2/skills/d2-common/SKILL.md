@@ -40,13 +40,11 @@ distillery2 の各スキルが共通に参照する定義とスクリプトの�
 |---|---|---|
 | `<tier-dir>` | そのティアのフォルダ。ティアを限らない文脈では、すべてのティアのフォルダ | 実行設定の `tiers[].dir` (ティア構成の決定の `dir`。書かなければ `apps/<ティアの id>`。リポ直下の `facade` でもよい) |
 | `<owner-dir>` | DB の移行ファイルを持つティアのフォルダ | 実行設定の `datastore_owner` のティアの `dir` |
-| `<unit-tests>` | 単体テストのファイルの glob (ティアのフォルダからの相対)。`<tier-dir>/<unit-tests>` と書く | 実行設定の `tiers[].unit_tests`、無ければティアの言語の組の `tier.unit_tests` (typescript は `src/**/*.test.ts` など、bash は `test/**/*.bats` など) |
+| `<unit-tests>` | 単体テストのファイルの glob (ティアのフォルダからの相対)。`<tier-dir>/<unit-tests>` と書く | 実行設定の `tiers[].unit_tests` (機械チェックの決定の `test` の `files`) |
 | `<ext>` | step 定義のファイルの拡張子 | 実行設定の `testing.steps` (typescript は `ts`、javascript は `js`) |
-| `<組>` | ティアの言語の組の名前 | 実行設定の `tiers[].profile`、無ければ `tiers[].lang` と同じ名前の組 (別の書き方は組の `aliases`) |
 
 - シナリオと step 定義のパス (`features/...`) は、既定の置き場の表記で書く。実際の置き場は実行設定の `testing.scenarios` で決まる (読み替えの表は `<skills>/d2-implement/references/scenario.md` の「置き場とタグの決まり」)
-- 言語ごとの書き方 (単体テスト、読み込み、step からの呼び出し) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` に分ける。同梱の組は typescript と bash である。
-  組が無い言語には手引きが無い。その言語のティアは、決定の記録と開発ルール (`docs/rules/`) に従う
+- 言語ごとの書き方 (単体テスト、読み込み、step からの対象の動かし方) は、手順書に書かない。対象リポの決定の記録が決め、開発ルール (`docs/rules/`) に出る。プラグインは、言語ごとの手引きを持たない
 - ティアごとの `<tier-dir>` と `<unit-tests>` の値は、`node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` が 1 行ずつ出す
 
 ## 参照の向き
@@ -59,7 +57,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 
 | してよいこと | 例 |
 |---|---|
-| 他スキルの**スクリプト**を `<skills>/<skill>/scripts/...` で呼ぶ | d2-foundation の仕上げが、d2-decide の `genArchitectureDoc.js` と d2-contract の `genContractTests.js` を回す。生成器は持ち主のスキルに置く |
+| 他スキルの**スクリプト**を `<skills>/<skill>/scripts/...` で呼ぶ | 基盤の受理の検査 (d2-foundation の `checkFoundation.js`) が、d2-common の `runGates.js` と `deliverPr.js` を回す。スクリプトは持ち主のスキルに置く |
 | 派遣文で渡されたパスを読む | d2-verify が照合に使う「実装者の固定指示」。d2-run が渡す |
 | 他スキルのトラブルシューティングを索引から辿る | [references/troubleshooting.md](references/troubleshooting.md) |
 
@@ -76,7 +74,8 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | [references/dataflow.md](references/dataflow.md) | 正本から生成した DFD (Mermaid)。全体図 3 枚、処理ごとの図、ファイルの一覧。手で直さない |
 | [references/config-schema.md](references/config-schema.md) | `.distillery/config.yaml` (実行設定) の形。書き手は d2-foundation (`genConfig.js`)、読み手は d2-run・runGates・d2-implement |
 | [references/assumption-record.md](references/assumption-record.md) | AssumptionRecord (実装者が仕様に無くて自分で決めた前提の記録) の形。書き手は d2-implement (tier)、読み手は d2-verify と `validateAssumptions.js` |
-| [references/adr-inputs.md](references/adr-inputs.md) | ADR の front matter のうち、基盤の生成器が読むキー。書き手は d2-decide、読み手は d2-foundation (`adr.js`) |
+| [references/adr-inputs.md](references/adr-inputs.md) | ADR の front matter のうち、基盤の段のスクリプトが読むキー。書き手は d2-decide、読み手は d2-foundation (`adr.js`) |
+| [references/contract-tests.md](references/contract-tests.md) | 契約テストを誰がいつ書くか、共通の決まり、契約のテスト用の例の書き方と読み方。書き手は d2-contract (例) と、基盤・機能の担当 (契約テスト) |
 | [references/handoff.md](references/handoff.md) | 担当の引き継ぎファイルの形と、「前のステップの課題にする線」 |
 | [references/review-points.md](references/review-points.md) | 成果物の縦・横レビューの観点 |
 | [references/writing.md](references/writing.md) | 人が読む文章の書き方の決まり。文章を書くすべての担当が読む (派遣文が渡す) |
@@ -99,14 +98,14 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/prTrailers.js` | main マージの squash commit の本文 (trailer) |
 | `scripts/tokenReport.js` | headless 実行のトークン集計 (開発時の計測) |
 | `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`。言語と構成を実行設定から引く `profiles`・`tierPaths`・`scenarios`・`testing`・`testReport`) |
-| `profiles/<組>/` | 言語の組。定義 (`profile.json`)、開発ルールの断片 (`rules.md`)、担当の手引き (`guide.md`)、骨格のひな形 |
+| `profiles/` | 前の版の言語ごとの組 (道具の既定・骨格のひな形・手引き)。手順からは読まない。定義 (`profile.json`) の一部を、スクリプト (文字ベースの依存の向きの検査、一括チェック) が読む |
 
 各スキルのスクリプトは、共通ライブラリを `../../d2-common/scripts/lib/<x>` で require する。
 
 ## 正本を直すとき
 
 手順書の入出力を変えたら、同じ変更を `references/dataflow.yaml` に入れる。
-対象は、各スキルの読む / 書く、基盤の phase 表、d2-run の直接の読み書きである。
+対象は、各スキルの読む / 書く、派遣ごとの write-set、d2-run の直接の読み書きである。
 
 | 順 | すること |
 |---|---|

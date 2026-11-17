@@ -1,11 +1,11 @@
 # distillery2 の処理と入出力の正本 (DFD)。
-# 手順書 (派遣表の write-set、各スキルの read-set / 読むもの・書くもの、基盤の phase 表、d2-run の直接の読み書き) と
+# 手順書 (派遣表の write-set、各スキルの read-set / 読むもの・書くもの、d2-run の直接の読み書き) と
 # tests/distillery2/integration/dataflow.test.js で照合する。図は scripts/genDataflow.js が dataflow.md に生成する。
 #
 # 置換変数: <slug> UC の slug / <tier> ティア ID / <n> attempt 番号 / <業務> <UC> 業務名・UC 名 /
 #           <tier-dir> ティアのフォルダ / <owner-dir> DB の移行ファイルを持つティアのフォルダ / <unit-tests> 単体テストのファイルの glob /
-#           <ext> step 定義の拡張子 / <組> ティアの言語の組 (定義は d2-common/SKILL.md の「パスの書き方」。apps/ や拡張子を直書きしない)
-# シナリオの置き場: stores の feature / acceptance / steps / test-support の features/support は、既定の置き場の表記で書く。
+#           <ext> step 定義の拡張子 (定義は d2-common/SKILL.md の「パスの書き方」。apps/ や拡張子を直書きしない)
+# シナリオの置き場: stores の feature / acceptance / steps / features-support は、既定の置き場の表記で書く。
 #   実際の置き場は実行設定の testing.scenarios (uc / acceptance / steps・acceptance_steps / support) で決まる
 #   (scripts/lib/scenarios.js。手順書での読み替えは d2-implement/references/scenario.md の「置き場とタグの決まり」)
 #           <run> = .distillery/runs/<slug> (手順書の <run> と同じ)
@@ -16,9 +16,8 @@
 # stores[].scope_only: true = 許可範囲を表すためだけの store (allowed_writes 専用。書き手・読み手を要求しない)
 # stores[].outside_repo: true = リポの外。手順書のパス照合から外す (0.1.26 で GitHub の PR / issue をやめ、いまは使っていない)
 # processes[].kind: subagent (派遣の単位) / orchestrator (d2-run 自身) / script (スクリプト) / llm (サブエージェントの中の LLM の作業。内訳として持つ)
-# processes[].phase: d2-foundation の phase。同じ phase を 2 回の派遣で回すとき (F7) は処理を 2 つ持ち、読み書きを同じにする (phase 表の 1 行と照合する)
 # processes[].stage: stages の id。d2-run の ④ の直接作業は段階をまたぐので `uc`。どの段でも行う作業 (引き継ぎファイル・決めたことの記録・縦横レビュー・反証して直す) は `records` (全体図に描かず、処理ごとの図だけに描く)
-# processes[].parent: 内訳の処理 (phase ごとのスクリプト、d2-run が回すスクリプト) の親。subagent の親は子の和を含む (派遣表の write-set と照合するため)
+# processes[].parent: 内訳の処理 (スキルの中のスクリプト、d2-run が回すスクリプト) の親。subagent の親は子の和を含む (派遣表の write-set と照合するため)
 # processes[].scripts: 手順書の読む / 書くの節に出てくるスクリプト名 (パスとして照合しない)
 # processes[].writes: 実際に書くもの / allowed_writes: 派遣文で許す範囲 (subagent のみ。writes を含む)
 # processes[].notes: 派遣文の write-set にあるパスでない制約・例外の文言 (手順書と同じ文字列)
@@ -105,26 +104,11 @@ stores:
     origin: packaged
     aliases:
       - "references/rule-templates/"
-  - id: support-templates
-    name: テスト基盤のひな形 (同梱)
-    group: packaged
-    path: "<skills>/d2-foundation/templates/**"
-    origin: packaged
-    aliases:
-      - "templates/"
   - id: skill-docs
     name: スキルの手順書 (同梱)
     group: packaged
     path: "<skills>/**"
     origin: packaged
-  - id: profile-docs
-    name: 言語の組の手引きと開発ルールの断片 (同梱。組が無い言語には無い)
-    group: packaged
-    path: "<skills>/d2-common/profiles/<組>/**"
-    origin: packaged
-    aliases:
-      - "<skills>/d2-common/profiles/<組>/guide.md"
-      - "<skills>/d2-common/profiles/<組>/rules.md"
   # ---- ① 要求 ----
   - id: req-usdm
     name: 要求 (USDM)
@@ -222,62 +206,22 @@ stores:
     group: settings
     path: "scripts/arch-text-check.mjs"
     origin: produced
-  - id: test-support
-    name: テスト基盤 (World・テスト用の DB)
-    group: test-infra
-    path: "packages/test-support/**"
-    origin: produced
-    aliases:
-      - "packages/test-support/README.md"
   - id: features-support
-    name: Cucumber の support
+    name: シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)
     group: test-infra
     path: "features/support/**"
-    origin: produced
-  - id: cucumber-config
-    name: Cucumber 設定
-    group: settings
-    path: "cucumber.js"
-    origin: produced
-    aliases:
-      - "cucumber.cjs"
-      - "features/package.json"
-  - id: cucumber-loader
-    name: Cucumber の ESM ローダ (cucumber.js が読む)
-    group: settings
-    path: "tsx-register.js"
     origin: produced
   - id: config
     name: 実行設定
     group: settings
     path: ".distillery/config.yaml"
     origin: produced
-  - id: skeleton
-    name: リポの骨格 (package.json・ティアのフォルダ・packages/*)
-    group: settings
-    path: "package.json"
-    origin: produced
-    aliases:
-      - "<tier-dir>/"
-      - "<tier-dir>/package.json"
-      - "<tier-dir>/src/styles.css"
-      - "packages/*/"
-      - "tsconfig.base.json"
-      - ".gitignore"
-      - "biome.json"
-  - id: lockfile
-    name: 依存の lockfile
-    group: settings
-    path: "package-lock.json"
-    origin: produced
   - id: ci
-    name: CI
+    name: CI の定義 (基盤の担当が書く)
     group: settings
     path: ".github/workflows/**"
     origin: produced
     terminal: true
-    aliases:
-      - ".github/workflows/ci.yml"
   - id: check-script
     name: 機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)
     group: settings
@@ -296,8 +240,14 @@ stores:
     path: ".distillery/distillery2.lock.json"
     origin: produced
     terminal: true
+  - id: gitignore
+    name: .gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)
+    group: settings
+    path: ".gitignore"
+    origin: produced
+    terminal: true
   - id: qlty-config
-    name: qlty 設定
+    name: qlty 設定 (基盤の担当が書く)
     group: settings
     path: ".qlty/qlty.toml"
     origin: produced
@@ -325,27 +275,17 @@ stores:
       - "contracts/generated/slices/<slug>/contract-slice.json"
       - "rdb-slice.yaml"
   - id: contract-tests
-    name: 契約テスト (生成物)
+    name: 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)
     group: contracts
     path: "<tier-dir>/test/contract/**"
     origin: produced
   - id: migrations
-    name: DB migration (datastore_owner のティア)
+    name: DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)
     group: contracts
     path: "<owner-dir>/migrations/**"
     origin: produced
     aliases:
       - "<owner-dir>/migrations/"
-  - id: contracts-code
-    name: 契約からの codegen
-    group: contracts
-    path: "packages/contracts/**"
-    origin: produced
-    aliases:
-      - "packages/contracts/<id>/"
-      - "packages/contracts/<id>/client.ts"
-      - "packages/contracts/<id>/types.ts"
-      - "server.ts"
   - id: design
     name: デザインシステム (Storybook アプリ)
     group: design
@@ -381,7 +321,7 @@ stores:
     aliases:
       - "features/step_definitions/<slug>.steps.<ext>"
   - id: tier-src
-    name: ティアの実装と単体テスト (ティアのフォルダ。実装の置き場と単体テストのファイル名は、言語の組と決定の記録が決める)
+    name: ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)
     group: code
     path: "<tier-dir>/**"
     origin: produced
@@ -584,81 +524,6 @@ processes:
     writes: [nfr, adr, adr-review]
     allowed_writes: [nfr, adr-dir]
   # ================= ③ 基盤 =================
-  - id: foundation
-    name: 基盤の生成 (F1→F2→F3→F5→F7)
-    skill: d2-foundation
-    stage: foundation
-    kind: subagent
-    template_row: "③ 基盤 (機械)"
-    write_set:
-      - "`docs/rules/**`"
-      - "`.dependency-cruiser.cjs`"
-      - "`scripts/arch-text-check.mjs`"
-      - "`packages/test-support/**`"
-      - "`features/support/**`"
-      - "`cucumber.js`"
-      - "`tsx-register.js`"
-      - "`cucumber.cjs`"
-      - "`features/package.json`"
-      - "`.distillery/config.yaml`"
-      - "`.github/workflows/**`"
-      - "`scripts/check.mjs`"
-      - "`.githooks/**`"
-      - "`.distillery/distillery2.lock.json`"
-      - "`.qlty/qlty.toml`"
-      - "`<tier-dir>/`"
-      - "`packages/*/`"
-      - "`package.json`"
-      - "`tsconfig.base.json`"
-      - "`.gitignore`"
-      - "`biome.json`"
-      - "`package-lock.json`。例外: `npm install` が作る `node_modules/**` (gitignore)"
-    reads: [adr, rule-templates, profile-docs, support-templates, contracts-catalog, config, skeleton, lockfile, qlty-config]
-    writes: [rules, depcruise-config, arch-text-check, test-support, features-support, cucumber-config, cucumber-loader, config, skeleton, ci, check-script, githooks, plugin-lock, qlty-config, lockfile]
-    allowed_writes: [rules, depcruise-config, arch-text-check, test-support, features-support, cucumber-config, cucumber-loader, config, skeleton, ci, check-script, githooks, plugin-lock, qlty-config, lockfile]
-    notes:
-      - "例外: `npm install` が作る `node_modules/**` (gitignore)"
-  - id: foundation.F1
-    name: F1 ルール
-    parent: foundation
-    stage: foundation
-    kind: script
-    phase: F1
-    reads: [adr, rule-templates, profile-docs]
-    writes: [rules]
-  - id: foundation.F2
-    name: F2 依存方向の検査
-    parent: foundation
-    stage: foundation
-    kind: script
-    phase: F2
-    reads: [adr]
-    writes: [depcruise-config, arch-text-check]
-  - id: foundation.F3
-    name: F3 テスト基盤
-    parent: foundation
-    stage: foundation
-    kind: script
-    phase: F3
-    reads: [adr, support-templates]
-    writes: [test-support, features-support, cucumber-config, cucumber-loader]
-  - id: foundation.F5
-    name: F5 設定・骨格・CI・qlty
-    parent: foundation
-    stage: foundation
-    kind: script
-    phase: F5
-    reads: [adr, contracts-catalog, config]
-    writes: [config, skeleton, ci, check-script, githooks, plugin-lock, qlty-config]
-  - id: foundation.F7
-    name: F7 依存の導入 (npm install・qlty の提案)
-    parent: foundation
-    stage: foundation
-    kind: script
-    phase: F7
-    scripts: [installTierPackages.js, genQlty.js]
-    reads: [skeleton, lockfile, qlty-config, adr]
-    writes: [lockfile, qlty-config, skeleton]
   - id: contract.skeleton
     name: 契約の骨格
     skill: d2-contract
@@ -682,78 +547,35 @@ processes:
     reads: [req-rdra, use-cases, adr, nfr]
     writes: [design]
     allowed_writes: [design]
-  - id: foundation.finish
-    name: 基盤の仕上げ (F8→F6→F7→F4→F9)
+  - id: foundation
+    name: 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)
     skill: d2-foundation
     stage: foundation
     kind: subagent
-    template_row: "③ 基盤 (仕上げ)"
+    template_row: "③ 基盤"
     write_set:
-      - "`.distillery/config.yaml`"
-      - "`.github/workflows/**`"
-      - "`scripts/check.mjs`"
-      - "`.githooks/**`"
-      - "`.distillery/distillery2.lock.json`"
-      - "`docs/adr/architecture.md`"
-      - "`packages/ui/**`"
-      - "`package-lock.json`"
-      - "`<tier-dir>/package.json`"
-      - "`<tier-dir>/src/styles.css`"
-      - "`.qlty/qlty.toml`"
+      - "`<tier-dir>/**`"
       - "`<tier-dir>/test/contract/**`"
-      - "`packages/contracts/**`"
-      - "`<run>/reports/**` (チェックポイントが書く。slug は bootstrap)。例外: `npm install` が作る `node_modules/**` (gitignore)"
-    reads: [adr, contracts-catalog, req-rdra, config, design, skeleton, lockfile, qlty-config, contracts-src, contract-tests, depcruise-config, arch-text-check, reports]
-    writes: [config, ci, check-script, githooks, plugin-lock, adr-architecture, ui, lockfile, skeleton, qlty-config, contract-tests, contracts-code, reports]
-    allowed_writes: [config, ci, check-script, githooks, plugin-lock, adr-architecture, ui, lockfile, skeleton, qlty-config, contract-tests, contracts-code, reports]
+      - "`<owner-dir>/migrations/**`"
+      - "`features/**/*.feature` (見本のシナリオだけ)"
+      - "`features/step_definitions/**`"
+      - "`features/support/**`"
+      - "`.github/workflows/**`"
+      - "`.qlty/qlty.toml`"
+      - "`.gitignore` (管理ブロックの外にだけ行を足す)"
+      - "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)"
+      - "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
+    reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui]
+    writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
+    allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
+    scripts: [checkFoundation.js, genDocsReadme.js]
     notes:
-      - "例外: `npm install` が作る `node_modules/**` (gitignore)"
-      - "チェックポイントが書く。slug は bootstrap"
-  - id: foundation.F8
-    name: F8 契約込みの再生成 (設定・CI・C4 図)
-    parent: foundation.finish
-    stage: foundation
-    kind: script
-    phase: F8
-    scripts: [genConfig.js, genCi.js, genCheck.js, genArchitectureDoc.js]
-    reads: [adr, contracts-catalog, req-rdra, config]
-    writes: [config, ci, check-script, githooks, plugin-lock, adr-architecture]
-  - id: foundation.F6
-    name: F6 画面部品の取り込み
-    parent: foundation.finish
-    stage: foundation
-    kind: script
-    phase: F6
-    scripts: [importUi.js]
-    reads: [design]
-    writes: [ui, skeleton]
-  - id: foundation.F7-after-ui
-    name: F7 依存の導入 (F6 の後)
-    parent: foundation.finish
-    stage: foundation
-    kind: script
-    phase: F7
-    scripts: [installTierPackages.js, genQlty.js]
-    reads: [skeleton, lockfile, qlty-config, adr]
-    writes: [lockfile, qlty-config, skeleton]
-  - id: foundation.F4
-    name: F4 契約テストの生成 (骨格分)
-    parent: foundation.finish
-    stage: foundation
-    kind: script
-    phase: F4
-    scripts: [genContractTests.js]
-    reads: [contracts-src, config]
-    writes: [contract-tests, contracts-code]
-  - id: foundation.F9
-    name: F9 基盤のチェックポイント
-    parent: foundation.finish
-    stage: foundation
-    kind: script
-    phase: F9
-    scripts: [runGates.js]
-    reads: [config, skeleton, qlty-config, contract-tests, depcruise-config, arch-text-check, reports]
-    writes: [reports]
+      - "見本のシナリオだけ"
+      - "管理ブロックの外にだけ行を足す"
+      - "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない"
+      - "自分で確かめる checkFoundation.js が書く。slug は foundation-sample"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
   # ================= ④ UC =================
   - id: implement.precheck
     name: 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)
@@ -791,12 +613,9 @@ processes:
     template_row: "④ contract"
     write_set:
       - "`contracts/**`"
-      - "`<tier-dir>/test/contract/**`"
-      - "`<owner-dir>/migrations/**`"
-      - "`packages/contracts/**`"
     reads: [use-cases, feature, req-rdra, contracts-src]
-    writes: [contracts-src, uc-index, contract-slice, contract-tests, migrations, contracts-code]
-    allowed_writes: [contracts-src, contract-tests, migrations, contracts-code]
+    writes: [contracts-src, uc-index, contract-slice]
+    allowed_writes: [contracts-src]
   - id: implement.scaffold
     name: テスト足場の生成
     skill: d2-implement
@@ -807,13 +626,15 @@ processes:
     write_set:
       - "`features/step_definitions/**`"
       - "`<tier-dir>/<unit-tests>`"
+      - "`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)"
       - "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)"
       - "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
-    reads: [feature, acceptance, steps, features-support, test-support, contract-slice, rules, config, profile-docs]
-    writes: [steps, tier-src, reports]
-    allowed_writes: [steps, tier-src, reports]
+    reads: [feature, acceptance, steps, features-support, contract-slice, contract-tests, rules, config]
+    writes: [steps, tier-src, contract-tests, reports]
+    allowed_writes: [steps, tier-src, contract-tests, reports]
     scripts: [runGates.js]
     notes:
+      - "この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする"
       - "テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可"
       - "完了条件の `--expect-red unit` が書く。単独の段なので競合しない"
   - id: implement.tier
@@ -826,13 +647,13 @@ processes:
     template_row: "④ tier"
     write_set:
       - "`<tier-dir>/**`"
-      - "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する追加の migration)"
+      - "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
       - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
-    reads: [rules, profile-docs, feature, contract-slice, contracts-code, use-cases, req-usdm, req-rdra, design, ui, tier-src, test-support, findings]
+    reads: [rules, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations]
     allowed_writes: [tier-src, migrations, assumptions]
     notes:
-      - "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する追加の migration"
+      - "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない"
       - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
   - id: implement.integrate
     name: 結合
@@ -845,7 +666,7 @@ processes:
       - "`features/step_definitions/**`"
       - "`features/support/**`"
       - "`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
-    reads: [feature, steps, features-support, test-support, profile-docs, contract-slice, tier-src, contracts-code, use-cases, config]
+    reads: [feature, steps, features-support, rules, contract-slice, tier-src, use-cases, config]
     writes: [steps, features-support, reports]
     allowed_writes: [steps, features-support, reports]
     scripts: [runGates.js]
@@ -962,16 +783,36 @@ processes:
     run_table_row: "③ の確認ページ"
     reads: [config, reports]
     writes: [reports]
-  - id: run.foundation.check-contract-tests
-    name: 骨格分の契約テストの鮮度 (受理時の検査)
+  - id: run.foundation.scripts
+    name: 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)
     parent: run.foundation
     stage: foundation
     kind: script
     actor: d2-run
-    scripts: [genContractTests.js]
-    run_table_row: "③ の genContractTests.js --check"
-    reads: [contracts-src, config, contract-tests, contracts-code]
-    writes: []
+    scripts: [genRules.js, genArchTests.js, genConfig.js, genCheck.js, genGitignore.js]
+    run_table_row: "③ のスクリプト (開発ルール・実行設定・一括チェック)"
+    reads: [adr, rule-templates, contracts-catalog, gitignore]
+    writes: [rules, depcruise-config, arch-text-check, config, check-script, githooks, plugin-lock, gitignore]
+  - id: run.foundation.finish-scripts
+    name: 契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)
+    parent: run.foundation
+    stage: foundation
+    kind: script
+    actor: d2-run
+    scripts: [genConfig.js, genCheck.js, genArchitectureDoc.js, importUi.js]
+    run_table_row: "③ のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み)"
+    reads: [adr, contracts-catalog, req-rdra, config, design]
+    writes: [config, check-script, githooks, plugin-lock, adr-architecture, ui]
+  - id: run.foundation.check
+    name: 基盤の受理の検査
+    parent: run.foundation
+    stage: foundation
+    kind: script
+    actor: d2-run
+    scripts: [checkFoundation.js, runGates.js, deliverPr.js]
+    run_table_row: "③ の checkFoundation.js"
+    reads: [config, contracts-src, tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, check-script, githooks, reports]
+    writes: [reports]
   - id: run.foundation.docs-readme
     name: 文書の入口の更新 (③)
     parent: run.foundation
@@ -1008,7 +849,7 @@ processes:
     actor: d2-run
     scripts: [checkScaffoldChanges.js]
     run_table_row: "④ の checkScaffoldChanges.js"
-    reads: [config, profile-docs, tier-src]
+    reads: [config, tier-src]
     writes: []
   - id: run.uc.compile-contracts
     name: 契約の bundle の鮮度 (--check)
@@ -1048,7 +889,7 @@ processes:
     actor: d2-run
     scripts: [classifyContractChanges.js]
     run_table_row: "④ の classifyContractChanges.js"
-    reads: [uc-index, contract-tests, contracts-code, migrations, contract-slice]
+    reads: [uc-index, contract-tests, migrations, contract-slice]
     writes: []
   - id: run.uc.gates
     name: ゲートの実行
@@ -1058,18 +899,18 @@ processes:
     actor: d2-run
     scripts: [runGates.js]
     run_table_row: "④ の runGates.js"
-    reads: [config, skeleton, lockfile, cucumber-config, cucumber-loader, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, arch-text-check, reports]
+    reads: [config, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, arch-text-check, reports]
     writes: [reports]
-  - id: run.uc.qlty
-    name: qlty の提案を足す (④)
+  - id: run.uc.check-migrations
+    name: 移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)
     parent: run.uc
     stage: uc
     kind: script
     actor: d2-run
-    scripts: [genQlty.js]
-    run_table_row: "④ の genQlty.js --refresh"
-    reads: [skeleton, lockfile, qlty-config, tier-src]
-    writes: [qlty-config]
+    scripts: [checkScaffoldChanges.js]
+    run_table_row: "④ の checkScaffoldChanges.js --migrations"
+    reads: [config, migrations]
+    writes: []
   - id: run.uc.check-asbuilt
     name: as-built の書式の検査
     parent: run.uc
@@ -1133,9 +974,9 @@ processes:
     actor: d2-run
     scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js]
     run_table_row: "② の決定の差分の取り込み"
-    reads: [decide-result, adr, rule-templates, profile-docs, feedback-docs, config, skeleton, lockfile, qlty-config, tier-src, depcruise-config, arch-text-check]
+    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, arch-text-check]
     writes: [adr, rules, depcruise-config, arch-text-check, reports, feedback-docs]
-  # ================= ③ 基盤の差分 (0.2.0。派遣は ③ の行 (骨格・契約の骨格・画面部品・仕上げ) を回し直す。ここは d2-run の直接作業だけ) =================
+  # ================= ③ 基盤の差分 (0.2.0。派遣は ③ の行 (契約の骨格・画面部品・基盤) を回し直す。ここは d2-run の直接作業だけ) =================
   - id: run.foundation-diff
     name: 基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)
     stage: foundation

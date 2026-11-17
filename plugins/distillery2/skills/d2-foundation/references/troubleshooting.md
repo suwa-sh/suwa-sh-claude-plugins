@@ -1,41 +1,73 @@
 # d2-foundation トラブルシューティング
 
-基盤 (genSkeleton / genQlty / biome / qlty) で踏んだ問題。実走で踏んだ環境依存の問題と回避策をためる (手順そのものには書かない)。項目は「症状 → 原因 → 回避」の順。
+基盤を作るときに、道具で踏んだ問題。実走で踏んだ環境依存の問題と回避策をためる (手順そのものには書かない)。項目は「症状 → 原因 → 回避」の順。
+決定の記録が別の道具を選んでいる構成では、当てはまらない項目がある。
 他のスキルの項目: [索引](../../d2-common/references/troubleshooting.md) (d2-common)
 
-## npm 10 の `npm install` が `Cannot read properties of null (reading 'edgesOut')` で落ちる
+## qlty
 
-- 症状: F7 の `npm install` が npm 10 の内部エラーで止まる (2026-09-26 の実走。当時は d2-run が回していた)
-- 原因: 任意の peer 依存の解決 (vitest → browser-playwright → jsdom → canvas) で npm 10 が落ちる
-- 回避: `npx npm@11 install` で `package-lock.json` を作る。その lockfile があれば npm 10 の `npm ci` (CI と同じ) は通る。
-  npm 11 は esbuild の postinstall を走らせないが、その後の `npm ci` を含めゲートは通った
+### 整形を崩しても、整形の検査が通る (整形器が有効になっていない)
 
-## `qlty init` が「already initialized」で何も出さない
+- 症状: `.qlty/qlty.toml` を `qlty init` の出力から作ると、整形の検査 (`--fail-level fmt`) が何も指摘しない
+- 原因: 整形器 (shfmt、ruff の format など) は `qlty init` では有効にならない (qlty 0.618.0 で実測)
+- 回避: 決定の記録が選んだ整形器を、`[[plugin]]` で設定に足す。足した後に、写しで整形を 1 か所崩して検査が落ちることを確かめる
+
+### `qlty init` の既定の除外が、検査したいフォルダを外す
+
+- 症状: `scripts/db/` のようなフォルダのファイルが、検査されない
+- 原因: `qlty init --dry-run` の既定の除外に `**/db/**` などが入る (qlty 0.618.0 で実測)
+- 回避: 除外は、決定の記録が決めたものだけを書く。`qlty init` の出力を元にするときは、除外の一覧を読んで削る
+
+### `qlty init` が「already initialized」で何も出さない
 
 - 症状: `.qlty/qlty.toml` がある状態で `qlty init --dry-run` を回すと拒否される
 - 原因: qlty は既存の設定があると dry-run でも初期化を拒む
-- 回避: `genQlty.js --refresh` を使う (提案を取る間だけ設定を退避して戻す)。手で回すなら `qlty.toml` を一時的に別名にする
+- 回避: 提案を見たいときは、写しで設定を消してから回す
 
-## qlty の提案に osv-scanner (依存の脆弱性検査) が入らない
+### qlty の提案に、依存の脆弱性の検査器が入らない
 
-- 症状: `qlty.toml` の plugins に osv-scanner が無い
-- 原因: 提案はその時点でリポにあるファイル種別で決まる。lockfile が無い時点で提案を取ると入らない
-- 回避: `npm install` の後に `genQlty.js --refresh` を回す (F7 の手順に入っている)
+- 症状: `qlty init` の提案に osv-scanner が無い
+- 原因: 提案は、その時点でリポにあるファイルの種類で決まる。lockfile が無い時点では入らない
+- 回避: 依存の導入の後に提案を取る。決定の記録が選んだ検査器は、提案に関わらず設定に書く
 
-## 契約テストが `biome format` で落ちる
+### 整形器が、ファイルの種類によって対象にしない
 
-- 症状: 生成した `apps/<tier>/test/contract/*.ts` の埋め込み JSON を biome が展開して format_check が落ちる
-- 原因: 生成物先頭の `// biome-ignore-all format:` は biome 2.2.5 では効かない (2.5.14 では効く)
-- 回避: ルート `biome.json` の `files.includes` に `!**/test/contract` を入れる (0.1.23 の genSkeleton は入れる。旧リポは `genSkeleton.js --migrate`)
+- 症状: 整形を崩しても指摘されないファイルがある (例: shfmt は `.bats` を対象にしない。qlty 0.618.0 で実測)
+- 原因: 整形器が対象にする拡張子は、整形器ごとに決まっている。字下げは `.editorconfig` に従う整形器がある (shfmt)
+- 回避: 対象外のファイルは、整形の検査では守れない。決定の記録に「対象外」と書いてあるかを確かめ、無ければ引き継ぎファイルに書く
 
-## qlty の quality ゲートが biome.json の `useBiomeIgnoreFolder` で落ちる
+整形器が構文を読めないファイルを指摘なしで通す件は、[索引](../../d2-common/references/troubleshooting.md) から辿る進行役の項目にある。
 
-- 症状: ③ のチェックポイント (F9) の quality が `lint/suspicious/useBiomeIgnoreFolder` (biome.json の `!**/test/contract/**`) で落ちる (0.1.22 の試し運転)
-- 原因: biome 2.2.0 以降の既定の規則が、フォルダの除外に末尾 `/**` を付けた書き方を違反にする (https://biomejs.dev/linter/rules/use-biome-ignore-folder/)。0.1.15〜0.1.22 の genSkeleton がこの形で書いていた
-- 回避: `genSkeleton.js --migrate` で `!**/test/contract` に置き換える (0.1.23)。biome 単体の `biome lint` は警告で exit 0 になるので、qlty を通して確かめる
+## テストの道具
 
-## `git add -N` が `index.lock` で失敗し、`genQlty.js` が固定リストに落ちる
+### テストが 0 件のときの終了コードが、道具で違う
 
-- 症状: `genQlty --refresh: 追加なし (未追跡ファイルを index に載せられない ...)`
-- 原因: 別の git プロセスが index を掴んでいる
-- 回避: 他の git 操作が終わってから再実行する。固定リストで生成された場合は後で `--refresh` すれば提案の分が足される
+- 症状: テストのファイルが無いティアで、単体テストのコマンドが落ちる道具 (bats 1.14.0 は exit 1) と、通る道具 (cucumber-js はシナリオ 0 本で exit 0) がある
+- 原因: 道具ごとの仕様
+- 回避: 見本のテストを、決めた置き場に 1 本以上置く。シナリオが 0 本のときは、ゲートが落とす (タグの打ち間違いを通さない)
+
+### `node --test` にフォルダを渡すと失敗する
+
+- 症状: `node --test <フォルダ>/` が、テストを見つけずに失敗する (Node 22 で実測)
+- 原因: Node 22 の引数の扱い (細目は確かめていない)
+- 回避: ファイルの並び (glob) で渡す。決定の記録のコマンドがフォルダを渡す形なら、引き継ぎファイルに書く (戻し先 `decide`)
+
+### テストのまとまりの中のテストにだけ保留を付けると、外側が通った扱いになる
+
+- 症状: 保留にしたはずの契約テストが、レポートでは通ったことになる
+- 原因: 中のテストにだけ保留の印を付けると、外側のまとまりの行に印が付かない道具がある (Node 22 の `node:test` の TAP で実測)
+- 回避: 保留は、要素のまとまり (外側) に付ける
+
+## 依存の導入
+
+### npm 10 の `npm install` が `Cannot read properties of null (reading 'edgesOut')` で落ちる
+
+- 症状: `npm install` が npm 10 の内部エラーで止まる (2026-09-26 の実走)
+- 原因: 任意の peer 依存の解決で npm 10 が落ちる組み合わせがある (vitest とブラウザのテストの道具の組み合わせで起きた)
+- 回避: `npx npm@11 install` で `package-lock.json` を作る。その lockfile があれば npm 10 の `npm ci` (CI と同じ) は通る
+
+### lint の道具が、フォルダの除外の書き方を違反にする
+
+- 症状: 静的なゲートの lint が、設定ファイルの除外の行で落ちる (biome 2.2.0 以降は、フォルダの除外に末尾 `/**` を付けた書き方を違反にする)
+- 原因: 道具の既定の規則。道具を単体で回すと警告で exit 0 になり、qlty を通すと落ちることがある
+- 回避: 道具の決めた書き方にする。確かめは、実行設定のコマンド (qlty を通す) で行う

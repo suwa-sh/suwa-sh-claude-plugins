@@ -16,7 +16,7 @@
 - AskUserQuestion を使わないでください。人に聞きたいことと前のステップの問題は、引き継ぎファイル {handoff} に書いてください (書き方は <skills>/d2-common/references/handoff.md の絶対パス)。推奨は条件を付けずに 1 つ書いてください。報告の本文に書いただけでは扱われません
 - 人が読む文章 (説明の欄・題・要約・確認材料・課題) は <skills>/d2-common/references/writing.md の決まりで書いてください (絶対パスで渡す。結論を先に、一文に 1 つのこと、書き足したら全体を整え直す)
 - git コマンド (add / commit / push / switch 等) を実行しないでください。コミットはオーケストレータが行います。
-  例外: 手順書が回すスクリプトの内部の git (読み取りの rev-parse / diff / ls-files と、genQlty.js が qlty init に未追跡ファイルを見せるための一時的な `git add -N`。終わったら index を書き戻す) はそのまま回してよい
+  例外: 手順書が回すスクリプトの内部の git (読み取りの rev-parse / diff / ls-files と、一時の index での作業ツリーの比較) はそのまま回してよい
 - 書き込みは次の write-set 内に限定してください: {write_set}   ← 下の「派遣ごとの write-set」のその段階の行 (正本から生成)。行はそのまま貼り (置き換えない。受理の検査は行の形で見る)、直後に置換部分の値を 1 行で添える (例 `<業務> = 蔵書管理業務、<slug> = register-book、<run> = .distillery/runs/register-book`。0.1.34 Q12)。
   行に `<tier-dir>`・`<unit-tests>`・`<owner-dir>` があれば、その値も添える (下の「ティアのフォルダと単体テストの置き換え」)
   それ以外への書き込みが必要になったら、作業を止めて理由を結果として返してください。引き継ぎファイル {handoff} は write-set に関わらず書いてよい
@@ -41,17 +41,16 @@
 |---|---|---|---|---|
 | ① 要求 | 要求の整理役 | `d2-requirements` `input=<要望テキスト>` (要求の差分のときは `input=<未処理の要求の課題ファイルのパス (すべて)>`) | 既定 | 要求の差分のときだけ: `use-cases.yaml の carry_over (0.1.30〜0.1.31 の持ち越し) は廃止済み。再生成で消えてよい (手で戻さない)` (0.1.32 実走 P10)、`課題の外の論点も決めずに返さない。推奨の案で反映し「仮に決めた反映」に書く` (0.1.34 Q8) |
 | ② 決定 | 品質特性と設計の決定役 | `d2-decide` | 既定 | なし |
-| ③ 基盤 (機械) | 基盤の生成役 | `d2-foundation` `phase=all` | 既定 | なし |
 | ③ 契約骨格 | 契約の設計役 | `d2-contract` `mode=skeleton` | 既定 | なし |
-| ③ 画面部品 | デザインシステムの生成役 | `d2-design` | 既定 | なし (`packages/ui/` への取り込みは d2-foundation phase=finish が F6 で行う) |
-| ③ 基盤 (仕上げ) | 基盤の仕上げ役 | `d2-foundation` `phase=finish ui=<true/false>` | 既定 | チェックポイント (F9) が exit 0 でなければ直さずに報告して止まる |
+| ③ 画面部品 | デザインシステムの生成役 | `d2-design` | 既定 | なし (`packages/ui/` への取り込みは、進行役が `importUi.js` で行う) |
+| ③ 基盤 | 基盤の担当 | `d2-foundation` | 既定 | `受理の検査の --base: <担当を派遣する前の commit の ID>` (stage-foundation.md の手順 5)。画面部品を取り込んだときは `画面部品を packages/ui/ に取り込んである` を追記。差し戻しのときは `受理の検査の結果: <.distillery/runs/foundation-sample/reports/foundation.json の絶対パス>。fail の項目を直す` を追記。基盤の差分のときは `直す課題: <docs/feedback/<issue>.md の絶対パス>。課題の内容だけを直す` を追記 |
 | ④ precheck (ティアごと並列) | `<tier>` の点検役 | `d2-implement` `mode=precheck uc=<slug> tier=<tier>` | 既定 | 固定指示: `<skills>/d2-implement/references/precheck.md`。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json` (git 管理外。main の上で回るので main を汚さない) |
 | ④ scenario | UC シナリオの執筆役 | `d2-implement` `mode=scenario uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/scenario.md` |
 | ④ contract | 契約の差分役 | `d2-contract` `mode=uc uc=<slug>` | 既定 | なし |
-| ④ scaffold | テスト足場の生成役 | `d2-implement` `mode=scaffold uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/scaffold.md`。関与ティアの組の手引き (下の「組の手引き」) を追記。実装が既にある run (stage-uc.md「scaffold の手順」) では `実装が既にある。この段より前で変わったファイル: <一覧>` を追記 |
-| ④ tier (ティアごと並列) | `<tier>` の実装者 | `d2-implement` `mode=tier uc=<slug> tier=<tier> attempt=<n>` | `models.implementer` | 固定指示: `<skills>/d2-implement/references/tier-impl.md`。自ティアの組の手引き (下の「組の手引き」) と、`runGates.js は使わない (記録付きのゲートは全ティアの受理後にオーケストレータが回す)` を追記。blocker 由来の再実行時のみ `findings: <run>/attempt-<n-1>/findings.<tier>.yaml` を追記 |
-| ④ integrate | 結合の実装者 | `d2-implement` `mode=integrate uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/integrate.md`。関与ティアの組の手引き (下の「組の手引き」) を追記。attempt ≥ 2 のときは `差し戻しの再実行。結線の変更が不要なら、変えずに完了条件だけ確かめて「結線変更なし」と報告してよい` を追記 |
-| ④ verify (ティアごと並列) | `<tier>` の Verifier | agent_type **`distillery2:d2-verifier`** / `d2-verify` `uc=<slug> tier=<tier> attempt=<n> run=<run> assumptions=<path>` | **`models.verifier`** (implementer と同じモデルに解決されてもよい。条件は別サブエージェント + 同等以上のモデル。startup.md「手順 2: モデルの解決」) | `変更ファイル一覧と他 UC と共有する変更ファイル (初期候補): <.distillery/logs/verify-<slug>-attempt-<n>.txt の絶対パス>` (d2-run が `runState.js verify-list <run>` で書く。1 行目から変更ファイル (`git diff --name-only base_head..HEAD` に commit 前の変更を足したものから `docs/README.md`・`docs/requirements/use-cases.yaml`・`docs/feedback/**` を除いたもの) を 1 行ずつ、空行、`共有の候補:` の後に `<ファイル> — <他 UC の slug>` を 1 行ずつ (無ければ「なし」)。件数に関わらず**常に**ファイルで渡す。stage-uc.md「verify の手順」。0.1.32 O16) と `変更前との差分: <.distillery/logs/verify-<slug>-attempt-<n>.diff の絶対パス>` (検証役は git を使えないので、変更前のコードと比べる材料) と `実装者の固定指示: <パス>` (`<skills>/d2-implement/references/tier-impl.md` を絶対パスに展開して渡す。前提の照合先。d2-verify は他スキルの手順書を直接参照しないので d2-run が渡す。0.1.31) と、自ティアの組の手引き (下の「組の手引き」) |
+| ④ scaffold | テスト足場の生成役 | `d2-implement` `mode=scaffold uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/scaffold.md`。実装が既にある run (stage-uc.md「scaffold の手順」) では `実装が既にある。この段より前で変わったファイル: <一覧>` を追記 |
+| ④ tier (ティアごと並列) | `<tier>` の実装者 | `d2-implement` `mode=tier uc=<slug> tier=<tier> attempt=<n>` | `models.implementer` | 固定指示: `<skills>/d2-implement/references/tier-impl.md`。`runGates.js は使わない (記録付きのゲートは全ティアの受理後にオーケストレータが回す)` を追記。blocker 由来の再実行時のみ `findings: <run>/attempt-<n-1>/findings.<tier>.yaml` を追記 |
+| ④ integrate | 結合の実装者 | `d2-implement` `mode=integrate uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/integrate.md`。attempt ≥ 2 のときは `差し戻しの再実行。結線の変更が不要なら、変えずに完了条件だけ確かめて「結線変更なし」と報告してよい` を追記 |
+| ④ verify (ティアごと並列) | `<tier>` の Verifier | agent_type **`distillery2:d2-verifier`** / `d2-verify` `uc=<slug> tier=<tier> attempt=<n> run=<run> assumptions=<path>` | **`models.verifier`** (implementer と同じモデルに解決されてもよい。条件は別サブエージェント + 同等以上のモデル。startup.md「手順 2: モデルの解決」) | `変更ファイル一覧と他 UC と共有する変更ファイル (初期候補): <.distillery/logs/verify-<slug>-attempt-<n>.txt の絶対パス>` (d2-run が `runState.js verify-list <run>` で書く。1 行目から変更ファイル (`git diff --name-only base_head..HEAD` に commit 前の変更を足したものから `docs/README.md`・`docs/requirements/use-cases.yaml`・`docs/feedback/**` を除いたもの) を 1 行ずつ、空行、`共有の候補:` の後に `<ファイル> — <他 UC の slug>` を 1 行ずつ (無ければ「なし」)。件数に関わらず**常に**ファイルで渡す。stage-uc.md「verify の手順」。0.1.32 O16) と `変更前との差分: <.distillery/logs/verify-<slug>-attempt-<n>.diff の絶対パス>` (検証役は git を使えないので、変更前のコードと比べる材料) と `実装者の固定指示: <パス>` (`<skills>/d2-implement/references/tier-impl.md` を絶対パスに展開して渡す。前提の照合先。d2-verify は他スキルの手順書を直接参照しないので d2-run が渡す。0.1.31) |
 | ④ asbuilt | as-built の抽出と要約役 | `d2-asbuilt` `uc=<slug> run=<run>` | 既定 | 依存グラフの実態 → 抽出 → 要約 → 検査までこのスキルが行う。抽出の標準出力 1 行を報告に転記する |
 | ① 要求の差分 (画面部品) | 画面の見本の修正役 | `d2-design` `mode=feedback items=<直すファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` | 既定 | 要求の差分の「残った作業」で人が「対応する」と選んだ `design` の項目だけ (stage-requirements.md「要求の差分」の手順 4)。③ の全生成はしない。報告に変えた / 消したファイルと項目ごとの「直した / 直せない (理由)」、項目が部品なら「影響する Story」(その部品から import を Story まで辿った一覧。0.1.32 実走 P11)、項目の外のファイルを変えたか消したら「項目の外の変更」(ファイルごとに、どの項目のための依存か。消したならどの項目で使われなくなったか。0.1.34 Q17)。取り込み直し (`importUi.js`) は d2-run が行う (0.1.32 J2) |
 | ② 決定の差分 (ADR) | ルールの穴の記録役 | `d2-decide` `mode=feedback issue=<課題> result=<結果ファイル>` | 既定 | 本体の作業ツリー (clean な main) で派遣する (worktree は使わない。routing.md「決定の差分」)。`課題: <docs/feedback/<issue>.md の絶対パス>`、`結果ファイル: <.distillery/logs/decide-<issue>.result.json の絶対パス>` を追記 |
@@ -67,15 +66,14 @@
 |---|---|
 | ① 要求 | `docs/requirements/**` |
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
-| ③ 基盤 (機械) | `docs/rules/**`、`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`、`packages/test-support/**`、`features/support/**`、`cucumber.js`、`tsx-register.js`、`cucumber.cjs`、`features/package.json`、`.distillery/config.yaml`、`.github/workflows/**`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`.qlty/qlty.toml`、`<tier-dir>/`、`packages/*/`、`package.json`、`tsconfig.base.json`、`.gitignore`、`biome.json`、`package-lock.json`。例外: `npm install` が作る `node_modules/**` (gitignore) |
 | ③ 契約骨格 | `contracts/**` |
 | ③ 画面部品 | `docs/design/**` |
-| ③ 基盤 (仕上げ) | `.distillery/config.yaml`、`.github/workflows/**`、`scripts/check.mjs`、`.githooks/**`、`.distillery/distillery2.lock.json`、`docs/adr/architecture.md`、`packages/ui/**`、`package-lock.json`、`<tier-dir>/package.json`、`<tier-dir>/src/styles.css`、`.qlty/qlty.toml`、`<tier-dir>/test/contract/**`、`packages/contracts/**`、`<run>/reports/**` (チェックポイントが書く。slug は bootstrap)。例外: `npm install` が作る `node_modules/**` (gitignore) |
+| ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) |
 | ④ precheck (ティアごと並列) | なし (読むだけ。書くのは引き継ぎファイルだけ) |
 | ④ scenario | `features/<業務>/<slug>.feature`、`features/acceptance/**` |
-| ④ contract | `contracts/**`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`packages/contracts/**` |
-| ④ scaffold | `features/step_definitions/**`、`<tier-dir>/<unit-tests>`、`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)、`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない) |
-| ④ tier | `<tier-dir>/**`、`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する追加の migration)、`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) |
+| ④ contract | `contracts/**` |
+| ④ scaffold | `features/step_definitions/**`、`<tier-dir>/<unit-tests>`、`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)、`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)、`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない) |
+| ④ tier | `<tier-dir>/**`、`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)、`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) |
 | ④ integrate | `features/step_definitions/**`、`features/support/**`、`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
@@ -87,8 +85,9 @@
 `<run>` = `.distillery/runs/<slug>`。固定指示のパスは `<skills>/...` を絶対パスに展開して
 `まず次のファイルを読み、記載の指示すべてに従ってください: <絶対パス>` の 1 行で渡す。
 
-「③ 基盤 (機械)」と「③ 基盤 (仕上げ)」の行は、どの構成でも書いてよい範囲の全部である。
-実際に作るファイルは、ティアの言語の組と step の言語で決まる (`tsconfig.base.json`・`biome.json`・`cucumber.js`・`tsx-register.js` は TypeScript のティアか step があるときだけ、`cucumber.cjs`・`features/package.json` は step が JavaScript のときだけ)。
+「③ 基盤」の行は、置き場が決まっているものだけをパスで書いている。
+道具の設定・依存の一覧・補助のスクリプトの置き場は、決定の記録が決めるので、パスでは縛れない。
+基盤の担当の書き込みの範囲は、受理の検査 (`checkFoundation.js` の範囲の項目) が「distillery2 が作るファイルを変えていないこと」で確かめる (下の「受理時の検査」)。
 
 ### ティアのフォルダと単体テストの置き換え
 
@@ -98,16 +97,15 @@ write-set の行の `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (�
 | 派遣 | 添える値 |
 |---|---|
 | ティアごとの派遣 (④ tier) | `node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` の出力のうち、そのティアの 1 行 (例 `facade: <tier-dir> = facade、<unit-tests> = test/**/*.bats, test/**/*.bash`)。DB の移行ファイルを持つティアには `<owner-dir>` = そのティアのフォルダも添える |
-| 複数のティアを書く派遣 (④ scaffold・④ contract・③ 基盤) | 同じ出力のうち、関与ティア (③ は全ティア) の行すべて。`<owner-dir>` は実行設定の `datastore_owner` のティアのフォルダ |
+| 複数のティアを書く派遣 (④ scaffold・③ 基盤) | 同じ出力のうち、関与ティア (③ は全ティア) の行すべて。`<owner-dir>` は実行設定の `datastore_owner` のティアのフォルダ |
 
 step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typescript なら `ts`、javascript なら `js` である (書いていなければ typescript)。
 
-### 組の手引き
+### 言語ごとの書き方
 
-言語ごとの書き方は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` にある (同梱の組は typescript と bash)。
-④ の scaffold・tier・integrate・verify の派遣文に、担当が扱うティアの組の手引きを `組の手引き: <絶対パス>` の形で 1 行ずつ添える。
-組は、実行設定のティアの `profile`、無ければ `lang` で決まる (`--globs` の出力と同じ実行設定を読む)。
-`guide.md` が無い組と、組が無い言語のティアには添えない。そのティアの担当は、開発ルール (`docs/rules/`) と実行設定のコマンドに従う。
+言語ごとの書き方 (単体テストの置き場と書き方、レイヤと読み込み、step からの対象の動かし方、契約から作るコードの使い方) は、対象リポの決定の記録が決め、開発ルール (`docs/rules/`) に出る。
+プラグインは、言語ごとの手引きを持たない。担当は、開発ルールと実行設定のコマンド、基盤が置いた部品 (シナリオの support) に従う。
+派遣文に、言語ごとの文書を添えない。
 
 要求の差分で残った作業は ④ の派遣文に追記しない (0.1.30〜0.1.31 の「残った作業の追記」は 0.1.32 でやめた。残った作業は種類ごとの宛先 (画面の見本 → 「① 要求の差分 (画面部品)」の派遣、前提の記録 → 要求の差分で閉じる) に流す。stage-requirements.md「要求の差分」の手順 3〜4)。
 
@@ -122,13 +120,14 @@ step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typesc
 - write-set の逸脱: `git status --porcelain` で write-set 外の変更があれば退避して段階を failed にする (引き継ぎファイル `{handoff}` は write-set の外でも逸脱にしない)
   (reports は gitignore なので `git status` に出ない。write-set に含めない段で書かれていても検出できないため、派遣文の write-set で縛る)
 - scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>/d2-common/scripts/checkScaffoldChanges.js` が exit 0
-  (`git diff --name-only --diff-filter=MD HEAD` のうち、ティアのフォルダの下で、単体テスト・step 定義・契約の生成物のどれでもないファイルを出して exit 1 にする。
-  単体テストのファイルは、ティアの言語の組か、機械チェックの決定の `test` の `files` で決まる。拡張子を目で見て判定しない。exit 2 は、単体テストの glob が決まらないティアがある (戻し先 `decide` の課題にする))
+  (`git diff --name-only --diff-filter=MD HEAD` のうち、ティアのフォルダの下で、単体テスト・step 定義・契約テストのどれでもないファイルを出して exit 1 にする。
+  単体テストと契約テストのファイルは、実行設定の `tiers[].unit_tests` と `tiers[].contract_tests` (機械チェックの決定の `test` と `contract` の `files`) で決まる。拡張子を目で見て判定しない。exit 2 は、単体テストの glob が決まらないティアがある (戻し先 `decide` の課題にする))
 - 必須成果物の存在と parse (assumptions / findings は `validateAssumptions.js`)
-- 基盤の仕上げと as-built は、サブの報告文ではなくファイルで受理する (stage-foundation.md の手順 5 と、stage-uc.md の「asbuilt の手順」): `.distillery/runs/bootstrap/reports/gates.json` / `<run>/reports/asbuilt.json` と `checkAsBuilt.js`。どちらのファイルも派遣の前に消しておき、前回の結果で受理しない
+- 基盤と as-built は、サブの報告文ではなく検査の結果で受理する (stage-foundation.md の「受理の検査 (手順 5)」と、stage-uc.md の「asbuilt の手順」): `checkFoundation.js` の exit 0 と `.distillery/runs/foundation-sample/reports/foundation.json` / `<run>/reports/asbuilt.json` と `checkAsBuilt.js`。どちらのファイルも派遣の前に消しておき、前回の結果で受理しない
+- 基盤 (③ 基盤) の write-set は、`git status` との照合ではなく、`checkFoundation.js` の範囲の項目で確かめる (担当を派遣する前の commit からの差に、distillery2 が作るファイルが入っていないこと)
 - 「② 決定の差分 (ADR)」もファイルで受理する (routing.md「決定の差分」)。結果ファイル `.distillery/logs/decide-<issue>.result.json` の `status` (`applied` / `blocked`) で分岐し、結果ファイルは派遣の前に消す。
   `applied` なら `validateAdr.js docs/adr` が exit 0 であることも見る。開発ルールとアーキテストは担当に作り直させない (受理の後に d2-run が作り直す)
 - 「反証して直す」は、元の派遣の受理の検査に加えて、引き継ぎファイルの `refutations` がレビューの指摘の全件を持つことを見る
 - 完了報告が来なくても成果物 (done + ファイル) が正。存在と parse で完了判定してよい (検証の省略ではない)。逆に、報告だけあって done / 成果物が無ければ未完了として扱う
-- 例外: ③ の画面部品 (d2-design) は完了報告 (部品を生成したか、画面を持たないため skip したか) が要る。前の実行の `docs/design/` が残っていると、成果物だけでは今回の生成と skip を区別できず、仕上げに渡す `ui=` を決められない。報告が無ければ未完了として再派遣する
+- 例外: ③ の画面部品 (d2-design) は完了報告 (部品を生成したか、画面を持たないため skip したか) が要る。前の実行の `docs/design/` が残っていると、成果物だけでは今回の生成と skip を区別できず、画面部品を取り込むかを決められない。報告が無ければ未完了として再派遣する
 - 例外: asbuilt は要約役の完了報告 (要約した 3 ブロックと、引用したコード位置の一覧) も要る。抽出は前回の要約ブロックを残すので、要約の前に止まっても集計ファイルと書式の検査は通ってしまい、成果物だけでは今回の要約を区別できない。報告が無ければ未完了として再派遣する

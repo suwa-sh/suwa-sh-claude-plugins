@@ -72,7 +72,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | requirements / decide / foundation | **機能を止める**: 下書きを「上流で止めるとき」の手順で課題ファイルにして main に入れ、`blocked_on_upstream {issues}` を記録して feature に commit する (feature は消さない。上流の差分の後に写し直す) | 課題ファイルのまま。自動選択が上流の差分を選ぶ |
 
 - 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)
-- **巻き戻しの commit**: 巻き戻したら (`rewind` の直後に)、その時点の feature の変更をすべて commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` (実装のフォルダと docs と機能の実行状態を `git add -A` する。ティアのフォルダは実行設定から引く) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば (結合の段の `genQlty.js --refresh` が足した分) それも入れる。
+- **巻き戻しの commit**: 巻き戻したら (`rewind` の直後に)、その時点の feature の変更をすべて commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` (実装のフォルダと docs と機能の実行状態を `git add -A` する。ティアのフォルダは実行設定から引く) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば それも入れる。
   実装の途中のコードも入れる (戻った段の担当が、今のコードの続きから直す)。commit の後に起動シーケンス 5 の clean 判定の対象が空であることを確かめる
 - 巻き戻しも開き直しも写し直しも 3 回まで。超えたら `runState.js` / `resumeAfterUpstream.js` が exit 3 を返すので、人に返す (`page:limit:<slug>`)。人が続けると答えたら `--override-limit` を付けて回し直す
 
@@ -149,10 +149,11 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 ### 基盤の差分 (`upstream.foundation`)
 
 1. 前提は決定の差分と同じ
-2. 課題の推奨の直し方に合う派遣を選ぶ: 骨組み・設定・テスト基盤は sub `d2-foundation phase=<該当 phase>`、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
-   契約の骨格か画面部品を直したら、仕上げの前に ③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (仕上げが basis に記録する入力の commit)。続けて sub `d2-foundation phase=finish ui=<true|false>`
+2. 課題の推奨の直し方に合う直し方を選ぶ: 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) は進行役がスクリプトを回し直す (`<skills>/d2-foundation/references/scripts.md`)、骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) は sub `d2-foundation` (派遣表「③ 基盤」。派遣文に、直す課題と `受理の検査の --base: <派遣の前の HEAD>` を添える)、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
+   契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
+   基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す
-3. 受理は ③ の 5 と同じで、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
+3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は、この差分で最後に commit した commit) で、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
 4. 反映した課題を `git rm` → genDocsReadme → `git add -A` (起動シーケンス 5 の clean 判定の対象外のルート直下の未追跡ファイルは入れない) → `foundation: feedback` で commit → 「上流の差分の branch」の 3 で main へ確定し、自動選択をもう一度呼ぶ (決定の差分の 6 と同じ)
 
 ### STALE の UC の扱い (決定・基盤の差分)

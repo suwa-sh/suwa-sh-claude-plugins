@@ -60,58 +60,62 @@ issue は今までどおり使わない (課題は `docs/feedback/` のファイ
 | `d2-run` | オーケストレータ。通常はこれだけ呼ぶ |
 | `d2-requirements` | ① 要求。USDM / RDRA / UC 一覧 |
 | `d2-decide` | ② 決定。非機能要求グレード表 + ADR (機械可読 rules 付き) + C4 図 (architecture.md)。決定の差分では mode=feedback でルールの穴を ADR 1 本にする |
-| `d2-foundation` | ③ 基盤。rules / arch test / テスト基盤 / 設定 / CI / 依存の導入。契約の骨格と画面部品の後の仕上げ (契約込みの再生成・画面部品の取り込み・骨格分の契約テスト・チェックポイント) |
+| `d2-foundation` | ③ 基盤の担当。決定の記録・開発ルール・契約・実行設定に従って、骨格・テストの土台・qlty の設定・CI の定義・hook の導入・契約テスト・最初の移行ファイルを作る。開発ルール・実行設定・一括チェックを作るスクリプトと、基盤の受理の検査 (`checkFoundation.js`) を持つ |
 | `d2-design` | ③ 画面部品。tokens (ブランド起点) + Storybook + アセット + 目視証跡 |
-| `d2-contract` | 契約カタログ (skeleton / uc の 2 モード。例ごとに URL の値・ヘッダ・テスト用データを指定して契約テストを作る) |
+| `d2-contract` | 契約カタログ (skeleton / uc の 2 モード)。契約のまとめと機能ごとの切り出しを作り、形と例を検査する。契約テストは作らない (担当が書く) |
 | `d2-implement` | ④ 実装者 (precheck / scenario / scaffold / tier / integrate)。precheck は機能の最初の点検 |
 | `d2-verify` | ④ 別モデルの検証 (UC の意図・前提の整合) |
 | `d2-asbuilt` | ④ 実装からの文書抽出 (依存グラフの実態・抽出・要約・書式の検査まで) |
 | `d2-common` | 他のスキルが参照する共通定義。直接は起動しない。**処理と入出力の正本** ([dataflow.yaml](skills/d2-common/references/dataflow.yaml)) と、そこから生成した DFD ([dataflow.md](skills/d2-common/references/dataflow.md)) |
 
 呼び出し名は `/distillery2:<skill>`。SKILL.md の `name` は Agent Skills 仕様どおりディレクトリ名 (`d2-run` など) で、Claude Code がプラグイン名を前置する。
-スキル間の入出力 (各スキルの読む / 書く、基盤の phase 表、d2-run の直接の読み書き。派遣表の write-set は正本から生成する。0.1.31) は正本と
+スキル間の入出力 (各スキルの読む / 書く、d2-run の直接の読み書き。派遣表の write-set は正本から生成する。0.1.31) は正本と
 `tests/distillery2/integration/dataflow.test.js` で照合する。入出力を変えたら正本も直して `node skills/d2-common/scripts/genDataflow.js` で図を作り直す。
 
 `docs/README.md` は `skills/d2-common/scripts/genDocsReadme.js` が各段階の commit 前に生成する (共通のスクリプトはすべて `skills/d2-common/scripts/`。手順書は `<skills>/d2-common/scripts/...` と書く。0.1.29) (上流から下流まで辿る入口。管理ブロックの外と distillery2 以外の文書は触らない)。
 
 ## 対象プロジェクトの構成
 
-言語・道具・フォルダ・テストの方式は、決定の段 (② の ADR) で決める。基盤の生成器と担当の手順書は、その決定に従う。
+言語・道具・フォルダ・テストの方式は、決定の段 (② の ADR) で決める。
+distillery2 は、ルールと方針を示して検査する。実装は担当 (サブエージェント) に任せる。言語ごとの生成器やひな形は使わない。
 特定の言語やフォルダの形を前提にしない (画面・バックエンド・コマンドライン型・非同期ワーカー・データパイプラインのどの組み合わせでもよい)。
+
+| distillery2 が持つ (言語を問わない) | 担当に任せる (決定の記録と開発ルールに従う) |
+|---|---|
+| 段の進行と状態の記録 | 骨格、テストの土台、qlty の設定、CI の定義、道具の導入 |
+| 要求・決定・契約の形式の検査、契約のまとめと機能ごとの切り出し | 契約から作るコードの生成の組み込み |
+| 実行設定 (決定の記録から作る) とゲートの実行、一括チェックと hook | 契約テスト |
+| 開発ルールの生成 (決定の記録の規則と、言語を問わないひな形から)、入口の文書 | 単体テスト、シナリオの step、移行ファイルと移行の道具 |
+| 基盤の受理の検査、受入基準の網羅の検査、レビュー、課題の扱い | — |
 
 | 決めること | 決める場所 (ADR) | 例 |
 |---|---|---|
 | ティアの種類・フォルダ・言語 | ティア構成の `tiers[]` (`kind`・`dir`・`lang`) | `apps/backend-api` (typescript)、リポ直下の `facade` (bash) |
-| 検査の道具 (整形・lint・ビルド・単体テスト・契約テスト・依存の向き) と CI の準備 | 機械チェックの `checks` | biome / tsc / vitest、shfmt / shellcheck / bats |
-| シナリオの step の言語・対象を動かす口・テスト用の DB・シナリオの置き場 | テスト方針の `testing` | TypeScript の step と HTTP と pglite、JavaScript の step とコマンドの起動と一時の PostgreSQL |
+| 検査のコマンド (生成・整形・lint・ビルド・単体テスト・契約テスト・セキュリティ・依存の向き)、テスト用の DB、CI の準備 | 機械チェックの `checks` | 整形・lint・セキュリティは qlty、ビルドとテストは言語の道具のコマンド |
+| シナリオの道具と置き場、契約テストの決まり、step から使う部品の呼び方 | テスト方針の `testing` と規則 | cucumber-js、`features/uc/<slug>.feature` |
+| データストアと移行の道具 | データストアの決定 | PostgreSQL と SQL の移行ファイル (足すだけ) |
 | 契約の種類 | 契約のカタログ `contracts/contracts.json` | OpenAPI / AsyncAPI / RDB スキーマ / コマンド |
 
-言語ごとの既定は「言語の組」(`skills/d2-common/profiles/<名前>/`) が持つ。
-
-| 言語 | 扱い |
-|---|---|
-| 同梱の組がある言語 (typescript・bash) | `tiers[].lang` に書くだけで、道具の既定・骨格・CI の準備・開発ルールの言語ごとの文・担当の手引き (`guide.md`) が決まる。決定の記録で上書きできる |
-| 同梱の組が無い言語 (Go・Python など) | 既定が無い。機械チェックの ADR に全部の観点のコマンド・単体テストのファイルの glob・CI の準備を、テスト方針の ADR にテストの方式を書く (書き忘れは検査が止める。別の言語の道具に落とさない)。担当の手引きが無いので、置き場と書き方は ADR の `rules[]` から作る開発ルールに書く。契約からのコードの一部は用意されない |
-| 組を足す | `skills/d2-common/profiles/<名前>/` に定義 (`profile.json`)・開発ルールの断片 (`rules.md`)・手引き (`guide.md`) を置く。生成器には手を入れない |
+言語ごとの既定は無い。検査のコマンドは、どの言語のティアでも、機械チェックの ADR に全部書く (書き忘れは検査が止める)。
+言語に固有の決まり (単体テストの置き場、整形の道具など) は、ADR の `rules[]` に書くと開発ルールに出る。
 
 どの構成でも同じ置き場:
 
 ```
-<ティアのフォルダ>/    実装と単体テスト (置き場は言語の組と決定の記録)  test/contract/ (契約テスト。生成物)  migrations/ (DB の移行ファイルを持つティア)
-packages/contracts/    契約からの生成物 (型・クライアント・定数)
-packages/test-support/ テスト基盤 (テスト用の DB、固定の時計、使い方の README)
-contracts/             契約の正本 (openapi/ asyncapi/ db/ cli/) と generated/
-features/              <業務>/<uc>.feature (UC シナリオ = 要求)、acceptance/、step_definitions/、support/ (置き場は決定の記録で変えられる)
+contracts/             契約の正本 (openapi/ asyncapi/ db/ cli/) と generated/ (まとめと切り出し)
 docs/                  requirements/ nfr/ adr/ rules/ design/ as-built/
 .distillery/           ツールの実行状態 (config.yaml、runs/<uc>/)
+scripts/check.mjs      一括チェック (CI と hook が回す)   .githooks/
 ```
 
-構成の例:
+決定の記録が決める置き場 (実行設定 `.distillery/config.yaml` に出る):
 
-| 構成 | ティアのフォルダ | 単体テスト | シナリオが対象を動かす口 |
-|---|---|---|---|
-| TypeScript のモノレポ (画面とバックエンド) | `apps/<tier>/` (npm workspaces)。画面部品は `packages/ui/` | `src/` に同居する `*.test.ts` (vitest) | テスト用の入口をプロセスの中で叩く (HTTP)。`@browser` は Playwright |
-| bash のコマンドライン型 | リポ直下の `<tier>/` (`src/<レイヤ>/*.sh`) | `test/<レイヤ>/*.bats` (bats) | コマンドを子プロセスで起動する |
+```
+<ティアのフォルダ>/    骨格・実装・単体テスト・契約テスト (tiers[].dir、unit_tests、contract_tests)
+移行ファイル           DB の移行ファイルを持つティアの下 (test_db.migrations)
+シナリオ               機能のシナリオ・受入・step 定義・support (testing.scenarios。書かなければ features/ の下)
+CI の定義              .github/workflows/ (PR で一括チェックを回す)
+```
 
 履歴は Git。生成物は先頭に `basis: requirements@<sha> adr@<sha> contracts@<sha>` を持ち、UC の squash commit は trailer (`UC:`, `Basis-*:`, `Gates:`, `Assumptions:`) を持つ。
 
@@ -127,13 +131,15 @@ docs/                  requirements/ nfr/ adr/ rules/ design/ as-built/
 0.3.x は、要望から複数の UC を main マージまで通し、後のステップで見つけた問題を、機能の作業を捨てずに前のステップへ戻して直す範囲を対象にする。
 会議室の予約の題材で 2 つの UC が main に入るところまで確かめた (`mode=recommend`。`mode=auto` は確かめていない)。リリース後の変更入口・ドリフト検知・既存プロダクトの取り込みは未対応。変更履歴は [CHANGELOG.md](CHANGELOG.md)。
 
-言語と構成ごとの確かめた範囲:
+言語と構成ごとの確かめた範囲 (0.5.0 の「任せる形」):
 
 | 構成 | 確かめた範囲 |
 |---|---|
-| TypeScript の組 (画面とバックエンド) | 上の題材で、要望から main マージまで通した |
-| bash の組 (コマンドライン型) | 生成器・テストの土台・依存の向きの検査を、テストと実プロジェクトの写しで確かめた。要望から 1 機能までの通しは確かめていない |
-| 同梱の組が無い言語 | 設定と CI の生成までをテストで確かめた。機能の通しは確かめていない |
+| bash のコマンドライン型 (DB あり) | 決定の記録・契約・依頼文だけを渡した担当が基盤を作り、基盤の受理の検査が通るところまでを、手元のリポで確かめた。PR と CI、要望から 1 機能までの通しは確かめていない |
+| TypeScript (画面とバックエンド) | 0.4.0 までの生成器の形で、要望から main マージまで通した。任せる形では確かめていない |
+| 言語が混ざる構成 | 確かめていない |
 
-実走で踏んだ環境依存の問題と回避策は、スキルごとの `references/troubleshooting.md` にためる: [d2-run](skills/d2-run/references/troubleshooting.md) (headless の許可) / [d2-foundation](skills/d2-foundation/references/troubleshooting.md) (npm 10 の失敗、qlty / biome) / [d2-contract](skills/d2-contract/references/troubleshooting.md) (契約テスト)。
+0.4.0 までの TypeScript 向けの生成器と言語ごとの組 (`skills/d2-common/profiles/`) は、ファイルが残っているが、手順からは呼ばない。
+
+実走で踏んだ環境依存の問題と回避策は、スキルごとの `references/troubleshooting.md` にためる: [d2-run](skills/d2-run/references/troubleshooting.md) (headless の許可) / [d2-foundation](skills/d2-foundation/references/troubleshooting.md) (qlty、テストの道具、依存の導入) / [d2-contract](skills/d2-contract/references/troubleshooting.md) (契約テスト)。
 旧版 (`distillery` / `distillery-impl`) はそのまま残る。

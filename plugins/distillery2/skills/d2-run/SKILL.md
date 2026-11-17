@@ -36,7 +36,7 @@ issue は使わない (課題はファイルにする)。
 
 mode の細目は [references/routing.md](references/routing.md) にある。
 
-`merge=hold` を config に置かない理由: config は追跡ファイルで、③ の仕上げで再生成される。
+`merge=hold` を config に置かない理由: config は追跡ファイルで、③ と決定の差分で再生成される。
 書き換えると作業ツリーが汚れ、再生成で値が戻る。
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
@@ -170,7 +170,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | [references/startup.md](references/startup.md) | 起動のたび (起動シーケンスの手順 2 の前) | モデルの解決、UC の解決、作業ツリーの clean 判定 (④ と上流の差分の開始時) |
 | [references/stage-requirements.md](references/stage-requirements.md) | ① 要求、要求の差分、やり直しの前 | 要求の段階の手順 |
 | [references/stage-decide.md](references/stage-decide.md) | ② 決定の前 | 決定の段階の手順 |
-| [references/stage-foundation.md](references/stage-foundation.md) | ③ 基盤の前 | 基盤の段階の手順と、仕上げの受理時の検査 |
+| [references/stage-foundation.md](references/stage-foundation.md) | ③ 基盤の前 | 基盤の段階の手順 (進行役のスクリプト・派遣の順) と、基盤の受理の検査 |
 | [references/stage-uc.md](references/stage-uc.md) | ④ UC の縦切りの前 | 段階ごとの派遣、受理の検査、done の条件。ゲートの回し直し、関与ティアの決め方 |
 | [references/review.md](references/review.md) | review 段階の前 | 人レビューの材料、問いの順、回答の扱い |
 | [references/main-merge.md](references/main-merge.md) | deliver 段階の前 | main マージの手順、再開、旧形式の run |

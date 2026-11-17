@@ -43,7 +43,7 @@ decisions:                       # 自分で決めたこと (報告の「決め�
 |---|---|
 | 要求・要求の差分 | `requirements` |
 | 決定・決定の差分 | `decide` |
-| 基盤 (機械・仕上げ) | `foundation` |
+| 基盤 | `foundation` |
 | 契約の骨格 | `contract-skeleton` |
 | 画面部品 (全生成・mode=feedback) | `design` |
 | 機能の最初の点検 | `precheck` |

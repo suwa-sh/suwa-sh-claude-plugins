@@ -76,7 +76,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 
 ## 段階③が読む追加の front matter (ティア構成 / テスト方針の ADR)
 
-`rules[]` のほかに、次のキーを特定の ADR が持つ。d2-foundation の `genConfig` / `genSkeleton` / `genRules` が読む
+`rules[]` のほかに、次のキーを特定の ADR が持つ。d2-foundation の `genConfig` / `genRules` と、基盤の担当が読む
 (正本: `../../d2-common/references/adr-inputs.md`)。`status: accepted` の ADR だけが寄与する。
 
 ```yaml
@@ -88,8 +88,8 @@ tiers:
     lang: typescript           # 言語 (必須)。言語ごとの既定の道具は無い。検査のコマンドは機械チェックの ADR の checks に書く
     provides: [api, events]    # 提供する契約 id (contracts.json と一致させる。骨格前は空でよい)
     consumes: [db]
-    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。npm を使うティアだけに書ける。ほかの言語のティアは []
-    dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の F7 が npm install で入れる (版は npm が解決する)
+    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。基盤の担当が導入する。npm を使うティアだけに書ける。ほかの言語のティアは [] (その言語の依存は、決定の本文と規則に書く)
+    dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の担当が導入する (版は npm が解決する)
 datastore_owner: backend-api   # 移行ファイルを持つティア
 
 # 取り込みの方式 (任意。scope に system を含む ADR の 1 本だけ。書かなければ pr)

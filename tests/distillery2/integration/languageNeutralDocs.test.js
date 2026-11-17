@@ -1,6 +1,6 @@
 'use strict';
 // 担当が読む手順書と入出力の正本に、特定の言語・道具・フォルダを直書きしない (0.5.0)。
-// 手順書の本文は言語を問わない書き方にし、言語ごとの書き方は言語の組の手引き (d2-common/profiles/<組>/guide.md) に分ける。
+// 手順書の本文は言語を問わない書き方にする。言語ごとの書き方は、対象リポの決定の記録が決め、開発ルールに出る (プラグインは、言語ごとの手引きを持たない。0.5.0)。
 // 担当は手順書のとおりに動くので、TypeScript 前提の文が残ると、bash のティアで TypeScript のテストを書こうとする。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,7 +11,6 @@ const PLUGIN = path.resolve(__dirname, '../../../plugins/distillery2');
 const SKILLS = path.join(PLUGIN, 'skills');
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 const PROFILES = path.join(SKILLS, 'd2-common/profiles');
-const profileNames = fs.readdirSync(PROFILES).filter((d) => fs.existsSync(path.join(PROFILES, d, 'profile.json'))).sort();
 
 // 言語を問わない手順書 (担当の固定指示と、その入口)
 const NEUTRAL_DOCS = [
@@ -25,6 +24,11 @@ const NEUTRAL_DOCS = [
   'skills/d2-verify/SKILL.md',
   'skills/d2-asbuilt/SKILL.md',
   'agents/d2-verifier.md',
+  // 基盤の担当の手順書と、進行役の基盤の段の手順 (0.5.0。どの言語・どのティア構成でも読める形)
+  'skills/d2-foundation/SKILL.md',
+  'skills/d2-foundation/references/build-items.md',
+  'skills/d2-foundation/references/acceptance.md',
+  'skills/d2-run/references/stage-foundation.md',
 ];
 // 特定の言語の、テストの置き場・ファイル名・道具・フォルダ
 const LANGUAGE_SPECIFIC = /\.test\.tsx?|\.steps\.(?:ts|js)\b|test-app|\bapps\/|vitest|biome|pglite|supertest|\btsx\b|npm run|\.bats\b|shellcheck|shfmt/;
@@ -54,11 +58,12 @@ test('置き換えの書き方は d2-common の「パスの書き方」の 1 か
   const common = read('skills/d2-common/SKILL.md');
   const i = common.indexOf('\n## パスの書き方\n');
   const sec = common.slice(i, common.indexOf('\n## ', i + 5));
-  for (const token of ['<tier-dir>', '<owner-dir>', '<unit-tests>', '<ext>', '<組>']) {
+  for (const token of ['<tier-dir>', '<owner-dir>', '<unit-tests>', '<ext>']) {
     assert.match(sec, new RegExp(`^\\| \`${token.replace(/[<>]/g, '\\$&')}\` \\|`, 'm'), `${token} の定義の行`);
   }
   assert.match(sec, /`apps\/` や拡張子を直書きしない/);
-  assert.match(sec, /組が無い言語には手引きが無い。その言語のティアは、決定の記録と開発ルール \(`docs\/rules\/`\) に従う/);
+  assert.doesNotMatch(sec, /^\| `<組>` \|/m, '言語の組の置き換えは外した (0.5.0)');
+  assert.match(sec, /言語ごとの書き方 \(単体テスト、読み込み、step からの対象の動かし方\) は、手順書に書かない。対象リポの決定の記録が決め、開発ルール \(`docs\/rules\/`\) に出る。プラグインは、言語ごとの手引きを持たない/);
   assert.match(sec, /`node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js --globs` が 1 行ずつ出す/);
   // <tier-dir> を使う手順書は、定義の節を名指しする
   for (const rel of ['skills/d2-implement/references/scaffold.md', 'skills/d2-implement/references/tier-impl.md', 'skills/d2-implement/references/integrate.md', 'skills/d2-run/references/direct-io.md', 'skills/d2-run/references/subagent-template.md']) {
@@ -69,50 +74,73 @@ test('置き換えの書き方は d2-common の「パスの書き方」の 1 か
   for (const rel of ['skills/d2-verify/SKILL.md', 'skills/d2-asbuilt/SKILL.md']) {
     const t = read(rel);
     assert.match(t, /`<tier-dir>` [^\n]*も、同じ決まりの置き換えである。\n定義は \[\.\.\/d2-common\/SKILL\.md\]\(\.\.\/d2-common\/SKILL\.md\) の「パスの書き方」にある。/, rel);
+    assert.doesNotMatch(t, /<組>/, rel);
   }
 });
 
-test('同梱の言語の組は、定義 (profile.json の単体テストの glob)・開発ルールの断片 (rules.md)・担当の手引き (guide.md) を持つ。手引きは同じ節を持つ', () => {
-  assert.deepEqual(profileNames, ['bash', 'typescript']);
-  const REQUIRED = ['フォルダとレイヤ', '検査のコマンド', '単体テスト', '契約からの生成物', 'シナリオの step からの呼び出し方', 'テスト用の DB'];
-  for (const name of profileNames) {
-    const prof = JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8'));
-    assert.ok(Array.isArray(prof.tier.unit_tests) && prof.tier.unit_tests.length, `${name}: tier.unit_tests`);
-    assert.ok(fs.existsSync(path.join(PROFILES, name, 'rules.md')), `${name}: rules.md`);
-    const guide = fs.readFileSync(path.join(PROFILES, name, 'guide.md'), 'utf8');
-    assert.match(guide, new RegExp(`^# ${name} の組の手引き\\n`), name);
-    const heads = [...guide.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    for (const h of REQUIRED) assert.ok(heads.some((x) => x === h || x.startsWith(`${h} `)), `${name}/guide.md に節「${h}」が無い (ある節: ${heads.join(' / ')})`);
-    // 手引きの単体テストの置き場は、定義の glob と合う
-    for (const g of prof.tier.unit_tests) {
-      const file = g.slice(g.lastIndexOf('/') + 1); // 例: *.test.ts、*.bats
-      assert.ok(guide.includes(file), `${name}/guide.md が単体テストのファイル名 ${file} に触れていない`);
-    }
+test('担当の手順書は、言語ごとの手引きを読ませない。言語ごとの書き方は、決定の記録と開発ルールに従う (0.5.0)', () => {
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  // 手順書・正本・派遣表のどこにも、言語の組のフォルダと手引きを読む記述が無い (組のフォルダの中の文書は、消すまで残る)
+  const hits = [];
+  for (const f of [...walk(SKILLS), ...walk(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'README.md')].filter((x) => /\.(md|yaml)$/.test(x) && !x.startsWith(PROFILES + path.sep))) {
+    fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (/profiles\/<組>|profiles\/(typescript|bash)\/|組の手引き|<組>/.test(l)) hits.push(`${path.relative(PLUGIN, f)}:${i + 1}`); });
   }
-});
-
-test('担当の固定指示は、組の手引きを読むものに持ち、組が無い言語の扱い (開発ルールと実行設定に従う) を書く', () => {
+  assert.deepEqual(hits, []);
   for (const rel of ['skills/d2-implement/references/scaffold.md', 'skills/d2-implement/references/tier-impl.md', 'skills/d2-implement/references/integrate.md']) {
     const t = read(rel);
     const i = t.indexOf('\n## 読むもの');
     const sec = t.slice(i, t.indexOf('\n## ', i + 5));
-    assert.match(sec, /`<skills>\/d2-common\/profiles\/<組>\/guide\.md`/, `${rel}: 読むものに組の手引き`);
-    assert.match(sec, /組が無い言語/, `${rel}: 組が無い言語の扱い`);
+    assert.match(sec, /docs\/rules\//, `${rel}: 読むものに開発ルール`);
   }
   const skill = read('skills/d2-implement/SKILL.md');
-  assert.match(skill, /言語ごとの書き方 \(単体テストの置き場と書き方、レイヤと読み込み、step からの呼び出し、契約からの生成物\) は、組の手引き `<skills>\/d2-common\/profiles\/<組>\/guide\.md` にある。/);
-  assert.match(skill, /組が無い言語には手引きが無い。そのティアは、決定の記録から作った開発ルール \(`docs\/rules\/`\) と、実行設定のコマンドに従う。/);
-  assert.match(read('skills/d2-verify/SKILL.md'), /^\| 組の手引き \| `<skills>\/d2-common\/profiles\/<組>\/guide\.md` \(自ティアの言語の組\)/m);
-  // 進行役は、派遣文に手引きの絶対パスと置き換えの値を添える
+  assert.match(skill, /言語ごとの書き方 \(単体テストの置き場と書き方、レイヤと読み込み、step からの対象の動かし方、契約から作るコードの使い方\) は、対象リポの決定の記録が決め、開発ルール \(`docs\/rules\/`\) に出る。/);
+  assert.match(skill, /プラグインは、言語ごとの手引きを持たない。開発ルールと実行設定のコマンド、基盤が置いた部品 \(シナリオの support、見本のテスト\) に従う。/);
+  assert.match(skill, /開発ルールに無くて後の機能も頼る決めごとは、自分で決めて黙って進めず、引き継ぎファイルの `upstream_issues` に書く \(戻し先 `decide`\)。/);
+  // 進行役は、派遣文に言語ごとの文書を添えない。置き換えの値は添える
   const tmpl = read('skills/d2-run/references/subagent-template.md');
-  assert.match(tmpl, /④ の scaffold・tier・integrate・verify の派遣文に、担当が扱うティアの組の手引きを `組の手引き: <絶対パス>` の形で 1 行ずつ添える。/);
+  assert.match(tmpl, /^### 言語ごとの書き方$/m);
+  assert.match(tmpl, /派遣文に、言語ごとの文書を添えない。/);
   assert.match(tmpl, /`node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js --globs` の出力のうち、そのティアの 1 行/);
+  // 入出力の正本にも、言語の組とひな形の store が無い
+  const yaml = read('skills/d2-common/references/dataflow.yaml');
+  assert.doesNotMatch(yaml, /^  - id: (profile-docs|support-templates|test-support|cucumber-config|cucumber-loader|skeleton|lockfile|contracts-code)$/m);
+});
+
+test('機能の担当の手順: 契約テストは担当が書く (scaffold が足した要素の分を保留で書き、tier が保留を外して通す)。移行ファイルは足すだけ (0.5.0)', () => {
+  const scaffold = read('skills/d2-implement/references/scaffold.md');
+  assert.match(scaffold, /この機能が足した契約の要素 \(切り出しにあって、契約テストがまだ無い operation・メッセージ・表・コマンド\) ごとに、契約テストのまとまりを 1 つ書く。/);
+  assert.match(scaffold, /\*\*中身を全部書いて、保留にする\*\* \(保留は要素のまとまりに付ける\)。契約が変わった既存の要素のテストは、契約に合わせて直す。/);
+  assert.match(scaffold, /移行ファイルは書かない \(tier の段で、DB の移行ファイルを持つティアが足す\)/);
+  assert.doesNotMatch(scaffold, /契約テスト[^\n]*は生成物なので触らない/);
+  const tier = read('skills/d2-implement/references/tier-impl.md');
+  assert.match(tier, /この機能が使うもの \(`contracts\/uc-index\.yaml` のこの機能の欄\) の契約テストの\*\*保留を外し、通す\*\*。/);
+  assert.match(tier, /照合の中身を、実装に合わせて弱めない。保留のままの要素は、機能の受理 \(契約のゲート\) で落ちる。/);
+  assert.match(tier, /\*\*足すだけで、既にある移行ファイルは書き換えない・消さない\*\* \(進行役が、全ティアの受理の後に確かめる\)/);
+  assert.match(tier, /テスト用の DB は、実行設定の `test_db` のコマンドで用意する/);
+  assert.doesNotMatch(tier, /契約テスト \(`<tier-dir>\/test\/contract\/`\) は生成物/);
+  // 進行役: 移行ファイルの検査は tier の受理 (全ティアの受理の後、契約のゲートの前)。契約のゲートは既定の厳しさ
+  const uc = read('skills/d2-run/references/stage-uc.md');
+  const tierSec = uc.slice(uc.indexOf('### tier の手順'), uc.indexOf('### contract-gate の手順'));
+  assert.match(tierSec, /`node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js --migrations --base <base_head>` が exit 0/);
+  assert.match(tierSec, /移行ファイルを書くのは tier の段だけなので、ここで確かめる/);
+  const gateSec = uc.slice(uc.indexOf('### contract-gate の手順'), uc.indexOf('### integrate の手順'));
+  assert.match(gateSec, /契約の照合は既定の厳しさで回す \(`--contract-elements` と `--contract-tests` を付けない\): この機能が使う契約の要素ごとに、通った契約テストが 1 件以上あること。保留のままの要素は落ちる/);
+  assert.doesNotMatch(uc, /genQlty|genContractTests|genRdbDdl/);
+  // 契約の担当は、契約テストを作らない
+  const contract = read('skills/d2-contract/SKILL.md');
+  assert.match(contract, /書き込むのは `contracts\/\*\*` だけである。契約テスト \(提供するティアの下\)・移行ファイル・契約から作るコードには書かない。/);
+  assert.match(contract, /\| 6 \| 変えた要素を報告する \|/);
+  assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器 \(`genContractTests\.js`・`genApiClient\.js`・`genRdbDdl\.js`\) は、手順から呼ばない/);
+  const rules = read('skills/d2-common/references/contract-tests.md');
+  assert.match(rules, /\*\*契約テストは担当が書く。\*\* distillery2 は生成しない。/);
+  for (const row of ['| 基盤の時点で契約にある要素の分 | 基盤の担当 (d2-foundation) |', '| 機能が足した・変えた要素の分 | 機能の担当 (d2-implement mode=scaffold) |', '| 保留を外して通す | 機能の担当 (d2-implement mode=tier。提供するティア) |']) assert.ok(rules.includes(row), row);
+  assert.doesNotMatch(rules, /vitest|supertest|pglite|test-app|closeTestApps|createTestApp|it\.todo|\.test\.ts|\.test\.mjs|node:test/, '契約テストの決まりに、特定の言語の道具を書かない');
 });
 
 test('計装を前提にした記述が、手順書・手引き・組の定義に無い (シナリオの実行は記録しない)', () => {
   const t = read('skills/d2-implement/references/integrate.md');
   assert.match(t, /^シナリオの実行は記録しない。記録を取るための部品 \(計装\) を、step にもテストの土台にも足さない。$/m);
-  assert.match(t, /^\*\*step から対象を動かす書き方は、言語の組で違う。\*\* 組の手引きの「シナリオの step からの呼び出し方」を正とする。$/m);
+  assert.match(t, /^\*\*step から対象を動かす書き方は、構成で違う。\*\* 基盤が置いた部品 \(`features\/support\/\*\*`\) と、見本のシナリオの step を正とする。部品に無い動かし方が要るときは、support に足して報告する。$/m);
   assert.doesNotMatch(t, /計装の(方式|範囲|結線)|trace\.mode|traces\/|--dry-run|トレース/, '結合の段の完了条件に、記録に出ることを求めない');
   // 完了条件は、静的・シナリオ・受入のゲートと、受入基準の網羅だけ
   const done = t.slice(t.indexOf('## 完了条件'));
@@ -150,21 +178,6 @@ test('検証役は、経路と副作用を、シナリオのレポート (どの
   assert.doesNotMatch(read('agents/d2-verifier.md'), /トレース/);
 });
 
-test('bash の組の手引きの読み込みの書き方は、組の定義 (依存の向きの検査の読み方) と合う', () => {
-  const guide = fs.readFileSync(path.join(PROFILES, 'bash/guide.md'), 'utf8');
-  const text = JSON.parse(fs.readFileSync(path.join(PROFILES, 'bash/profile.json'), 'utf8')).arch.text;
-  assert.ok(guide.includes(`\`${text.ignore_marker}\``), '検査しない印');
-  assert.deepEqual(text.files, ['**/*.sh', '**/*.bash']);
-  assert.match(guide, /検査の対象は `\*\*\/\*\.sh` と `\*\*\/\*\.bash` である。`test\/` と `tests\/` の下は対象にしない/);
-  // 手引きの例の「自分のフォルダ」の書き方は、定義にある書き方
-  for (const self of ['$(dirname "${BASH_SOURCE[0]}")', '${BASH_SOURCE[0]%/*}']) {
-    assert.ok(text.self_dir.includes(self), `profile.json の self_dir に ${self}`);
-    assert.ok(guide.includes(`source "${self}/../domain/job_map.sh"`), `手引きの例: ${self}`);
-  }
-  assert.match(guide, /\*\*解決できない読み込み文は、検査が落とす。\*\*/);
-  assert.match(fs.readFileSync(path.join(SKILLS, 'd2-foundation/scripts/archTextCheck.template.mjs'), 'utf8'), /解決できない読み込み文も exit 1/);
-});
-
 test('決定の段の文書は、どの言語のティアでも決定の記録に書くこと (全観点・テストのファイルの glob・テスト用の DB・CI の準備) を示し、言語ごとの既定を選ばせない。直下のティアの例を持つ', () => {
   const tiers = read('skills/d2-decide/references/decision-candidates/tiers.md');
   assert.match(tiers, /^## 言語と道具 \(ティアごと\)$/m);
@@ -176,11 +189,6 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   }
   assert.match(tiers, /from: "ops\/\*\*"\n {4}to: "facade\/src\/\*\*"/, '直下のティアの arch_test の例');
   assert.match(tiers, /\{ id: facade, dir: facade, kind: cli, lang: bash,/);
-  // 別の書き方は、組の aliases と合う
-  for (const [name, aliases] of [['typescript', ['ts', 'javascript', 'node']], ['bash', ['sh', 'shell']]]) {
-    const prof = JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8'));
-    for (const a of aliases) assert.ok(prof.aliases.includes(a), `${name} の aliases に ${a}`);
-  }
   const checks = read('skills/d2-decide/references/decision-candidates/machine-checks.md');
   assert.match(checks, /^## コマンドの書き方$/m);
   assert.match(checks, /^## 整形・lint・セキュリティ \(qlty\)$/m);
@@ -241,14 +249,20 @@ test('既知の落とし穴: 契約テストが 0 件で落ちるときの見方
   assert.match(read('skills/d2-implement/references/gates.md'), /必須の契約テストが 0 件で落ちたとき[^\n]*`<skills>\/d2-common\/references\/troubleshooting\.md` の索引から辿る/);
 });
 
-test('プラグインの README は、言語と構成を決定の段で決めること・同梱の組・組が無い言語の扱いを示す', () => {
+test('プラグインの README は、言語と構成を決定の段で決めること・distillery2 が持つものと担当に任せるもの・言語ごとの既定が無いことを示す', () => {
   const t = read('README.md');
   const i = t.indexOf('\n## 対象プロジェクトの構成\n');
   const sec = t.slice(i, t.indexOf('\n## Installation'));
   assert.match(sec, /言語・道具・フォルダ・テストの方式は、決定の段 \(② の ADR\) で決める。/);
-  assert.match(sec, /^\| 同梱の組がある言語 \(typescript・bash\) \|/m);
-  assert.match(sec, /^\| 同梱の組が無い言語 \(Go・Python など\) \| 既定が無い。/m);
-  assert.match(sec, /^\| 組を足す \|/m);
+  assert.match(sec, /distillery2 は、ルールと方針を示して検査する。実装は担当 \(サブエージェント\) に任せる。言語ごとの生成器やひな形は使わない。/);
+  assert.match(sec, /^\| distillery2 が持つ \(言語を問わない\) \| 担当に任せる \(決定の記録と開発ルールに従う\) \|$/m);
+  assert.match(sec, /^\| 基盤の受理の検査、受入基準の網羅の検査、レビュー、課題の扱い \| — \|$/m);
+  assert.match(sec, /言語ごとの既定は無い。検査のコマンドは、どの言語のティアでも、機械チェックの ADR に全部書く/);
+  assert.doesNotMatch(sec, /同梱の組|組を足す|guide\.md|packages\/test-support|packages\/contracts/);
   assert.doesNotMatch(sec, /^apps\/<tier>\/ /m, '特定の言語の構成を唯一の形として書かない');
-  assert.match(t.slice(t.indexOf('\n## 状態\n')), /\| bash の組 \(コマンドライン型\) \|[^\n]*要望から 1 機能までの通しは確かめていない \|/);
+  const state = t.slice(t.indexOf('\n## 状態\n'));
+  assert.match(state, /\| bash のコマンドライン型 \(DB あり\) \|[^\n]*要望から 1 機能までの通しは確かめていない \|/);
+  assert.match(state, /生成器と言語ごとの組 \(`skills\/d2-common\/profiles\/`\) は、ファイルが残っているが、手順からは呼ばない。/);
+  assert.match(t, /\| `d2-contract` \|[^\n]*契約テストは作らない \(担当が書く\) \|/);
 });
+

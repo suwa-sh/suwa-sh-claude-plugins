@@ -47,10 +47,10 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | 段階 | すること | done の条件 |
 |---|---|---|
 | **scenario** | シナリオを書かせ、網羅を検査し、レビューして、承認を記録する | 承認済み |
-| **contract** | 契約を書かせ、検査し、レビューして、変わった生成物を分類する | slice と契約テストが生成済み、`contract_changes` 記録済み |
-| **scaffold** | step 骨格と red 単体テストを書かせる | red baseline |
-| **tier** | ティアごとに並列で実装させ、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass |
-| **contract-gate** | 契約のゲートを回す | contract まで pass |
+| **contract** | 契約を書かせ、検査し、レビューして、変わった生成物を分類する | slice が生成済み、`contract_changes` 記録済み |
+| **scaffold** | step 骨格、red 単体テスト、機能が足した・変えた要素の契約テスト (保留) を書かせる | red baseline |
+| **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルを足すだけにしている |
+| **contract-gate** | 契約のゲートを回す (機能が使う要素ごとに、通った契約テストがあること) | contract まで pass |
 | **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
 | **review** | 人レビュー ([review.md](review.md)) | `review_approved` 記録済み |
@@ -127,18 +127,23 @@ attempt = `currentAttempt`。関与ティア (下記「関与ティアの決め�
 受理時に `node <skills>/d2-implement/scripts/validateAssumptions.js record <run>/attempt-<n>/assumptions.<tier>.yaml --uc <slug> --tier <tier> --attempt <n>` を全ティアで実行し、全ティアの受理後に**自分が 1 回だけ** `runGates.js --uc <slug> --tiers <関与ティア> --upto unit` を回す (記録の単一 writer。runGates は gates.json をゲート名単位で置き換えるので、並列の実装者に回させると互いの記録を消す)。
 落ちたティアは同じ attempt のまま再派遣する
 
+続けて、移行ファイルを足すだけにしていることを確かめる: `node <skills>/d2-common/scripts/checkScaffoldChanges.js --migrations --base <base_head>` が exit 0
+(機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと。移行ファイルの glob は実行設定の `test_db.migrations`。無ければ確かめるものが無いので通る)。
+exit 1 なら、出たファイルを添えて DB の移行ファイルを持つティアを再派遣する (既にある移行ファイルを元に戻し、変更は新しい移行ファイルにする)。
+移行ファイルを書くのは tier の段だけなので、ここで確かめる (契約のゲートは、移行を流した DB を契約と照合するので、その前に済ませる)
+
 ### contract-gate の手順
 
 `runGates.js --uc <slug> --tiers <関与ティア> --upto contract`。
+契約の照合は既定の厳しさで回す (`--contract-elements` と `--contract-tests` を付けない): この機能が使う契約の要素ごとに、通った契約テストが 1 件以上あること。保留のままの要素は落ちる (基盤か scaffold が書いた保留を、提供するティアの担当が外していない)。
 落ちたら `runState.js rewind <run> implementation` で tier に戻し、提供側ティアだけ再派遣する (他ティアは下の carry-forward。上限の exit 3 は人に返す)
 
 ### integrate の手順
 
 1. sub `d2-implement mode=integrate`
-2. 続けて `node <skills>/d2-foundation/scripts/genQlty.js --refresh --cwd .` (実装で増えたファイル種別に対する qlty の提案を足す。追加した plugins を報告に書く)
-3. `runGates.js --uc <slug> --tiers <関与ティア> --from static` (増えた plugins の指摘は static に出る。落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す。verify / review / as-built はこの後なので、直した実装も検証と記録の対象になる)
-4. 受理して done を書き `impl(<slug>): integrate` で commit する
-5. 他 UC への回帰を回す (下)
+2. `runGates.js --uc <slug> --tiers <関与ティア> --from static` (落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す。verify / review / as-built はこの後なので、直した実装も検証と記録の対象になる)
+3. 受理して done を書き `impl(<slug>): integrate` で commit する
+4. 他 UC への回帰を回す (下)
 
 差し戻しの後 (attempt ≥ 2) の扱い:
 attempt ≥ 2 (差し戻しの後) も sub は**必ず派遣**する (ティアの入口や注入対象が変わっていれば結線の更新が要る)。
