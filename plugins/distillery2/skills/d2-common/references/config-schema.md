@@ -18,7 +18,7 @@ tiers:
     lang: typescript                 # 言語 (ADR の lang そのまま)
     provides: [api, events]          # 提供する契約 id
     consumes: [db]                   # 消費する契約 id
-    commands:                        # ゲートと一括チェック (scripts/check.mjs) が実行するコマンド。{report} はレポート出力先に置換される。機械チェックの ADR の checks.tiers から作る。none にした観点のキーは出ない
+    commands:                        # ゲートと一括チェック (scripts/check.mjs) が実行するコマンド。{report} はレポート出力先に置換される。機械チェックの ADR の checks.tiers から作る。none にした観点のキーは出ない (unit と、契約を提供するティアの contract は none にできないので、必ず出る)
       format_check: npm run format:check -w apps/backend-api
       lint: npm run lint -w apps/backend-api
       build: npm run build -w apps/backend-api          # tsc -p . (dist/ に出す。型の検査を含む)

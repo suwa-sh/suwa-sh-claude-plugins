@@ -7,6 +7,8 @@
  *   リポ全体 (repo):    generate / format / lint / security / arch / uc_bdd / acceptance_api / acceptance_browser
  * 言語ごとの既定は持たない。ティアの 6 観点と、リポ全体の generate / format / lint / security / uc_bdd / acceptance_api は必ず書く
  * (書き忘れは誤り。黙って別の言語の道具に落とさない)。arch と acceptance_browser は、書かなければ回さない (none)。
+ * none にできない観点: ティアの test (単体テスト)、リポ全体の uc_bdd・acceptance_api・security、契約を提供するティアの contract。
+ * どれも、ゲートが必ず回して、通ることを取り込みの条件にする検査である (none を受け付けると、基盤の受理と機能のゲートが必ず落ちる)。
  *
  * ADR の書き方 (accepted で scope に system を含む 1 本だけ。validateAdr が検査):
  *   checks:
@@ -40,7 +42,7 @@
  *     ティアの test と contract には files: ["<glob>"] (単体テスト・契約テストのファイル。ティアのフォルダからの相対) が必須
  *     (足場の段の受理 d2-common/scripts/checkScaffoldChanges.js が、変えてよいファイルを見分けるのに使う)
  *   - 名前で書ける道具 (下の COMMON_*_TOOLS。qlty / secrets / sast / cucumber-js / dependency-cruiser)
- *   - none (その観点を回さない。リポ全体の security は none にできない)
+ *   - none (その観点を回さない。上の「none にできない観点」には書けない)
  * 整形・lint・セキュリティは qlty をリポ全体で 1 回回す形にできる (ティアの format / lint / security を none にする)。
  * 整形の検査と lint の検査は、落とす水準が違うので分けて書く (整形は `--filter <整形器> --fail-level fmt`、lint は `--no-formatters --fail-level medium`)。
  * repo.arch (依存の向き) は dependency-cruiser (JS/TS の import) / {cmd} / none。配列で複数を回せる。
@@ -154,6 +156,8 @@ function tierCheckSpecs(checks, tierIn) {
   const out = {};
   for (const a of ['format', 'lint', 'build', 'test', 'contract']) out[a] = sub(resolveTool(COMMON_TIER_TOOLS, a, base[a], where));
   out.security = list(base.security).filter((v) => !isNone(v)).map((v) => sub(resolveTool(COMMON_TIER_TOOLS, 'security', v, where)));
+  // 単体テストは none にできない (ゲートが、どのティアでも必ず回す。機能の段は、先に落ちる単体テストを書いてから実装する)
+  if (!out.test) throw new ChecksError(`checks の ${where}.test: none にできない (単体テストのゲートは、どのティアでも必ず回す。{cmd: "...{report}...", report: "<レポートの形>", files: ["<単体テストの glob>"]} で書く)`);
   for (const a of TIER_TEST_ASPECTS) {
     requireReport(out[a], a, where);
     // テストのファイルの glob は必須 (条件 C7。足場の段の受理が、単体テスト・契約テストとそれ以外を見分けるのに使う)
@@ -220,6 +224,10 @@ function repoCheckSpecs(checks, tiers = null) {
   const arch = list(r.arch).filter((v) => !isNone(v)).map((v) => sub(resolveTool(COMMON_REPO_TOOLS, 'arch', v, 'repo')));
   out.arch = arch.length > 1 ? { cmd: allOf(arch.map((s) => s.cmd)), report: null } : arch[0] || null;
   out.security = list(r.security).filter((v) => !isNone(v)).map((v) => resolveTool(COMMON_REPO_TOOLS, 'security', v, 'repo'));
+  // 機能のシナリオと受入 (API) は none にできない (ゲートが必ず回し、通ることを取り込みの条件にする)
+  for (const a of ['uc_bdd', 'acceptance_api']) {
+    if (!out[a]) throw new ChecksError(`checks の repo.${a}: none にできない (${a === 'uc_bdd' ? '機能のシナリオ' : '受入'}のゲートは必ず回す。{cmd: "...{slug}...{report}...", report: "<レポートの形>"} か、道具の名前で書く)`);
+  }
   for (const a of REPO_TEST_ASPECTS) {
     requireReport(out[a], a, 'repo');
     // 機能のシナリオと受入は、{slug} でその機能のシナリオだけを選ぶ (ゲートはいまの機能、一括チェックの ci は機能ごとに、同じコマンドを回す。道具の引数は読み替えない)

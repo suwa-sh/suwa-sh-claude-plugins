@@ -62,7 +62,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 |---|---|
 | `{cmd: "<コマンド>"}` | そのコマンドを回す。ビルド・テスト・生成・整形は、この形で書く |
 | どの言語でも使える道具の名前 | `qlty` (lint) / `secrets` (リポ全体の security) / `sast` (ティアの security。qlty をティアのフォルダに当てる) / `cucumber-js` (機能のシナリオと受入) / `dependency-cruiser` (依存の向き) |
-| `none` | その観点を回さない (リポ全体の security は `none` にできない) |
+| `none` | その観点を回さない。ゲートが必ず回す検査には書けない (下の「`none` にできない観点」) |
 
 コマンドの中で置き換わる印:
 
@@ -74,6 +74,18 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | `{slug}` | 機能の slug。ゲートは、いまの機能の slug を入れる。一括チェック (ci) は、同じコマンドを機能ごとに回し、その機能の slug を入れる | 機能のシナリオと受入 |
 | `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) | リポ全体の format・lint・security |
 
+`none` にできない観点 (ゲートが必ず回し、通ることを取り込みの条件にする検査。`none` と書くと validateAdr が誤りにする):
+
+| 観点 | 理由 | 書くもの |
+|---|---|---|
+| `tiers.<id>.test` (単体テスト) | 単体テストのゲートは、どのティアでも回す。機能の段は、先に落ちる単体テストを書いてから実装する | `{cmd, report, files}` |
+| `repo.uc_bdd` (機能のシナリオ) | 機能のシナリオのゲートが通ることが、機能を取り込む条件である | `{cmd, report}` か道具の名前 |
+| `repo.acceptance_api` (受入) | 受入のゲートが通ることが、機能を取り込む条件である | `{cmd, report}` か道具の名前 |
+| `tiers.<id>.contract` (契約を提供するティアだけ) | 契約のゲートは、提供するティアで回す。ティア構成の ADR の `provides` に無くても、契約のカタログで提供するティアなら同じ (実行設定を作るときに誤りにする) | `{cmd, report, files}` |
+| `repo.security` | 秘密情報の検出を外さない | `[secrets]` か `{cmd}` |
+
+`none` にできる観点は、ティアの `format`・`lint`・`build`・`security`、契約を提供しないティアの `contract`、リポ全体の `generate`・`format`・`lint`・`arch`・`acceptance_browser` (テスト方針の `capabilities.browser` が true なら書く) である。
+
 決まり (validateAdr が検査する):
 
 | 欄 | 決まり |
@@ -84,7 +96,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) | コマンドに `{report}` を書き、`report` にレポートの形 (`vitest-json` / `cucumber-json` / `junit-xml` / `tap`) を書く。ゲートは、このレポートで件数・落ちたテスト・契約の要素ごとのテストを確かめる。道具の出力がこのどれでもなければ、その形で書き出せる道具を使う |
 | `test` の `files` | 単体テストのファイルの glob の並び (ティアのフォルダからの相対)。必須。足場の段の受理が「単体テスト以外を変えていないか」を見分ける |
 | `contract` の `files` | 契約テストのファイルの glob の並び (同じ)。契約テストを回すティアは必須 |
-| `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティア) は `none` にできない |
+| `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティアと、契約のカタログで提供するティア) は `none` にできない |
 | `acceptance_browser` | テスト方針の `capabilities.browser` が true なら必須 |
 
 - **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)。名前の `dependency-cruiser` は、tsconfig の場所と、検査から外すフォルダ (ビルドの出力など) を渡さない。要る構成は `{cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config <tsconfig> --exclude \"(^|/)dist/\" --output-type err {tier_dirs}"}` と書く (設定の `.dependency-cruiser.cjs` は、コマンドがその名前を含めば基盤が作る)

@@ -82,6 +82,10 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
       // 契約テストはカタログに実際にある契約の提供側だけ (ADR の provides だけでは出さない。契約の骨格の前は契約テストが無い)
       commands: tierCommands(t, isProvider, checks),
     };
+    // 契約のカタログで要素を提供するティアは、契約テストを none にできない (契約のゲートが必ず回す。ティア構成の ADR の provides に無くても同じ)
+    if (isProvider && !entry.commands.contract) {
+      throw new ChecksError(`checks の tiers.${t.id}.contract: 契約 (${providesOf(t.id).join(', ')}) を提供するティアなのに none (契約のゲートは、提供するティアで必ず回す。{cmd: "...{report}...", report: "<レポートの形>", files: ["<契約テストの glob>"]} で書く)`);
+    }
     // レポートの形は必ず書く (ゲートは、書いた形でレポートを読む。条件 C2)
     const reports = tierCheckReports(checks, t);
     if (!isProvider) delete reports.contract;

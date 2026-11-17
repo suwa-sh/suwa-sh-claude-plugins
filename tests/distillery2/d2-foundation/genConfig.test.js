@@ -102,6 +102,11 @@ test('0.3.0: 契約を提供しないティア (画面) には contract のコ�
   assert.equal(cfg.tiers[1].contract_tests, undefined);
   assert.equal(cfg.tiers[1].reports.contract, undefined);
   assert.ok(cfg.tiers[1].commands.unit);
+  // 契約のカタログで提供するティアは、ティア構成の ADR の provides に無くても、契約テストを none にできない (契約のゲートが必ず回す)
+  const noContract = tsChecks();
+  noContract.tiers['*'] = { ...noContract.tiers['*'], contract: 'none' };
+  assert.throws(() => buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', lang: 'typescript' }] }, contracts, {}, [], noContract), /tiers\.backend-api\.contract: 契約 \([^)]+\) を提供するティアなのに none \(契約のゲートは、提供するティアで必ず回す/);
+  assert.equal(buildConfig({ tiers: [{ id: 'frontend', kind: 'frontend', lang: 'typescript' }] }, contracts, {}, [], noContract).tiers[0].commands.contract, undefined, '提供しないティアは none のままでよい');
   const early = buildConfig({ tiers: [{ id: 'frontend', kind: 'frontend', lang: 'typescript' }] }, [], {}, [], tsChecks());
   assert.equal(early.tiers[0].commands.contract, undefined);
   // ADR が provides を宣言しているティアは、契約テストのコマンドが必須。ただし、カタログに契約が無い間は設定に出さない
