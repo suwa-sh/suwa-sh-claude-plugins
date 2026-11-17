@@ -110,14 +110,17 @@ test('上流の直し・基盤・課題だけ・main の上で作る commit も�
 
 test('基盤の受理: pr のとき、GitHub の CLI・認証・リポと、CI が PR で起動すること (on: pull_request) を確かめる。基盤は作業ブランチで commit して PR で取り込む', () => {
   const f = read(`${RUN}/references/stage-foundation.md`);
-  assert.match(f, /- `node <skills>\/d2-common\/scripts\/deliverPr\.js check \. --require-ci` が exit 0 \(`delivery: pr` のとき: GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main があり、CI の定義が PR で起動する \(`on: pull_request`\)。`local` なら何も確かめずに通る。/);
-  assert.match(f, /exit 3 と 4 は人に返し、`reason: ci_not_on_pull_request` は基盤の担当に差し戻す。/);
+  // 受理の検査 (checkFoundation.js) が、CI の定義を読み、pr のときは deliverPr.js check --require-ci も回す
+  assert.match(f, /\| CI の定義が PR で起動し、一括チェックを絞らずに呼ぶ。`delivery: pr` なら `deliverPr\.js check --require-ci` も通る \(GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main\) \| 基盤の担当。`deliverPr\.js` の exit 3 と 4 は人に返す \(pr-delivery\.md「前提」\) \|/);
+  const check = fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js'), 'utf8');
+  assert.match(check, /\[DELIVER_PR, 'check', ctx\.root, '--require-ci'\]/);
   assert.match(f, /\| `pr` \(既定\) \| 手順 4 の最初の commit の前に `git switch -c foundation\/bootstrap`/);
   assert.match(f, /基盤の PR の CI が通って取り込まれたら、基盤は完了 \|/);
   assert.match(f, /\| `local` \| main に commit する \|/);
   const p = section(pr(), '## 前提 (基盤の受理で確かめる)');
   assert.match(p, /\| 3 \| GitHub の CLI が入っていないか、認証が無い \| 人に返す \(認証は人が行う\) \|/);
   assert.match(p, /\| 1 \(`reason: ci_not_on_pull_request`\) \| PR で起動する CI の定義 \(`on: pull_request`\) が無い \| 基盤の担当に差し戻す \|/);
+  assert.match(p, /基盤の受理の検査 \(`checkFoundation\.js`\) が、取り込みの方式が `pr` のときに中で回す/);
 });
 
 test('自動選択: 控えた PR があれば、ほかの判定より先に pr を返す。進行役が状態を照合して渡す (自動選択は GitHub を見ない)。push は local のときだけ', () => {

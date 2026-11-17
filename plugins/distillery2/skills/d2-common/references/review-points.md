@@ -7,7 +7,7 @@
 |---|---|---|---|
 | 要求 (`requirements`) | ① と要求の差分の担当の受理の後、確認ページの前 | `docs/requirements/` | d2-requirements |
 | 決定 (`decide`) | ② の受理の後、確認ページの前 | `docs/nfr/`・`docs/adr/` | d2-decide |
-| 基盤 (`foundation`) | ③ の仕上げの受理の後、確認ページの前 | `docs/rules/`・`contracts/`・`docs/design/`・`.distillery/config.yaml` | 直す場所の担当 (下の「反証して直す派遣の引数」) |
+| 基盤 (`foundation`) | ③ の基盤の受理の検査の後、確認ページの前 | `docs/rules/`・`contracts/`・`docs/design/`・`.distillery/config.yaml` | 直す場所の担当 (下の「反証して直す派遣の引数」) |
 | シナリオ (`scenario`) | ④ scenario の受理の後、確認ページの前 | その UC の feature と受入シナリオ | d2-implement mode=scenario |
 | 契約 (`contract`) | ④ contract の受理の後 | その UC の契約の差分 (`git diff <base_head> -- contracts/`) | d2-contract mode=uc |
 | 実装 (`implementation`) | ④ verify の最初 (検証役の派遣の前。レビューの直しを終えてから検証役が検証する)。ティアごとに 1 依頼を**順に**回す (同じ workspace では runner が 1 つずつしか動かない。スクリプトはロックで断られたら待って起動し直す) | そのティアの変更ファイル (verify の一覧と同じ。`--targets-file <一覧> --tier <tier>`。ティアのフォルダは実行設定から引く) | d2-implement mode=tier |
@@ -32,7 +32,8 @@
 | 場所 | 指摘の対象 | 派遣 |
 |---|---|---|
 | 要求 / 決定 / シナリオ / as-built | — | 元の派遣と同じ (`d2-requirements` / `d2-decide` / `d2-implement mode=scenario uc=<slug>` / `d2-asbuilt uc=<slug>`) |
-| 基盤 | 開発ルール・設定・テスト基盤 | `d2-foundation phase=<該当 phase>` |
+| 基盤 | 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) | 派遣しない。指摘が正しければ、入力 (決定の記録・契約) の課題にするか、進行役がスクリプトを回し直す |
+| 基盤 | 骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) | `d2-foundation` (直す内容を派遣文に添える) |
 | 基盤 | 契約 (UC がまだ無い) | `d2-contract mode=skeleton` |
 | 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添え、受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 (派遣の前の commit から、UC のエントリと operation の定義が変わっていない) |
 | 基盤 | 画面部品 | `d2-design mode=feedback items=<直すファイルと内容>` |
@@ -54,7 +55,7 @@ decide:
 foundation:
   - {id: P1, name: ADR との縦の整合, look: 開発ルール・依存方向の検査・実行設定・CI が ADR の決定どおりか}
   - {id: P2, name: 契約の骨格と画面部品, look: 契約の骨格 (エラー型・認証・共通部品) と画面部品が、RDRA・UC 一覧・ADR と合っているか}
-  - {id: P3, name: 基盤の中の横の整合, look: 実行設定のティア・契約・コマンドと、骨組み・テスト基盤・契約テストの生成が食い違っていないか}
+  - {id: P3, name: 基盤の中の横の整合, look: 実行設定のティア・契約・コマンドと、担当が作った骨格・テストの土台・契約テスト・CI の定義が食い違っていないか}
 scenario:
   - {id: P1, name: 受入基準との縦の整合, look: UC の受入基準がすべてシナリオで確かめられ、シナリオが受入基準に無い振る舞いを決めていないか}
   - {id: P2, name: RDRA の状態と条件, look: 状態の移り変わりと条件 (正常・境界・異常) が、RDRA の状態モデル・条件と合っているか}

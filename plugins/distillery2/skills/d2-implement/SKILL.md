@@ -1,9 +1,9 @@
 ---
 name: d2-implement
 description: >-
-  段階④の実装者。mode=scenario (UC のシナリオを features/ に書き、人が承認) / mode=scaffold (step 骨格と最初の red 単体テスト) /
-  mode=tier (ティアごとの単体 TDD。静的・単体ゲートを通し、仕様に無くて自分で決めた前提を AssumptionRecord に書く) /
-  mode=integrate (UC BDD と受入の step 実装)。d2-run のサブエージェントとして呼ばれる。
+  段階④の実装者。mode=scenario (UC のシナリオを書き、人が承認) / mode=scaffold (step 骨格、最初の red 単体テスト、機能が足した要素の契約テスト) /
+  mode=tier (ティアごとの単体 TDD。契約テストの保留を外して通し、静的・単体ゲートを通し、仕様に無くて自分で決めた前提を AssumptionRecord に書く) /
+  mode=integrate (UC BDD と受入の step 実装)。言語ごとの書き方は、対象リポの決定の記録と開発ルールに従う。d2-run のサブエージェントとして呼ばれる。
 ---
 
 # d2-implement
@@ -30,9 +30,9 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 |---|---|---|
 | precheck | [references/precheck.md](references/precheck.md) | UC の作業の前に、この UC に要る上流の決めごとの不足を洗い出す。読むだけで、結果は引き継ぎファイルに書く (ティアごと) |
 | scenario | [references/scenario.md](references/scenario.md) | use-cases.yaml の行、要求、RDRA から `features/<業務>/<slug>.feature` を書く。人の承認は d2-run が取る |
-| scaffold | [references/scaffold.md](references/scaffold.md) | feature と slice から、step 骨格 (pending) とティアごとの red 単体テストを書く |
-| tier | [references/tier-impl.md](references/tier-impl.md) | ルール、契約の切り出しと生成物、feature から、ティアのフォルダ (`<tier-dir>`) に実装し、AssumptionRecord を書く |
-| integrate | [references/integrate.md](references/integrate.md) | 骨格とテスト基盤から step を実装し、UC BDD と受入のゲートを通す |
+| scaffold | [references/scaffold.md](references/scaffold.md) | feature と slice から、step 骨格 (pending)、ティアごとの red 単体テスト、機能が足した・変えた契約の要素の契約テスト (保留) を書く |
+| tier | [references/tier-impl.md](references/tier-impl.md) | ルール、契約の切り出し、feature から、ティアのフォルダ (`<tier-dir>`) に実装し、契約テストの保留を外して通し、AssumptionRecord を書く |
+| integrate | [references/integrate.md](references/integrate.md) | step 骨格と、基盤が置いた部品 (シナリオの support) から step を実装し、UC BDD と受入のゲートを通す |
 
 完了条件は固定指示にある。
 要点は次のとおりである。
@@ -40,7 +40,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | mode | 完了条件の要点 |
 |---|---|
 | scaffold | dry-run で undefined が 0。`--expect-red unit` が通る |
-| tier | 自ティアの static と unit が check-only で通る |
+| tier | 自ティアの static と unit が check-only で通る。機能が使う要素の契約テストの保留を外してある |
 | integrate | `runGates.js --from uc-bdd` が通る |
 
 ## 手順 (全 mode 共通)
@@ -57,10 +57,9 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 下の「細目の文書」の表にある共通の規約は例外である。
 
 固定指示は、どの言語でも同じ決まりだけを書く。
-言語ごとの書き方 (単体テストの置き場と書き方、レイヤと読み込み、step からの呼び出し、契約からの生成物) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` にある。
-自分が扱うティアの組の手引きを、固定指示と一緒に読む (scaffold と integrate は、機能が通る各ティアの分)。
-組は、実行設定の `tiers[].profile`、無ければ `tiers[].lang` で決まる。同梱の組は typescript と bash である。
-組が無い言語には手引きが無い。そのティアは、決定の記録から作った開発ルール (`docs/rules/`) と、実行設定のコマンドに従う。
+言語ごとの書き方 (単体テストの置き場と書き方、レイヤと読み込み、step からの対象の動かし方、契約から作るコードの使い方) は、対象リポの決定の記録が決め、開発ルール (`docs/rules/`) に出る。
+プラグインは、言語ごとの手引きを持たない。開発ルールと実行設定のコマンド、基盤が置いた部品 (シナリオの support、見本のテスト) に従う。
+開発ルールに無くて後の機能も頼る決めごとは、自分で決めて黙って進めず、引き継ぎファイルの `upstream_issues` に書く (戻し先 `decide`)。
 
 手順 3: 完了条件はスクリプトの exit code で判定する。
 出力の目視で pass にしない。
@@ -82,7 +81,8 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 |---|---|
 | git 操作 | コミットは d2-run が行う |
 | write-set 外への書き込み | 必要なら止めて理由を返す |
-| 生成物の手編集 | `packages/contracts/` の生成物と、`<tier-dir>/test/contract/` の生成テスト |
+| 生成物の手編集 | 契約のまとめと切り出し (`contracts/generated/`)、開発ルール、実行設定、契約から作るコード (生成のコマンドの出力) |
+| 移行ファイルの書き換え | 移行ファイルは足すだけ。機能の作業ブランチの土台にあった移行ファイルを、変えない・消さない (進行役が tier の受理で確かめる) |
 | 要求、シナリオ、契約と矛盾する実装で通すこと | 「動くように仕様と違うことをする」は禁止 |
 
 ## 引き継ぎファイル
@@ -103,7 +103,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 |---|---|
 | 業務の決まり・受入基準・UC の抜け (要望に照らして何をするか) | `requirements` |
 | 技術の方針 (層・認可・データの持ち方・同時の更新・エラーの返し方・外部とのやり取り) が ADR に無い・矛盾する | `decide` |
-| 決定はあるが、開発ルール・テスト基盤・画面部品・設定が追いついていない | `foundation` |
+| 決定はあるが、開発ルール・テストの土台・画面部品・設定が追いついていない | `foundation` |
 | この UC のシナリオ / 契約 / 他ティアの実装 | `scenario` / `contract` / `implementation` |
 | distillery2 のスクリプト・手順の不具合 (リポの中では直せない) | `plugin` |
 
@@ -125,8 +125,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | 文書 | 読むとき | 内容 |
 |---|---|---|
 | [references/gates.md](references/gates.md) | ゲートを回す前 | 5 ゲートの定義 |
-| [../d2-common/profiles/typescript/guide.md](../d2-common/profiles/typescript/guide.md) | typescript の組のティアを扱うとき | TypeScript での書き方 (単体テスト、テスト用の入口、step) |
-| [../d2-common/profiles/bash/guide.md](../d2-common/profiles/bash/guide.md) | bash の組のティアを扱うとき | bash での書き方 (単体テスト、読み込み、コマンドのドライバ) |
+| [../d2-common/references/contract-tests.md](../d2-common/references/contract-tests.md) | 契約テストを書く・直す前 (scaffold・tier) | 契約テストを誰がいつ書くか、共通の決まり、契約のテスト用の例の読み方 |
 | [../d2-common/references/assumption-record.md](../d2-common/references/assumption-record.md) | 前提を書く前 (tier) | 前提の記録の形。d2-verify も読む |
 | [../d2-common/references/handoff.md](../d2-common/references/handoff.md) | 引き継ぎファイルを書く前 | 引き継ぎファイルの形と「前のステップの課題にする線」。d2-verify も読む |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |
@@ -135,6 +134,6 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 
 | テスト | 持ち方 |
 |---|---|
-| ティアの契約適合 | 生成された契約テスト (`<tier-dir>/test/contract/`) が担う。ティア BDD は無い |
+| ティアの契約適合 | 契約テスト (置き場は実行設定の `tiers[].contract_tests`) が担う。担当が書く: 基盤の時点の要素は基盤の担当、機能が足した・変えた要素は scaffold、保留を外して通すのは tier。ティア BDD は無い |
 | red baseline | 単体だけに作る。UC BDD と受入は、静的確認 (parse と dry-run) で足場を確かめる |
 | 受入基準 | 別ファイルに転写しない。UC のシナリオに `@acceptance:` タグで対応させる |

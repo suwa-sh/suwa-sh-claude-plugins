@@ -38,7 +38,7 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 - **commit する (追跡)**: `events.jsonl` / `stages/*.done.yaml` / `attempt-<n>/**` (assumptions・findings) / `issues/**` / `learnings/**` / `invalidated/**`。これらは実行の記録なので履歴に残す。
 - **commit しない (gitignore)**: run の中では `reports/`(gates.json と各ゲートの JSON レポート) のみ。テスト実行のたびに再生成できる生成物。run の外の `.distillery/logs/` と `.distillery/worktrees/` も追跡しない。
 - `.gitignore` の distillery2 の管理ブロックは `.distillery/runs/*/reports/`、`.distillery/logs/`、`.distillery/worktrees/` と、symlink の `node_modules` を無視する。`attempt-*/` は無視しない。
-  管理ブロックは `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` が作る (無ければ作り、あればブロックの範囲だけを最新にする。担当が書いた行は変えない。`--check` は書かずに古さを見る)。骨格の生成器 (genSkeleton) も同じブロックを書く。
+  管理ブロックは `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` が作る (無ければ作り、あればブロックの範囲だけを最新にする。担当が書いた行は変えない。`--check` は書かずに古さを見る)。③ の最初に進行役が回す。
 - **`.distillery/logs/`**: headless 実行のプロンプト・起動スクリプト・完了報告ログなど、セッション単位の実行記録の置き場。UC に紐づかない記録はここに置き、リポ直下に独自ディレクトリ (`_run/` など) を作らない。git 管理外
 
 ## 段階 (stage) の順

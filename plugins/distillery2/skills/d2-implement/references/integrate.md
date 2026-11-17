@@ -5,17 +5,16 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 
 シナリオの実行は記録しない。記録を取るための部品 (計装) を、step にもテストの土台にも足さない。
 
-パスの `<tier-dir>` (ティアのフォルダ)・`<ext>` (step 定義の拡張子)・`<組>` (言語の組) は、`<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
-**step から対象を動かす書き方は、言語の組で違う。** 組の手引きの「シナリオの step からの呼び出し方」を正とする。
+パスの `<tier-dir>` (ティアのフォルダ)・`<ext>` (step 定義の拡張子) は、`<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
+**step から対象を動かす書き方は、構成で違う。** 基盤が置いた部品 (`features/support/**`) と、見本のシナリオの step を正とする。部品に無い動かし方が要るときは、support に足して報告する。
 
 ## 読むもの
 
 - `features/<業務>/<slug>.feature`、`features/step_definitions/<slug>.steps.<ext>` (pending の骨格)、`features/support/**`
   (既定の置き場の表記。設定に `testing.scenarios` があればその置き場。読み替えは scenario.md の「置き場とタグの決まり」)
-- `packages/test-support/README.md` (World / hooks / ドライバの使い方と結線の契約)
-- `<skills>/d2-common/profiles/<組>/guide.md` (この機能が通る各ティアの組の手引き。組が無い言語のティアには無い)
+- `docs/rules/testing.md` (シナリオと step の決まり。決定の記録の「step から使う部品の呼び方」が出る)
 - `contracts/generated/slices/<slug>/contract-slice.json`
-- 各ティアの、シナリオが動かす口 (`<tier-dir>/**` のうち、テスト用の入口・画面の入口・コマンドの入口。場所は組の手引き)、`packages/contracts/<id>/` (契約からの生成物)
+- 各ティアの、シナリオが動かす口 (`<tier-dir>/**` のうち、利用者と同じ入口。場所は契約と開発ルール)
 - `docs/requirements/use-cases.yaml` の該当行 (`tiers`: この UC が通るティア)
 - `.distillery/config.yaml` (commands、`testing` の drivers と db、capabilities.browser)
 

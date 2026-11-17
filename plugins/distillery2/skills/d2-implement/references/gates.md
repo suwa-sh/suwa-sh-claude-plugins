@@ -5,10 +5,10 @@
 
 | # | ゲート | 実行するもの | 誰が回すか |
 |---|---|---|---|
-| 1 | static | format_check / lint / build (ティア並列) + arch_test (依存方向)。security と生成物の鮮度は advisory | tier 実装者 (自ティア限定・check-only)、d2-run |
+| 1 | static | 生成のコマンド (差分が出たら落とす) → 整形・lint・秘密情報 (リポ全体の qlty)、ティアごとの format_check / lint / build (設定にあるものだけ)、arch_test (依存方向。設定にあれば)。ティアごとの security と生成物の鮮度は advisory | tier 実装者 (自ティア限定・check-only)、d2-run |
 | 2 | unit | 各ティアの単体テスト (ティア並列) | tier 実装者、d2-run |
-| 3 | contract | 契約を提供するティアの契約テスト (契約から生成。契約の例どおりに振る舞うことを確かめる) | d2-run |
-| 4 | uc-bdd | `@uc:<slug>` のシナリオを、テスト方針の決定が選んだドライバ (HTTP・コマンド) で実行 (テスト用の DB の起こし方も決定が選ぶ) | integrate、d2-run |
+| 3 | contract | 空の DB を用意する → 移行を流す → 契約を提供するティアの契約テスト (担当が書く。契約の例どおりに振る舞うことを確かめる)。機能が使う契約の要素ごとに、通った契約テストがあること (保留・飛ばしたテストは数えない) | d2-run |
+| 4 | uc-bdd | `@uc:<slug>` のシナリオを、テスト方針の決定が選んだ道具で実行 (テスト用の DB は、実行設定の `test_db` のコマンドで用意する)。タグに当たるシナリオが 0 本なら落ちる | integrate、d2-run |
 | 5 | acceptance | `@uc:<slug> and @acceptance` のシナリオ (`@acceptance` は受入基準タグを持つシナリオに併記する印)。`@browser` は capabilities.browser のときだけブラウザドライバで | integrate、d2-run |
 
 ## 判定規則
@@ -26,7 +26,7 @@
 ## check-only 規約 (ティア並列中)
 
 - tier 実装者は自ティアに限定した check-only コマンドだけ実行する。書き換えを伴う formatter (道具の書き換えのモード。`--write` / `--fix` / `-w` など) は禁止
-- tier 実装者が回すのは、自ティアの `format_check` / `lint` / `build` / `unit` と、リポ全体の `commands.arch_test` (依存方向。読むだけ) である。`commands.quality`・`commands.secrets`・生成物の鮮度は d2-run が static ゲートで回す
+- tier 実装者が回すのは、自ティアの `format_check` / `lint` / `build` / `unit` / `contract` (設定にあるものだけ) と、リポ全体の `commands.arch_test` (依存方向。読むだけ) である。`commands.format`・`commands.quality`・`commands.secrets`・生成物の鮮度は d2-run が static ゲートで回す
 - 整形が必要なら実装者が自分のコードを直す。リポ全体の整形は d2-run が barrier 後に単一 writer として行う
 
 ## 失敗時
@@ -35,4 +35,4 @@
 - 3 の fail: 提供側ティアの attempt++ (契約側が間違っていると思うなら、引き継ぎファイルの `upstream_issues` に戻し先 `contract` で書く)
 - 4〜5 の fail: integrate は直さず分析を返す。d2-run が該当ティアに戻す
 - 環境起因 (依存欠落・ポート衝突・道具が PATH に無い) はゲート結果と区別して報告する
-- 必須の契約テストが 0 件で落ちたとき (`required job(s) skipped` か、テストが 1 件も回らない) は、実装の誤りではなく、契約テストが生成されていないことが多い。見方は `<skills>/d2-common/references/troubleshooting.md` の索引から辿る (報告に、落ちたティアと出力をそのまま書く)
+- 必須の契約テストが 0 件で落ちたとき (`required job(s) skipped` か、テストが 1 件も回らない) は、実装の誤りではなく、契約テストが書かれていないか、コマンドの glob に当たっていないことが多い。見方は `<skills>/d2-common/references/troubleshooting.md` の索引から辿る (報告に、落ちたティアと出力をそのまま書く)

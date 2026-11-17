@@ -1,0 +1,86 @@
+# distillery2 のスクリプトが作るもの (基盤の段)
+
+基盤の段で、言語に依存しないものは distillery2 のスクリプトが作る。進行役 (d2-run) が直接回す。基盤の担当は回さない。
+回す順と、派遣・受理との前後は、進行役の基盤の段の手順書にある。ここは、スクリプトごとの読むもの・書くものと細目を書く。
+
+## スクリプトと生成物
+
+スクリプトは `<skills>/d2-foundation/scripts/` にある (別のスキルのものは、表に置き場を書く)。`--cwd <repo>` で対象リポを指す。どれも、再実行して安全である。
+
+| スクリプト | 読む | 書く | `--check` |
+|---|---|---|---|
+| `genRules.js --adr docs/adr --out docs/rules --cwd <repo>` | `docs/adr/*.md` (`rules[]`・`tiers[]`・機械チェックの `checks.repo.arch`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` | ある |
+| `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs` (選んだ道具の分だけ。`none` なら作らない) | ある |
+| `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` | 無い |
+| `genCheck.js --cwd <repo>` | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる | ある |
+| `genGitignore.js --cwd <repo>` | `.gitignore` | `.gitignore` の管理ブロック (ほかの行は変えない) | ある |
+| `<skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements contracts=contracts --cwd <repo>` | `docs/adr/*.md`、`contracts/contracts.json`、`docs/requirements/rdra/**` | `docs/adr/architecture.md` (構成図) | 無い |
+| `importUi.js --from docs/design/storybook-app --cwd <repo>` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` | 無い |
+| `<skills>/d2-common/scripts/genDocsReadme.js --cwd <repo>` | 要求・決定・契約・シナリオ・課題の一覧 | `docs/README.md`、`docs/feedback/README.md` | ある |
+
+生成物の先頭の `basis:` の行は、その生成物がどの入力 (最後に commit した commit) を基に作られたかの記録である。
+入力を commit してから生成する (未 commit の入力から作ると、basis が空になり、後で古さを検出できない)。
+
+| 決まり | 内容 |
+|---|---|
+| 生成物を手で直さない | 直したい変更は、入力 (決定の記録・契約・画面の見本) に戻す。基盤の担当が生成物を変えると、受理の検査が落とす |
+| 手書きのファイルを上書きしない | 出力先に `basis:` の行の無い手書きのファイルがあると、`genConfig.js` と `genRules.js` は上書きせずに exit 1 を返す。潰すときだけ `--force` を付ける |
+| 決定論 | 同じ入力と同じ git の状態なら、同じ出力になる |
+| 鮮度 | 一括チェックの「生成」の観点が、`--check` のあるものを回す (CI と hook)。表は `<skills>/d2-common/scripts/lib/generators.js` にある |
+
+## 開発ルール (genRules.js)
+
+開発ルールは、決定の記録の `rules` と、どの言語・どの構成でも同じひな形 ([rule-templates/](rule-templates/)) だけから作る。
+言語や道具に固有の文は、ひな形にもスクリプトにも持たない。言語に固有の決まりは、決定の担当が決定の記録の `rules` に書き、「決定ごとのルール」に出る。
+ひな形の文と決定ごとのルールが食い違うときは、決定ごとのルールを正とする (生成物にもそう書いてある)。
+
+## 依存の向きの検査の道具 (genArchTests.js)
+
+機械チェックの決定の `checks.repo.arch` で、作る生成物が決まる。書いていなければ `none` である (言語ごとの既定は無い)。
+
+| `checks.repo.arch` | 作る生成物 | 検査のコマンド (`commands.arch_test`) |
+|---|---|---|
+| `dependency-cruiser` | `.dependency-cruiser.cjs` | JS/TS の import を見る。道具そのものは、基盤の担当が導入する |
+| `text` | `scripts/arch-text-check.mjs` | `node scripts/arch-text-check.mjs` (文字で見る。依存なし) |
+| `[dependency-cruiser, text]` | 両方 | 両方を回し、どちらかが落ちれば落ちる |
+| `{cmd: "..."}` | 作らない | 決定の記録に書いたコマンド (道具と設定は、基盤の担当が置く) |
+| `none` | どちらも作らない | 回さない。開発ルールの「依存の向き」の表は、レビューで確かめる決まりになる |
+
+選ばなかった方の生成物が残っていたら、`genArchTests.js` が消す。
+
+`text` (文字ベースの検査) の決まり:
+
+- 依存は 2 通りで拾う。読み込み文を解決したものと、関数の定義に対するほかのファイルからの同じ名前の参照である
+- 解決できない読み込み文は失敗にする。検査の外に置く読み込みは、同じ行かすぐ上のコメントに `arch-text-ignore` と書く
+- 規則は `.dependency-cruiser.cjs` と同じ決定の記録の `rules[].arch_test` (`forbid` は違反で exit 1、`allow` は一覧に無い依存を警告)
+- 読める言語は、distillery2 が読み方 (対象のファイル・コメント・定義・読み込み文の書き方) を持つ言語だけである。読めない言語のティアがあるのに `text` だけを選ぶと、`validateAdr.js` と `genArchTests.js` が誤りにする。そのときは `{cmd: "..."}` を並べる
+
+## 一括チェックと hook (genCheck.js)
+
+`scripts/check.mjs` は、実行設定のコマンドを 6 つの観点 (生成・整形・lint・ビルド・テスト・セキュリティ) の順に回し、落ちたものを最後にまとめて exit 1 を返す。
+手元のゲート (`runGates.js`) と同じ実行設定からコマンドを取る。
+
+| 呼び方 | 回すもの |
+|---|---|
+| `node scripts/check.mjs --mode ci` | 全ティア・全観点。CI の定義が、PR ごとに絞らずに 1 回呼ぶ (CI の定義は基盤の担当が作る) |
+| `node scripts/check.mjs --mode hook` | commit するファイルに関わるものだけ。`.githooks/commit-msg` が呼ぶ |
+
+- ci は、テスト用の DB (実行設定の `test_db`) があれば、契約テストとシナリオの前に 空の DB を用意する → 移行を流す を回し、最後に止める。
+- ci は、シナリオを機能で絞らずに全部回す (ゲートは `@uc:<slug>` で絞る)。
+- 「生成」の観点は、distillery2 のスクリプトが要る。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。
+- hook は、進行役の commit (件名が `impl(` `req(` `req: ` `decide: ` `foundation: ` `precheck(` `feedback` で始まるもの、機能をまとめた commit) では回さない。進行役は、ゲートを記録付きで回すためである。
+- hook は作業ツリーの内容を読む。ステージした内容と作業ツリーの内容が違うファイルがあれば止まる。
+
+## `.gitignore` の管理ブロック (genGitignore.js)
+
+distillery2 の実行の記録 (`.distillery/runs/*/reports/`・`.distillery/logs/`)、qlty の作業フォルダ、一時の worktree を、git の管理外にする行である。
+`.gitignore` が無ければ作り、あれば管理ブロックの範囲だけを最新にする。
+言語や道具に固有の行 (ビルドの出力、依存のフォルダ、テスト用の DB のデータなど) は、基盤の担当が管理ブロックの外に書く。
+
+## 画面部品の取り込み (importUi.js)
+
+画面のティアがあり、d2-design が部品を生成したときだけ回す。`docs/design/storybook-app/` を `packages/ui/` に取り込む。
+
+- 出力の `css:` が `none` のときは、画面部品の色や書体が画面に効かない。d2-design の出力を課題にする。
+- `none` になるのは、取り込み元の Tailwind の CSS が 0 本か 2 本以上のとき、取り込み元に同じ名前の `entry.css` があるときである。
+- 取り込んだ部品を、画面の土台とリポの依存の一覧につなぐのは、基盤の担当である ([build-items.md](build-items.md) の「ティアの骨格」)。

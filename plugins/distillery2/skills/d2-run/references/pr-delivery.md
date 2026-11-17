@@ -18,7 +18,7 @@ main への取り込み方は、実行設定 (`.distillery/config.yaml`) の最�
 
 ## 前提 (基盤の受理で確かめる)
 
-`<PR> check <リポのルート> --require-ci` が exit 0 であること ([stage-foundation.md](stage-foundation.md) の手順 5)。
+`<PR> check <リポのルート> --require-ci` が exit 0 であること。基盤の受理の検査 (`checkFoundation.js`) が、取り込みの方式が `pr` のときに中で回す ([stage-foundation.md](stage-foundation.md) の「受理の検査 (手順 5)」)。
 
 | 終了コード | 意味 | すること |
 |---|---|---|

@@ -1,38 +1,68 @@
 # ③ 基盤
 
-骨格、契約の骨格、画面部品を作り、仕上げてから commit する。
+言語に依存しないものを distillery2 のスクリプトで作り、契約の骨格と画面部品を作り、基盤の担当に土台を作らせ、検査して受理する。
 
-順序は「骨格・依存 → 契約の骨格 → design → 仕上げ (契約込みの config / CI / C4 図・画面部品の取り込み・契約テスト・チェックポイント)」。
+| 作るもの | 作る人 |
+|---|---|
+| 開発ルール、依存の向きの検査の設定、実行設定、一括チェックと hook、`.gitignore` の管理ブロック、構成図、入口の文書 | 進行役 (distillery2 のスクリプトを回す) |
+| 契約の骨格 | 契約の担当 (sub `d2-contract mode=skeleton`) |
+| 画面部品 (画面のティアがあるとき) | 画面部品の担当 (sub `d2-design`)。`packages/ui/` への取り込みは進行役 |
+| ティアの骨格、テストの土台、qlty の設定、CI の定義、hook の導入、契約テスト、最初の移行ファイル、道具の導入 | 基盤の担当 (sub `d2-foundation`) |
+| 受理 | 進行役 (受理の検査 `checkFoundation.js` と、目で確かめる項目) |
 
-順序の理由:
+スクリプトの読むもの・書くものは `<skills>/d2-foundation/references/scripts.md`、受理の検査の項目は `<skills>/d2-foundation/references/acceptance.md` にある。
+どのスクリプトも派遣も、再実行して安全である (中断したら同じ手順から再開する)。
 
-- 契約の骨格は redocly (npm install 後) が要り、config / CI は契約 (`contracts/contracts.json`) を読むので、契約の後にもう一度生成する
-- design は config も契約も読まないので、契約の骨格の直後に回し、仕上げを 1 回の派遣にまとめる
-
-スクリプトは d2-foundation が回す (phase の中身は d2-foundation の SKILL.md)。
-d2-run は派遣と受理だけを行う。
-どの派遣も再実行して安全 (中断したら同じ手順から再開する)。
+## 手順
 
 | 順 | すること |
 |---|---|
-| 1 | 骨格・設定・依存を入れる |
+| 1 | 進行役がスクリプトで、開発ルール・実行設定・一括チェックを作る |
 | 2 | 契約の骨格を作る |
-| 3 | 画面部品を作る (frontend ティアがあるとき) |
+| 3 | 画面部品を作る (画面のティアがあるとき) |
 | 4 | 契約の骨格と画面部品を、先に commit する |
-| 5 | 仕上げを派遣し、受理の検査をする |
-| 6 | 引き継ぎファイルを処理し、基盤のレビューを回し、確認して commit する |
+| 5 | 進行役がスクリプトで契約込みに作り直して commit し、基盤の担当を派遣し、受理の検査をする |
+| 6 | 引き継ぎファイルを処理し、目で確かめ、基盤のレビューを回し、確認して commit する |
 
-1. sub `d2-foundation phase=all` (F1→F2→F3→F5→F7。骨格・設定・依存を入れる・qlty の提案を足す。この時点の genConfig は `contracts: []` の警告付きでよい)
-2. sub `d2-contract mode=skeleton` (compile に redocly を使う)
-3. (frontend ティアがあれば) sub `d2-design`。design が部品を生成したときだけ次の仕上げに `ui=true` を渡す。
-   frontend ティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
-   (前の実行の `docs/design/` が残っていても取り込ませない)。design の完了報告が届くまで仕上げに進まない (subagent-template.md の例外)
-4. 仕上げの前に、契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`
+1. 進行役が、対象リポのルートで順に回す (1 コマンドずつ)。この時点の genConfig は `contracts: []` の警告付きでよい。
+   ```
+   node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd .
+   node <skills>/d2-foundation/scripts/genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd .
+   node <skills>/d2-foundation/scripts/genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd .
+   node <skills>/d2-foundation/scripts/genCheck.js --cwd .
+   node <skills>/d2-foundation/scripts/genGitignore.js --cwd .
+   ```
+   OpenAPI か AsyncAPI の契約を持つ構成 (ティア構成の決定) だけ、続けて契約のまとめの道具を対象リポに入れる: `npm install --save-dev @redocly/cli @apidevtools/json-schema-ref-parser`。
+   契約のまとめ (`compileContracts.js`) は distillery2 のスクリプトで、この 2 つを対象リポの `node_modules` から読む。コマンドと表の契約だけの構成では要らない
+2. sub `d2-contract mode=skeleton`
+3. (画面のティアがあれば) sub `d2-design`。design が部品を生成したときだけ `ui=true` とする。
+   画面のティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
+   (前の実行の `docs/design/` が残っていても取り込まない)。design の完了報告が届くまで先へ進まない (subagent-template.md の例外)
+4. 契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`
    (`docs/design` が無ければ `contracts` だけ。変更が無ければ飛ばす)
-5. `.distillery/runs/bootstrap/reports/gates.json` があれば消してから、sub `d2-foundation phase=finish ui=<true|false>` (F8→F6→F7→F4→F9)。受理時の検査は下のとおり。
-   満たさなければ報告を添えて人に見せ、先へ進まない
-6. 3 つの派遣 (骨格・契約の骨格・画面部品・仕上げ) の引き継ぎファイルを処理し、基盤のレビュー (`--point foundation`) を回す。`.distillery/config.yaml` の tiers / contracts / commands / capabilities を確認ページに載せ (モードの規則で人に返す問いがあるときだけ止まり、無ければ推奨で承認して記録)、承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A && git commit -m "foundation: rules, tests, config" -m "<attribution 行>"`
+5. 進行役が、契約込みで作り直してから、基盤の担当を派遣する。
+   1. スクリプトを順に回す (1 コマンドずつ)。画面部品の取り込み (最後の行) は `ui=true` のときだけ。
+      ```
+      node <skills>/d2-foundation/scripts/genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd .
+      node <skills>/d2-foundation/scripts/genCheck.js --cwd .
+      node <skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements contracts=contracts --cwd .
+      node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --cwd .
+      ```
+   2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` → `git add -A && git commit -m "foundation: rules and config" -m "<attribution 行>"`。
+      この commit の ID を控える (`git rev-parse HEAD`)。担当の変更の範囲を、この commit からの差で確かめる
+   3. sub `d2-foundation`。派遣文に `受理の検査の --base: <2 の commit の ID>` を添える。担当は commit しない
+   4. 受理の検査をする (下の「受理の検査 (手順 5)」)。満たさなければ、結果を添えて担当に差し戻す。3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない
+6. 3 つの派遣 (契約の骨格・画面部品・基盤) の引き継ぎファイルを処理する。目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) を確かめ、基盤のレビュー (`--point foundation`) を回す。
+   `.distillery/config.yaml` の tiers / contracts / commands / capabilities と、受理の検査の結果を確認ページに載せ (モードの規則で人に返す問いがあるときだけ止まり、無ければ推奨で承認して記録)、
+   承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A && git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`
    (差し戻しで契約の骨格や design をやり直したら、4 から繰り返す)
+
+順序の理由:
+
+- 実行設定と一括チェックは契約 (`contracts/contracts.json`) を読むので、契約の骨格の後にもう一度作る。
+- 基盤の担当は、契約 (契約テストと最初の移行ファイルの元) と実行設定 (動かすコマンド) を読むので、手順 5 の 2 の後に派遣する。
+- 手順 4 で先に commit するのは、手順 5 が作る実行設定・構成図・画面部品の取り込み記録が、入力を最後に commit した commit を basis に記録するためである。未 commit のままだと basis が空になり、契約や画面が変わっても古さを検出できない。
+- 手順 5 の 2 で commit するのは、担当の変更と、distillery2 が作ったファイルを、git の上で分けるためである。
 
 取り込み方 (`node <skills>/d2-common/scripts/deliverPr.js mode .` の `delivery`。手順 1 が実行設定を作った後に見る) で、commit の置き場が変わる。
 
@@ -41,19 +71,26 @@ d2-run は派遣と受理だけを行う。
 | `pr` (既定) | 手順 4 の最初の commit の前に `git switch -c foundation/bootstrap` (既にあれば `git switch foundation/bootstrap`)。手順 6 の commit の後に、基盤を PR で取り込む ([pr-delivery.md](pr-delivery.md)「上流の直し・基盤・課題だけの取り込み」)。① と ② の commit は手元の main にあり、基盤の PR が一緒に運ぶ。基盤の PR の CI が通って取り込まれたら、基盤は完了 |
 | `local` | main に commit する |
 
-手順 4 で先に commit する理由:
-仕上げが作る config・C4 図・画面部品の取り込み記録は、入力を最後に commit した commit を basis に記録する。
-未 commit のままだと basis が空になり、契約や画面が変わっても古さを検出できない
+## 受理の検査 (手順 5)
 
-## 仕上げの受理時の検査 (手順 5)
+1. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で、入口の文書を作り直す (担当が見本のシナリオを置くと古くなる。古いままだと、一括チェックの生成物の鮮度の検査で落ちる)
+2. `node <skills>/d2-foundation/scripts/checkFoundation.js --base <手順 5 の 2 の commit の ID> --cwd .` が exit 0
 
-読むだけで、runGates を回し直さない。
-次のすべてを満たすことを確かめる。
+検査は、次を 1 本で確かめ、項目ごとの合否と理由を JSON で出す (同じものが `.distillery/runs/foundation-sample/reports/foundation.json` に残る)。
 
-- `.distillery/runs/bootstrap/reports/gates.json` があり、`uc` が `bootstrap`、`result` が `pass`、`gates` (`{name, status}` の配列) のうち `name` が `static` の要素の `status` が `pass`
-- `node <skills>/d2-contract/scripts/genContractTests.js contracts --config .distillery/config.yaml --out-root . --check` が exit 0 (骨格分の契約テストが今の契約から生成済み。static のゲートは契約テストの生成を見ないため)
-- `node <skills>/d2-foundation/scripts/genCheck.js --cwd . --check` が exit 0 で、`git config core.hooksPath` が `.githooks` (機械チェックの一括実行とコミットのときの hook が入っている)
-- `node <skills>/d2-common/scripts/deliverPr.js check . --require-ci` が exit 0 (`delivery: pr` のとき: GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main があり、CI の定義が PR で起動する (`on: pull_request`)。`local` なら何も確かめずに通る。
-  exit 3 と 4 は人に返し、`reason: ci_not_on_pull_request` は基盤の担当に差し戻す。pr-delivery.md「前提」)
+| 確かめること | 落ちたときの戻し先 |
+|---|---|
+| 担当の変更が、distillery2 が作るファイル (決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook) に及んでいない | 基盤の担当 |
+| `.gitignore` の管理ブロックが最新 | 進行役が `genGitignore.js` で直す |
+| 実行設定に、ゲートが回すコマンドがそろっている | 決定 (前のステップの課題) |
+| 単体テスト・契約テスト・移行ファイルが、決めた置き場にある | 基盤の担当 |
+| commit のときの hook が入っている | 進行役が `genCheck.js` で直す |
+| CI の定義が PR で起動し、一括チェックを絞らずに呼ぶ。`delivery: pr` なら `deliverPr.js check --require-ci` も通る (GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main) | 基盤の担当。`deliverPr.js` の exit 3 と 4 は人に返す (pr-delivery.md「前提」) |
+| ゲートが、基盤の受理の厳しさで通る (`runGates.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る) | 基盤の担当 |
+| 一括チェックが、絞らずに回して通る (`node scripts/check.mjs --mode ci`) | 基盤の担当 |
+| 検査の後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている) | 基盤の担当 |
+
+本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。
+壊して確かめる項目は、対象リポではなく写しで行う。
 
 基盤の差分の手順は、routing.md「上流の差分」にある。

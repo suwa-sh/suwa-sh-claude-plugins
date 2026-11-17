@@ -30,98 +30,6 @@
       }
     ]
   },
-  "foundation": {
-    "template_row": "③ 基盤 (機械)",
-    "write_set": [
-      "`docs/rules/**`",
-      "`.dependency-cruiser.cjs`",
-      "`scripts/arch-text-check.mjs`",
-      "`packages/test-support/**`",
-      "`features/support/**`",
-      "`cucumber.js`",
-      "`tsx-register.js`",
-      "`cucumber.cjs`",
-      "`features/package.json`",
-      "`.distillery/config.yaml`",
-      "`.github/workflows/**`",
-      "`scripts/check.mjs`",
-      "`.githooks/**`",
-      "`.distillery/distillery2.lock.json`",
-      "`.qlty/qlty.toml`",
-      "`<tier-dir>/`",
-      "`packages/*/`",
-      "`package.json`",
-      "`tsconfig.base.json`",
-      "`.gitignore`",
-      "`biome.json`",
-      "`package-lock.json`。例外: `npm install` が作る `node_modules/**` (gitignore)"
-    ],
-    "notes": [
-      "例外: `npm install` が作る `node_modules/**` (gitignore)"
-    ],
-    "allowed_writes": [
-      {
-        "id": "rules",
-        "path": "docs/rules/**"
-      },
-      {
-        "id": "depcruise-config",
-        "path": ".dependency-cruiser.cjs"
-      },
-      {
-        "id": "arch-text-check",
-        "path": "scripts/arch-text-check.mjs"
-      },
-      {
-        "id": "test-support",
-        "path": "packages/test-support/**"
-      },
-      {
-        "id": "features-support",
-        "path": "features/support/**"
-      },
-      {
-        "id": "cucumber-config",
-        "path": "cucumber.js"
-      },
-      {
-        "id": "cucumber-loader",
-        "path": "tsx-register.js"
-      },
-      {
-        "id": "config",
-        "path": ".distillery/config.yaml"
-      },
-      {
-        "id": "skeleton",
-        "path": "package.json"
-      },
-      {
-        "id": "ci",
-        "path": ".github/workflows/**"
-      },
-      {
-        "id": "check-script",
-        "path": "scripts/check.mjs"
-      },
-      {
-        "id": "githooks",
-        "path": ".githooks/**"
-      },
-      {
-        "id": "plugin-lock",
-        "path": ".distillery/distillery2.lock.json"
-      },
-      {
-        "id": "qlty-config",
-        "path": ".qlty/qlty.toml"
-      },
-      {
-        "id": "lockfile",
-        "path": "package-lock.json"
-      }
-    ]
-  },
   "contract.skeleton": {
     "template_row": "③ 契約骨格",
     "write_set": [
@@ -148,76 +56,69 @@
       }
     ]
   },
-  "foundation.finish": {
-    "template_row": "③ 基盤 (仕上げ)",
+  "foundation": {
+    "template_row": "③ 基盤",
     "write_set": [
-      "`.distillery/config.yaml`",
-      "`.github/workflows/**`",
-      "`scripts/check.mjs`",
-      "`.githooks/**`",
-      "`.distillery/distillery2.lock.json`",
-      "`docs/adr/architecture.md`",
-      "`packages/ui/**`",
-      "`package-lock.json`",
-      "`<tier-dir>/package.json`",
-      "`<tier-dir>/src/styles.css`",
-      "`.qlty/qlty.toml`",
+      "`<tier-dir>/**`",
       "`<tier-dir>/test/contract/**`",
-      "`packages/contracts/**`",
-      "`<run>/reports/**` (チェックポイントが書く。slug は bootstrap)。例外: `npm install` が作る `node_modules/**` (gitignore)"
+      "`<owner-dir>/migrations/**`",
+      "`features/**/*.feature` (見本のシナリオだけ)",
+      "`features/step_definitions/**`",
+      "`features/support/**`",
+      "`.github/workflows/**`",
+      "`.qlty/qlty.toml`",
+      "`.gitignore` (管理ブロックの外にだけ行を足す)",
+      "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)",
+      "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)",
+      "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
     ],
     "notes": [
-      "例外: `npm install` が作る `node_modules/**` (gitignore)",
-      "チェックポイントが書く。slug は bootstrap"
+      "見本のシナリオだけ",
+      "管理ブロックの外にだけ行を足す",
+      "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない",
+      "自分で確かめる checkFoundation.js が書く。slug は foundation-sample",
+      "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
     ],
     "allowed_writes": [
       {
-        "id": "config",
-        "path": ".distillery/config.yaml"
-      },
-      {
-        "id": "ci",
-        "path": ".github/workflows/**"
-      },
-      {
-        "id": "check-script",
-        "path": "scripts/check.mjs"
-      },
-      {
-        "id": "githooks",
-        "path": ".githooks/**"
-      },
-      {
-        "id": "plugin-lock",
-        "path": ".distillery/distillery2.lock.json"
-      },
-      {
-        "id": "adr-architecture",
-        "path": "docs/adr/architecture.md"
-      },
-      {
-        "id": "ui",
-        "path": "packages/ui/**"
-      },
-      {
-        "id": "lockfile",
-        "path": "package-lock.json"
-      },
-      {
-        "id": "skeleton",
-        "path": "package.json"
-      },
-      {
-        "id": "qlty-config",
-        "path": ".qlty/qlty.toml"
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
       },
       {
         "id": "contract-tests",
         "path": "<tier-dir>/test/contract/**"
       },
       {
-        "id": "contracts-code",
-        "path": "packages/contracts/**"
+        "id": "migrations",
+        "path": "<owner-dir>/migrations/**"
+      },
+      {
+        "id": "feature",
+        "path": "features/<業務>/<slug>.feature"
+      },
+      {
+        "id": "steps",
+        "path": "features/step_definitions/**"
+      },
+      {
+        "id": "features-support",
+        "path": "features/support/**"
+      },
+      {
+        "id": "ci",
+        "path": ".github/workflows/**"
+      },
+      {
+        "id": "qlty-config",
+        "path": ".qlty/qlty.toml"
+      },
+      {
+        "id": "gitignore",
+        "path": ".gitignore"
+      },
+      {
+        "id": "docs-readme",
+        "path": "docs/README.md"
       },
       {
         "id": "reports",
@@ -256,28 +157,13 @@
   "contract.uc": {
     "template_row": "④ contract",
     "write_set": [
-      "`contracts/**`",
-      "`<tier-dir>/test/contract/**`",
-      "`<owner-dir>/migrations/**`",
-      "`packages/contracts/**`"
+      "`contracts/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "contracts-src",
         "path": "contracts/**"
-      },
-      {
-        "id": "contract-tests",
-        "path": "<tier-dir>/test/contract/**"
-      },
-      {
-        "id": "migrations",
-        "path": "<owner-dir>/migrations/**"
-      },
-      {
-        "id": "contracts-code",
-        "path": "packages/contracts/**"
       }
     ]
   },
@@ -286,10 +172,12 @@
     "write_set": [
       "`features/step_definitions/**`",
       "`<tier-dir>/<unit-tests>`",
+      "`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)",
       "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)",
       "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
     ],
     "notes": [
+      "この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする",
       "テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可",
       "完了条件の `--expect-red unit` が書く。単独の段なので競合しない"
     ],
@@ -303,6 +191,10 @@
         "path": "<tier-dir>/**"
       },
       {
+        "id": "contract-tests",
+        "path": "<tier-dir>/test/contract/**"
+      },
+      {
         "id": "reports",
         "path": "<run>/reports/**"
       }
@@ -312,11 +204,11 @@
     "template_row": "④ tier",
     "write_set": [
       "`<tier-dir>/**`",
-      "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する追加の migration)",
+      "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)",
       "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
     ],
     "notes": [
-      "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する追加の migration",
+      "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない",
       "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
     ],
     "allowed_writes": [

@@ -110,8 +110,8 @@ models:
 
 ## テストの土台の方式 `testing`
 
-`steps` (step の言語) と `scenarios` (シナリオの置き場) は、どの構成でも使う。`drivers` と `db` は、同梱のひな形 (TypeScript 向け) を使う構成のための欄である
-(テストの土台を担当が作る構成では、テスト用の DB は上の `test_db` が正)。
+`steps` (step の言語) と `scenarios` (シナリオの置き場) は、どの構成でも使う。`drivers` と `db` は、0.4.0 までの同梱のひな形のための欄で、今の手順は読まない
+(テストの土台は担当が作る。テスト用の DB は上の `test_db` が正)。
 
 テスト方針の ADR の `testing` と、ティア・契約から決まる既定を、genConfig.js が解決して書く。
 種類の表と既定の決め方の正本は `<skills>/d2-common/scripts/lib/testing.js` である。
@@ -143,10 +143,10 @@ models:
 - 設定には既定と違う欄だけが出る。読む側は `lib/scenarios.js` の `scenariosOf(config)` (設定のオブジェクトから) か `loadScenarios(root)` (リポのルートから) で既定を補う
 - 機能に属するシナリオは、置き場のファイルのうち、Feature か Scenario のタグに `@uc:<slug>` を持つシナリオである (1 つのシナリオが複数の機能に属してよい)
 - `testing.scenarios` がある設定では、シナリオの承認の指紋 (`runState.js scenario-approve`) を、受入のシナリオのファイルの bytes ではなく「その機能のタグを持つシナリオ」の内容で作る
-- 基盤のひな形の cucumber の設定 (`cucumber.js`・`cucumber.cjs`) は既定の置き場を読む。置き場を変えたプロジェクトでは、cucumber の設定をプロジェクトの側で合わせる
+- シナリオの道具の設定は、基盤の担当が、この置き場を読む形で置く
 
 `db` の既定は、DB の契約 (`rdb-schema`) が設定に無ければ `none` である。
-契約の骨格より前 (F5) の設定では `none` になり、契約込みで作り直した設定 (F8) で `pglite` か `postgres-temp` になる。
+契約の骨格より前に作った設定では `none` になり、契約込みで作り直した設定で `pglite` か `postgres-temp` になる。
 
 ## ゲートとコマンドの対応
 

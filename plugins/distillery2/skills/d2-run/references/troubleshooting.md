@@ -3,7 +3,7 @@
 オーケストレータ (d2-run) の実行環境 (headless の許可、npm、補助スクリプト) で踏んだ問題。実走で踏んだ環境依存の問題と回避策をためる (手順そのものには書かない)。項目は「症状 → 原因 → 回避」の順。
 他のスキルの項目: [索引](../../d2-common/references/troubleshooting.md) (d2-common)
 
-③ の `npm install` は 0.1.22 から d2-foundation (F7) が回す。npm 10 で落ちる件は [d2-foundation の項目](../../d2-foundation/references/troubleshooting.md) に移した。
+依存の導入は、基盤の担当 (d2-foundation) が決定の記録に従って行う。npm 10 で落ちる件など、道具で踏んだ問題は [d2-foundation の項目](../../d2-foundation/references/troubleshooting.md) にある。
 
 ## headless (`claude -p`) で `$VAR`・`$?`・`cd <dir> && git ...` を含む Bash が承認待ちで止まる
 

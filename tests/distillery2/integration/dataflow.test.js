@@ -178,7 +178,7 @@ test('(d2) 正本の各 alias は手順書 (派遣表の生成ブロックを除
   assert.deepEqual(unused, []);
 });
 
-test('(e) 各スキルの読む / 書くの節・基盤の phase 表・d2-run の表と一致する', () => {
+test('(e) 各スキルの読む / 書くの節・d2-run の表と一致する', () => {
   const problems = [];
   const sections = [
     ['implement.scenario', 'reads', 'skills/d2-implement/references/scenario.md', /^## 読むもの/],
@@ -201,14 +201,9 @@ test('(e) 各スキルの読む / 書くの節・基盤の phase 表・d2-run �
     const p = procs.get(id);
     problems.push(...compare(`${id} ${key} (${path.basename(rel)})`, D.backticks(section(rel, re)).filter(D.looksLikePath), p[key], { scripts: p.scripts }));
   }
-  const fnd = read('skills/d2-foundation/SKILL.md').split('\n');
-  for (const p of df.processes.filter(x => x.phase)) {
-    const line = fnd.find(l => l.startsWith(`| ${p.phase} |`));
-    if (!line) { problems.push(`${p.id}: phase 表に行が無い`); continue; }
-    const c = cells(line);
-    problems.push(...compare(`${p.id} 読む`, D.backticks(c[2]).filter(D.looksLikePath), p.reads));
-    problems.push(...compare(`${p.id} 書く`, D.backticks(c[3]).filter(D.looksLikePath), p.writes));
-  }
+  // 基盤の phase (スクリプトを派遣で回す形) は 0.5.0 で無くした: 言語に依存しないスクリプトは進行役が回し (d2-run の表)、残りは基盤の担当が作る
+  assert.deepEqual(df.processes.filter(x => x.phase).map(x => x.id), []);
+  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [['foundation', 'subagent', '③ 基盤']]);
   // d2-run の表: 処理ごとに 1 行。行の「処理」列 = run_table_row
   const run = section('skills/d2-run/references/direct-io.md', /^# d2-run が直接読み書きするもの/).split('\n');
   const runProcs = df.processes.filter(p => p.run_table_row);
@@ -235,7 +230,7 @@ test('(e2) 上流の差分の手順 (routing.md) が派遣するスキル・派�
   const result = stores.get('decide-result');
   assert.ok(p.writes.includes('decide-result') && up.includes(result.path), `決定の差分の結果ファイル ${result.path} が手順と正本で同じ`);
   // 基盤の差分は ③ の派遣を回し直す (新しい派遣を足さない)
-  assert.match(up, /sub `d2-foundation phase=finish ui=<true\|false>`/);
+  assert.match(up, /sub `d2-foundation` \(派遣表「③ 基盤」/);
   // 還流の段階・処理・派遣が残っていない
   assert.deepEqual(df.stages.filter(s => s.id === 'feedback'), []);
   assert.deepEqual(df.processes.filter(x => /^run\.feedback|^contract\.feedback$/.test(x.id)).map(x => x.id), []);

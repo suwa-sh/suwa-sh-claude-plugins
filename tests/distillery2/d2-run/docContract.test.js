@@ -83,20 +83,16 @@ test('単独の段 (scaffold / integrate) は runGates の出力先を write-set
   assert.match(wsRow('④ scaffold'), /`<run>\/reports\/\*\*`/);
 });
 
-test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・読み込みの回避をしない (言語ごとの形は組の手引き)。既存のファイルを変えていないことはスクリプトで確かめる', () => {
+test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・読み込みの回避をしない (言語ごとの形は開発ルール)。既存のファイルを変えていないことはスクリプトで確かめる', () => {
   assert.match(wsRow('④ scaffold'), /新規ファイルだけ/);
-  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<unit-tests>`、`<tier-dir>\/\*\*` \(テストが読み込む入口の最小スタブ。/);
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<unit-tests>`、[^|]*`<tier-dir>\/\*\*` \(テストが読み込む入口の最小スタブ。/);
   const scaffold = read('skills/d2-implement/references/scaffold.md');
   assert.match(scaffold, /スタブは中立の値 \(空の結果、何もせずに返る、失敗を表す結果\) を返し、テストの確認で落ちるようにする \(例外や異常終了で落とさない/);
   assert.match(scaffold, /入口が無いことを、実行時に読み込み先を組み立てるなどの書き方で回避しない。スタブを置く/);
   assert.doesNotMatch(scaffold, /\.test\.ts|\.steps\.ts|apps\/|test-app|world\.ts|cucumber\.js/, '足場の手順書に TypeScript の置き場とファイル名を直書きしない');
-  const ts = read('skills/d2-common/profiles/typescript/guide.md');
-  assert.match(ts, /型に合う中立の値/);
-  assert.match(ts, /`throw` しない/);
-  assert.match(ts, /動的な `import` \(`import\(\/\* @vite-ignore \*\/ \.\.\.\)` など\) で回避しない/);
-  const bash = read('skills/d2-common/profiles/bash/guide.md');
-  assert.match(bash, /まだ無いファイルや関数で落とさない。先に、新しいファイルに関数の最小の形/);
-  // 受理: 拡張子を目で見ず、スクリプトが実行設定と言語の組から単体テストのファイルを決める
+  assert.match(scaffold, /言語ごとの書き方 \(置き場・ファイル名・失敗のさせ方・保留の付け方・入口のスタブの形\) は、開発ルール \(`docs\/rules\/`\) と、既にあるテスト \(基盤が置いた見本、前の機能のテスト\) に合わせる。/);
+  assert.doesNotMatch(scaffold, /組の手引き|profiles\//, 'プラグインは、言語ごとの手引きを持たない');
+  // 受理: 拡張子を目で見ず、スクリプトが実行設定から単体テストと契約テストのファイルを決める
   const tmpl = read(TEMPLATE);
   assert.match(tmpl, /scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
   assert.match(tmpl, /--diff-filter=MD/);
@@ -149,38 +145,60 @@ test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は�
   assert.match(skill, /checkAsBuilt\.js/);
 });
 
-test('③ の後始末は d2-foundation phase=finish。d2-run は gates.json を読んで受理する (0.1.22)', () => {
+test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画面部品の後に基盤の担当を派遣し、受理の検査 (checkFoundation.js) で受理する (0.5.0)', () => {
   const skill = read(SKILL);
   const s3 = skill.slice(skill.indexOf('## ③ 基盤'), skill.indexOf('## ④'));
-  assert.match(s3, /sub `d2-foundation phase=all`/);
-  assert.match(s3, /sub `d2-foundation phase=finish ui=/);
-  assert.ok(s3.indexOf('sub `d2-design`') < s3.indexOf('sub `d2-foundation phase=finish ui='), 'design は仕上げの前');
-  // 手順 (番号付きの行と、その続きの字下げ行) に、移したスクリプトを直接回す記述が無い
-  const steps = s3.split('\n').filter(l => /^(\d+\.|   )/.test(l)).join('\n');
-  for (const s of ['npm install', 'genConfig.js', 'genCi.js', 'genArchitectureDoc.js', 'importUi.js', 'runGates.js']) {
-    assert.ok(!steps.includes(s), `d2-run の ③ の手順が ${s} を直接回していない`);
+  // 分担: distillery2 のスクリプトが作るものは進行役が回す。骨格・テストの土台・CI・契約テストは担当
+  assert.match(s3, /\| 開発ルール、依存の向きの検査の設定、実行設定、一括チェックと hook、`\.gitignore` の管理ブロック、構成図、入口の文書 \| 進行役 \(distillery2 のスクリプトを回す\) \|/);
+  assert.match(s3, /\| ティアの骨格、テストの土台、qlty の設定、CI の定義、hook の導入、契約テスト、最初の移行ファイル、道具の導入 \| 基盤の担当 \(sub `d2-foundation`\) \|/);
+  // 順: スクリプト → 契約の骨格 → 画面部品 → commit → 契約込みの作り直しと commit → 基盤の担当 → 受理の検査
+  const order = ['genRules.js --adr docs/adr --out docs/rules --cwd .', 'genGitignore.js --cwd .', '2. sub `d2-contract mode=skeleton`', '3. (画面のティアがあれば) sub `d2-design`', 'foundation: contracts and design', 'genArchitectureDoc.js docs/adr docs/adr/architecture.md', 'foundation: rules and config', 'sub `d2-foundation`。派遣文に `受理の検査の --base:', 'foundation: skeleton, tests, ci'];
+  let last = -1;
+  for (const o of order) { const i = s3.indexOf(o); assert.ok(i > last, `③ の順: ${o}`); last = i; }
+  // 手順から呼ばない生成器 (TypeScript 向けの骨格・テストの土台・CI・qlty・依存の導入・契約テスト) が、手順に無い
+  for (const gone of ['genSkeleton.js', 'genTestSupport.js', 'genCi.js', 'genQlty.js', 'installTierPackages.js', 'genContractTests.js', 'phase=', 'bootstrap/reports/gates.json']) {
+    assert.ok(!s3.includes(gone), `③ の手順に ${gone} が残っている`);
   }
-  // genContractTests.js は受理時の読むだけの検査 (--check) としてだけ出てよい
-  for (const m of steps.matchAll(/genContractTests\.js[^\n]*/g)) assert.match(m[0], /--check/, 'd2-run は契約テストを生成しない');
-  assert.match(s3, /`\.distillery\/runs\/bootstrap\/reports\/gates\.json` があれば消してから/);
-  // gates.json の gates は {name, status} の配列 (runGates.js が書く形)。キー参照で書かない
-  assert.match(s3, /`gates` \(`\{name, status\}` の配列\) のうち `name` が `static` の要素の `status` が `pass`/);
-  // F6 は d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
-  assert.match(s3, /sub `d2-foundation phase=finish ui=<true\|false>`/);
+  // 契約のまとめの道具は、distillery2 のスクリプトの依存として、進行役が契約の骨格の前に入れる (OpenAPI か AsyncAPI のときだけ)
+  assert.match(s3, /OpenAPI か AsyncAPI の契約を持つ構成 \(ティア構成の決定\) だけ、続けて契約のまとめの道具を対象リポに入れる: `npm install --save-dev @redocly\/cli @apidevtools\/json-schema-ref-parser`/);
+  // 画面部品を取り込むかは、d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
   assert.match(s3, /design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`/);
-  assert.match(s3, /design の完了報告が届くまで仕上げに進まない/);
-  // 仕上げの前に契約と画面部品を commit する (未 commit だと仕上げの生成物の basis が空になる。0.1.23)
+  assert.match(s3, /design の完了報告が届くまで先へ進まない/);
+  assert.match(s3, /画面部品の取り込み \(最後の行\) は `ui=true` のときだけ/);
+  // 契約と画面部品は先に commit する (未 commit だと、実行設定などの basis が空になる。0.1.23)
   assert.match(s3, /`git add contracts docs\/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
-  assert.ok(s3.indexOf('foundation: contracts and design') < s3.indexOf('sub `d2-foundation phase=finish ui='), 'commit は仕上げの派遣の前');
-  // 先に commit した契約を、仕上げの C4 図が basis に記録する (config と画面部品の取り込み記録は生成器が自分で契約・design を記録する)
-  assert.match(read('skills/d2-foundation/SKILL.md'), /genArchitectureDoc\.js .*requirements=docs\/requirements contracts=contracts .*# F8/);
-  assert.match(read(TEMPLATE), /例外: ③ の画面部品 \(d2-design\) は完了報告/);
-  // static のゲートは契約テストの生成を見ないので、F4 の生成物の鮮度を受理時に確かめる
-  assert.match(s3, /genContractTests\.js contracts --config \.distillery\/config\.yaml --out-root \. --check` が exit 0/);
+  // 担当を派遣する前に commit し、その ID を受理の検査の --base にする (担当の変更と、distillery2 が作ったファイルを分ける)
+  assert.match(s3, /この commit の ID を控える \(`git rev-parse HEAD`\)。担当の変更の範囲を、この commit からの差で確かめる/);
+  assert.match(s3, /担当は commit しない/);
+  // 受理: 入口の文書を作り直してから、受理の検査を回す
+  const acc = s3.slice(s3.indexOf('## 受理の検査 (手順 5)'));
+  assert.ok(acc.indexOf('genDocsReadme.js --cwd .') < acc.indexOf('checkFoundation.js --base'), '入口の文書を作り直してから検査する');
+  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --cwd \.` が exit 0/);
+  assert.match(acc, /`runGates\.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る/);
+  assert.match(acc, /一括チェックが、絞らずに回して通る \(`node scripts\/check\.mjs --mode ci`\)/);
+  assert.match(acc, /本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。/);
+  assert.match(acc, /壊して確かめる項目は、対象リポではなく写しで行う。/);
+  assert.match(s3, /3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない/);
+  // 担当の手順書と、受理の検査の文書
   const fnd = read('skills/d2-foundation/SKILL.md');
-  assert.match(fnd, /`ui=false` なら F6 と次の F7 を飛ばす/);
-  assert.match(fnd, /前の実行の `docs\/design\/` が残っていても取り込まない/);
-  assert.match(wsRow('③ 基盤 (仕上げ)'), /`node_modules\/\*\*`/);
+  assert.match(fnd, /言語や道具ごとのひな形は無い。どの言語・どのティア構成でも、同じ手順で作る。/);
+  assert.match(fnd, /\| ひな形に頼らない \| 従うのは、決定の記録・開発ルール・契約・実行設定である。/);
+  assert.match(fnd, /\| 表の契約テスト \| \*\*通る\*\* \|/);
+  assert.match(fnd, /\| コマンド・operation・メッセージの契約テスト \| \*\*中身を全部書いて、保留にする\*\* \|/);
+  assert.match(fnd, /保留は、\*\*要素のまとまり \(外側\) に付ける\*\*。/);
+  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 引き継ぎファイルの `upstream_issues` \(戻し先 `decide`\)。/);
+  assert.doesNotMatch(fnd, /genSkeleton|genTestSupport|genCi\b|genQlty|installTierPackages|phase=|\| F\d \|/);
+  const accDoc = read('skills/d2-foundation/references/acceptance.md');
+  for (const id of require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js')).CHECK_IDS) assert.ok(accDoc.includes(`| \`${id}\` |`), `受理の検査の項目 ${id} が文書にある`);
+  assert.match(accDoc, /壊して確かめる項目は、\*\*対象リポではなく写しで行う\*\*/);
+  assert.equal((accDoc.slice(accDoc.indexOf('## 目で確かめる項目')).match(/^\| \d+ \|/gm) || []).length, 10, '目で確かめる項目は 10 個');
+  assert.doesNotMatch(accDoc + fnd, /\bC\d{1,2}\b/, '条件を内部の ID で呼ばない');
+  // 派遣表
+  assert.match(row(read(TEMPLATE), /^\| ③ 基盤 \|/), /`d2-foundation` \| 既定 \| `受理の検査の --base: <担当を派遣する前の commit の ID>`/);
+  assert.match(wsRow('③ 基盤'), /`<tier-dir>\/\*\*`、`<tier-dir>\/test\/contract\/\*\*`、`<owner-dir>\/migrations\/\*\*`/);
+  assert.match(wsRow('③ 基盤'), /distillery2 が作るファイルは変えない \(受理の検査が、変更を誤りにする\)/);
+  assert.match(read(TEMPLATE), /基盤 \(③ 基盤\) の write-set は、`git status` との照合ではなく、`checkFoundation\.js` の範囲の項目で確かめる/);
+  assert.match(read(TEMPLATE), /例外: ③ の画面部品 \(d2-design\) は完了報告/);
   assert.match(read(TEMPLATE), /例外: 手順書が回すスクリプトの内部の git/);
 });
 
@@ -365,10 +383,12 @@ test('0.2.0: 決定の差分・基盤の差分: clean な main で回し、決�
   assert.ok(s3 > dd.indexOf('`decide: feedback` で commit') && s3 < dd.indexOf('「上流の差分の branch」の 3 で main へ確定する'), '確定の前に基盤の差分へ分岐する');
   assert.match(dd, /非機能グレード表の根拠だけの訂正 \(レベルを変えない\) なら ADR は足さず表だけを直す/);
   const fd = routingSection('### 基盤の差分');
-  assert.match(fd, /sub `d2-foundation phase=<該当 phase>`、契約の骨格は sub `d2-contract mode=skeleton` \(UC がある契約は[^\n]*「反証して直す派遣の引数」[^\n]*\)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>`[^\n]*どの派遣も再実行して安全。/);
-  assert.match(fd, /仕上げの前に ③ の 4 と同じく `git add contracts docs\/design` → `foundation: feedback \(contracts and design\)` で commit する[^\n]*続けて sub `d2-foundation phase=finish ui=<true\|false>`/);
+  assert.match(fd, /開発ルール・実行設定・一括チェック \(distillery2 のスクリプトが作るもの\) は進行役がスクリプトを回し直す[^\n]*、骨格・テストの土台・qlty の設定・CI の定義・契約テスト \(担当が作るもの\) は sub `d2-foundation` \(派遣表「③ 基盤」[^\n]*、契約の骨格は sub `d2-contract mode=skeleton` \(UC がある契約は[^\n]*「反証して直す派遣の引数」[^\n]*\)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>`[^\n]*どの派遣も再実行して安全。/);
+  assert.match(fd, /③ の 4 と同じく `git add contracts docs\/design` → `foundation: feedback \(contracts and design\)` で commit する[^\n]*続けて ③ の 5 の 1 のスクリプト \(契約込みの作り直し・構成図・画面部品の取り込み\) を回し直す。/);
+  assert.match(fd, /基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback \(rules and config\)` で commit する/);
   assert.match(fd, /`validateUcIndex\.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す/);
-  assert.match(fd, /受理は ③ の 5 と同じ/);
+  assert.match(fd, /受理は ③ の「受理の検査 \(手順 5\)」と同じ/);
+  assert.doesNotMatch(fd, /phase=/);
   assert.match(fd, /`foundation: feedback`/);
   assert.match(row(read(TEMPLATE), /^\| ② 決定の差分 \(ADR\) \|/), /本体の作業ツリー \(clean な main\) で派遣する \(worktree は使わない/);
   assert.match(wsRow('② 決定の差分 (ADR)'), /`docs\/adr\/\*\*`、`docs\/nfr\/\*\*`、`\.distillery\/logs\/decide-<issue>\.result\.json`/);
@@ -658,8 +678,9 @@ test('0.1.31 2-6: 派遣表の表に write-set の列が無く、「派遣ごと
   assert.match(t, /## 派遣ごとの write-set \(正本から生成。手で書かない\)/);
   assert.match(t, /<!-- distillery2:dispatch-write-sets:begin -->\n\| 段階 \| write-set \|/);
   assert.match(t, /\{write_set\}   ← 下の「派遣ごとの write-set」のその段階の行 \(正本から生成\)/);
-  assert.match(wsRow('③ 基盤 (機械)'), /`<tier-dir>\/`、`packages\/\*\/`、`package\.json`、`tsconfig\.base\.json`、`\.gitignore`、`biome\.json`、`package-lock\.json`。例外: `npm install` が作る `node_modules\/\*\*` \(gitignore\)/, '別名が表す書き込み先と注記の位置が保たれる');
-  assert.match(wsRow('④ contract'), /`<tier-dir>\/test\/contract\/\*\*`、`<owner-dir>\/migrations\/\*\*`/);
+  assert.match(wsRow('③ 基盤'), /`\.gitignore` \(管理ブロックの外にだけ行を足す\)、`docs\/README\.md` \(自分で確かめる前に genDocsReadme\.js で作り直す。手では書かない\)/, '注記の位置が保たれる');
+  assert.equal(wsRow('④ contract').trim().split('|')[2].trim(), '`contracts/**`', '契約の担当は、契約テスト・移行ファイル・契約からのコードを書かない');
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/test\/contract\/\*\*` \(この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする\)/);
 });
 
 test('0.1.31 小さい修正: models_resolved は再開時に同じ ID なら記録しない (N2)、還流の受理の検査は <wt> を実行ディレクトリに (N8)、残った作業の追記から scenario を外す (N12)', () => {
@@ -1067,9 +1088,9 @@ test('0.3.0: ADR の決定の領域に DDD の戦術設計・イミュータブ�
   }
   const mc = read('skills/d2-decide/references/decision-candidates/machine-checks.md');
   for (const a of ['generate', 'format', 'lint', 'build', 'test', 'security']) assert.match(mc, new RegExp(`\\| ${a} `), a);
-  assert.match(read('skills/d2-foundation/SKILL.md'), /\| F5 \| [^\n]*`genCheck\.js`[^\n]*`scripts\/check\.mjs`、`\.githooks\/\*\*`/);
-  assert.match(read('skills/d2-foundation/references/ci.md'), /`node scripts\/check\.mjs --mode ci` を回す 1 本の job/);
-  assert.match(read(SKILL), /`node <skills>\/d2-foundation\/scripts\/genCheck\.js --cwd \. --check` が exit 0 で、`git config core\.hooksPath` が `\.githooks`/);
+  assert.match(read('skills/d2-foundation/references/scripts.md'), /\| `genCheck\.js --cwd <repo>` \| `\.distillery\/config\.yaml` \| `scripts\/check\.mjs`、`\.githooks\/commit-msg`、`\.distillery\/distillery2\.lock\.json`。`git config core\.hooksPath \.githooks` も入れる \|/);
+  assert.match(read('skills/d2-foundation/references/build-items.md'), /`node scripts\/check\.mjs --mode ci` を、\*\*絞らずに 1 回\*\*呼ぶ \(`--only` を付けない\)。検査のコマンドを、CI の定義に直接並べない/);
+  assert.match(read(SKILL), /\| commit のときの hook が入っている \| 進行役が `genCheck\.js` で直す \|/);
 });
 
 test('前のステップの課題にする線は引き継ぎの約束の 1 か所にあり、点検役・実装者・検証役はそこを指す (検証役が仕様の空白を課題にして写し直しが増えた。会議室の予約の実地確認。0.3.0)', () => {
