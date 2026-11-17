@@ -8,9 +8,12 @@
  *
  * CLI (結果は JSON 1 行。<root> はリポのルート):
  *   node deliverPr.js mode   <root>                        取り込みの方式を返す {delivery: pr|local}。gh は呼ばない
- *   node deliverPr.js check  <root>                        PR の流れが使えるかを確かめる (gh・認証・GitHub のリポ・merge commit の許可・origin/main)。local なら何も確かめない
- *   node deliverPr.js open   <root> --branch <b> (--from-commit <rev> | --title <題名> --body-file <本文>)
- *                                                          作業ブランチを push し、PR を作る (同じブランチの開いている PR があれば、それを使って題名と本文を合わせる)。控えを書く
+ *   node deliverPr.js check  <root> [--require-ci]         PR の流れが使えるかを確かめる (gh・認証・GitHub のリポ・merge commit の許可・origin/main)。local なら何も確かめない。
+ *                                                          出力の ci は CI の定義ごとの {file, pull_request, calls_check}。--require-ci は、PR で起動する定義 (on: pull_request) が 1 つも無ければ exit 1
+ *   node deliverPr.js open   <root> --branch <b> [--from-commit <rev> | --title <題名> --body-file <本文>]
+ *                                                          作業ブランチを push し、PR を作る (同じブランチの開いている PR があれば、それを使う)。控えを書く。
+ *                                                          題名と本文: --from-commit はその commit の件名と本文。どれも付けなければ、機能の作業ブランチは先頭の 1 つ前
+ *                                                          (機能をまとめた commit)、ほかは先頭の commit から作り、開いている PR の題名と本文は変えない
  *   node deliverPr.js status <root> [--branch <b>]         控えた PR の状態を返し、同じ JSON を .distillery/logs/pr-status.json に書く (nextAction.js --pr-status に渡す)
  *   node deliverPr.js wait   <root> --branch <b> [--timeout <秒>] [--interval <秒>]
  *                                                          CI を待つ (状態が ci_pending でなくなるか、時間切れまで。既定 540 秒・20 秒おき)
@@ -34,7 +37,8 @@
  *
  * 終了コード: 0 成功 / 1 失敗 (理由は JSON の error) / 2 使い方の誤り (delivery が local のときの PR の操作も) /
  *            3 gh が使えない (入っていない・認証が無い) / 4 GitHub のリポでない (origin が無い・GitHub のリポとして読めない・merge commit が許されていない・origin に main が無い) /
- *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | closed | no_local_branch)
+ *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | closed | no_local_branch |
+ *              not_deliverable = 機能の作業ブランチが「機能をまとめた commit + 完了の記録の commit」の形でない)
  */
 'use strict';
 
@@ -42,6 +46,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const D = require('./lib/delivery');
+const { parseYaml } = require('./lib/yaml');
 
 const BASE = 'main';
 const ORIGIN_MAIN = `refs/remotes/origin/${BASE}`;
@@ -170,25 +175,52 @@ function prStatus(root, rec) {
 
 function cmdMode(root) { return { ok: true, delivery: D.deliveryMode(root) }; }
 
-function cmdCheck(root) {
-  const delivery = D.deliveryMode(root);
-  if (delivery !== 'pr') return { ok: true, delivery };
-  return { ok: true, delivery, ...preflight(root) };
+/**
+ * CI の定義 (.github/workflows/*.yml) ごとに、PR で起動するか (on: pull_request) と、一括チェック (scripts/check.mjs --mode ci) を呼ぶかを読む。
+ * CI の定義は基盤の担当が作る。ここは読むだけ (PR で起動する CI が無いと、機能以外の作業ブランチの PR に結果が付かず、待ち続ける)
+ */
+function ciWorkflows(root) {
+  const dir = path.join(root, '.github', 'workflows');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort().map((name) => {
+    const text = fs.readFileSync(path.join(dir, name), 'utf8');
+    let on = null;
+    try { on = (parseYaml(text) || {}).on; } catch { on = null; }
+    const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on.map(String) : on && typeof on === 'object' ? Object.keys(on) : [];
+    return { file: `.github/workflows/${name}`, pull_request: events.includes('pull_request'), calls_check: /scripts\/check\.mjs\s+--mode\s+ci/.test(text) };
+  });
 }
 
-function titleAndBody(root, o, branch) {
-  if (o.fromCommit) {
-    const msg = git(root, ['log', '-1', '--format=%B', o.fromCommit]).out;
+function cmdCheck(root, o = {}) {
+  const delivery = D.deliveryMode(root);
+  if (delivery !== 'pr') return { ok: true, delivery };
+  const pre = preflight(root);
+  const ci = ciWorkflows(root);
+  if (o.requireCi && !ci.some((w) => w.pull_request)) throw new Fail(`PR で起動する CI の定義が無い (.github/workflows/ に on: pull_request の定義が要る)。基盤の担当に差し戻す: ${ci.map((w) => w.file).join(', ') || '定義なし'}`, 1, { reason: 'ci_not_on_pull_request', delivery, ci });
+  return { ok: true, delivery, ...pre, ci };
+}
+
+/**
+ * PR の題名と本文。--from-commit はその commit の件名と本文、--title と --body-file はそのまま。
+ * どちらも無ければ (explicit: false)、機能の作業ブランチは「機能をまとめた commit」(先頭の 1 つ前。先頭は完了の記録)、ほかは先頭の commit から作る
+ */
+function titleAndBody(root, o, branch, kind) {
+  const explicit = Boolean(o.fromCommit || o.title || o.bodyFile);
+  const from = o.fromCommit || (explicit ? null : (kind === 'feature' ? `${branch}~1` : branch));
+  if (from) {
+    const r = git(root, ['log', '-1', '--format=%B', from], { allowFail: true });
+    if (!r.ok) throw new Fail(`題名と本文にする commit が無い: ${from}`, explicit ? 2 : 1);
+    const msg = r.out;
     const [title, ...rest] = msg.split('\n');
     const file = D.recordPath(root, branch).replace(/\.json$/, '.body.md');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, rest.join('\n').replace(/^\n+/, '').replace(/\s*$/, '\n'));
-    return { title: title.trim(), bodyFile: file };
+    return { title: title.trim(), bodyFile: file, explicit };
   }
-  if (!o.title || !o.bodyFile) throw new Fail('--from-commit <rev> か、--title <題名> と --body-file <本文> が要る', 2);
+  if (!o.title || !o.bodyFile) throw new Fail('--title <題名> と --body-file <本文> は両方要る (--from-commit <rev> を使うか、どれも付けない)', 2);
   const bodyFile = path.resolve(root, o.bodyFile);
   if (!fs.existsSync(bodyFile)) throw new Fail(`本文のファイルが無い: ${bodyFile}`, 2);
-  return { title: o.title, bodyFile };
+  return { title: o.title, bodyFile, explicit };
 }
 
 function pushBranch(root, branch, kind, head, rec) {
@@ -206,20 +238,34 @@ function pushBranch(root, branch, kind, head, rec) {
   return 'forced';
 }
 
+/**
+ * 機能の作業ブランチは「機能をまとめた commit + 完了の記録の commit」の 2 つだけの形で push する。
+ * ゲートと人レビューを通していない commit (PR の CI が落ちた後に足した直しなど) を、そのまま main に運ばないため
+ */
+function requireDeliverable(root, branch) {
+  const slug = branch.replace(/^feature\//, '');
+  const subjects = git(root, ['log', '--format=%s', `${ORIGIN_MAIN}..refs/heads/${branch}`]).out.split('\n').filter(Boolean);
+  const want = `impl(${slug}): delivered`;
+  if (subjects.length === 2 && subjects[0] === want) return;
+  throw new Fail(`${branch} が「機能をまとめた commit + 完了の記録の commit (${want})」の形でない (origin/${BASE} から ${subjects.length} commit、先頭の件名「${subjects[0] || ''}」)。main マージの手順 1 からやり直してから開く`, 5, { reason: 'not_deliverable', branch, kind: 'feature', slug, commits: subjects.length });
+}
+
 function cmdOpen(root, o) {
   requirePr(root);
   const kind = requireBranch(o);
   const branch = o.branch;
   const head = revParse(root, `refs/heads/${branch}`);
   if (!head) throw new Fail(`手元に ${branch} が無い`);
-  const { title, bodyFile } = titleAndBody(root, o, branch);
+  const { title, bodyFile, explicit } = titleAndBody(root, o, branch, kind);
   const pre = preflight(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。載せ直してから開く`, 5, { reason: 'rebase_needed', branch, kind, main: pre.origin_main });
+  if (kind === 'feature') requireDeliverable(root, branch);
   const rec = D.readRecord(root, branch);
   const pushed = pushBranch(root, branch, kind, head, rec);
   let pr = findOpenPr(root, branch);
   const created = !pr;
-  if (pr) gh(root, ['pr', 'edit', String(pr.number), '--title', title, '--body-file', bodyFile]);
+  // 開いている PR を使うとき、題名と本文は、引数で渡されたときだけ合わせる (push し直すだけの呼び出しで題名を変えない)
+  if (pr) { if (explicit) gh(root, ['pr', 'edit', String(pr.number), '--title', title, '--body-file', bodyFile]); }
   else {
     const out = gh(root, ['pr', 'create', '--base', BASE, '--head', branch, '--title', title, '--body-file', bodyFile]).out;
     const m = out.match(/\/pull\/(\d+)\s*$/m);
@@ -227,7 +273,8 @@ function cmdOpen(root, o) {
     if (!pr) throw new Fail(`PR を作ったが番号が分からない (gh pr create の出力: ${out})`);
   }
   const now = new Date().toISOString();
-  const next = { branch, kind, slug: kind === 'feature' ? branch.replace(/^feature\//, '') : null, number: Number(pr.number), url: pr.url || null, base: BASE, head, title, opened_at: rec && rec.number === Number(pr.number) ? rec.opened_at : now, updated_at: now };
+  const same = rec && rec.number === Number(pr.number);
+  const next = { branch, kind, slug: kind === 'feature' ? branch.replace(/^feature\//, '') : null, number: Number(pr.number), url: pr.url || null, base: BASE, head, title: created || explicit || !same ? title : rec.title, opened_at: rec && rec.number === Number(pr.number) ? rec.opened_at : now, updated_at: now };
   D.writeRecord(root, next);
   return { ok: true, action: 'open', created, pushed, ...next };
 }
@@ -337,7 +384,8 @@ function main(argv) {
     if (VALUE[rest[i]]) {
       if (i + 1 >= rest.length) throw new Fail(`${rest[i]} に値が要る`, 2);
       o[VALUE[rest[i]]] = rest[++i];
-    } else if (rest[i].startsWith('--')) throw new Fail(`不明な引数: ${rest[i]}`, 2);
+    } else if (rest[i] === '--require-ci') o.requireCi = true;
+    else if (rest[i].startsWith('--')) throw new Fail(`不明な引数: ${rest[i]}`, 2);
     else pos.push(rest[i]);
   }
   const CMDS = { mode: cmdMode, check: cmdCheck, open: cmdOpen, status: cmdStatus, wait: cmdWait, merge: cmdMerge, forget: cmdForget };

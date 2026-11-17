@@ -545,6 +545,17 @@ stores:
     group: run
     path: ".distillery/logs/resume-<slug>.json"
     origin: produced
+  # ---- PR での取り込み (0.5.0。実行設定の delivery: pr。GitHub に依存する操作は deliverPr.js だけが行う) ----
+  - id: pr-records
+    name: PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)
+    group: run
+    path: ".distillery/logs/pr/**"
+    origin: produced
+  - id: pr-status
+    name: PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)
+    group: run
+    path: ".distillery/logs/pr-status.json"
+    origin: produced
 
 processes:
   # ================= ① 要求 =================
@@ -1142,8 +1153,18 @@ processes:
     actor: d2-run
     scripts: [nextAction.js]
     run_table_row: "起動時の nextAction.js"
-    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive]
+    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status]
     writes: []
+  # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
+  - id: run.deliver-pr
+    name: PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)
+    stage: records
+    kind: script
+    actor: d2-run
+    scripts: [deliverPr.js]
+    run_table_row: "PR での取り込みの deliverPr.js"
+    reads: [config, ci, pr-records]
+    writes: [pr-records, pr-status]
   - id: run.resume
     name: 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)
     parent: run.uc

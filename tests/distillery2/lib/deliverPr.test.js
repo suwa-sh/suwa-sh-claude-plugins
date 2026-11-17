@@ -49,11 +49,19 @@ function makeRepo({ config = 'tiers: []\n', origin = true, pushMain = true, stat
   return { root, bare, run, gh, setGh, env };
 }
 
-/** 作業ブランチを切って 1 commit 足す (main に戻る) */
+/**
+ * 作業ブランチを切って commit を足す (main に戻る)。先頭の commit の ID を返す。
+ * 機能の作業ブランチ (feature/<slug>) は「機能をまとめた commit + 完了の記録の commit」の 2 つにする (PR を開くときの形)
+ */
 function branch(root, name, file = 'f.txt', subject = 'feat: 予約する') {
   g(root, 'switch', '-q', '-c', name);
   w(root, file, `${name}\n`);
-  const sha = commitAll(root, `${subject}\n\nUC-Slug: book-room\nGates: static=pass`);
+  let sha = commitAll(root, `${subject}\n\nUC-Slug: book-room\nGates: static=pass`);
+  if (name.startsWith('feature/')) {
+    const slug = name.replace('feature/', '');
+    w(root, `.distillery/runs/${slug}/stages/deliver.done.yaml`, 'stage: deliver\n');
+    sha = commitAll(root, `impl(${slug}): delivered`);
+  }
   g(root, 'switch', '-q', 'main');
   return sha;
 }
@@ -88,7 +96,7 @@ test('delivery: local では PR の操作をしない (exit 2)。check は gh �
   const r = makeRepo({ config: 'delivery: local\ntiers: []\n' });
   branch(r.root, 'feature/book-room');
   assert.deepEqual(r.run('check', r.root).json, { ok: true, delivery: 'local' });
-  for (const args of [['open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room'], ['status', r.root], ['merge', r.root, '--branch', 'feature/book-room']]) {
+  for (const args of [['open', r.root, '--branch', 'feature/book-room'], ['status', r.root], ['merge', r.root, '--branch', 'feature/book-room']]) {
     const x = r.run(...args);
     assert.equal(x.code, 2, args[0]);
     assert.equal(x.json.reason, 'delivery_local');
@@ -129,11 +137,30 @@ test('gh が使えない・認証が無い・GitHub のリポでないときは�
   assert.deepEqual({ delivery: ok.json.delivery, repo: ok.json.repo, origin_main: ok.json.origin_main }, { delivery: 'pr', repo: 'example/repo', origin_main: g(okRepo.root, 'rev-parse', 'main') });
 });
 
+test('check --require-ci: PR で起動する CI の定義 (on: pull_request) が無ければ落とす (基盤の受理で確かめる)', () => {
+  const r = makeRepo();
+  const none = r.run('check', r.root, '--require-ci');
+  assert.equal(none.code, 1);
+  assert.equal(none.json.reason, 'ci_not_on_pull_request');
+  // push でしか起動しない定義 (PR を作らなかった頃の形) は数えない
+  w(r.root, '.github/workflows/ci.yml', "name: ci\non:\n  push:\n    branches: [main, 'feature/**']\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n");
+  const push = r.run('check', r.root, '--require-ci');
+  assert.equal(push.code, 1);
+  assert.deepEqual(push.json.ci, [{ file: '.github/workflows/ci.yml', pull_request: false, calls_check: true }]);
+  assert.equal(r.run('check', r.root).code, 0, '--require-ci を付けなければ、読んだ結果を返すだけ');
+  for (const on of ['on: pull_request\n', 'on: [push, pull_request]\n', 'on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n']) {
+    w(r.root, '.github/workflows/ci.yml', `name: ci\n${on}jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n`);
+    const ok = r.run('check', r.root, '--require-ci');
+    assert.equal(ok.code, 0, on);
+    assert.deepEqual(ok.json.ci, [{ file: '.github/workflows/ci.yml', pull_request: true, calls_check: true }]);
+  }
+});
+
 test('open: 作業ブランチを push して PR を作り、控えを書く。main には push しない。もう一度回すと同じ PR を使う', () => {
   const r = makeRepo();
   const head = branch(r.root, 'feature/book-room');
   const mainBefore = g(r.bare, 'rev-parse', 'refs/heads/main');
-  const o = r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
   assert.equal(o.code, 0, JSON.stringify(o.json));
   assert.deepEqual({ created: o.json.created, pushed: o.json.pushed, number: o.json.number, kind: o.json.kind, slug: o.json.slug, head: o.json.head }, { created: true, pushed: 'new', number: 1, kind: 'feature', slug: 'book-room', head });
   assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), head);
@@ -155,6 +182,52 @@ test('open: 作業ブランチを push して PR を作り、控えを書く。m
   assert.ok(!r.gh().calls.some((c) => c[0] === 'pr' && c[1] === 'merge'));
 });
 
+test('open: 題名と本文を渡さなければ、機能は「機能をまとめた commit」(先頭の 1 つ前)、ほかは先頭の commit から作る。開いている PR の題名は変えない', () => {
+  const r = makeRepo();
+  branch(r.root, 'feature/book-room');
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(o.code, 0, JSON.stringify(o.json));
+  assert.equal(r.gh().prs[0].title, 'feat: 予約する', '完了の記録の commit ではなく、機能をまとめた commit の件名');
+  assert.match(r.gh().prs[0].body, /^UC-Slug: book-room/);
+  branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1');
+  assert.equal(r.gh().prs[1].title, 'decide: feedback');
+  // push し直すだけの呼び出し (main を取り込んだ後など): 題名と本文を変えない
+  g(r.root, 'switch', '-q', 'upstream/i1');
+  g(r.root, 'commit', '-q', '--allow-empty', '-m', 'merge: main を取り込む');
+  g(r.root, 'switch', '-q', 'main');
+  const again = r.run('open', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ created: again.json.created, pushed: again.json.pushed, title: again.json.title }, { created: false, pushed: 'updated', title: 'decide: feedback' });
+  assert.equal(r.gh().prs[1].title, 'decide: feedback');
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'edit'));
+});
+
+test('機能の作業ブランチは「機能をまとめた commit + 完了の記録の commit」の形でなければ push しない (ゲートを通していない直しを、そのまま main に運ばない)', () => {
+  const r = makeRepo();
+  // まとめただけで、完了の記録が無い
+  g(r.root, 'switch', '-q', '-c', 'feature/view-rooms');
+  w(r.root, 'v.txt', 'v\n');
+  commitAll(r.root, 'feat: 一覧を見る');
+  g(r.root, 'switch', '-q', 'main');
+  const one = r.run('open', r.root, '--branch', 'feature/view-rooms');
+  assert.equal(one.code, 5);
+  assert.deepEqual({ reason: one.json.reason, commits: one.json.commits }, { reason: 'not_deliverable', commits: 1 });
+  // PR を開いた後に、直しの commit を足した (CI が落ちた後など): push し直さない
+  const head = branch(r.root, 'feature/book-room');
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room').code, 0);
+  g(r.root, 'switch', '-q', 'feature/book-room');
+  w(r.root, 'fix.txt', 'fix\n');
+  commitAll(r.root, 'impl(book-room): CI の落ちを直す');
+  g(r.root, 'switch', '-q', 'main');
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'needs_push');
+  const fix = r.run('open', r.root, '--branch', 'feature/book-room');
+  assert.equal(fix.code, 5);
+  assert.equal(fix.json.reason, 'not_deliverable');
+  assert.match(fix.json.error, /main マージの手順 1 からやり直してから開く/);
+  assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), head, 'origin の作業ブランチは前のまま');
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/view-rooms'), '');
+});
+
 test('open が拒むもの: distillery2 の作業ブランチでないブランチ (main を含む)、題名と本文の不足、土台が古いブランチ', () => {
   const r = makeRepo();
   branch(r.root, 'feature/book-room');
@@ -163,10 +236,12 @@ test('open が拒むもの: distillery2 の作業ブランチでないブラン�
     assert.equal(x.code, 2, b);
     assert.match(x.json.error, /distillery2 の作業ブランチではない/);
   }
-  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room').code, 2);
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room', '--title', '題名だけ').code, 2);
+  assert.equal(r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'no-such-rev').code, 2);
   assert.equal(r.run('open', r.root, '--branch', 'feature/none', '--from-commit', 'HEAD').code, 1);
+  assert.deepEqual(r.gh().prs, []);
   const main = advanceOriginMain(r);
-  const stale = r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  const stale = r.run('open', r.root, '--branch', 'feature/book-room');
   assert.equal(stale.code, 5);
   assert.deepEqual({ reason: stale.json.reason, main: stale.json.main }, { reason: 'rebase_needed', main });
   assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature/'), '', '土台が古いブランチは push しない');
@@ -230,7 +305,7 @@ test('CI は commit の ID で照合する: 古い ID の成功を認めない (
 test('merge: CI が今の先頭で通っていれば merge commit で取り込み、手元の main を進め、作業ブランチと控えを片付ける。commit の ID は main でも変わらない', () => {
   const r = makeRepo();
   const head = branch(r.root, 'feature/book-room');
-  r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
   const pending = r.run('merge', r.root, '--branch', 'feature/book-room');
   assert.equal(pending.code, 5, 'CI が通る前は取り込まない');
   assert.deepEqual({ reason: pending.json.reason, merged: pending.json.merged }, { reason: 'ci_pending', merged: false });
@@ -256,7 +331,7 @@ test('merge: CI が今の先頭で通っていれば merge commit で取り込�
 test('merge: 土台が今の origin/main の先頭でなければ、CI が通っていても取り込まずに「載せ直しが要る」を返す', () => {
   const r = makeRepo();
   const head = branch(r.root, 'feature/book-room');
-  r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
   checks(r, head, 'pass');
   const main = advanceOriginMain(r);
   assert.equal(r.run('status', r.root).json.prs[0].state, 'behind');
@@ -306,22 +381,22 @@ test('merge: 取り込み済みでも、作業ブランチに追跡済みの変�
 test('上書きの push は、機能の作業ブランチが最後に push した commit のままのときだけ (main とほかのブランチには使わない)', () => {
   const r = makeRepo();
   const first = branch(r.root, 'feature/book-room');
-  r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
   // 載せ直して commit の ID が変わった
   g(r.root, 'switch', '-q', 'feature/book-room');
-  g(r.root, 'commit', '-q', '--amend', '-m', 'feat: 予約する (載せ直し)');
+  g(r.root, 'commit', '-q', '--amend', '-m', 'impl(book-room): delivered\n\n載せ直し');
   const second = g(r.root, 'rev-parse', 'HEAD');
   g(r.root, 'switch', '-q', 'main');
   assert.notEqual(second, first);
-  const o = r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  const o = r.run('open', r.root, '--branch', 'feature/book-room');
   assert.deepEqual({ code: o.code, pushed: o.json.pushed, created: o.json.created, head: o.json.head }, { code: 0, pushed: 'forced', created: false, head: second });
   assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), second);
   // origin の作業ブランチを、ほかの人が動かしていた: 上書きしない
   g(r.bare, 'update-ref', 'refs/heads/feature/book-room', first);
   g(r.root, 'switch', '-q', 'feature/book-room');
-  g(r.root, 'commit', '-q', '--amend', '-m', 'feat: 予約する (もう一度)');
+  g(r.root, 'commit', '-q', '--amend', '-m', 'impl(book-room): delivered\n\nもう一度');
   g(r.root, 'switch', '-q', 'main');
-  const refused = r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  const refused = r.run('open', r.root, '--branch', 'feature/book-room');
   assert.equal(refused.code, 1);
   assert.equal(refused.json.reason, 'diverged');
   assert.equal(g(r.bare, 'rev-parse', 'refs/heads/feature/book-room'), first);
@@ -340,7 +415,7 @@ test('上書きの push は、機能の作業ブランチが最後に push し�
 test('閉じられた PR: status は closed、merge は取り込まない。forget で控えを消せる', () => {
   const r = makeRepo();
   branch(r.root, 'feature/book-room');
-  r.run('open', r.root, '--branch', 'feature/book-room', '--from-commit', 'feature/book-room');
+  r.run('open', r.root, '--branch', 'feature/book-room');
   r.setGh((s) => { s.prs[0].state = 'CLOSED'; s.prs[0].head = 'x'; });
   assert.equal(r.run('status', r.root).json.prs[0].state, 'closed');
   const m = r.run('merge', r.root, '--branch', 'feature/book-room');
