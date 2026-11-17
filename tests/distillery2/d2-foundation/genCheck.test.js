@@ -402,3 +402,31 @@ test('0.5.0 レポートの出力先: コマンドに残った {report} は、�
   assert.ok(!fs.existsSync(path.join(root, 'apps/backend-api/.distillery')), 'ティアの中には書かない');
   assert.equal(g(root, 'status', '--porcelain'), '', '追跡されないファイルを残さない (.distillery/logs/ は管理外)');
 });
+
+test('0.5.0 lock: プラグインの commit を決められなければ、何も書かずに exit 2 で止まる (commit が null の lock を黙って書かない)。D2_PLUGIN_COMMIT で渡せる', () => {
+  const sha = 'a'.repeat(40);
+  // プラグインのリポの作業ツリーから回すと、その HEAD
+  assert.match(GC.pluginCommit({}), /^[0-9a-f]{40}$/);
+  assert.equal(GC.pluginCommit({ D2_PLUGIN_COMMIT: sha }), sha);
+  assert.equal(GC.pluginCommit({ D2_PLUGIN_COMMIT: 'main' }), null, '40 桁の commit でなければ使わない');
+  // 固定の写し (git の写しでもインストール済みでもない場所) から回す
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-plugin-copy-'));
+  fs.cpSync(SKILLS, path.join(copy, 'skills'), { recursive: true });
+  const script = path.join(copy, 'skills/d2-foundation/scripts/genCheck.js');
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-check-lock-'));
+  w(target, '.distillery/config.yaml', stringifyYaml({ tiers: [{ id: 'a', dir: 'apps/a', commands: {} }], commands: {} }));
+  const runCopy = (env) => spawnSync(process.execPath, [script, '--cwd', target], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: target, ...env } });
+  const stopped = runCopy({});
+  assert.equal(stopped.status, 2, stopped.stdout + stopped.stderr);
+  assert.match(stopped.stderr, /genCheck: プラグインの commit を決められない[^\n]*一括チェックと lock を書かずに止まる。[^\n]*D2_PLUGIN_COMMIT に公開済みの commit \(40 桁\) を渡す/);
+  for (const rel of ['scripts/check.mjs', '.githooks/commit-msg', '.distillery/distillery2.lock.json']) assert.ok(!fs.existsSync(path.join(target, rel)), `${rel} を書かない`);
+  const bad = runCopy({ D2_PLUGIN_COMMIT: 'HEAD' });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /D2_PLUGIN_COMMIT の値が 40 桁の commit でない/);
+  // commit を渡せば書く。--check は lock を書かないので、commit が無くても回る
+  const ok = runCopy({ D2_PLUGIN_COMMIT: sha });
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(target, '.distillery/distillery2.lock.json'), 'utf8')).commit, sha);
+  const chk = spawnSync(process.execPath, [script, '--cwd', target, '--check'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: target } });
+  assert.equal(chk.status, 0, chk.stdout + chk.stderr);
+});

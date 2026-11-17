@@ -23,6 +23,9 @@
  * generate が使う distillery2 のスクリプトの場所: 環境変数 D2_SKILLS → インストール済みのプラグイン → (ci) .distillery/distillery2.lock.json の
  * repo と commit を .distillery/logs/d2-plugin/<commit> に取る。どれも無ければ ci は落ち、hook は「確かめられない」と出して通す。
  * --check: 書かずに、生成物 (check.mjs と commit-msg) が今の config と違えば exit 1。.distillery/distillery2.lock.json は比べない (プラグインの版で変わる)
+ * プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、何も書かずに exit 2 で止まる
+ * (commit の無い lock を書くと、CI が generate のためのプラグインを取れず、生成物の鮮度の検査が必ず落ちる)。
+ * 固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT で、公開済みの commit (40 桁) を渡す。
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -333,8 +336,11 @@ exec node scripts/check.mjs --mode hook
 `;
 }
 
-/** プラグインの commit (CI が generate のために取る)。リポの作業ツリーなら HEAD、インストール済みなら gitCommitSha */
-function pluginCommit() {
+const COMMIT_RE = /^[0-9a-f]{40}$/;
+
+/** プラグインの commit (CI が generate のために取る)。環境変数 D2_PLUGIN_COMMIT → リポの作業ツリーなら HEAD → インストール済みなら gitCommitSha。決められなければ null */
+function pluginCommit(env = process.env) {
+  if (env.D2_PLUGIN_COMMIT !== undefined) return COMMIT_RE.test(String(env.D2_PLUGIN_COMMIT).trim()) ? String(env.D2_PLUGIN_COMMIT).trim() : null;
   const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: SKILLS_ROOT, encoding: 'utf8' });
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: SKILLS_ROOT, encoding: 'utf8' });
   if (r.status === 0 && top.status === 0 && path.resolve(top.stdout.trim(), PLUGIN_PATH) === SKILLS_ROOT) return r.stdout.trim();
@@ -357,13 +363,19 @@ function run(o) {
     const stale = Object.entries(files).filter(([rel, text]) => { const f = path.join(o.cwd, rel); return !fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text; }).map(([rel]) => rel);
     return { code: stale.length ? 1 : 0, stale };
   }
+  // lock に書くプラグインの commit を先に決める。決められなければ、何も書かずに止まる (commit の無い lock を黙って書かない)
+  const commit = pluginCommit(o.env || process.env);
+  if (!commit) {
+    return { code: 2, error: `プラグインの commit を決められない (${SKILLS_ROOT} は、プラグインのリポの作業ツリーでも、インストール済みのプラグインでもない${(o.env || process.env).D2_PLUGIN_COMMIT !== undefined ? '。D2_PLUGIN_COMMIT の値が 40 桁の commit でない' : ''})。一括チェックと lock を書かずに止まる。`
+      + 'commit の無い lock では、CI が生成物の鮮度の検査のためのプラグインを取れない。インストール済みのプラグインか、プラグインのリポの作業ツリーから回す。固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT に公開済みの commit (40 桁) を渡す' };
+  }
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(o.cwd, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, text);
     fs.chmodSync(f, 0o755);
   }
-  const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit: pluginCommit() };
+  const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit };
   fs.mkdirSync(path.join(o.cwd, '.distillery'), { recursive: true });
   fs.writeFileSync(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
   // コミットのときの hook を入れる (必須。git のリポでなければ何もしない)
@@ -375,11 +387,11 @@ function run(o) {
 function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const r = run(o);
-  if (r.error) { console.error(r.error); return r.code; }
+  if (r.error) { console.error(`genCheck: ${r.error}`); return r.code; }
   if (o.check) console.log(`genCheck --check: ${r.stale.length ? `STALE ${r.stale.join(', ')}` : 'up to date'}`);
   else console.log(`genCheck: → ${r.written.join(', ')} (core.hooksPath: ${r.hooks_path || 'git でない'})`);
   return r.code;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, buildPlan, allTiersExcept, stripReport, ciCucumber, renderCheck, renderHook, run, D2_SUBJECTS };
+module.exports = { parseArgs, buildPlan, allTiersExcept, stripReport, ciCucumber, renderCheck, renderHook, pluginCommit, run, D2_SUBJECTS };

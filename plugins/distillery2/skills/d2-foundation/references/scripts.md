@@ -61,7 +61,7 @@ JS/TS 以外の言語は、その言語の道具を `{cmd: "..."}` で書く。
 
 - ci は、テスト用の DB (実行設定の `test_db`) があれば、契約テストとシナリオの前に 空の DB を用意する → 移行を流す を回し、最後に止める。
 - ci は、シナリオを機能で絞らずに全部回す (ゲートは `@uc:<slug>` で絞る)。
-- 「生成」の観点は、distillery2 のスクリプトが要る。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。
+- 「生成」の観点は、distillery2 のスクリプトが要る。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、`genCheck.js` は何も書かずに exit 2 で止まる。固定の写しを使うときは、環境変数 `D2_PLUGIN_COMMIT` に公開済みの commit (40 桁) を渡す。
 - hook は、進行役の commit (件名が `impl(` `req(` `req: ` `decide: ` `foundation: ` `precheck(` `feedback` で始まるもの、機能をまとめた commit) では回さない。進行役は、ゲートを記録付きで回すためである。
 - hook は作業ツリーの内容を読む。ステージした内容と作業ツリーの内容が違うファイルがあれば止まる。
 
