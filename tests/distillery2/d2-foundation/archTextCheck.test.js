@@ -267,7 +267,7 @@ test('checks.js: 依存の向きの検査のコマンド。書いた道具だけ
   const ts = [{ id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript' }];
   const of = (arch) => checksOf({ repo: arch === undefined ? PLAIN_REPO : { ...PLAIN_REPO, arch }, tiers: { '*': SH } });
   assert.equal(checks.repoCheckCommands(of('text'), sh).arch_test, 'node scripts/arch-text-check.mjs');
-  const both = '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err apps tool packages || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)';
+  const both = '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err apps tool || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)';
   assert.equal(checks.repoCheckCommands(of(['dependency-cruiser', 'text']), [...ts, ...sh]).arch_test, both);
   assert.equal(checks.repoCheckCommands(of('none'), sh).arch_test, undefined);
   assert.equal(checks.repoCheckCommands(of(undefined), sh).arch_test, undefined, '書かなければ回さない (bash でも text にならない)');

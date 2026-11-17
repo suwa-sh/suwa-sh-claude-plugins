@@ -71,7 +71,7 @@ const COMMON_REPO_TOOLS = {
   security: { secrets: { cmd: `${QLTY_ALL} --filter trufflehog` } },
   // arch は配列でも書ける (言語が混ざるリポで両方回す)。text は文字ベースの検査 (genArchTests.js が作る)
   arch: {
-    'dependency-cruiser': { cmd: 'npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs} packages' },
+    'dependency-cruiser': { cmd: 'npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs}' }, // ティアのフォルダだけ (共有のフォルダは構成によって無い。見るなら {cmd} で書く)
     text: { cmd: 'node scripts/arch-text-check.mjs' },
   },
   uc_bdd: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' } },

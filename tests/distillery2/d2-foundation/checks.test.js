@@ -127,7 +127,7 @@ test('リポ全体のコマンド: generate / format / lint / security / uc_bdd 
   const cc = checks.repoCheckCommands(custom, tiers);
   assert.equal(cc.generate, 'npm run codegen');
   assert.match(cc.format, /--filter shfmt --fail-level fmt \{files\}$/, '{files} は、回す側 (ゲート・一括チェック) が置き換える');
-  assert.equal(cc.arch_test, '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err facade tools packages || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)');
+  assert.equal(cc.arch_test, '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err facade tools || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)');
   assert.match(cc.uc_bdd, /--config cucumber\.cjs features\/uc/);
   assert.deepEqual(checks.repoArchSelection(custom), ['dependency-cruiser', 'text']);
   assert.deepEqual(checks.repoArchSelection(null), [], '書いていなければ、依存の向きは検査しない');
