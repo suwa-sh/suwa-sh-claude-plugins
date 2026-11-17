@@ -411,15 +411,15 @@ test('契約の要素の一覧: 契約のまとめから全要素を、機能と
 test('変わった生成物の分類: コマンドの契約テストも、使う機能で自分の分と他の機能の分に分ける', () => {
   const { classify } = require(path.join(SCRIPTS, 'classifyContractChanges.js'));
   const ucIndex = { ucs: [{ slug: 'greet-user', commands: ['greet.sh'] }, { slug: 'run-slot', commands: ['slot-runner', 'greet.sh'] }] };
-  const tiers = [{ id: 'facade', dir: 'facade' }, { id: 'ops', dir: 'tools/ops' }];
-  const r = classify({ slug: 'greet-user', ucIndex, tiers, files: [
+  const config = { tiers: [{ id: 'facade', dir: 'facade', contract_tests: ['test/contract/**'] }, { id: 'ops', dir: 'tools/ops', contract_tests: ['test/contract/**'] }] };
+  const r = classify({ slug: 'greet-user', ucIndex, config, files: [
     'facade/test/contract/greet.sh.test.mjs', 'tools/ops/test/contract/slot-runner.test.mjs',
     'contracts/generated/cli-command.bundle.yaml', 'packages/contracts/management-db/management-db.sh', 'contracts/cli/cli-commands.yaml',
   ] });
   assert.deepEqual(r.own, [{ file: 'facade/test/contract/greet.sh.test.mjs', operation: 'greet.sh', also_used_by: ['run-slot'] }]);
   assert.deepEqual(r.other_uc, [{ file: 'tools/ops/test/contract/slot-runner.test.mjs', operation: 'slot-runner', used_by: ['run-slot'] }]);
-  assert.deepEqual(r.shared, ['contracts/generated/cli-command.bundle.yaml', 'packages/contracts/management-db/management-db.sh']);
-  assert.equal(r.ignored, 1, '正本の分割ファイルは生成物に数えない');
+  assert.deepEqual(r.shared, ['contracts/generated/cli-command.bundle.yaml']);
+  assert.equal(r.ignored, 2, '正本の分割ファイルと、契約から作るコード (置き場は決定の記録が決める) は数えない');
 });
 
 test('cli-command: コマンドを提供するティアの一覧は、カタログの provider とコマンドごとの tier (まとめが無ければ正本から)', () => {

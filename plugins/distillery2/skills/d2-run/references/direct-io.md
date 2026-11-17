@@ -30,7 +30,7 @@
 | ④ の compileContracts.js --check | `contracts/**` | — |
 | ④ の compileRdbSchema.js --check | `contracts/**` | — |
 | ④ の validateUcIndex.js | `contracts/uc-index.yaml`、`contracts/**` | — |
-| ④ の classifyContractChanges.js | `contracts/uc-index.yaml`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`contracts/generated/slices/<slug>/**` | — |
+| ④ の classifyContractChanges.js | `.distillery/config.yaml`、`contracts/uc-index.yaml`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`contracts/generated/slices/<slug>/**` | — |
 | ④ の runGates.js | `.distillery/config.yaml`、`.qlty/qlty.toml`、`<tier-dir>/**`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`features/<業務>/<slug>.feature`、`features/acceptance/**`、`features/step_definitions/**`、`features/support/**`、`.dependency-cruiser.cjs`、`<run>/reports/**` | `<run>/reports/**` |
 | ④ の checkAsBuilt.js | `docs/as-built/<業務>/<UC>/index.md` (asbuilt の受理時の検査) | — |
 | ④ の genDocsReadme.js | `.distillery/config.yaml`、`docs/requirements/rdra/**`、`docs/requirements/requirements.yaml`、`docs/requirements/use-cases.yaml`、`features/<業務>/<slug>.feature`、`features/acceptance/**`、`contracts/contracts.json`、`contracts/uc-index.yaml`、`docs/design/**`、`docs/as-built/_system/**`、`docs/as-built/<業務>/<UC>/**`、`docs/adr/*.md`、`docs/nfr/**`、`docs/rules/**`、`docs/feedback/*.md` | `docs/README.md`、`docs/feedback/README.md` (課題の一覧。0 件なら消す) |

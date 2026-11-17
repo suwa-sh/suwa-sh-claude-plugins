@@ -307,7 +307,6 @@ test('(h) d2-run が回す主なスクリプトは、正本の出力先をソー
     ['skills/d2-common/scripts/prTrailers.js', 'reports', 'gates.json'],
     ['skills/d2-asbuilt/scripts/extractAsBuilt.js', 'asbuilt-system', 'traceability-index.json'],
     ['skills/d2-asbuilt/scripts/extractAsBuilt.js', 'asbuilt-report', 'asbuilt.json'],
-    ['skills/d2-contract/scripts/classifyContractChanges.js', 'contract-tests', 'test\\/contract'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'worktrees', 'worktrees'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'feedback-batch', 'logs'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'feedback-docs', 'docs.*feedback'],
