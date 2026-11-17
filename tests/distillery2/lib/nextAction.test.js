@@ -118,16 +118,132 @@ test('5 以降は main の作業ツリーを読むので、main でなければ�
   assert.deepEqual(NA.decide(root), { action: 'switch-main', from: 'scratch' });
 });
 
-test('5 push のやり直しは写し直しより先', () => {
-  const root = repo();
+/** origin (bare) を付けて main を push する */
+function withOrigin(root) {
   const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-next-remote-'));
   g(remote, 'init', '-q', '--bare', '-b', 'main');
   g(root, 'remote', 'add', 'origin', remote);
   g(root, 'push', '-q', 'origin', 'main');
+  return remote;
+}
+
+test('5 push のやり直しは写し直しより先 (手元で main を早送りする方式 delivery: local)', () => {
+  const root = repo();
+  w(root, '.distillery/config.yaml', 'delivery: local\ntiers: []\n');
+  commitAll(root, 'local');
+  withOrigin(root);
   feature(root, 'book-room', { blocked: ['gone'] });
   w(root, 'x.txt', 'x');
   commitAll(root, 'ahead');
   assert.deepEqual(NA.decide(root), { action: 'push', ahead: 1 });
+});
+
+test('0.5.0: PR で取り込む方式 (delivery の欄が無い = 既定の pr) では、main が origin より進んでいても push を返さない', () => {
+  const root = repo();
+  withOrigin(root);
+  feature(root, 'book-room', { blocked: ['gone'] });
+  w(root, 'x.txt', 'x');
+  commitAll(root, 'ahead');
+  assert.deepEqual(NA.decide(root), { action: 'resume', slug: 'book-room' }, 'push を飛ばして次の判定 (写し直し待ち) へ進む');
+});
+
+// ---- 0.5.0: 取り込み待ちの PR (控え .distillery/logs/pr/)。gh は呼ばず、deliverPr.js status の出力を読む ----
+
+const DLV = require(path.join(PLUGIN, 'd2-common/scripts/lib/delivery'));
+function record(root, branch, number, extra = {}) {
+  const kind = DLV.kindOf(branch);
+  DLV.writeRecord(root, { branch, kind, slug: kind === 'feature' ? branch.replace('feature/', '') : null, number, opened_at: `2026-11-17T00:00:0${number}Z`, ...extra });
+}
+const statusOf = (branch, number, state, extra = {}) => ({ ok: true, prs: [{ branch, number, state, url: `https://github.com/example/repo/pull/${number}`, ...extra }] });
+
+test('0 取り込み待ちの PR は、ほかのどの判定より先。状態が渡されていなければ、状態の照合 (step: check) を返す', () => {
+  // 基盤の PR: config は作業ブランチにしか無い (main に無い) ので、控えを見なければ基盤をやり直してしまう
+  const root = repo({ initial: false });
+  w(root, 'docs/requirements/use-cases.yaml', UCS());
+  w(root, 'docs/adr/0001-x.md', '# x\n');
+  commitAll(root, 'decide: nfr and adr');
+  g(root, 'switch', '-q', '-c', 'foundation/bootstrap');
+  w(root, '.distillery/config.yaml', 'tiers: []\n');
+  commitAll(root, 'foundation: rules, tests, config');
+  assert.equal(NA.decide(root).action, 'foundation', '控えが無ければ基盤の途中');
+  record(root, 'foundation/bootstrap', 1);
+  assert.deepEqual(NA.decide(root), { action: 'pr', step: 'check', prs: [{ branch: 'foundation/bootstrap', number: 1, kind: 'foundation' }] });
+  assert.equal(NA.decide(root, { stage: 'foundation' }).action, 'pr', '名指しでも同じ段を作り直さない');
+  g(root, 'switch', '-q', 'main');
+  assert.equal(NA.decide(root).action, 'pr', 'main にいても (設定が main に無くても) 同じ');
+  assert.deepEqual(NA.decide(root, { prStatus: statusOf('foundation/bootstrap', 1, 'ci_pending') }), { action: 'pr', step: 'wait', state: 'ci_pending', branch: 'foundation/bootstrap', number: 1, kind: 'foundation', url: 'https://github.com/example/repo/pull/1' });
+});
+
+test('0 PR の状態ごとの次の手順: 取り込み済み → 片付け / CI 待ち → 待つ / CI が通った → 取り込む / CI が落ちた・閉じられた → 止まる / main が進んだ → 載せ直す / push していない → 開き直す', () => {
+  const root = repo();
+  issue(root, 'd1'); // 上流の課題があっても、PR が先
+  commitAll(root, 'issue');
+  g(root, 'branch', 'upstream/d1');
+  record(root, 'upstream/d1', 3);
+  const step = (state, extra) => NA.decide(root, { prStatus: statusOf('upstream/d1', 3, state, extra) });
+  assert.deepEqual(['merged', 'ci_pending', 'ci_passed', 'ci_failed', 'closed', 'behind', 'needs_push', 'no_local_branch'].map((s) => step(s).step), ['finish', 'wait', 'merge', 'failed', 'closed', 'rebase', 'open', 'stop']);
+  const failed = step('ci_failed', { checks: { total: 2, failed: 1, failing: [{ name: 'check', workflow: 'ci', link: 'https://example/checks' }] } });
+  assert.deepEqual(failed.failing, [{ name: 'check', workflow: 'ci', link: 'https://example/checks' }], '落ちた CI を報告に載せられる');
+  assert.equal(failed.kind, 'upstream');
+  // 渡された状態に、控えた PR が載っていない (別の PR の結果・番号が違う): 照合からやり直す
+  assert.equal(NA.decide(root, { prStatus: statusOf('upstream/d1', 9, 'merged') }).step, 'check');
+  assert.equal(NA.decide(root, { prStatus: statusOf('upstream/other', 3, 'merged') }).step, 'check');
+  // 2 つ開いていれば、先に開いたものから。残りは others に載る
+  g(root, 'branch', 'main-work/reopen-book-room');
+  record(root, 'main-work/reopen-book-room', 4);
+  const two = NA.decide(root);
+  assert.deepEqual(two.prs.map((p) => p.number), [3, 4]);
+  assert.deepEqual(step('ci_pending').others, [{ branch: 'main-work/reopen-book-room', number: 4, kind: 'main-work' }]);
+});
+
+test('0 機能の PR: 完了の記録が作業ブランチの先頭にある間は取り込み待ち。載せ直して作り直しの途中 (完了の記録が無い) なら、機能の続きを返す', () => {
+  const root = repo();
+  feature(root, 'book-room');
+  record(root, 'feature/book-room', 2);
+  assert.deepEqual(NA.decide(root), { action: 'continue-feature', slug: 'book-room' }, '完了の記録が無い (main マージをやり直している) ので、PR ではなく機能の続き');
+  g(root, 'switch', '-q', 'feature/book-room');
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  commitAll(root, 'impl(book-room): delivered');
+  g(root, 'switch', '-q', 'main');
+  assert.deepEqual(NA.decide(root), { action: 'pr', step: 'check', prs: [{ branch: 'feature/book-room', number: 2, kind: 'feature', slug: 'book-room' }] }, '取り込み待ち (機能の段を作り直さない)');
+  assert.equal(NA.decide(root, { uc: 'view-rooms' }).action, 'pr', 'ほかの機能の名指しでも PR が先');
+  const merge = NA.decide(root, { prStatus: statusOf('feature/book-room', 2, 'ci_passed') });
+  assert.deepEqual({ step: merge.step, slug: merge.slug }, { step: 'merge', slug: 'book-room' });
+  // 取り込んだ後に手元の作業ブランチが無くても (片付けの途中で止まった)、控えがあれば照合する
+  g(root, 'branch', '-q', '-D', 'feature/book-room');
+  assert.equal(NA.decide(root, { prStatus: statusOf('feature/book-room', 2, 'merged') }).step, 'finish');
+});
+
+test('0 手元で main を早送りする方式 (delivery: local) では、控えが残っていても見ない', () => {
+  const root = repo();
+  w(root, '.distillery/config.yaml', 'delivery: local\ntiers: []\n');
+  commitAll(root, 'local');
+  g(root, 'branch', 'upstream/d1');
+  record(root, 'upstream/d1', 3);
+  assert.notEqual(NA.decide(root).action, 'pr');
+});
+
+test('2 main へ直接入れる commit の作業ブランチ (main-work/*): 取り込み済みは片付け、commit した後に PR を開く前で止まったものは開く', () => {
+  const root = repo();
+  g(root, 'switch', '-q', '-c', 'main-work/reopen-book-room');
+  w(root, 'docs/x.md', 'x\n');
+  commitAll(root, 'impl(book-room): reopen');
+  g(root, 'switch', '-q', 'main');
+  assert.deepEqual(NA.decide(root), { action: 'pr', step: 'open', branch: 'main-work/reopen-book-room', kind: 'main-work' });
+  g(root, 'merge', '-q', '--ff-only', 'main-work/reopen-book-room');
+  assert.deepEqual(NA.decide(root), { action: 'cleanup', features: [], upstream: ['main-work/reopen-book-room'] });
+});
+
+test('CLI: --pr-status に deliverPr.js status の出力のファイルを渡す。無いファイルは誤り', () => {
+  const root = repo();
+  g(root, 'branch', 'upstream/d1');
+  record(root, 'upstream/d1', 3);
+  const script = path.join(PLUGIN, 'd2-common/scripts/nextAction.js');
+  const run = (...args) => { try { return JSON.parse(execFileSync(process.execPath, [script, root, ...args], { encoding: 'utf8' })); } catch (e) { return JSON.parse(e.stdout); } };
+  assert.equal(run().step, 'check');
+  w(root, '.distillery/logs/pr-status.json', JSON.stringify(statusOf('upstream/d1', 3, 'merged')));
+  assert.deepEqual(run('--pr-status', path.join(root, '.distillery/logs/pr-status.json')), { action: 'pr', step: 'finish', state: 'merged', branch: 'upstream/d1', number: 3, kind: 'upstream', url: 'https://github.com/example/repo/pull/3' });
+  assert.equal(run('--pr-status', path.join(root, 'nope.json')).action, 'error');
 });
 
 test('6 写し直し待ち (止めた課題がすべて main から消えた) は、旧形式・上流の課題・次の機能より先', () => {

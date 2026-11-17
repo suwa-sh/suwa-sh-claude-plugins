@@ -1,0 +1,72 @@
+'use strict';
+/**
+ * delivery.js — 取り込みの方式 (実行設定の delivery) と、PR の控え (.distillery/logs/pr/) を読む (0.5.0)
+ *
+ * 取り込みの方式: .distillery/config.yaml の最上位の `delivery`。`pr` (GitHub の PR で取り込む) か `local` (手元で main を早送りする)。
+ * 欄が無いとき・設定がまだ無いとき (基盤より前) は `pr`。remote の有無では決めない。
+ *
+ * PR の控え: 作業ブランチごとに 1 ファイル (.distillery/logs/pr/<ブランチ名の / を __ にしたもの>.json。git の管理外)。
+ * deliverPr.js が書き、nextAction.js はここを通して読むだけ (gh を呼ばない)。
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseYaml } = require('./yaml');
+
+const MODES = ['pr', 'local'];
+const DEFAULT_MODE = 'pr';
+// distillery2 が作る作業ブランチの接頭辞 → PR の種類。ここに無いブランチは PR にしない (人のブランチに push しない)
+const KINDS = [['feature/', 'feature'], ['upstream/', 'upstream'], ['foundation/', 'foundation'], ['feedback-req/', 'issues'], ['main-work/', 'main-work']];
+
+function deliveryMode(root, configRel = '.distillery/config.yaml') {
+  const p = path.resolve(root, configRel);
+  if (!fs.existsSync(p)) return DEFAULT_MODE;
+  const cfg = parseYaml(fs.readFileSync(p, 'utf8')) || {};
+  if (cfg.delivery === undefined || cfg.delivery === null) return DEFAULT_MODE;
+  const v = String(cfg.delivery);
+  if (!MODES.includes(v)) throw new Error(`実行設定の delivery は ${MODES.join(' か ')}: ${v}`);
+  return v;
+}
+
+/** 作業ブランチの種類。distillery2 の作業ブランチでなければ null */
+function kindOf(branch) {
+  const hit = KINDS.find(([prefix]) => String(branch || '').startsWith(prefix) && branch.length > prefix.length);
+  return hit ? hit[1] : null;
+}
+
+const recordsDir = (root) => path.join(root, '.distillery', 'logs', 'pr');
+const recordPath = (root, branch) => path.join(recordsDir(root), `${String(branch).replace(/\//g, '__')}.json`);
+const statusPath = (root) => path.join(root, '.distillery', 'logs', 'pr-status.json');
+
+function readRecord(root, branch) {
+  const p = recordPath(root, branch);
+  if (!fs.existsSync(p)) return null;
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
+  catch (e) { throw new Error(`PR の控えが読めない (${e.message})。人が PR の状態と照らして直すか消す: ${p}`); }
+}
+
+/** 控えた PR (開いた順)。控えが無ければ空 */
+function readRecords(root) {
+  const dir = recordsDir(root);
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
+    const p = path.join(dir, name);
+    try { out.push(JSON.parse(fs.readFileSync(p, 'utf8'))); }
+    catch (e) { throw new Error(`PR の控えが読めない (${e.message})。人が PR の状態と照らして直すか消す: ${p}`); }
+  }
+  return out.filter((r) => r && r.branch && r.number).sort((a, b) => String(a.opened_at || '').localeCompare(String(b.opened_at || '')) || String(a.branch).localeCompare(String(b.branch)));
+}
+
+/** 控えを書く。一時ファイルに書いてから rename する (書く途中で止まっても、前の控えか新しい控えのどちらかが残る) */
+function writeRecord(root, rec) {
+  const p = recordPath(root, rec.branch);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = `${p}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n');
+  fs.renameSync(tmp, p);
+  return p;
+}
+
+function removeRecord(root, branch) { fs.rmSync(recordPath(root, branch), { force: true }); }
+
+module.exports = { MODES, DEFAULT_MODE, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord };

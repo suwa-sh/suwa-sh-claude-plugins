@@ -1,0 +1,363 @@
+#!/usr/bin/env node
+/**
+ * deliverPr.js — GitHub に依存する操作 (作業ブランチの push・PR の作成・CI の待機・取り込み) を 1 本に閉じ込める (0.5.0)
+ *
+ * 取り込みの方式が `pr` (実行設定の delivery。既定) のときだけ使う。進行役と nextAction.js は、このスクリプトの出力 (JSON 1 行) だけを見る。
+ * main へは push しない。push するのは distillery2 の作業ブランチ (feature/ upstream/ foundation/ feedback-req/ main-work/) だけで、
+ * 上書きの push (--force-with-lease) は機能の作業ブランチ (feature/) が、このスクリプトが最後に push した commit のままのときに限る。
+ *
+ * CLI (結果は JSON 1 行。<root> はリポのルート):
+ *   node deliverPr.js mode   <root>                        取り込みの方式を返す {delivery: pr|local}。gh は呼ばない
+ *   node deliverPr.js check  <root>                        PR の流れが使えるかを確かめる (gh・認証・GitHub のリポ・merge commit の許可・origin/main)。local なら何も確かめない
+ *   node deliverPr.js open   <root> --branch <b> (--from-commit <rev> | --title <題名> --body-file <本文>)
+ *                                                          作業ブランチを push し、PR を作る (同じブランチの開いている PR があれば、それを使って題名と本文を合わせる)。控えを書く
+ *   node deliverPr.js status <root> [--branch <b>]         控えた PR の状態を返し、同じ JSON を .distillery/logs/pr-status.json に書く (nextAction.js --pr-status に渡す)
+ *   node deliverPr.js wait   <root> --branch <b> [--timeout <秒>] [--interval <秒>]
+ *                                                          CI を待つ (状態が ci_pending でなくなるか、時間切れまで。既定 540 秒・20 秒おき)
+ *   node deliverPr.js merge  <root> --branch <b>           土台と CI を今の先頭の commit で確かめ、merge commit で取り込む。手元の main を進め、作業ブランチと控えを片付ける。
+ *                                                          取り込み済みの PR なら、手元の片付けだけを行う (何度回しても同じ)
+ *   node deliverPr.js forget <root> --branch <b>           控えを消す (閉じられた PR を人が捨てると決めたとき)
+ *
+ * PR の状態 (status・wait の prs[].state):
+ *   merged       取り込み済み            → merge で手元を片付ける
+ *   closed       取り込まれずに閉じられた → 止まって報告する
+ *   needs_push   手元の先頭が PR の先頭と違う → open で push し直す
+ *   behind       土台が今の origin/main の先頭でない → 載せ直す (取り込まない)
+ *   ci_failed    今の先頭の commit の CI が落ちた → 止まって報告する
+ *   ci_pending   今の先頭の commit の CI が終わっていない (まだ 1 件も無いときも) → wait
+ *   ci_passed    今の先頭の commit の CI がすべて通った → merge
+ *   no_local_branch  PR は開いているが手元に作業ブランチが無い → 止まって報告する
+ * CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じことを、結果を読む前と後の 2 回確かめて照合する (古い ID の成功を認めない)。
+ * 取り込みは `gh pr merge --merge --match-head-commit <ID>` で、確かめた ID のときだけ行う。
+ *
+ * gh の差し替え: 環境変数 D2_GH に実行ファイルのパスを書くと、gh の代わりにそれを呼ぶ (テスト用。実際の GitHub に触れない)。
+ *
+ * 終了コード: 0 成功 / 1 失敗 (理由は JSON の error) / 2 使い方の誤り (delivery が local のときの PR の操作も) /
+ *            3 gh が使えない (入っていない・認証が無い) / 4 GitHub のリポでない (origin が無い・GitHub のリポとして読めない・merge commit が許されていない・origin に main が無い) /
+ *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | closed | no_local_branch)
+ */
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const D = require('./lib/delivery');
+
+const BASE = 'main';
+const ORIGIN_MAIN = `refs/remotes/origin/${BASE}`;
+
+class Fail extends Error { constructor(msg, code = 1, extra = {}) { super(msg); this.code = code; this.extra = extra; } }
+
+function git(root, args, { allowFail = false } = {}) {
+  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  if (r.status !== 0 && !allowFail) throw new Fail(`git ${args.join(' ')} が失敗: ${String(r.stderr || '').trim()}`);
+  return { ok: r.status === 0, out: String(r.stdout || '').replace(/\n$/, ''), err: String(r.stderr || '').trim() };
+}
+const revParse = (root, ref) => { const r = git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { allowFail: true }); return r.ok ? r.out : null; };
+const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, b], { allowFail: true }).ok;
+const currentBranch = (root) => git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
+const trackedDirty = (root) => git(root, ['status', '--porcelain=v1', '--untracked-files=no']).out.split('\n').filter(Boolean);
+
+/** gh を呼ぶ。入っていなければ exit 3。失敗したら、認証か GitHub のリポでないかを切り分けて止まる */
+function ghRaw(root, args) {
+  const bin = process.env.D2_GH || 'gh';
+  const r = spawnSync(bin, args, { cwd: root, encoding: 'utf8', env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } });
+  if (r.error) {
+    if (r.error.code === 'ENOENT') throw new Fail(`gh が見つからない (${bin})。GitHub CLI を入れるか、実行設定の delivery を local にする`, 3, { reason: 'gh_missing' });
+    throw new Fail(`gh を起動できない (${bin}): ${r.error.message}`, 3, { reason: 'gh_missing' });
+  }
+  return { ok: r.status === 0, status: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || '').trim() };
+}
+function gh(root, args) {
+  const r = ghRaw(root, args);
+  if (r.ok) return r;
+  classify(root);
+  throw new Fail(`gh ${args.join(' ')} が失敗 (exit ${r.status}): ${r.err || r.out}`);
+}
+function ghJson(root, args) {
+  const r = gh(root, args);
+  try { return JSON.parse(r.out); }
+  catch (e) { throw new Fail(`gh ${args.join(' ')} の出力が JSON として読めない: ${e.message}`); }
+}
+
+/** gh が失敗した理由の切り分け: 認証が無ければ exit 3、GitHub のリポとして読めなければ exit 4。どちらでもなければ何もしない */
+function classify(root) {
+  const auth = ghRaw(root, ['auth', 'status']);
+  if (!auth.ok) throw new Fail(`gh の認証が無い (gh auth status が失敗)。人が gh auth login をするか、実行設定の delivery を local にする: ${auth.err || auth.out}`, 3, { reason: 'gh_auth' });
+  const repo = ghRaw(root, ['repo', 'view', '--json', 'nameWithOwner,mergeCommitAllowed']);
+  if (!repo.ok) throw new Fail(`GitHub のリポとして読めない (gh repo view が失敗)。origin が GitHub のリポか確かめるか、実行設定の delivery を local にする: ${repo.err || repo.out}`, 4, { reason: 'not_github' });
+  return repo;
+}
+
+function fetchMain(root) {
+  const r = git(root, ['fetch', '-q', 'origin', `+refs/heads/${BASE}:${ORIGIN_MAIN}`], { allowFail: true });
+  if (!r.ok) throw new Fail(`origin に ${BASE} が無いか、fetch できない。PR の取り込み先 (${BASE}) を、人が最初に GitHub に作っておく: ${r.err}`, 4, { reason: 'no_origin_main' });
+  return revParse(root, ORIGIN_MAIN);
+}
+
+/** PR の流れが使えるかを確かめる: origin・gh・認証・GitHub のリポ・merge commit の許可・origin/main */
+function preflight(root) {
+  if (!git(root, ['remote', 'get-url', 'origin'], { allowFail: true }).ok) throw new Fail('remote origin が無い。PR の流れは GitHub のリポが前提。remote の無いリポでは実行設定の delivery を local にする', 4, { reason: 'no_origin' });
+  const repo = classify(root);
+  let info = {};
+  try { info = JSON.parse(repo.out); } catch { /* 下で扱う */ }
+  if (info.mergeCommitAllowed === false) throw new Fail(`GitHub のリポ (${info.nameWithOwner}) が merge commit での取り込みを許していない。リポの設定で merge commit を許す (手元でまとめた commit の ID を main でも変えないため)`, 4, { reason: 'merge_commit_disabled' });
+  return { repo: info.nameWithOwner || null, merge_commit_allowed: info.mergeCommitAllowed !== false, origin_main: fetchMain(root) };
+}
+
+function requirePr(root) {
+  let mode;
+  try { mode = D.deliveryMode(root); } catch (e) { throw new Fail(e.message, 2); }
+  if (mode !== 'pr') throw new Fail('実行設定の delivery が local。PR の操作はしない (手元で main を早送りする手順を使う)', 2, { reason: 'delivery_local', delivery: mode });
+}
+
+function requireBranch(o) {
+  if (!o.branch) throw new Fail('--branch <作業ブランチ> が要る', 2);
+  const kind = D.kindOf(o.branch);
+  if (!kind) throw new Fail(`distillery2 の作業ブランチではない (${D.KINDS.map(([p]) => p).join(' ')} のどれかで始まること): ${o.branch}`, 2);
+  return kind;
+}
+
+const PR_FIELDS = 'number,url,state,mergedAt,headRefOid,baseRefName,mergeCommit';
+const viewPr = (root, number) => ghJson(root, ['pr', 'view', String(number), '--json', PR_FIELDS]);
+const isMerged = (v) => v.state === 'MERGED' || Boolean(v.mergedAt);
+
+function findOpenPr(root, branch) {
+  const list = ghJson(root, ['pr', 'list', '--head', branch, '--base', BASE, '--state', 'open', '--json', 'number,url,headRefOid,baseRefName', '--limit', '5']);
+  return (Array.isArray(list) ? list : []).find((p) => !p.baseRefName || p.baseRefName === BASE) || null;
+}
+
+/** CI の結果をまとめる。bucket は gh pr checks --json が state を pass / fail / pending / skipping / cancel に分けたもの */
+function readChecks(root, number) {
+  const r = ghRaw(root, ['pr', 'checks', String(number), '--json', 'name,bucket,state,workflow,link']);
+  let rows = null;
+  if (r.out.startsWith('[')) { try { rows = JSON.parse(r.out); } catch { rows = null; } }
+  if (!rows) {
+    // まだ 1 件も無いとき、gh は exit 1 で「no checks reported」と出す (結果待ちとして扱う)
+    if (/no checks reported/i.test(`${r.err}\n${r.out}`)) rows = [];
+    else { classify(root); throw new Fail(`gh pr checks ${number} が失敗 (exit ${r.status}): ${r.err || r.out}`); }
+  }
+  const of = (...b) => rows.filter((x) => b.includes(String(x.bucket)));
+  const failed = of('fail', 'cancel');
+  const pending = rows.filter((x) => !['pass', 'skipping', 'fail', 'cancel'].includes(String(x.bucket)));
+  const checks = { total: rows.length, passed: of('pass', 'skipping').length, failed: failed.length, pending: pending.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
+  const state = failed.length ? 'ci_failed' : (pending.length || rows.length === 0) ? 'ci_pending' : 'ci_passed';
+  return { state, checks };
+}
+
+/** head の commit の CI の結果。結果を読んだ後にもう一度 PR の先頭を確かめ、変わっていたら結果待ちにする (古い ID の結果を認めない) */
+function checksFor(root, number, head) {
+  const c = readChecks(root, number);
+  const after = viewPr(root, number);
+  if (after.headRefOid !== head) return { state: 'ci_pending', checks: { ...c.checks, note: 'CI の結果を読む間に PR の先頭が変わった' } };
+  return c;
+}
+
+/** 1 つの PR の状態 (fetch の後に呼ぶ) */
+function prStatus(root, rec) {
+  const v = viewPr(root, rec.number);
+  const local = revParse(root, `refs/heads/${rec.branch}`);
+  const base = { branch: rec.branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null, head: local, pr_head: v.headRefOid || null, main: revParse(root, ORIGIN_MAIN) };
+  if (isMerged(v)) return { ...base, state: 'merged', merge_commit: (v.mergeCommit && v.mergeCommit.oid) || null };
+  if (v.state === 'CLOSED') return { ...base, state: 'closed' };
+  if (!local) return { ...base, state: 'no_local_branch' };
+  if (local !== v.headRefOid) return { ...base, state: 'needs_push' };
+  if (!isAncestor(root, ORIGIN_MAIN, local)) return { ...base, state: 'behind' };
+  return { ...base, ...checksFor(root, rec.number, local) };
+}
+
+// ---- 操作 ----
+
+function cmdMode(root) { return { ok: true, delivery: D.deliveryMode(root) }; }
+
+function cmdCheck(root) {
+  const delivery = D.deliveryMode(root);
+  if (delivery !== 'pr') return { ok: true, delivery };
+  return { ok: true, delivery, ...preflight(root) };
+}
+
+function titleAndBody(root, o, branch) {
+  if (o.fromCommit) {
+    const msg = git(root, ['log', '-1', '--format=%B', o.fromCommit]).out;
+    const [title, ...rest] = msg.split('\n');
+    const file = D.recordPath(root, branch).replace(/\.json$/, '.body.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, rest.join('\n').replace(/^\n+/, '').replace(/\s*$/, '\n'));
+    return { title: title.trim(), bodyFile: file };
+  }
+  if (!o.title || !o.bodyFile) throw new Fail('--from-commit <rev> か、--title <題名> と --body-file <本文> が要る', 2);
+  const bodyFile = path.resolve(root, o.bodyFile);
+  if (!fs.existsSync(bodyFile)) throw new Fail(`本文のファイルが無い: ${bodyFile}`, 2);
+  return { title: o.title, bodyFile };
+}
+
+function pushBranch(root, branch, kind, head, rec) {
+  const ref = `refs/heads/${branch}`;
+  const ls = git(root, ['ls-remote', 'origin', ref]).out;
+  const remote = ls ? ls.split(/\s+/)[0] : null;
+  if (remote === head) return 'unchanged';
+  if (!remote) { git(root, ['push', '-q', 'origin', `${ref}:${ref}`]); return 'new'; }
+  git(root, ['fetch', '-q', 'origin', `+${ref}:refs/remotes/origin/${branch}`], { allowFail: true });
+  if (isAncestor(root, remote, head)) { git(root, ['push', '-q', 'origin', `${ref}:${ref}`]); return 'updated'; }
+  // remote の先頭が手元の祖先でない = 載せ直して commit の ID が変わった。上書きは、機能の作業ブランチが最後に push した commit のままのときだけ
+  if (kind !== 'feature') throw new Fail(`origin の ${branch} が手元の祖先でない。上書きの push は機能の作業ブランチ (feature/) だけに許す。人が確かめる`, 1, { reason: 'diverged' });
+  if (!rec || rec.head !== remote) throw new Fail(`origin の ${branch} (${remote}) が、最後に push した commit (${rec ? rec.head : '控えなし'}) と違う。ほかの人が push した可能性があるので上書きしない。人が確かめる`, 1, { reason: 'diverged' });
+  git(root, ['push', '-q', `--force-with-lease=${ref}:${remote}`, 'origin', `${ref}:${ref}`]);
+  return 'forced';
+}
+
+function cmdOpen(root, o) {
+  requirePr(root);
+  const kind = requireBranch(o);
+  const branch = o.branch;
+  const head = revParse(root, `refs/heads/${branch}`);
+  if (!head) throw new Fail(`手元に ${branch} が無い`);
+  const { title, bodyFile } = titleAndBody(root, o, branch);
+  const pre = preflight(root);
+  if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。載せ直してから開く`, 5, { reason: 'rebase_needed', branch, kind, main: pre.origin_main });
+  const rec = D.readRecord(root, branch);
+  const pushed = pushBranch(root, branch, kind, head, rec);
+  let pr = findOpenPr(root, branch);
+  const created = !pr;
+  if (pr) gh(root, ['pr', 'edit', String(pr.number), '--title', title, '--body-file', bodyFile]);
+  else {
+    const out = gh(root, ['pr', 'create', '--base', BASE, '--head', branch, '--title', title, '--body-file', bodyFile]).out;
+    const m = out.match(/\/pull\/(\d+)\s*$/m);
+    pr = m ? { number: Number(m[1]), url: out.split('\n').filter(Boolean).pop() } : findOpenPr(root, branch);
+    if (!pr) throw new Fail(`PR を作ったが番号が分からない (gh pr create の出力: ${out})`);
+  }
+  const now = new Date().toISOString();
+  const next = { branch, kind, slug: kind === 'feature' ? branch.replace(/^feature\//, '') : null, number: Number(pr.number), url: pr.url || null, base: BASE, head, title, opened_at: rec && rec.number === Number(pr.number) ? rec.opened_at : now, updated_at: now };
+  D.writeRecord(root, next);
+  return { ok: true, action: 'open', created, pushed, ...next };
+}
+
+function cmdStatus(root, o) {
+  requirePr(root);
+  let recs = D.readRecords(root);
+  if (o.branch) recs = recs.filter((r) => r.branch === o.branch);
+  if (o.branch && !recs.length) throw new Fail(`${o.branch} の PR の控えが無い`, 2);
+  if (recs.length) fetchMain(root);
+  const out = { ok: true, action: 'status', checked_at: new Date().toISOString(), prs: recs.map((r) => prStatus(root, r)) };
+  // 一部のブランチだけを見た結果で、全体の結果 (nextAction.js に渡すもの) を上書きしない
+  if (!o.branch) {
+    const p = D.statusPath(root);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(out) + '\n');
+    out.file = path.relative(root, p).split(path.sep).join('/');
+  }
+  return out;
+}
+
+function sleep(ms) { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+function cmdWait(root, o) {
+  requirePr(root);
+  requireBranch(o);
+  const rec = D.readRecord(root, o.branch);
+  if (!rec) throw new Fail(`${o.branch} の PR の控えが無い`, 2);
+  const timeout = o.timeout === undefined ? 540 : Number(o.timeout);
+  const interval = o.interval === undefined ? 20 : Number(o.interval);
+  if (!(timeout >= 0) || !(interval >= 0)) throw new Fail('--timeout と --interval は 0 以上の秒数', 2);
+  const started = Date.now();
+  for (;;) {
+    fetchMain(root);
+    const st = prStatus(root, rec);
+    const waited = Math.round((Date.now() - started) / 1000);
+    if (st.state !== 'ci_pending') return { ok: true, action: 'wait', timed_out: false, waited_seconds: waited, ...st };
+    if (Date.now() - started + interval * 1000 > timeout * 1000) return { ok: true, action: 'wait', timed_out: true, waited_seconds: waited, ...st };
+    sleep(interval * 1000);
+  }
+}
+
+/** 取り込み済みの PR の、手元の片付け: main を進め、作業ブランチ (手元と origin) と控えを消す。何度回しても同じ */
+function finishMerged(root, rec, v, { already }) {
+  fetchMain(root);
+  const branch = rec.branch;
+  const result = { ok: true, action: 'merge', merged: true, already, branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null, head: rec.head };
+  if (currentBranch(root) === branch) {
+    const dirty = trackedDirty(root);
+    if (dirty.length) throw new Fail(`PR #${rec.number} は取り込み済みだが、手元の片付けができない (作業ブランチに追跡済みの変更がある)。人が退避するか戻してから、同じコマンドを回す: ${dirty.join(', ')}`, 1, { merged: true, reason: 'local_dirty' });
+    git(root, ['switch', '-q', BASE]);
+  }
+  const ff = currentBranch(root) === BASE
+    ? git(root, ['merge', '-q', '--ff-only', ORIGIN_MAIN], { allowFail: true })
+    : git(root, ['fetch', '-q', '.', `${ORIGIN_MAIN}:refs/heads/${BASE}`], { allowFail: true });
+  if (!ff.ok) throw new Fail(`PR #${rec.number} は取り込み済みだが、手元の ${BASE} を origin/${BASE} へ早送りできない (手元の ${BASE} に、origin に無い commit がある)。人が確かめる: ${ff.err}`, 1, { merged: true, reason: 'main_diverged' });
+  result.main = revParse(root, BASE);
+  result.merge_commit = (v.mergeCommit && v.mergeCommit.oid) || result.main;
+  result.head_in_main = Boolean(rec.head) && isAncestor(root, rec.head, BASE);
+  if (!result.head_in_main) throw new Fail(`PR #${rec.number} は取り込み済みだが、作業ブランチの commit (${rec.head}) が ${BASE} の履歴に無い (merge commit 以外の方式で取り込まれた)。完了の記録が指す commit の ID が main に無いので、人が確かめる`, 1, { merged: true, reason: 'head_not_in_main', main: result.main });
+  result.remote_branch_deleted = git(root, ['push', '-q', 'origin', '--delete', `refs/heads/${branch}`], { allowFail: true }).ok;
+  // 手元の作業ブランチは、main に入っているときだけ消える (-d)。別の worktree で開いているなどで消せなければ残して知らせる
+  result.branch_deleted = !revParse(root, `refs/heads/${branch}`) || git(root, ['branch', '-q', '-d', branch], { allowFail: true }).ok;
+  D.removeRecord(root, branch);
+  fs.rmSync(D.recordPath(root, branch).replace(/\.json$/, '.body.md'), { force: true });
+  return result;
+}
+
+function cmdMerge(root, o) {
+  requirePr(root);
+  requireBranch(o);
+  const branch = o.branch;
+  const rec = D.readRecord(root, branch);
+  if (!rec) throw new Fail(`${branch} の PR の控えが無い (open で作る)`, 2);
+  const pre = preflight(root);
+  const v = viewPr(root, rec.number);
+  if (isMerged(v)) return finishMerged(root, rec, v, { already: true });
+  const info = { branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null };
+  if (v.state === 'CLOSED') throw new Fail(`PR #${rec.number} は取り込まれずに閉じられている`, 5, { reason: 'closed', merged: false, ...info });
+  const head = revParse(root, `refs/heads/${branch}`);
+  if (!head) throw new Fail(`PR #${rec.number} は開いているが、手元に ${branch} が無い`, 5, { reason: 'no_local_branch', merged: false, ...info });
+  if (v.headRefOid !== head) throw new Fail(`手元の ${branch} の先頭 (${head}) が PR の先頭 (${v.headRefOid}) と違う。open で push し直す`, 5, { reason: 'needs_push', merged: false, head, pr_head: v.headRefOid, ...info });
+  if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。取り込まずに載せ直す`, 5, { reason: 'rebase_needed', merged: false, head, main: pre.origin_main, ...info });
+  const c = checksFor(root, rec.number, head);
+  if (c.state !== 'ci_passed') throw new Fail(`PR #${rec.number} の CI が、今の先頭の commit (${head}) で通っていない (${c.state})`, 5, { reason: c.state, merged: false, head, checks: c.checks, ...info });
+  // CI を読む間に main が進んでいないかを、取り込む直前にもう一度確かめる
+  const mainNow = fetchMain(root);
+  if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${mainNow}) の先頭でない。取り込まずに載せ直す`, 5, { reason: 'rebase_needed', merged: false, head, main: mainNow, ...info });
+  gh(root, ['pr', 'merge', String(rec.number), '--merge', '--match-head-commit', head]);
+  return finishMerged(root, { ...rec, head }, viewPr(root, rec.number), { already: false });
+}
+
+function cmdForget(root, o) {
+  requireBranch(o);
+  const had = Boolean(D.readRecord(root, o.branch));
+  D.removeRecord(root, o.branch);
+  fs.rmSync(D.recordPath(root, o.branch).replace(/\.json$/, '.body.md'), { force: true });
+  return { ok: true, action: 'forget', branch: o.branch, removed: had };
+}
+
+function main(argv) {
+  const [cmd, ...rest] = argv;
+  const pos = [];
+  const o = {};
+  const VALUE = { '--branch': 'branch', '--title': 'title', '--body-file': 'bodyFile', '--from-commit': 'fromCommit', '--timeout': 'timeout', '--interval': 'interval' };
+  for (let i = 0; i < rest.length; i++) {
+    if (VALUE[rest[i]]) {
+      if (i + 1 >= rest.length) throw new Fail(`${rest[i]} に値が要る`, 2);
+      o[VALUE[rest[i]]] = rest[++i];
+    } else if (rest[i].startsWith('--')) throw new Fail(`不明な引数: ${rest[i]}`, 2);
+    else pos.push(rest[i]);
+  }
+  const CMDS = { mode: cmdMode, check: cmdCheck, open: cmdOpen, status: cmdStatus, wait: cmdWait, merge: cmdMerge, forget: cmdForget };
+  if (!CMDS[cmd] || pos.length !== 1) throw new Fail('deliverPr.js mode|check|open|status|wait|merge|forget <root> [--branch <作業ブランチ>] ...', 2);
+  const root = path.resolve(pos[0]);
+  if (!fs.existsSync(root)) throw new Fail(`リポのルートが無い: ${root}`, 2);
+  try { return CMDS[cmd](root, o); }
+  catch (e) {
+    if (e instanceof Fail) throw e;
+    // 実行設定や控えが読めないなど (lib/delivery.js の誤り)
+    throw new Fail(e.message, 1);
+  }
+}
+
+if (require.main === module) {
+  try { console.log(JSON.stringify(main(process.argv.slice(2)))); }
+  catch (e) {
+    console.log(JSON.stringify({ ok: false, error: e.message, ...(e.extra || {}) }));
+    process.exit(e instanceof Fail ? e.code : 1);
+  }
+}
+
+module.exports = { main, Fail, cmdMode, cmdCheck, cmdOpen, cmdStatus, cmdWait, cmdMerge, cmdForget, readChecks };

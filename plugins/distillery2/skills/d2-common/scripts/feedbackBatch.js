@@ -27,6 +27,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
 const scenarios = require('./lib/scenarios');
+const { deliveryMode } = require('./lib/delivery');
 
 // スキル群のルート (skills/)。兄弟スキルのスクリプトを相対で指す (プラグインでも ~/.agents/skills/ の平置きでも同じ関係。0.1.29)
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -449,6 +450,8 @@ function cleanupBatch(ctx) {
 
 function pushMain(root) {
   if (!hasOrigin(root)) return { pushed: false, remote: false };
+  // PR で取り込む方式 (実行設定の delivery: pr。既定) では main へ直接 push しない (0.5.0)
+  if (deliveryMode(root) === 'pr') return { pushed: false, remote: true, delivery: 'pr' };
   const r = git(root, ['push', '-q', 'origin', 'main'], { allowFail: true });
   if (!r.ok) throw new Fail(`main の push が拒否された: ${r.err}。main は取り込み済み。force push はしない (人が remote との合わせ方を決める)`, 4, { merged: true });
   return { pushed: true, remote: true };
