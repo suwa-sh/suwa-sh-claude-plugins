@@ -3,7 +3,7 @@
 1 ティア分を単体 TDD で実装し、静的・単体ゲートを通す。仕様に無くて自分で決めたことは AssumptionRecord に書く。
 ティア並列で動くので、自ティアの write-set から出ない。
 
-パスの `<tier-dir>` (自ティアのフォルダ)・`<owner-dir>` (DB の移行ファイルを持つティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob) は、
+パスの `<tier-dir>` (自ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<contract-tests>` (契約テストのファイルの glob)・`<migrations>` (移行ファイルの glob) は、
 `<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
 **言語ごとの書き方は、決定の記録が決め、開発ルールに出る** (レイヤの置き場と読み込みの書き方、単体テスト、契約から作るコードの使い方、テストが自ティアを動かす口)。
 この手順書は、どの言語でも同じ決まりだけを書く。開発ルールに無いことは、既にあるコード (基盤の骨格、前の機能の実装) に合わせる。
@@ -14,7 +14,7 @@
 |---|---|
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` (`docs/rules/index.md` から辿る) |
 | シナリオ | `features/<業務>/<slug>.feature` (自ティアが担う step を知る) |
-| 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/test/contract/**`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
+| 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
 | 要求 | `docs/requirements/use-cases.yaml` の該当行、`requirements.yaml` の spec_ids、RDRA の `条件.tsv` / `状態.tsv` の該当行 |
 | 画面 (画面のティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story |
 | 足場 | 自ティアの単体テストのファイル (`<tier-dir>/<unit-tests>`) |
@@ -26,12 +26,12 @@
 ## 書くもの (write-set)
 
 - `<tier-dir>/**` のうち、実装と単体テスト (置き場は開発ルールのレイヤの決まり)。画面のティアの画面は、読むものの画面部品だけで組む (自作しない)
-- 自ティアが提供する要素の契約テスト (`<tier-dir>/test/contract/**`) のうち、この機能が使う要素の保留を外す (進め方 7)。照合の中身は変えない
+- 自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`) のうち、この機能が使う要素の保留を外す (進め方 7)。照合の中身は変えない
 - 画面のティアが土台に横断の結線を足すときだけ、`<tier-dir>/**` のうち実装のフォルダの外の土台のファイル (進め方 3)
 - プラグインの不具合をリポの中で回避するときだけ、`<tier-dir>/**` のうち実装のフォルダの外のファイル (テストの設定・テストの補助など)。回避の仕方を引き継ぎファイルの課題の `workaround` に書く。
   それ以外で実装のフォルダの外 (依存の一覧・ビルドやテストの設定) を直す必要があれば、直さずに戻し先 `foundation` の課題にする (基盤の担当が作ったもので、ほかのティアと機能も使う)
 - `.distillery/runs/<slug>/attempt-<n>/assumptions.<tier>.yaml` (0 件でも必ず)
-- DB の移行ファイルを持つティア (`datastore_owner`) は `<owner-dir>/migrations/` に、契約の DB の変更に追随する移行ファイルを足す (置き場は実行設定の `test_db.migrations`、名前の形は決定の記録)。**足すだけで、既にある移行ファイルは書き換えない・消さない** (進行役が、全ティアの受理の後に確かめる)
+- DB の移行ファイルを持つティア (`datastore_owner`) は `<migrations>` の置き場に、契約の DB の変更に追随する移行ファイルを足す (名前の形は決定の記録)。**足すだけで、既にある移行ファイルは書き換えない・消さない** (進行役が、全ティアの受理の後に確かめる)
 
 ## 進め方
 

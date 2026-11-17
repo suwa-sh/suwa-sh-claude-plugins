@@ -46,7 +46,7 @@ flowchart LR
 | ② 決定 | ③ 基盤 | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | 非機能要求グレード表、ADR / 開発ルール / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | ④ UC の縦切り | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | ADR / 開発ルール、依存方向の検査設定 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ③ 基盤 | ④ UC の縦切り | 基盤の設定、テスト基盤、契約、画面、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | 開発ルール、依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記) / デザインシステム (Storybook アプリ)、画面部品 / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ③ 基盤 | ④ UC の縦切り | 基盤の設定、テスト基盤、契約、画面、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | 開発ルール、依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / デザインシステム (Storybook アプリ)、画面部品 / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ③ 基盤 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done)、as-built の要約役の課題、作業用の worktree (上流で止めるときの一時のもの。0.1.x の還流の worktree は片付けるだけ。gitignore) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 
@@ -59,7 +59,7 @@ flowchart LR
 | ③ 基盤 | ② 決定 | 基盤の設定、契約、ティアの実装、文書の入口と課題ファイル | 依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / 契約カタログ / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | ① 要求 | 要求、実行の記録、文書の入口と課題ファイル | UC 一覧 / 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | ② 決定 | 要求、決定 (NFR・ADR)、基盤の設定、ティアの実装、文書の入口と課題ファイル | UC 一覧 / ADR / 依存方向の検査設定 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ④ UC の縦切り | ③ 基盤 | 要求、決定 (NFR・ADR)、基盤の設定、テスト基盤、契約、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 開発ルール、機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)、コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ④ UC の縦切り | ③ 基盤 | 要求、決定 (NFR・ADR)、基盤の設定、テスト基盤、契約、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 開発ルール、機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)、コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ① 要求 | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ② 決定 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ③ 基盤 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
@@ -97,7 +97,7 @@ flowchart LR
 | ④ contract | ④ scaffold | 契約 | UC の契約 slice |
 | ④ contract | ④ tier | 契約 | UC の契約 slice |
 | ④ contract | ④ integrate | 契約 | UC の契約 slice |
-| ④ scaffold | ④ tier | 契約、ティアの実装 | 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記) / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) |
+| ④ scaffold | ④ tier | 契約、ティアの実装 | 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests) / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) |
 | ④ scaffold | ④ integrate | シナリオと step、ティアの実装 | step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) |
 | ④ tier | ④ integrate | ティアの実装 | ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) |
 
@@ -392,7 +392,7 @@ flowchart LR
   p_foundation["基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)<br/>d2-foundation"]
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_settings[("基盤の設定<br/>開発ルール・実行設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI の定義 (基盤の担当が書く)・qlty 設定 (基盤の担当が書く)・.gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)")]
-  g_contracts[("契約<br/>契約カタログ・契約の分割ファイル・UC ごとの契約の索引・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>契約カタログ・契約の分割ファイル・UC ごとの契約の索引・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・step 定義")]
@@ -414,7 +414,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**` | `<tier-dir>/**`<br>`<tier-dir>/test/contract/**`<br>`<owner-dir>/migrations/**`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/README.md`<br>`<run>/reports/**` |
+| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**` | `<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/README.md`<br>`<run>/reports/**` |
 
 #### d2-run (③)
 
@@ -482,7 +482,7 @@ flowchart LR
 flowchart LR
   p_run_foundation_check["基盤の受理の検査<br/>checkFoundation.js / runGates.js / deliverPr.js"]
   g_settings[("基盤の設定<br/>実行設定・CI の定義 (基盤の担当が書く)・qlty 設定 (基盤の担当が書く)・.gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)")]
-  g_contracts[("契約<br/>契約の分割ファイル・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>契約の分割ファイル・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
@@ -498,7 +498,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`contracts/**`<br>`<tier-dir>/**`<br>`<tier-dir>/test/contract/**`<br>`<owner-dir>/migrations/**`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`<run>/reports/**` | `<run>/reports/**` |
+| `.distillery/config.yaml`<br>`contracts/**`<br>`<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`<run>/reports/**` | `<run>/reports/**` |
 
 #### 文書の入口の更新 (③)
 
@@ -633,7 +633,7 @@ flowchart LR
   p_implement_scaffold["テスト足場の生成<br/>d2-implement mode=scaffold"]
   g_scenarios[("シナリオと step<br/>UC シナリオ・受入シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
-  g_contracts[("契約<br/>UC の契約 slice・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>UC の契約 slice・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)")]
   g_settings[("基盤の設定<br/>開発ルール・実行設定")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_run[("実行の記録<br/>ゲートの記録")]
@@ -649,7 +649,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`features/step_definitions/**`<br>`features/support/**`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/test/contract/**`<br>`docs/rules/**`<br>`.distillery/config.yaml` | `features/step_definitions/**`<br>`<tier-dir>/**`<br>`<tier-dir>/test/contract/**`<br>`<run>/reports/**` |
+| `features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`features/step_definitions/**`<br>`features/support/**`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/<contract-tests>`<br>`docs/rules/**`<br>`.distillery/config.yaml` | `features/step_definitions/**`<br>`<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<run>/reports/**` |
 
 ### ④ tier
 
@@ -660,7 +660,7 @@ flowchart LR
   p_implement_tier["ティアの実装<br/>d2-implement mode=tier<br/>(ティアごとに並列)"]
   g_settings[("基盤の設定<br/>開発ルール")]
   g_scenarios[("シナリオと step<br/>UC シナリオ")]
-  g_contracts[("契約<br/>UC の契約 slice・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>UC の契約 slice・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)・RDRA モデル")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
@@ -679,7 +679,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/rules/**`<br>`features/<業務>/<slug>.feature`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/test/contract/**`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<tier-dir>/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<owner-dir>/migrations/**` |
+| `docs/rules/**`<br>`features/<業務>/<slug>.feature`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/<contract-tests>`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<tier-dir>/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<migrations>` |
 
 ### ④ integrate
 
@@ -1190,8 +1190,8 @@ flowchart LR
   p_run_uc_classify["契約の変更の分類<br/>classifyContractChanges.js"]
   s_config[("実行設定<br/>.distillery/config.yaml")]
   s_uc_index[("UC ごとの契約の索引<br/>contracts/uc-index.yaml")]
-  s_contract_tests[("契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)<br/>#lt;tier-dir#gt;/test/contract/**")]
-  s_migrations[("DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)<br/>#lt;owner-dir#gt;/migrations/**")]
+  s_contract_tests[("契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)<br/>#lt;tier-dir#gt;/#lt;contract-tests#gt;")]
+  s_migrations[("DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)<br/>#lt;migrations#gt;")]
   s_contract_slice[("UC の契約 slice<br/>contracts/generated/slices/#lt;slug#gt;/**")]
   s_config --> p_run_uc_classify
   s_uc_index --> p_run_uc_classify
@@ -1202,7 +1202,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`contracts/uc-index.yaml`<br>`<tier-dir>/test/contract/**`<br>`<owner-dir>/migrations/**`<br>`contracts/generated/slices/<slug>/**` | — |
+| `.distillery/config.yaml`<br>`contracts/uc-index.yaml`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`contracts/generated/slices/<slug>/**` | — |
 
 #### ゲートの実行
 
@@ -1211,7 +1211,7 @@ flowchart LR
   p_run_uc_gates["ゲートの実行<br/>runGates.js"]
   g_settings[("基盤の設定<br/>実行設定・qlty 設定 (基盤の担当が書く)・依存方向の検査設定")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
-  g_contracts[("契約<br/>契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・受入シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
   g_run[("実行の記録<br/>ゲートの記録")]
@@ -1226,7 +1226,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`.qlty/qlty.toml`<br>`<tier-dir>/**`<br>`<tier-dir>/test/contract/**`<br>`<owner-dir>/migrations/**`<br>`features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.dependency-cruiser.cjs`<br>`<run>/reports/**` | `<run>/reports/**` |
+| `.distillery/config.yaml`<br>`.qlty/qlty.toml`<br>`<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.dependency-cruiser.cjs`<br>`<run>/reports/**` | `<run>/reports/**` |
 
 #### 移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)
 
@@ -1234,14 +1234,14 @@ flowchart LR
 flowchart LR
   p_run_uc_check_migrations["移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)<br/>checkScaffoldChanges.js"]
   s_config[("実行設定<br/>.distillery/config.yaml")]
-  s_migrations[("DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)<br/>#lt;owner-dir#gt;/migrations/**")]
+  s_migrations[("DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)<br/>#lt;migrations#gt;")]
   s_config --> p_run_uc_check_migrations
   s_migrations --> p_run_uc_check_migrations
 ```
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`<owner-dir>/migrations/**` | — |
+| `.distillery/config.yaml`<br>`<migrations>` | — |
 
 #### as-built の書式の検査
 
@@ -1331,7 +1331,7 @@ flowchart LR
   g_run[("実行の記録<br/>実行の記録 (events / done / 退避した done)・写し直しの処理の記録 (gitignore。途中で止まったら続きから行う)・写し直しで統合できなかった機能側の差分 (担当が反映するか取り下げる)")]
   g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)・文書の入口・課題の一覧 (genDocsReadme が課題ファイルから生成。0 件なら消す)")]
   g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>引き継ぎファイル (機能の中。人に聞くこと・前のステップの課題・反証)・縦・横レビューの依頼文と結果 (機能の中)")]
-  g_contracts[("契約<br/>契約の分割ファイル・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)")]
+  g_contracts[("契約<br/>契約の分割ファイル・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)")]
   g_settings[("基盤の設定<br/>開発ルール・依存方向の検査設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI が生成物の鮮度を確かめるために取る distillery2 の commit (genCheck.js が書く)")]
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_run --> p_run_resume
@@ -1347,7 +1347,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/logs/resume-<slug>.json`<br>`<run>/resume/**`<br>`<run>/handoff/**` | `<run>/events.jsonl`<br>`<run>/resume/**`<br>`.distillery/logs/resume-<slug>.json`<br>`<run>/reviews/**`<br>`contracts/**`<br>`<tier-dir>/test/contract/**`<br>`docs/rules/**`<br>`.dependency-cruiser.cjs`<br>`docs/adr/*.md`<br>`docs/README.md`<br>`docs/feedback/README.md`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`.distillery/distillery2.lock.json` |
+| `<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/logs/resume-<slug>.json`<br>`<run>/resume/**`<br>`<run>/handoff/**` | `<run>/events.jsonl`<br>`<run>/resume/**`<br>`.distillery/logs/resume-<slug>.json`<br>`<run>/reviews/**`<br>`contracts/**`<br>`<tier-dir>/<contract-tests>`<br>`docs/rules/**`<br>`.dependency-cruiser.cjs`<br>`docs/adr/*.md`<br>`docs/README.md`<br>`docs/feedback/README.md`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`.distillery/distillery2.lock.json` |
 
 ## ファイルの一覧
 
@@ -1378,8 +1378,8 @@ flowchart LR
 | 契約の分割ファイル | 契約 | `contracts/**` | 生成 | 契約の骨格、契約の差分、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、契約の差分、as-built の抽出と要約、as-built の抽出、基盤の受理の検査、契約の bundle の鮮度 (--check)、RDB スキーマの鮮度 (--check)、UC の契約の索引の検査、縦・横レビュー (上流の段: 要求・決定・基盤)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | UC ごとの契約の索引 | 契約 | `contracts/uc-index.yaml` | 生成 | 契約の骨格、契約の差分 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、独立検証、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、UC の契約の索引の検査、契約の変更の分類、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行) |
 | UC の契約 slice | 契約 | `contracts/generated/slices/<slug>/**` | 生成 | 契約の差分 | テスト足場の生成、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、契約の変更の分類 |
-| 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記) | 契約 | `<tier-dir>/test/contract/**` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、テスト足場の生成、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | テスト足場の生成、ティアの実装、基盤の受理の検査、契約の変更の分類、ゲートの実行 |
-| DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記) | 契約 | `<owner-dir>/migrations/**` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、ティアの実装 | 基盤の受理の検査、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと) |
+| 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests) | 契約 | `<tier-dir>/<contract-tests>` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、テスト足場の生成、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | テスト足場の生成、ティアの実装、基盤の受理の検査、契約の変更の分類、ゲートの実行 |
+| DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) | 契約 | `<migrations>` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、ティアの実装 | 基盤の受理の検査、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと) |
 | デザインシステム (Storybook アプリ) | 画面 | `docs/design/**` | 生成 | デザインシステムの生成、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)、文書の入口の更新 (① ②)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | 画面部品 | 画面 | `packages/ui/**` | 生成 | 要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証 |
 | UC シナリオ | シナリオと step | `features/<業務>/<slug>.feature` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、UC シナリオの執筆 | UC シナリオの執筆、契約の差分、テスト足場の生成、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、基盤の受理の検査、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、ゲートの実行、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |

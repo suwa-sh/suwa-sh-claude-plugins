@@ -18,7 +18,7 @@
 - git コマンド (add / commit / push / switch 等) を実行しないでください。コミットはオーケストレータが行います。
   例外: 手順書が回すスクリプトの内部の git (読み取りの rev-parse / diff / ls-files と、一時の index での作業ツリーの比較) はそのまま回してよい
 - 書き込みは次の write-set 内に限定してください: {write_set}   ← 下の「派遣ごとの write-set」のその段階の行 (正本から生成)。行はそのまま貼り (置き換えない。受理の検査は行の形で見る)、直後に置換部分の値を 1 行で添える (例 `<業務> = 蔵書管理業務、<slug> = register-book、<run> = .distillery/runs/register-book`。0.1.34 Q12)。
-  行に `<tier-dir>`・`<unit-tests>`・`<owner-dir>` があれば、その値も添える (下の「ティアのフォルダと単体テストの置き換え」)
+  行に `<tier-dir>`・`<unit-tests>`・`<contract-tests>`・`<migrations>` があれば、その値も添える (下の「ティアのフォルダと単体テストの置き換え」)
   それ以外への書き込みが必要になったら、作業を止めて理由を結果として返してください。引き継ぎファイル {handoff} は write-set に関わらず書いてよい
 - YAML を書くときは、値に `: ` や括弧を含む文字列を必ずクォートし、書き終えたら parse 確認してください
 - 報告は日本語で書いてください (コード・コマンド・ファイル名はそのまま)。報告の見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください (スキルが求めるほかの項目は、その後ろに日本語の見出しで足す)。「決めたこと」の見出しが無い報告は受理されません
@@ -70,12 +70,12 @@
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
 | ③ 契約骨格 | `contracts/**` |
 | ③ 画面部品 | `docs/design/**` |
-| ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/test/contract/**`、`<owner-dir>/migrations/**`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore) |
+| ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/<contract-tests>`、`<migrations>`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore) |
 | ④ precheck (ティアごと並列) | なし (読むだけ。書くのは引き継ぎファイルだけ) |
 | ④ scenario | `features/<業務>/<slug>.feature`、`features/acceptance/**` |
 | ④ contract | `contracts/**` |
-| ④ scaffold | `features/step_definitions/**`、`<tier-dir>/<unit-tests>`、`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)、`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)、`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない) |
-| ④ tier | `<tier-dir>/**`、`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)、`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore) |
+| ④ scaffold | `features/step_definitions/**`、`<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)、`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)、`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない) |
+| ④ tier | `<tier-dir>/**`、`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)、`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore) |
 | ④ integrate | `features/step_definitions/**`、`features/support/**`、`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
@@ -93,13 +93,13 @@
 
 ### ティアのフォルダと単体テストの置き換え
 
-write-set の行の `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<owner-dir>` (DB の移行ファイルを持つティアのフォルダ) は、
+write-set の行の `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<contract-tests>` (契約テストのファイルの glob)・`<migrations>` (移行ファイルの glob) は、
 `<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は実行設定から決まるので、進行役が派遣文に添える。
 
 | 派遣 | 添える値 |
 |---|---|
-| ティアごとの派遣 (④ tier) | `node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` の出力のうち、そのティアの 1 行 (例 `facade: <tier-dir> = facade、<unit-tests> = test/**/*.bats, test/**/*.bash`)。DB の移行ファイルを持つティアには `<owner-dir>` = そのティアのフォルダも添える |
-| 複数のティアを書く派遣 (④ scaffold・③ 基盤) | 同じ出力のうち、関与ティア (③ は全ティア) の行すべて。`<owner-dir>` は実行設定の `datastore_owner` のティアのフォルダ |
+| ティアごとの派遣 (④ tier) | `node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` の出力のうち、そのティアの 1 行 (例 `facade: <tier-dir> = facade、<unit-tests> = test/**/*.bats, test/**/*.bash、<contract-tests> = test/contract/**`) と、最後の `<migrations>` の 1 行 |
+| 複数のティアを書く派遣 (④ scaffold・③ 基盤) | 同じ出力のうち、関与ティア (③ は全ティア) の行すべてと、最後の `<migrations>` の 1 行 |
 
 step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typescript なら `ts`、javascript なら `js` である (`testing.steps` が無い設定は、`testing.scenarios.steps` のひな形が step 定義の置き場をそのまま決める)。
 

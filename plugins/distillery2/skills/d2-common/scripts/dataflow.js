@@ -80,9 +80,9 @@ function backticks(text) {
   return [...String(text).matchAll(/`([^`]+)`/g)].map(m => m[1]);
 }
 
-/** パスらしい token か (スラッシュを含む、ファイルの拡張子で終わる、ドットファイル) */
+/** パスらしい token か (スラッシュを含む、ファイルの拡張子で終わる、ドットファイル、移行ファイルの glob の置き換え <migrations>) */
 function looksLikePath(tok) {
-  return /\//.test(tok) || /\.(md|ya?ml|json|jsonl|ts|tsv|feature|cjs|js|sql|txt|toml)$/.test(tok) || /^\.[\w.-]+$/.test(tok);
+  return tok === '<migrations>' || /\//.test(tok) || /\.(md|ya?ml|json|jsonl|ts|tsv|feature|cjs|js|sql|txt|toml)$/.test(tok) || /^\.[\w.-]+$/.test(tok);
 }
 
 module.exports = { DATAFLOW_PATH, load, normalize, toRegex, sample, isDirGlob, pathsMatch, spellings, storesFor, backticks, looksLikePath };

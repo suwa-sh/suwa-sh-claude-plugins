@@ -84,14 +84,14 @@ test('(b) 生成される store には書き手が、最終成果物以外には
   assert.deepEqual(problems, []);
 });
 
-test('(c) 同じ段階の並列処理が同じ store に書かない (パスに <tier> か <tier-dir> を含むもの、単一ティアだけが書く <owner-dir> は例外)', () => {
+test('(c) 同じ段階の並列処理が同じ store に書かない (パスに <tier> か <tier-dir> を含むもの、単一ティアだけが書く移行ファイル <migrations> は例外)', () => {
   const problems = [];
   for (const p of df.processes.filter(x => x.parallel)) {
     for (const id of p.writes || []) {
       const s = stores.get(id);
       const norm = D.normalize(s.path);
-      // ティアごとに分かれる = ティアの id (<tier>) かティアのフォルダ (<tier-dir>) を含む。<owner-dir> は DB の移行ファイルを持つ 1 つのティアだけが書く
-      if (!['<tier>', '<tier-dir>', '<owner-dir>'].some((v) => norm.includes(v))) problems.push(`${p.id} (並列) が ティアで分かれない ${id} (${s.path}) に書く`);
+      // ティアごとに分かれる = ティアの id (<tier>) かティアのフォルダ (<tier-dir>) を含む。移行ファイル (<migrations>) は DB の移行ファイルを持つ 1 つのティアだけが書く
+      if (!['<tier>', '<tier-dir>', '<migrations>'].some((v) => norm.includes(v))) problems.push(`${p.id} (並列) が ティアで分かれない ${id} (${s.path}) に書く`);
     }
   }
   assert.deepEqual(problems, []);
