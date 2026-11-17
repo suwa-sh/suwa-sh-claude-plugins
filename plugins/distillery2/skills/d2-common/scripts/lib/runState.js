@@ -365,6 +365,20 @@ function blockedIssues(ev) {
   }).filter(x => x.id);
 }
 
+/**
+ * 止めた課題が、まだ機能を止めているか。text は main の課題ファイルの中身 (無ければ null)。
+ * 課題ファイルが main から消えたら止めていない。回避済みのプラグイン宛の課題 (kind: plugin と workaround: true) も止めていない
+ * (課題ファイルは、プラグインを直すまで main に残る。リポの中の回避で先へ進める)
+ */
+function issueStillBlocks(text) {
+  if (text == null) return false;
+  const m = String(text).match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return true;
+  const kind = (m[1].match(/^kind:\s*["']?([\w-]+)["']?\s*$/m) || [])[1];
+  const workaround = /^workaround:\s*["']?true["']?\s*$/m.test(m[1]);
+  return !(kind === 'plugin' && workaround);
+}
+
 /** 有効な分岐元: 最後の写し直しの base_head、無ければ branch_started の base_head */
 function effectiveBaseHead(events) {
   const r = [...events].reverse().find(e => e.type === 'resumed_after_upstream' && e.base_head);
@@ -784,4 +798,4 @@ if (require.main === module) {
   catch (e) { if (e instanceof LimitError) { console.log(JSON.stringify({ limit_reached: true, error: e.message })); process.exit(3); } throw e; }
 }
 
-module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
+module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };

@@ -272,14 +272,14 @@ test('0.3.0: 自動選択は nextAction.js が決め、進行役は action ご�
   const a = autoSelect();
   assert.match(a, /`node <skills>\/d2-common\/scripts\/nextAction\.js <リポのルート> \[--uc <slug>\] \[--stage <段>\]` を呼ぶ \(読むだけ。JSON 1 行の `action`\)/);
   assert.match(a, /\*\*起動を終えずにもう一度呼ぶ\*\*/);
-  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
+  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'plugin-blocked', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
     assert.match(a, new RegExp('`' + act + '`'), `action ${act} の行`);
   }
   assert.match(a, /0\.1\.x の還流で止まった課題 \(`stopped: true`\) も同じに扱う/, '止まった課題もきっかけにする (止まる理由だった還流が無くなった)');
   assert.match(a, /課題は戻し先のステップ \(`target_step`。無い古い課題は `kind` から\) で振り分ける/);
   assert.match(a, /force push はしない/);
   const head = read(NEXT_ACTION).split('*/')[0];
-  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 開き直し', '11 次の機能'];
+  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 プラグインの課題', '11 開き直し', '12 次の機能'];
   let last = -1;
   for (const o of order) { const i = head.indexOf(o); assert.ok(i > last, `自動選択の順: ${o}`); last = i; }
   assert.match(head, /名指し \(--uc \/ --stage\) は 1・2 の後に、3・4・6 に当たるもの/);
@@ -802,7 +802,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
   const a = autoSelect();
   assert.match(a, /`delivered` で `notes\.uncovered_done` に入っていれば stage-requirements\.md「やり直し」/);
   assert.match(a, /\| `uc` \| その UC の ④ \(`reopened: true` は stage-requirements\.md「やり直し」\) \|/);
-  assert.match(read(NEXT_ACTION), /11 次の機能          scan の reopened の先頭/);
+  assert.match(read(NEXT_ACTION), /12 次の機能          scan の reopened の先頭/);
   assert.match(a, /`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる/, 'uncovered_done は報告に載せる (自動ではやり直さない)');
   const r = section(SKILL, '### 要求の差分', '### やり直し');
   assert.match(r, /\*\*やり直す UC\*\*: 要求担当の反映の後の作業ツリーで `FB scan` を回し、`uncovered_done` の UC ごとに/);

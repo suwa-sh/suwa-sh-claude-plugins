@@ -23,8 +23,9 @@
  *   7  旧形式・移行      scan の legacy_runs → legacy、unfiled_runs → migrate、batch.point が none 以外 → batch
  *   8  連鎖の上限超え    scan の limit_reached  → limit-chain (人に返す)
  *   9  上流の課題        要求の課題か既存の持ち越し → requirements-diff、決定 → decide-diff、基盤 → foundation-diff
- *   10 開き直し          scan の reopen_targets の先頭  → reopen
- *   11 次の機能          scan の reopened の先頭、無ければ use-cases.yaml で status が done でなく、上流で止めた feature の無い最初の UC  → uc。無ければ none
+ *   10 プラグインの課題  scan の plugin_blocking (回避していないプラグイン宛の課題) が残る  → plugin-blocked (人に返す。新しい機能も開き直しも始めない)
+ *   11 開き直し          scan の reopen_targets の先頭  → reopen
+ *   12 次の機能          scan の reopened の先頭、無ければ use-cases.yaml で status が done でなく、上流で止めた feature の無い最初の UC  → uc。無ければ none
  * 名指し (--uc / --stage) は 1・2 の後に、3・4・6 に当たるもの (進行中・途中・写し直し待ち) が名指しと別にあれば refuse を返す。
  * --uc では、途中の上流の直しは拒まず continue-upstream (for_uc 付き) を返す。名指しした UC が上流の課題の反映待ちなら 5〜9 へ進み、
  * 選べる上流の差分があればそれを返し、無ければ refuse を返す (進行役は同じ名指しのまま呼び直せる)
@@ -63,7 +64,8 @@ function features(root) {
     const paused = runState.pausedEvent(eventsAt(root, branch, slug));
     if (!paused) return { slug, branch, state: 'active' };
     const issues = runState.blockedIssues(paused);
-    const left = issues.filter((i) => existsAt(root, 'main', `docs/feedback/${i.id}.md`)).map((i) => i.id);
+    // 回避済みのプラグイン宛の課題 (main に残る) は、止めた課題に数えない (回避済みに変えたら写し直しへ進む)
+    const left = issues.filter((i) => runState.issueStillBlocks(showAt(root, 'main', `docs/feedback/${i.id}.md`))).map((i) => i.id);
     return { slug, branch, state: 'paused', ready: left.length === 0, issues: issues.map((i) => i.id), waiting_on: left };
   });
 }
@@ -187,9 +189,12 @@ function decide(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
   if (namedWaiting) return { action: 'refuse', reason: '上流の課題の反映待ち', slug: uc, waiting_on: namedWaiting.waiting_on };
   // stage=decide / foundation の直接指定で課題が無ければ、その段をやり直す (② / ③)
   if (stage === 'decide' || stage === 'foundation') return { action: stage, notes };
-  // 10 開き直し
+  // 10 回避していないプラグインの課題: 新しい機能 (開き直しも) を始める前に人に返す。
+  // 進行中の機能・上流の直しは上で先に選ぶ (止めない)。名指し (--uc) は人の指示なので、ここまで来ない (上で uc を返す)
+  if (scan.plugin_blocking.length) return { action: 'plugin-blocked', issues: scan.plugin_blocking, notes };
+  // 11 開き直し
   if (scan.reopen_targets.length) return { action: 'reopen', target: scan.reopen_targets[0], notes };
-  // 11 次の機能
+  // 12 次の機能
   if (scan.reopened.length) return { action: 'uc', slug: scan.reopened[0], reopened: true, notes };
   const paused = new Set(fs_.filter((f) => f.state === 'paused').map((f) => f.slug));
   const next = useCases(root).find((u) => u && u.slug && String(u.status) !== 'done' && !paused.has(u.slug));

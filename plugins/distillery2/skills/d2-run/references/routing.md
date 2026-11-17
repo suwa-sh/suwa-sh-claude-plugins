@@ -41,6 +41,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | この実装で進めてよいか (人レビュー) | `page:review:approve` | 進める (回答必須の前提に「実装を直す」が無いとき) |
 | 上流への課題をどうするか | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
 | 戻り道の上限を超えた | `page:limit:<slug>` | 止めて見直す (続けるなら `--override-limit`) |
+| 回避していないプラグイン宛の課題をどうするか | `page:plugin:<課題>` | プラグインを直してから続ける |
 | レビューを回せない | `page:review-unavailable:<場所>` | 同じモデルで代わりにレビューする |
 | 途中で止まった還流 (0.1.x) | `page:migration:abandon` | 捨てる (課題ファイルは残る) |
 
@@ -105,10 +106,19 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 
 1. 課題ファイルが既にあれば、理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> [--workaround-file <回避の仕方のファイル>] --co-author "<attribution の値>"` (`kind: plugin` に書き換えて今の branch に commit。回避したら `workaround: true` が付く)。下書きなら `file-drafts` が `kind: plugin` (回避したら `workaround: true`) で書く
 2. **回避した (`workaround` がある)**: 止めない。機能の中なら下書きのまま続け、main マージで課題ファイルにする (squash に入る)。上流の段なら課題ファイルをその段の commit に入れて続ける。終わったときの完了報告に「回避して続けたプラグインの不具合」として載せる
-3. **回避できない**: 機能の中なら、その機能を「上流で止めるとき」の手順で止める (`blocked_on_upstream` の課題は `{"id": "<課題>", "target": "plugin"}`)。課題ファイルが main に残る間は写し直さない。ほかの機能は自動選択が続ける。
+3. **回避できない**: 機能の中なら、その機能を「上流で止めるとき」の手順で止める (`blocked_on_upstream` の課題は `{"id": "<課題>", "target": "plugin"}`)。回避済みでない課題ファイルが main に残る間は写し直さない。
    人に返す (`page:plugin:<課題>`。推奨: プラグインを直してから課題ファイルを `git rm` する)
 4. **進行役が自分で回避したとき** (担当ではなく進行役が、手順書に無い扱いやスクリプトの不足を自分で埋めた): 続ける前に `<D> add (--run <run> | --root .) --page page:workaround:<短い名前> --question "<詰まったこと>" --answer "<回避の仕方>" --by rule` で記録し、完了報告の「手順書に無い回避」に載せる (担当の回避は引き継ぎファイルの `workaround` に残るが、進行役の回避は記録しないと消える)
 5. `kind: plugin` の課題は自動選択のきっかけにしない。止まるかどうかは `FB scan` の `plugin_blocking` (回避していないもの) だけで決める (`plugin` は回避したものも含む一覧)
+6. **回避していない課題が main に残るとき** (自動選択が `plugin-blocked` を返す。`issues` が課題の一覧): 新しい機能も開き直しも始めず、人に返す (`page:plugin:<課題>`。課題ごとに 1 問)。進行中の機能と上流の差分は、自動選択が先に選ぶので止まらない。選択肢と、答えの後にすること:
+
+   | 答え | すること |
+   |---|---|
+   | プラグインを直してから続ける (推奨) | 止まって報告する。人が distillery2 を直して課題ファイルを `git rm` した後の起動で続く |
+   | リポの中で回避したので続ける | 回避の仕方をファイル (`.distillery/logs/` の下) に書き、`FB workaround <課題> --workaround-file <ファイル> --co-author "<attribution の値>"` で回避済みに変える (`workaround: true` を付けて今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。自動選択をもう一度呼ぶ。その課題で止めた機能は、写し直し待ちになって続く |
+   | 回避せずに、ほかの機能を進める | 止まって報告する。人が `uc=<slug>` の名指しで起動した機能だけを進める (名指しは `plugin-blocked` を返さない) |
+
+   進行役が自分でリポの中の回避をした後 (4) も、課題ファイルがあれば同じ `FB workaround` で回避済みに変える。変えないと、次の起動の自動選択が `plugin-blocked` で止まる
 
 ### 課題の消し方
 

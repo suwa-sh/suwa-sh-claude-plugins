@@ -13,7 +13,6 @@ distillery2 の進行役である。
 要求から main マージまでを、段階ごとの担当 (サブエージェント) に派遣して進める。
 自分は、派遣、受理の検査、ゲートの実行、git の操作、人への確認だけを行う。
 
-通常は、このスキルだけを呼べばよい。
 main へは PR で取り込む (実行設定の `delivery: pr`。既定。GitHub flow)。
 GitHub に置かないリポは `delivery: local` にして、手元で取り込む。
 issue は使わない (課題はファイルにする)。
@@ -36,8 +35,7 @@ issue は使わない (課題はファイルにする)。
 
 mode の細目は [references/routing.md](references/routing.md) にある。
 
-`merge=hold` を config に置かない理由: config は追跡ファイルで、③ と決定の差分で再生成される。
-書き換えると作業ツリーが汚れ、再生成で値が戻る。
+`merge=hold` は config に置かない (config は ③ と決定の差分で再生成され、値が戻る)。
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
 定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にある。
@@ -78,6 +76,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | `push` | `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref も残す。拒否されたら止まって報告する。force push はしない。`delivery: local` のときだけ返る) |
 | `legacy` / `migrate` / `batch` | main-merge.md「旧形式の run」/ 下の「移行」/ routing.md「途中で止まった還流」 |
 | `limit-chain` | 人に返す (`page:limit:chain:<chain>`。推奨は止めて見直す。続けるなら答えを「続ける」で記録する) |
+| `plugin-blocked` | 人に返す (routing.md「プラグインの不具合」の 6) |
 | `requirements-diff` / `decide-diff` / `foundation-diff` | stage-requirements.md「要求の差分」/ routing.md「上流の差分」 |
 | `reopen` | `node runState.js reopen <リポのルート> <uc> --from <from> --issue <docs/feedback/<id>.md> ...` を `impl(<uc>): reopen` で commit して、その UC の ④ (exit 3 は人に返す) |
 | `uc` | その UC の ④ (`reopened: true` は stage-requirements.md「やり直し」) |
@@ -85,7 +84,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 `delivery: pr` のときは、表と手順書の「main の上で commit する」「main へ確定する」「push する」を、pr-delivery.md の PR の手順に読み替える (main へ直接 push しない)。
 
-判定の順 (取り込み待ちの PR → 進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
+判定の順 (取り込み待ちの PR → 進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → プラグインの課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
 
 移行 (`migrate`): run ごとに `FB file-issues <run>` → `genDocsReadme.js` → `git add -A -- docs .distillery/runs/<slug>` → `impl(<slug>): issues to feedback` で main に commit する (remote `origin` があれば push)。
 `FB` = `node <skills>/d2-common/scripts/feedbackBatch.js --cwd <リポのルート>` である。
