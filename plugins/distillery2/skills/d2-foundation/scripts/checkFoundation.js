@@ -34,7 +34,8 @@
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
  *                       契約は全要素に、保留でもテストがあること。表の契約テストは通っていること。見本のシナリオが 1 本以上回ること)
- *   full_check          一括チェックを絞らずに回して通る (node scripts/check.mjs --mode ci。CI が回すものと同じ)
+ *   full_check          一括チェックを絞らずに回して通る (node scripts/check.mjs --mode ci。CI が回すものと同じ。
+ *                       シナリオと受入は、ゲートと同じコマンドを、機能のシナリオの置き場にあるタグ @uc:<slug> ごとに回す。基盤の時点では見本のシナリオだけ)
  *   clean_tree          ゲートと一括チェックを回した後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている)
  */
 const fs = require('node:fs');
