@@ -230,6 +230,8 @@ module.exports = {
   slice: { file: 'contract-slice.json', always: false, build: sliceOf },
   tiers,
   providerTiers,
+  // コマンドは、要素ごとに提供するティアが決まる (コマンドの tier)
+  elementTier: (bundle, id) => { const c = commandOf(bundle, id); return c && text(c.tier) ? c.tier : null; },
   testPerElement: true, // 契約テストはコマンドごとに 1 ファイル (担当が書く。変わったファイルを機能ごとに分ける classifyContractChanges.js が使う)
   ENTRY_VERSION, idOf, validateCommands, exampleProblems,
 };

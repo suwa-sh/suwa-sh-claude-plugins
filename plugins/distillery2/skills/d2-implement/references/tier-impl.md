@@ -63,6 +63,7 @@
    テスト用の DB の要るテスト (表の契約テスト、DB に届く契約テスト) は、直接回さない。DB の移行ファイルを持つティア (`datastore_owner`) の担当が、次の 1 コマンドで回す。
    `node <skills>/d2-common/scripts/runGates.js --uc <slug> --tiers <tier> --only contract --trial`
    - 空の DB を用意する → 移行を流す → 契約テスト → 止める、を順に回し、同じ接続先の環境変数を渡す (実行設定の `test_db`)
+   - 照合する契約の要素は、`--tiers` のティアが提供する分だけである (ほかのティアが提供する要素は、進行役の契約のゲートが照合する)
    - `--trial` は記録を残さない試し回しである。結果は `.distillery/logs/gate-trial-<slug>-<tier>/gates.json` (落ちた job の `output_tail` と `failed_tests`) で読む。機能の実行の記録 (`<run>/reports/`) には書かない
    - 環境変数をコマンドの前に置く書き方 (`VAR=値 コマンド`) は使わない (許可の検査で止まる)。`test_db` のコマンドを自分で 1 つずつ回さない
    - DB の移行ファイルを持たないティアの担当は、テスト用の DB を起こさない (並列のティアが同じ DB を取り合う)。DB の要るテストは、進行役の契約のゲートで確かめる

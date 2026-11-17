@@ -28,6 +28,7 @@
  *   slice.build(bundle, ids)            contract-slice.json に入れる値 (キーは type)。slice.always が false の種類は、カタログに契約があるときだけキーを出す
  *   slice.fixtures(bundle, ids)         切り出しの fixtures に足すテスト用データ (名前 → 説明)
  *   tiers(contract, ids, { contractsDir })   機能が使う要素から、提供するティアと使うティアを返す (関与ティアの元)
+ *   elementTier(bundle, id)             要素ごとに提供するティアが決まる種類だけが持つ (cli-command のコマンドの tier)。無い種類は、カタログの provider
  *   providerTiers(contract, { contractsDir })  契約の要素を提供するティアの一覧 (実行設定の provides と、契約テストのコマンドを出すティアの元。genConfig.js)
  *   testPerElement                      担当が契約テストを要素ごとに 1 ファイル書く種類は true (変わったファイルを機能ごとに分ける classifyContractChanges.js が使う)
  */
@@ -82,4 +83,19 @@ function ucElements(contractsDir, slug) {
   return KINDS.flatMap(kind => (uc[kind.ucIndexKey] || []).map(id => ({ type: kind.type, key: kind.ucIndexKey, id })));
 }
 
-module.exports = { KINDS, TYPES, DB_CONTRACT_TYPES, UC_INDEX_KEYS, kindOf, providerTiers, kindsCompiledBy, sliceFiles, bundleElements, ucElements };
+/**
+ * 契約の要素 1 つを提供するティアの一覧。要素ごとに決まる種類 (コマンド) はその tier、ほかはカタログの同じ種類の契約の provider。
+ * catalog は契約の一覧 ([{type, provider}]。実行設定の contracts か contracts.json の contracts)。決められなければ空の並び
+ */
+function elementProviderTiers(contractsDir, element, catalog) {
+  const kind = kindOf(element.type);
+  if (kind && kind.elementTier) {
+    let bundle = null;
+    try { bundle = kind.readBundle(contractsDir); } catch { bundle = null; }
+    const tier = bundle ? kind.elementTier(bundle, element.id) : null;
+    if (tier) return [tier];
+  }
+  return [...new Set((catalog || []).filter(c => c && c.type === element.type).map(c => c.provider).filter(Boolean))];
+}
+
+module.exports = { KINDS, TYPES, DB_CONTRACT_TYPES, UC_INDEX_KEYS, kindOf, providerTiers, elementProviderTiers, kindsCompiledBy, sliceFiles, bundleElements, ucElements };
