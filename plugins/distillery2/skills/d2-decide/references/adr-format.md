@@ -153,7 +153,7 @@ ui:
 | `test_db` | テスト用の DB: `prepare` (空の DB を用意する)・`migrate` (移行を流す)・`stop` (止める。無くてよい)・`env` (接続先の環境変数)・`migrations` (移行ファイルの glob)。DB を使わなければ `none` |
 | `ci` | `setup`: CI の準備の手順の並び。要らなければ `[]` |
 
-値は `{cmd: "<コマンド>"}` か、どの言語でも使える道具の名前 (`qlty` / `secrets` / `sast` / `cucumber-js` / `dependency-cruiser` / `text`) か `none`。
+値は `{cmd: "<コマンド>"}` か、どの言語でも使える道具の名前 (`qlty` / `secrets` / `sast` / `cucumber-js` / `dependency-cruiser`) か `none`。
 テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) は `{cmd, report}` と書き、コマンドに `{report}` を入れる。ティアの `test` と `contract` には `files` (テストのファイルの glob) も書く。
 `pre_merge` (取り込む前のコマンド) は 0.5.0 で外した (PR の CI が同じ役割を果たす)。
 形と例は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。
