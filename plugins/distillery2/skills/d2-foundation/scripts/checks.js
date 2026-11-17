@@ -39,13 +39,14 @@
  *     テスト (ティアの test / contract、リポ全体の uc_bdd / acceptance_*) は、{report} と report (vitest-json / cucumber-json / junit-xml / tap) が必須。
  *     ティアの test と contract には files: ["<glob>"] (単体テスト・契約テストのファイル。ティアのフォルダからの相対) が必須
  *     (足場の段の受理 d2-common/scripts/checkScaffoldChanges.js が、変えてよいファイルを見分けるのに使う)
- *   - どの言語でも使える道具の名前 (下の COMMON_*_TOOLS。qlty / secrets / sast / cucumber-js / dependency-cruiser / text)
+ *   - 名前で書ける道具 (下の COMMON_*_TOOLS。qlty / secrets / sast / cucumber-js / dependency-cruiser)
  *   - none (その観点を回さない。リポ全体の security は none にできない)
  * 整形・lint・セキュリティは qlty をリポ全体で 1 回回す形にできる (ティアの format / lint / security を none にする)。
  * 整形の検査と lint の検査は、落とす水準が違うので分けて書く (整形は `--filter <整形器> --fail-level fmt`、lint は `--no-formatters --fail-level medium`)。
- * repo.arch (依存の向き) は dependency-cruiser (JS/TS の import) / text (文字ベース) / {cmd} / none。配列で両方を回せる。
+ * repo.arch (依存の向き) は dependency-cruiser (JS/TS の import) / {cmd} / none。配列で複数を回せる。
+ * 文字ベースの検査 (text) は 0.5.0 で外した (言語ごとの読み方をプラグインに持たない)。ほかの言語は、その言語の道具を {cmd} で書く。
  */
-const { tierDir } = require('../../d2-common/scripts/lib/profiles');
+const { tierDir } = require('../../d2-common/scripts/lib/tierPaths');
 
 const QLTY = 'qlty check --no-fix --no-progress --no-upgrade-check --no-formatters --fail-level medium';
 const QLTY_ALL = QLTY.replace('qlty check', 'qlty check --all');
@@ -69,10 +70,9 @@ const COMMON_TIER_TOOLS = {
 const COMMON_REPO_TOOLS = {
   lint: { qlty: { cmd: QLTY_ALL } },
   security: { secrets: { cmd: `${QLTY_ALL} --filter trufflehog` } },
-  // arch は配列でも書ける (言語が混ざるリポで両方回す)。text は文字ベースの検査 (genArchTests.js が作る)
+  // arch は配列でも書ける (言語が混ざるリポで、言語ごとの道具を並べる)
   arch: {
     'dependency-cruiser': { cmd: 'npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs}' }, // ティアのフォルダだけ (共有のフォルダは構成によって無い。見るなら {cmd} で書く)
-    text: { cmd: 'node scripts/arch-text-check.mjs' },
   },
   uc_bdd: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' } },
   acceptance_api: { 'cucumber-js': { cmd: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}', report: 'cucumber-json' } },
@@ -113,6 +113,7 @@ function resolveTool(table, aspect, v, where) {
   }
   const known = table[aspect] || {};
   if (typeof v === 'string' && known[v]) return { cmd: known[v].cmd, report: known[v].report || null };
+  if (aspect === 'arch' && v === 'text') throw new ChecksError(`checks の ${where}.arch: text (文字ベースの検査) は 0.5.0 で外した。その言語の依存の向きの道具を {cmd: "..."} で書く (検査しないなら none)`);
   throw new ChecksError(`checks の ${where}.${aspect} に知らない道具: ${JSON.stringify(v)} (名前で書ける道具: ${Object.keys(known).join(', ') || 'なし'}。それ以外は {cmd: "..."}、回さないなら none)`);
 }
 
@@ -248,6 +249,19 @@ function collectCiSetup(checks) {
   return Array.isArray(setup) ? setup : null;
 }
 
+/** CI の準備の手順 1 つの形の誤り (無ければ null)。{name?, run} か {name?, uses, with?} */
+function setupStepError(step) {
+  if (!step || typeof step !== 'object' || Array.isArray(step)) return '{run: "..."} か {uses: "..."} のオブジェクトで書く';
+  const unknown = Object.keys(step).filter((k) => !['name', 'run', 'uses', 'with'].includes(k));
+  if (unknown.length) return `使えるキーは name / run / uses / with (${unknown.join(', ')})`;
+  const has = (k) => typeof step[k] === 'string' && step[k].trim() !== '';
+  if (has('run') === has('uses')) return 'run か uses のどちらか 1 つを書く';
+  if (step.name !== undefined && !has('name')) return 'name は空でない文字列';
+  if (has('uses') && /\s/.test(step.uses.trim())) return 'uses は action の名前 1 つ (空白を入れない)';
+  if (step.with !== undefined && (!has('uses') || !step.with || typeof step.with !== 'object' || Array.isArray(step.with))) return 'with は uses と一緒に、キーと値で書く';
+  return null;
+}
+
 /** checks.ci の形の検査。setup は必ず書く (条件 C10。準備が要らなければ空の並び) */
 function ciSetupErrors(checks) {
   const errors = [];
@@ -256,9 +270,7 @@ function ciSetupErrors(checks) {
   for (const k of Object.keys(ci || {})) if (k !== 'setup') errors.push(`checks.ci.${k}: setup だけ`);
   const setup = ci && ci.setup;
   if (setup !== undefined && !Array.isArray(setup)) errors.push('checks.ci.setup は並び ([{run: "..."} か {uses: "...", with: {...}}])');
-  // 手順 1 つの形は、CI を作る側 (genCi.js) と同じ検査を使う
   if (Array.isArray(setup)) {
-    const { setupStepError } = require('./genCi');
     setup.forEach((st, i) => { const e = setupStepError(st); if (e) errors.push(`checks.ci.setup[${i}]: ${e}`); });
   }
   if (setup === undefined) errors.push('checks.ci.setup: CI の準備の手順 (言語の実行環境・道具・テスト用の DB) が決まっていない ({run: "..."} か {uses: "..."} の並びで書く。準備が要らなければ空の並び [])');
@@ -336,5 +348,5 @@ function validateChecks(checks, tiersIn = null, opts = {}) {
 module.exports = {
   TIER_ASPECTS, REPO_ASPECTS, REPO_REQUIRED, REPORT_FORMATS, COMMON_TIER_TOOLS, COMMON_REPO_TOOLS,
   collectChecks, collectCiSetup, tierCheckSpecs, tierCheckCommands, tierCheckReports, tierUnitTests, tierContractTests,
-  repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, testDbSpec, validateChecks, ChecksError,
+  repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, testDbSpec, validateChecks, setupStepError, ChecksError,
 };

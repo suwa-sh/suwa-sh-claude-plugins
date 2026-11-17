@@ -156,12 +156,10 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 
 **ティア構成の ADR は `arch_test.level: tier` を、レイヤ構成の ADR は `arch_test.level: layer` を持つ**。
 
-`tiers[]` には、ティアごとにフォルダ (`dir`)・種類 (`kind`)・言語 (`lang`) と `packages` を書く。
+`tiers[]` には、ティアごとにフォルダ (`dir`)・種類 (`kind`)・言語 (`lang`) を書く。
 `dir` はリポのルートからの相対パスで、リポの直下でもよい。
-`packages` は、そのティアの決定 (枠組み・DB のクライアント・認証) で使う npm のパッケージ名である。
-無ければ `[]` にする (npm を使わない言語のティアは必ず `[]`)。
-型定義は `dev_packages` に書く。
-これらは、段階③の config、骨格、rules の入力になる。
+そのティアの決定で使う枠組み・ライブラリ (DB のクライアント・認証など) は、決定の本文と `rules[]` に書く (`tiers[]` に依存の欄は無い)。
+これらは、段階③の config と rules、基盤の担当の入力になる。
 形は adr-format.md の「段階③が読む追加の front matter」にある。
 
 `ui.brand` の埋め方:

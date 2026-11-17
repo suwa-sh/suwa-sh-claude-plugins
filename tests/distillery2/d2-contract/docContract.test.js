@@ -118,6 +118,6 @@ test('契約の手順書: 契約テスト・契約から作るコード・移行
   const reg = readSkill('references/contract-registry.md');
   assert.match(reg, /契約テスト・契約から作るコード・移行ファイルは、distillery2 は作らない。担当が、決定の記録に従って書く。/);
   assert.doesNotMatch(reg, /組ごとの生成の足し方|`tests\[<組>\]`|bash の定数の名前/);
-  // 文書から外した生成器は、ファイルとしては残っている (TypeScript の実地確認の後で消す)
-  for (const f of ['genContractTests.js', 'genApiClient.js', 'genRdbDdl.js']) assert.ok(fs.existsSync(path.join(SKILL_DIR, 'scripts', f)), f);
+  // 生成器は、ファイルとしても持たない
+  for (const f of ['genContractTests.js', 'genApiClient.js', 'genRdbDdl.js', 'lib/kindProfiles.js', 'lib/genUtil.js']) assert.ok(!fs.existsSync(path.join(SKILL_DIR, 'scripts', f)), f);
 });

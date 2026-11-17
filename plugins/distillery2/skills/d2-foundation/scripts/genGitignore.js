@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * genGitignore.js — .gitignore の distillery2 の管理ブロックを作る・最新にする (0.5.0。骨格の生成器 genSkeleton.js から分けた)
+ * genGitignore.js — .gitignore の distillery2 の管理ブロックを作る・最新にする (0.5.0)
  *
  *   node genGitignore.js [--cwd <repo>] [--check]
  *

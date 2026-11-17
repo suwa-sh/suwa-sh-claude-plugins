@@ -11,6 +11,8 @@ scope: [testing]
 confidence: medium
 capabilities:
   browser: true
+testing:
+  steps: typescript
 rules:
   - scope: testing
     text: "UC のシナリオは features/ の Gherkin として書き、API ドライバとブラウザドライバで実行する"

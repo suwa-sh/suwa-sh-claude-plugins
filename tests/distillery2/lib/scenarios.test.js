@@ -14,7 +14,6 @@ const { execFileSync, spawnSync } = require('node:child_process');
 
 const SKILLS = path.resolve(__dirname, '../../../plugins/distillery2/skills');
 const sc = require(path.join(SKILLS, 'd2-common/scripts/lib/scenarios'));
-const testing = require(path.join(SKILLS, 'd2-common/scripts/lib/testing'));
 const rs = require(path.join(SKILLS, 'd2-common/scripts/lib/runState'));
 const { parseYaml, stringifyYaml } = require(path.join(SKILLS, 'd2-common/scripts/lib/yaml'));
 const { parseFeature } = require(path.join(SKILLS, 'd2-common/scripts/lib/gherkin'));
@@ -101,8 +100,8 @@ const ATDD_2 = `Feature: SPEC-002-01
 function makeRepo({ scenarios = IMPORTED, git = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-scenarios-'));
   const w = (rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-  const declared = { steps: 'javascript', drivers: ['command'], db: 'none', ...(scenarios ? { scenarios } : {}) };
-  const t = testing.testingForConfig(declared, { tiers: CLI_TIERS, contracts: [] });
+  const declared = { steps: 'javascript', ...(scenarios ? { scenarios } : {}) };
+  const t = sc.testingForConfig(declared);
   w('.distillery/config.yaml', stringifyYaml({ schema_version: '2.0', docs_root: 'docs', tiers: CLI_TIERS, contracts: [], capabilities: { browser: false }, testing: t }));
   w('docs/requirements/use-cases.yaml', USE_CASES);
   w('docs/requirements/requirements.yaml', REQUIREMENTS);
@@ -137,12 +136,19 @@ test('既定の置き場: 設定に欄が無ければ 0.4.0 までの置き場�
     steps: 'features/step_definitions/<slug>.steps.ts', acceptance_steps: 'features/step_definitions/<slug>.steps.ts',
     support: ['features/support/**'], acceptance_first: false, custom: false,
   });
-  assert.equal(sc.scenariosOf({ testing: { steps: 'javascript', drivers: ['command'], db: 'none' } }).steps, 'features/step_definitions/<slug>.steps.js', 'step の言語で拡張子が決まる');
-  const ts = { tiers: [{ id: 'api', kind: 'backend', lang: 'typescript' }], contracts: [] };
-  assert.equal(testing.testingForConfig(null, ts), null);
+  assert.equal(sc.scenariosOf({ testing: { steps: 'javascript' } }).steps, 'features/step_definitions/<slug>.steps.js', 'step の言語で拡張子が決まる');
+  // ティアの言語からは決めない: 設定の testing.steps だけを見る (bash のティアでも、typescript のティアでも同じ)
+  for (const lang of ['bash', 'typescript', 'go']) assert.equal(sc.scenariosOf({ tiers: [{ id: 'a', lang }], testing: { steps: 'javascript' } }).steps, 'features/step_definitions/<slug>.steps.js', lang);
+  // step 定義の置き場が決まっていない決定の記録は、設定にしない (既定で補わない)
+  assert.throws(() => sc.testingForConfig(null), /step 定義の置き場が決まっていない/);
+  assert.throws(() => sc.testingForConfig({ scenarios: { uc: 'features/uc/<slug>.feature' } }), /step 定義の置き場が決まっていない/);
+  assert.deepEqual(sc.testingForConfig({ steps: 'typescript' }), { steps: 'typescript' });
   const sameAsDefault = { scenarios: { uc: 'features/<業務>/<slug>.feature', acceptance: ['features/acceptance/**/*.feature'], steps: 'features/step_definitions/<slug>.steps.ts', support: ['features/support/**'], acceptance_first: false } };
-  assert.equal(testing.testingForConfig(sameAsDefault, ts), null, '既定と同じ値は書かない (TypeScript のプロジェクトの設定を変えない)');
-  assert.deepEqual(testing.testingForConfig({ scenarios: { uc: 'features/uc/<slug>.feature' } }, ts), { steps: 'typescript', drivers: ['http'], db: 'none', scenarios: { uc: 'features/uc/<slug>.feature' } }, '既定と違う欄だけが出る');
+  assert.deepEqual(sc.testingForConfig({ steps: 'typescript', ...sameAsDefault }), { steps: 'typescript' }, '既定と同じ置き場は書かない');
+  assert.deepEqual(sc.testingForConfig({ steps: 'typescript', scenarios: { uc: 'features/uc/<slug>.feature' } }), { steps: 'typescript', scenarios: { uc: 'features/uc/<slug>.feature' } }, '既定と違う欄だけが出る');
+  // step の言語を書かず、置き場のひな形で決める (TypeScript・JavaScript 以外の step 定義)
+  assert.deepEqual(sc.testingForConfig({ scenarios: { steps: 'features/steps/<slug>_steps.py' } }), { scenarios: { steps: 'features/steps/<slug>_steps.py' } });
+  assert.equal(sc.stepFilePath(sc.scenariosOf({ testing: { scenarios: { steps: 'features/steps/<slug>_steps.py' } } }), 'register-loan'), 'features/steps/register-loan_steps.py');
   assert.equal(sc.ucFeaturePath(def, { slug: 'register-loan', business: '貸出業務' }), 'features/貸出業務/register-loan.feature');
   assert.equal(sc.stepFilePath(def, 'register-loan'), 'features/step_definitions/register-loan.steps.ts');
   assert.deepEqual(sc.scenarioRoots(def), ['features']);
@@ -166,7 +172,7 @@ test('設定の往復: 取り込んだプロジェクトの置き場は設定に
 });
 
 test('欄の検査: 知らない欄・<slug> の無いひな形・glob と置き換えの取り違え・リポの外・型の違いは誤り', () => {
-  const v = (s) => testing.validateTesting({ steps: 'javascript', drivers: ['command'], db: 'none', scenarios: s }, { tiers: CLI_TIERS, contracts: [] });
+  const v = (s) => sc.validateTesting({ steps: 'javascript', scenarios: s });
   assert.deepEqual(v(IMPORTED), []);
   assert.deepEqual(v({ support: ['features/support/**', 'test/helpers/**'] }), []);
   assert.match(v({ dir: 'features' }).join('\n'), /testing\.scenarios に知らない欄: dir/);

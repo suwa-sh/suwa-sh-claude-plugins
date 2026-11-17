@@ -43,9 +43,9 @@ uc=<slug> run=<.distillery/runs/<slug> へのパス>
 node "<skills>/d2-asbuilt/scripts/archGraph.js" --out .distillery/runs/<slug>/reports/depcruise.json
 ```
 
-依存の向きの検査の道具は、決定の記録が選ぶ (dependency-cruiser / 文字ベース / 両方 / なし)。
-このスクリプトは、基盤が作った生成物 (`.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs`) が在る道具だけを回し、1 つの JSON にまとめる。
-グラフが書かれなかったとき (道具なし・失敗) は、抽出が config から「決定からの図」を描く。
+依存の向きの検査の道具は、決定の記録が選ぶ (dependency-cruiser / 決定の記録のコマンド / なし)。
+このスクリプトは、基盤が作った生成物 (`.dependency-cruiser.cjs`) が在れば dependency-cruiser を回し、グラフを JSON に書く。
+グラフが書かれなかったとき (決定の記録のコマンドで検査する構成・道具なし・失敗) は、抽出が config から「決定からの図」を描く。
 
 ### 2. 抽出
 

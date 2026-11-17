@@ -111,9 +111,10 @@ test('言語に固有の決まりは、決定の記録の rules に書けば「�
 test('依存の向きの表の前置きは、機械チェックの決定が選んだ道具で決まる (ティアのひな形は道具の名前を持たない)', () => {
   const tiers = [{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }];
   const archRule = { kind: 'cli', dir: 'facade' };
-  const text = generate(tiers, { archRule, checks: { repo: { arch: 'text' } } })['tier-cli.md'];
+  const text = generate(tiers, { archRule, checks: { repo: { arch: { cmd: 'bash scripts/arch-check.sh' } } } })['tier-cli.md'];
   assert.match(text, /^## 依存の向き$/m);
-  assert.match(text, /違反は静的ゲート \(文字ベースの検査 `scripts\/arch-text-check\.mjs`\) で落ちる。/);
+  assert.match(text, /違反は静的ゲート \(決定の記録が決めた検査のコマンド\) で落ちる。/);
+  assert.match(generate(tiers, { archRule, checks: { repo: { arch: 'dependency-cruiser' } } })['tier-cli.md'], /違反は静的ゲート \(dependency-cruiser\) で落ちる。/);
   assert.match(text, /機械で検査するかどうかは、機械チェックの決定が決める \(「依存の向き」の表の前置きに出る\)/);
   const none = generate(tiers, { archRule, checks: { repo: { arch: 'none' } } })['tier-cli.md'];
   assert.match(none, /この構成は、依存の向きを機械で検査しない/);

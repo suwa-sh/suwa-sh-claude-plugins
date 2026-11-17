@@ -2,7 +2,7 @@
 /**
  * testReport.js — テストのレポートを、形を問わず同じ要約にする (0.5.0)
  *
- * 形 (機械チェックの ADR の {cmd, report} か、言語の組の道具が決める。設定の tiers[].reports / reports):
+ * 形 (機械チェックの ADR の {cmd, report} が決める。設定の tiers[].reports / reports):
  *   vitest-json   vitest / jest の JSON (numTotalTests, testResults[].assertionResults[])
  *   cucumber-json cucumber の JSON (feature の配列。elements[].steps[].result.status)
  *   junit-xml     JUnit の XML (<testcase> と、その中の <failure> / <error> / <skipped>)

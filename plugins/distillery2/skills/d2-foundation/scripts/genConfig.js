@@ -17,18 +17,19 @@
  * - capabilities.browser は testing ADR から (既定 false)。
  * - delivery (取り込みの方式: pr | local) は、ADR の delivery から (どの ADR にも無ければ pr)。
  * - test_db (テスト用の DB のコマンドと接続先) は、機械チェックの ADR の checks.test_db から。DB の契約に表があるのに none なら誤りで止まる。
- * - testing (テストの土台の方式: steps / drivers / db と、シナリオの置き場 scenarios) は testing ADR の testing と、ティア・契約から決まる既定から (d2-common/scripts/lib/testing.js)。
- *   scenarios は既定と違う欄だけを出す (d2-common/scripts/lib/scenarios.js)。
+ * - testing (step 定義の言語 steps と、シナリオの置き場 scenarios) は testing ADR の testing から (d2-common/scripts/lib/scenarios.js)。
+ *   steps は書いたときだけ、scenarios は既定と違う欄だけを出す。step 定義の置き場 (steps か scenarios.steps) が決まっていなければ誤りで止まる
+ *   (ティアの言語から推し量らない)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, collectTiers, collectCapabilities, collectTesting, collectDelivery, DELIVERY_MODES, DEFAULT_DELIVERY } = require('./adr');
 const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, tierUnitTests, tierContractTests, repoCheckCommands, repoCheckReports, testDbSpec, ChecksError } = require('./checks');
-const { tierDir } = require('../../d2-common/scripts/lib/profiles');
-const { testingForConfig } = require('../../d2-common/scripts/lib/testing');
+const { tierDir } = require('../../d2-common/scripts/lib/tierPaths');
+const { testingForConfig } = require('../../d2-common/scripts/lib/scenarios');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
-const { providerTiers, bundleElements } = require('../../d2-contract/scripts/lib/contractKinds');
+const { providerTiers, bundleElements, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 function parseArgs(argv) {
   const o = { adr: 'docs/adr', contracts: 'contracts/contracts.json', out: '.distillery/config.yaml', cwd: process.cwd(), force: false };
@@ -61,7 +62,6 @@ function tierCommands(tier, provides = true, checks = null) {
 /** DB の契約の表の数 (契約のまとめから。まとめが無ければ 0)。テスト用の DB が要るかの判定に使う */
 function dbTableCount(contractsDir) {
   if (!contractsDir) return 0;
-  const { DB_CONTRACT_TYPES } = require('../../d2-common/scripts/lib/testing');
   return bundleElements(contractsDir, DB_CONTRACT_TYPES).length;
 }
 
@@ -76,13 +76,12 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
     const provides = t.provides && t.provides.length ? t.provides : providesOf(t.id);
     const isProvider = contracts.some(c => providers.get(c).includes(t.id));
     const entry = {
-      id: t.id, dir: tierDir(t), kind: t.kind || 'backend', lang: t.lang || 'typescript',
+      id: t.id, dir: tierDir(t), kind: t.kind || 'backend', lang: t.lang,
       provides,
       consumes: t.consumes && t.consumes.length ? t.consumes : consumesOf(t.id),
       // 契約テストはカタログに実際にある契約の提供側だけ (ADR の provides だけでは出さない。契約の骨格の前は契約テストが無い)
       commands: tierCommands(t, isProvider, checks),
     };
-    if (t.profile) entry.profile = t.profile;
     // レポートの形は必ず書く (ゲートは、書いた形でレポートを読む。条件 C2)
     const reports = tierCheckReports(checks, t);
     if (!isProvider) delete reports.contract;
@@ -100,8 +99,12 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
   const testDb = testDbSpec(checks);
   const tables = dbTableCount(contractsDir);
   if (tables > 0 && !testDb) throw new ChecksError(`checks の test_db: DB の契約に表が ${tables} 件あるのに、テスト用の DB が none (空の DB を用意するコマンド・移行を流すコマンド・接続先の環境変数を、機械チェックの ADR の checks.test_db に書く)`);
-  // テストの土台の方式。既定どおりで 0.4.0 までと同じ形 (TypeScript・HTTP・pglite) なら書かない (読む側は lib/testing.js の testingOf で既定を補う)
-  const testing = testingForConfig(declaredTesting, { tiers, datastore_owner, browser: Boolean(caps.browser), contracts });
+  // ティアの言語は決定の記録に必ず書く (既定の言語は無い)
+  const noLang = tiers.filter(t => typeof t.lang !== 'string' || !t.lang.trim()).map(t => t.id);
+  if (noLang.length) throw new ChecksError(`tiers の lang (ティアの言語) が決まっていない: ${noLang.join(', ')} (ティア構成の ADR の tiers[].lang に書く)`);
+  // step 定義の言語とシナリオの置き場。決まっていなければ誤り (既定で補わない)
+  let testing;
+  try { testing = testingForConfig(declaredTesting); } catch (e) { throw new ChecksError(e.message); }
   return {
     schema_version: '2.0',
     docs_root: 'docs',
@@ -123,7 +126,7 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
       has_kvs: contracts.some(c => c.type === 'kvs-schema'),
       has_design_system: hasFrontend,
     },
-    ...(testing ? { testing } : {}),
+    testing,
     models: { implementer: null, verifier: 'opus' },
   };
 }

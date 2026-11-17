@@ -31,10 +31,10 @@ d2-run が、決定の差分で派遣する。
 
 | 当たるもの | `reason_kind` | d2-run の扱い |
 |---|---|---|
-| ADR の `rules[]` で表せない (生成器の直し、設定ファイルの直し、手順書の直し) | `reason_kind: plugin` | 課題を `kind: plugin` に書き換える。直す場所は distillery2 側である |
+| ADR の `rules[]` で表せない (distillery2 のスクリプトの直し、手順書の直し) | `reason_kind: plugin` | 課題を `kind: plugin` に書き換える。直す場所は distillery2 側である |
 | ティア構成、データストア、testing の capabilities を変える必要がある (config と骨格の作り直しが要る) | `reason_kind: scope` | 戻し先を基盤 (`foundation`) にするか、人に返す |
 
-設定ファイル (`biome.json` など) は、生成器が作り直す。
+distillery2 のスクリプトが作る生成物 (開発ルール・実行設定・一括チェックなど) は、スクリプトが作り直す。
 対象リポジトリで直しても戻るので、ADR では直せない。
 
 ### 手順 3: 非機能グレード表を直す

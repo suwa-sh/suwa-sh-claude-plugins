@@ -42,7 +42,7 @@
 |---|---|
 | タグ | Feature に `@uc:<機能の slug>`。受入基準のシナリオに `@acceptance` と `@acceptance:<受入基準の ID>`。ブラウザで確かめるものに `@browser` |
 | 置き場 | 既定は `features/<業務>/<slug>.feature`。変えるなら `testing.scenarios` (下) |
-| step と support の言語 | TypeScript か JavaScript (`testing.steps`)。cucumber の設定ファイルの名前と置き場も書く |
+| step と support の言語 | TypeScript か JavaScript なら `testing.steps`。ほかの言語なら `testing.scenarios.steps` に置き場を書く。シナリオの道具の設定ファイルの名前と置き場も書く |
 | step から使う部品の呼び方 | 対象を動かす部品 (API を呼ぶ・コマンドを起動する・画面を操作する) を、step がどう呼ぶか。機能の担当がそのまま使えるように、関数の名前と引数まで書く |
 | 前提のデータの入れ方 | 対象の機能を経由せず、step から DB に直接入れる (読み書きの手段も書く) |
 | テスト用の DB の作り直し | シナリオ 1 本ごとに、`checks.test_db` の用意と移行のコマンドを順に呼ぶ (作り直しの処理を support に別に書かない)。接続先の変数が無ければ、飛ばさずに落とす |
@@ -70,7 +70,8 @@
 
 ## テストの土台の欄 `testing`
 
-ADR の front matter の `testing` に、step の言語とシナリオの置き場を書く。書かなければ既定になる。
+ADR の front matter の `testing` に、step の言語とシナリオの置き場を書く。
+step 定義の置き場は必ず決める (`steps` か `scenarios.steps` のどちらか)。ティアの言語からは決まらない: 書かなければ、validateAdr と genConfig が誤りにする。
 
 ```yaml
 capabilities: { browser: false }
@@ -84,9 +85,11 @@ testing:
 |---|---|---|
 | `steps` | `typescript` | TypeScript のティアがあり、step からアプリの型や部品を直接使う |
 | `steps` | `javascript` | TypeScript のティアが無い。変換の道具を入れずに済ませる |
+| `steps` | 書かない (`scenarios.steps` に置き場を書く) | step 定義を、TypeScript・JavaScript 以外の言語で書く |
 | `capabilities.browser` | `true` / `false` | 画面を通した受入をブラウザで確かめるか (`@browser` のシナリオ)。true なら、機械チェックの ADR に `acceptance_browser` のコマンドを書く |
 
-`drivers` と `db` の欄は、同梱のひな形 (TypeScript 向け) を使う構成のための欄である。テストの土台を担当が作る構成では書かない (テスト用の DB は `checks.test_db` に書く)。
+`drivers` と `db` の欄は 0.5.0 で外した (書くと誤りになる)。テストの土台は担当が作る。
+シナリオが対象を動かす口は上の「step から使う部品の呼び方」に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く。
 
 ### シナリオの置き場 `scenarios`
 

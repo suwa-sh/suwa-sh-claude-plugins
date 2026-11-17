@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-asbuilt/scripts/archGraph.js');
-const { plan, merge } = require(script);
+const { plan, merge, passThroughArgs } = require(script);
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'd2-archgraph-')); }
 const run = (cwd, ...args) => spawnSync(process.execPath, [script, '--cwd', cwd, ...args], { encoding: 'utf8' });
@@ -21,17 +21,15 @@ test('0.5.0 archGraph: 生成物が在る道具だけを回す。道具が無け
   assert.equal(run(cwd).status, 2, '--out が要る');
 });
 
-test('0.5.0 archGraph: 文字ベースの検査器のグラフを、違反で exit 1 でも受け取って書く', () => {
+test('0.5.0 archGraph: 回すのは dependency-cruiser だけ (設定の生成物とティアのフォルダが在るとき)。文字ベースの検査器は回さない', () => {
   const cwd = tmp();
   fs.mkdirSync(path.join(cwd, 'scripts'));
-  const graph = { modules: [{ source: 'facade/src/usecase/a.sh', dependencies: [{ resolved: 'facade/src/domain/b.sh' }] }], summary: { violations: [{ rule: { name: 'x' } }] } };
-  fs.writeFileSync(path.join(cwd, 'scripts/arch-text-check.mjs'), `console.log(${JSON.stringify(JSON.stringify(graph))}); process.exit(1);\n`);
-  assert.deepEqual(plan(cwd).map((t) => t.name), ['text']);
-  const r = run(cwd, '--out', 'reports/depcruise.json');
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(fs.readFileSync(path.join(cwd, 'reports/depcruise.json'), 'utf8'));
-  assert.equal(out.modules[0].source, 'facade/src/usecase/a.sh');
-  assert.equal(out.summary.violations.length, 1);
+  fs.writeFileSync(path.join(cwd, 'scripts/arch-text-check.mjs'), 'process.exit(1);\n');
+  assert.deepEqual(plan(cwd), [], '0.5.0 で外した検査器が残っていても回さない');
+  fs.writeFileSync(path.join(cwd, '.dependency-cruiser.cjs'), 'module.exports = {};\n');
+  assert.deepEqual(plan(cwd), [], 'ティアのフォルダが無ければ回さない');
+  fs.mkdirSync(path.join(cwd, 'apps'));
+  assert.deepEqual(plan(cwd).map((t) => [t.name, t.args.slice(-1)[0]]), [['dependency-cruiser', 'apps']]);
 });
 
 test('0.5.0 archGraph: 2 つの道具のグラフをつなげる (同じ source の依存は重ねない)', () => {
@@ -41,4 +39,20 @@ test('0.5.0 archGraph: 2 つの道具のグラフをつなげる (同じ source 
   assert.deepEqual(m.modules.map((x) => x.source), ['apps/api/src/a.ts', 'facade/src/a.sh']);
   assert.deepEqual(m.modules[0].dependencies.map((d) => d.resolved), ['apps/api/src/b.ts', 'apps/api/src/c.ts']);
   assert.equal(m.summary.violations.length, 1);
+});
+
+test('0.5.0 archGraph: 検査のコマンドが dependency-cruiser に渡している --ts-config と --exclude を、グラフを取るときにも渡す (検査と同じ範囲にする)', () => {
+  assert.deepEqual(passThroughArgs('npx depcruise --config .dependency-cruiser.cjs --output-type err apps'), []);
+  assert.deepEqual(passThroughArgs('npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.base.json --exclude "(^|/)dist/" --output-type err apps'), ['--ts-config', 'tsconfig.base.json', '--exclude', '(^|/)dist/']);
+  assert.deepEqual(passThroughArgs("npx depcruise --exclude='(^|/)(dist|build)/' --ts-config=cfg/ts.json apps"), ['--exclude', '(^|/)(dist|build)/', '--ts-config', 'cfg/ts.json']);
+  assert.deepEqual(passThroughArgs('bash scripts/arch-check.sh --exclude dist'), [], 'dependency-cruiser を呼ばないコマンドからは取らない');
+  assert.deepEqual(passThroughArgs(null), []);
+  // 実行設定から読む
+  const cwd = tmp();
+  fs.mkdirSync(path.join(cwd, 'apps'));
+  fs.mkdirSync(path.join(cwd, '.distillery'));
+  fs.writeFileSync(path.join(cwd, '.dependency-cruiser.cjs'), 'module.exports = {};\n');
+  assert.deepEqual(plan(cwd)[0].args, ['depcruise', '--config', '.dependency-cruiser.cjs', '--output-type', 'json', 'apps'], '設定が無ければ足さない');
+  fs.writeFileSync(path.join(cwd, '.distillery/config.yaml'), 'commands:\n  arch_test: "npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.json --exclude \'(^|/)dist/\' --output-type err apps"\n');
+  assert.deepEqual(plan(cwd)[0].args, ['depcruise', '--config', '.dependency-cruiser.cjs', '--ts-config', 'tsconfig.json', '--exclude', '(^|/)dist/', '--output-type', 'json', 'apps']);
 });

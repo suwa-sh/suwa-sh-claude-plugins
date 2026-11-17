@@ -23,6 +23,9 @@
  * generate が使う distillery2 のスクリプトの場所: 環境変数 D2_SKILLS → インストール済みのプラグイン → (ci) .distillery/distillery2.lock.json の
  * repo と commit を .distillery/logs/d2-plugin/<commit> に取る。どれも無ければ ci は落ち、hook は「確かめられない」と出して通す。
  * --check: 書かずに、生成物 (check.mjs と commit-msg) が今の config と違えば exit 1。.distillery/distillery2.lock.json は比べない (プラグインの版で変わる)
+ * プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、何も書かずに exit 2 で止まる
+ * (commit の無い lock を書くと、CI が generate のためのプラグインを取れず、生成物の鮮度の検査が必ず落ちる)。
+ * 固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT で、公開済みの commit (40 桁) を渡す。
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -32,10 +35,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
 const { scenariosOf } = require('../../d2-common/scripts/lib/scenarios');
-const { loadProfiles, profileOf, groupByProfile } = require('../../d2-common/scripts/lib/profiles');
-const { DB_CONTRACT_TYPES } = require('../../d2-common/scripts/lib/testing');
-const { KINDS } = require('../../d2-contract/scripts/lib/contractKinds');
-const { passWithNoTests, stripReport, ciCucumber } = require('./genCi');
+const { KINDS, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
 const PLUGIN_REPO = 'https://github.com/suwa-sh/suwa-sh-claude-plugins.git';
@@ -54,17 +54,46 @@ function parseArgs(argv) {
   return o;
 }
 
-/** どの構成でも、変えたら全ティアを検査するファイル (ルートの package.json はシナリオの道具のためにどの構成にもある) */
-const COMMON_ALL_TIERS_ON = ['^package(-lock)?\\.json$', '^\\.distillery/config\\.yaml$'];
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * 「これを変えたら全ティアを検査する」ファイル。使っている言語ごとの組 (profile.json の check.all_tiers_on) と、どの構成にもあるもの。
- * ティアが無い設定は TypeScript の組とみなす (0.4.0 までと同じ)
+ * 設定のコマンドを一括チェック用に整える。一括チェックの判定は終了コードなので、レポートは読まない。
+ *  - シナリオの道具 (cucumber-js) の `--format json:{report}` と、標準出力をレポートへ書く形 (`>{report}`) は落とす (結果を画面に出す)
+ *  - 残った {report} はそのまま残す。一括チェックが回すときに、管理外の置き場 (リポのルートの .distillery/logs/check/ の下の絶対パス) に置き換える。
+ *    道具ごとの引数の落とし方は持たない (言語ごとの決まりをプラグインに持たない。0.5.0)。
+ *    結果を画面にも出したいときは、決定の記録のコマンドに、画面にも出す指定を書く
  */
-function allTiersOn(config) {
-  const tiers = (config.tiers || []).filter((t) => t && t.id);
-  const used = tiers.length ? groupByProfile(tiers).filter((g) => g.profile).map((g) => g.profile) : [loadProfiles().typescript].filter(Boolean);
-  return [...new Set([...used.flatMap((p) => (p.check && p.check.all_tiers_on) || []), ...COMMON_ALL_TIERS_ON])];
+function stripReport(cmd) {
+  return String(cmd)
+    .replace(/\s*--format\s+json:\{report\}/g, '')
+    .replace(/\s*>\s*\{report\}/g, '')
+    .trim();
+}
+
+/**
+ * cucumber のコマンドを一括チェック用にする。ゲートは {slug} で 1 つの機能に絞るが、一括チェックは全部の機能を回すので、
+ * --tags の式から `@uc:{slug}` を外し、空になったら fallbackTags (not @browser など) を入れる
+ */
+function ciCucumber(cmd, fallbackTags) {
+  return stripReport(cmd).replace(/--tags\s+"([^"]*)"/, (_, expr) => {
+    let e = expr
+      .replace(/@uc:\{slug\}\s+and\s+/g, '')
+      .replace(/\s+and\s+@uc:\{slug\}/g, '')
+      .replace(/@uc:\{slug\}/g, '')
+      .trim();
+    if (!e) e = fallbackTags;
+    return `--tags "${e}"`;
+  });
+}
+
+/**
+ * コミットに含まれても「全ティアの検査」にしないファイル (リポのルートからの相対パスの正規表現)。
+ * hook は、ティアのフォルダの外のファイルが 1 つでもコミットに入れば、全ティアを検査する (共有のコード・ルートの設定・実行設定は、
+ * どのティアにも効きうる。言語ごとの「これを変えたら全ティア」の一覧は持たない。0.5.0)。文書のフォルダ (設定の docs_root) だけは、ティアの検査に効かないので外す
+ */
+function allTiersExcept(config) {
+  const docs = String(config.docs_root || 'docs').replace(/^\.\//, '').replace(/\/+$/, '');
+  return [`^${escapeRe(docs)}/`];
 }
 
 /** config から一括チェックの計画 (check.mjs に埋め込む JSON) を作る */
@@ -75,15 +104,14 @@ function buildPlan(config) {
     const c = t.commands || {};
     const dir = String(t.dir || `apps/${t.id}`).replace(/\/$/, '');
     const provider = providers.has(t.id) || (t.provides || []).length > 0;
-    // テストが 0 件でも落とさない足し方は、ティアの言語の組が決める (組が無い言語は足さない)
-    const prof = profileOf(t);
+    // テストが 0 件のティアの扱いは、決定の記録のコマンドのまま (0 件で落とさない指定が要るなら、決定の記録のコマンドに書く)
     return {
       id: t.id, dir,
       format: c.format_check ? stripReport(c.format_check) : null,
       lint: c.lint ? stripReport(c.lint) : null,
       build: c.build ? stripReport(c.build) : (c.typecheck ? stripReport(c.typecheck) : null),
-      unit: c.unit ? passWithNoTests(stripReport(c.unit), prof, dir) : null,
-      contract: provider && c.contract ? passWithNoTests(stripReport(c.contract), prof, dir) : null,
+      unit: c.unit ? stripReport(c.unit) : null,
+      contract: provider && c.contract ? stripReport(c.contract) : null,
       security: c.security ? stripReport(c.security) : null,
     };
   });
@@ -100,8 +128,8 @@ function buildPlan(config) {
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
     scenarios: { uc_bdd: cmds.uc_bdd ? ciCucumber(cmds.uc_bdd, 'not @browser') : 'npx cucumber-js --tags "not @browser"', acceptance },
-    // ルートの設定と共有パッケージを変えたら全ティア
-    all_tiers_on: allTiersOn(config),
+    // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
+    all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
     plugin: { repo: PLUGIN_REPO, path: PLUGIN_PATH },
   };
@@ -134,9 +162,18 @@ process.chdir(root);
 
 const q = (s) => \`'\${String(s).replace(/'/g, \`'\\\\''\`)}'\`;
 const results = [];
-function step(aspect, name, cmd, { skip = null, env = null } = {}) {
+// コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする (判定は終了コード。レポートは読まない)。
+// 絶対パスにするのは、コマンドが別のフォルダへ移って回っても、追跡されないファイルをティアの中に残さないため
+const reportDir = path.join(root, '.distillery', 'logs', 'check');
+function withReport(aspect, name, cmd) {
+  if (!cmd.includes('{report}')) return cmd;
+  fs.mkdirSync(reportDir, { recursive: true });
+  return cmd.replace(/\\{report\\}/g, () => q(path.join(reportDir, \`\${aspect}-\${name}\`.replace(/[^A-Za-z0-9._-]+/g, '-'))));
+}
+function step(aspect, name, rawCmd, { skip = null, env = null } = {}) {
   if (only && aspect !== only) return false;
   if (skip) { results.push({ aspect, name, status: 'skip', note: skip }); console.log(\`[\${aspect}] \${name}: skip (\${skip})\`); return false; }
+  const cmd = withReport(aspect, name, rawCmd);
   console.log(\`[\${aspect}] \${name}: \${cmd}\`);
   const r = spawnSync(cmd, { shell: true, stdio: 'inherit', env: env ? { ...process.env, ...env } : process.env });
   const ok = r.status === 0;
@@ -171,9 +208,10 @@ if (mode === 'hook') {
   const partial = staged.filter((f) => unstaged.has(f));
   if (partial.length) { console.log(\`ステージした内容と作業ツリーの内容が違うファイルがある (検査した内容とコミットする内容を揃える。すべてステージするか、変更を退避してからコミットする): \${partial.join(', ')}\`); process.exit(1); }
 }
-const allTiers = !staged || staged.some((f) => PLAN.all_tiers_on.some((re) => new RegExp(re).test(f)));
-const tiers = PLAN.tiers.filter((t) => allTiers || staged.some((f) => f === t.dir || f.startsWith(\`\${t.dir}/\`)));
 const inTier = (f) => PLAN.tiers.some((t) => f.startsWith(\`\${t.dir}/\`));
+// ティアのフォルダの外 (共有のコード・ルートの設定・実行設定など) が変われば全ティア。文書だけの変更は数えない
+const allTiers = !staged || staged.some((f) => !inTier(f) && !PLAN.all_tiers_except.some((re) => new RegExp(re).test(f)));
+const tiers = PLAN.tiers.filter((t) => allTiers || staged.some((f) => f === t.dir || f.startsWith(\`\${t.dir}/\`)));
 const repoFiles = present ? present.filter((f) => !inTier(f)) : null;
 const forFiles = (cmd, files) => \`\${cmd.replace(/\\s--all\\b/, '')} \${files.map(q).join(' ')}\`;
 
@@ -298,8 +336,11 @@ exec node scripts/check.mjs --mode hook
 `;
 }
 
-/** プラグインの commit (CI が generate のために取る)。リポの作業ツリーなら HEAD、インストール済みなら gitCommitSha */
-function pluginCommit() {
+const COMMIT_RE = /^[0-9a-f]{40}$/;
+
+/** プラグインの commit (CI が generate のために取る)。環境変数 D2_PLUGIN_COMMIT → リポの作業ツリーなら HEAD → インストール済みなら gitCommitSha。決められなければ null */
+function pluginCommit(env = process.env) {
+  if (env.D2_PLUGIN_COMMIT !== undefined) return COMMIT_RE.test(String(env.D2_PLUGIN_COMMIT).trim()) ? String(env.D2_PLUGIN_COMMIT).trim() : null;
   const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: SKILLS_ROOT, encoding: 'utf8' });
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: SKILLS_ROOT, encoding: 'utf8' });
   if (r.status === 0 && top.status === 0 && path.resolve(top.stdout.trim(), PLUGIN_PATH) === SKILLS_ROOT) return r.stdout.trim();
@@ -322,13 +363,19 @@ function run(o) {
     const stale = Object.entries(files).filter(([rel, text]) => { const f = path.join(o.cwd, rel); return !fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== text; }).map(([rel]) => rel);
     return { code: stale.length ? 1 : 0, stale };
   }
+  // lock に書くプラグインの commit を先に決める。決められなければ、何も書かずに止まる (commit の無い lock を黙って書かない)
+  const commit = pluginCommit(o.env || process.env);
+  if (!commit) {
+    return { code: 2, error: `プラグインの commit を決められない (${SKILLS_ROOT} は、プラグインのリポの作業ツリーでも、インストール済みのプラグインでもない${(o.env || process.env).D2_PLUGIN_COMMIT !== undefined ? '。D2_PLUGIN_COMMIT の値が 40 桁の commit でない' : ''})。一括チェックと lock を書かずに止まる。`
+      + 'commit の無い lock では、CI が生成物の鮮度の検査のためのプラグインを取れない。インストール済みのプラグインか、プラグインのリポの作業ツリーから回す。固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT に公開済みの commit (40 桁) を渡す' };
+  }
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(o.cwd, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, text);
     fs.chmodSync(f, 0o755);
   }
-  const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit: pluginCommit() };
+  const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit };
   fs.mkdirSync(path.join(o.cwd, '.distillery'), { recursive: true });
   fs.writeFileSync(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
   // コミットのときの hook を入れる (必須。git のリポでなければ何もしない)
@@ -340,11 +387,11 @@ function run(o) {
 function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const r = run(o);
-  if (r.error) { console.error(r.error); return r.code; }
+  if (r.error) { console.error(`genCheck: ${r.error}`); return r.code; }
   if (o.check) console.log(`genCheck --check: ${r.stale.length ? `STALE ${r.stale.join(', ')}` : 'up to date'}`);
   else console.log(`genCheck: → ${r.written.join(', ')} (core.hooksPath: ${r.hooks_path || 'git でない'})`);
   return r.code;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, buildPlan, allTiersOn, renderCheck, renderHook, run, D2_SUBJECTS };
+module.exports = { parseArgs, buildPlan, allTiersExcept, stripReport, ciCucumber, renderCheck, renderHook, pluginCommit, run, D2_SUBJECTS };

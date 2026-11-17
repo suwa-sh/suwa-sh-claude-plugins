@@ -70,10 +70,8 @@ capabilities:
   has_asyncapi: true
   has_kvs: false
   has_design_system: true
-testing:                             # テストの土台の方式 (0.5.0)。既定どおりで TypeScript・HTTP・pglite の形なら、この欄は出ない
-  steps: javascript                  # step 定義と support の言語: typescript | javascript
-  drivers: [command]                 # シナリオが対象を動かす口: http | command | browser
-  db: postgres-temp                  # テスト用の DB の起こし方: pglite | postgres-temp | none
+testing:                             # step 定義の言語とシナリオの置き場 (0.5.0)。必ず出る
+  steps: javascript                  # step 定義と support の言語: typescript | javascript。決定の記録に書いたときだけ出る (無ければ scenarios.steps が置き場を決める)
   scenarios:                         # シナリオと step 定義の置き場。既定と違う欄だけが出る (全部が既定なら scenarios は出ない)
     uc: features/uc/<slug>.feature
     acceptance: ["features/atdd/**/*.feature"]
@@ -100,30 +98,30 @@ models:
 |---|---|---|
 | `delivery` | ADR の `delivery` (無ければ `pr`) | 進行役 (取り込みの手順) |
 | `tiers[].commands`・`tiers[].reports` | `checks.tiers.<id か *>` | runGates.js、一括チェック |
-| `tiers[].unit_tests` | `checks.tiers.<id>.test.files` | `<skills>/d2-common/scripts/checkScaffoldChanges.js` (足場の段の受理。単体テスト以外を変えていないか) |
-| `tiers[].contract_tests` | `checks.tiers.<id>.contract.files` | 同じ (契約テストは担当が書くファイルとして、変えてよい)。無ければ `test/contract/` の下 |
+| `tiers[].unit_tests` | `checks.tiers.<id>.test.files` | `<skills>/d2-common/scripts/checkScaffoldChanges.js` (足場の段の受理。単体テスト以外を変えていないか)。単体テストを回すティアに無ければ、誤りで止まる (言語ごとの既定の glob は無い) |
+| `tiers[].contract_tests` | `checks.tiers.<id>.contract.files` | 同じ (契約テストは担当が書くファイルとして、変えてよい)。契約テストを回すティアに無ければ、誤りで止まる |
 | `commands`・`reports` | `checks.repo` | runGates.js、一括チェック |
 | `test_db` | `checks.test_db` | runGates.js・一括チェック (用意 → 移行 → テスト → 停止)、`checkScaffoldChanges.js --migrations` (既存の移行ファイルを書き換えていないか) |
 | `ci.setup` | `checks.ci.setup` | CI の定義 (基盤の担当が、この順で並べる) |
 
 `pre_merge` (取り込む前のコマンド) は 0.5.0 で外した。PR の CI が同じ役割を果たす。
 
-## テストの土台の方式 `testing`
+## step 定義の言語とシナリオの置き場 `testing`
 
-`steps` (step の言語) と `scenarios` (シナリオの置き場) は、どの構成でも使う。`drivers` と `db` は、0.4.0 までの同梱のひな形のための欄で、今の手順は読まない
-(テストの土台は担当が作る。テスト用の DB は上の `test_db` が正)。
+欄は `steps` (step の言語) と `scenarios` (シナリオの置き場) の 2 つである。
+`drivers` と `db` は 0.5.0 で外した (テストの土台は担当が作る。テスト用の DB は上の `test_db` が正)。
 
-テスト方針の ADR の `testing` と、ティア・契約から決まる既定を、genConfig.js が解決して書く。
-種類の表と既定の決め方の正本は `<skills>/d2-common/scripts/lib/testing.js` である。
+テスト方針の ADR の `testing` を、genConfig.js が写す。ティアの言語から既定を決めない。
+step 定義の置き場 (`steps` か `scenarios.steps`) が決定の記録に無ければ、genConfig.js は設定を書かずに誤りで止まる。
+欄の検査の正本は `<skills>/d2-common/scripts/lib/scenarios.js` である。
 
-| 場合 | 設定の `testing` |
+| ADR の `testing` | 設定の `testing` |
 |---|---|
-| ADR に `testing` が無く、既定が `steps: typescript`・`drivers` が `http` (と `browser`)・`db` が `pglite` か `none` | 出ない (0.4.0 までの設定と同じ出力にする) |
-| それ以外 (ADR に既定と違う値を書いた・TypeScript 以外の構成) | 解決した `{steps, drivers, db}` が出る |
-| ADR の `testing.scenarios` に既定と違う置き場を書いた | 解決した `{steps, drivers, db}` に、既定と違う欄だけの `scenarios` が付いて出る |
+| `steps` を書いた | `steps` が出る |
+| `scenarios` に既定と違う置き場を書いた | 既定と違う欄だけの `scenarios` が出る |
+| `steps` も `scenarios.steps` も無い | 誤り (設定を書かない) |
 
-読む側は、`lib/testing.js` の `testingOf(config)` を使う。
-`testing` が無い設定では、設定のティア・契約・`capabilities.browser`・`datastore_owner` から既定を決めて返す。
+読む側は、`lib/scenarios.js` の `scenariosOf(config)` を使う。
 
 ### シナリオの置き場 `testing.scenarios`
 
@@ -145,8 +143,6 @@ models:
 - `testing.scenarios` がある設定では、シナリオの承認の指紋 (`runState.js scenario-approve`) を、受入のシナリオのファイルの bytes ではなく「その機能のタグを持つシナリオ」の内容で作る
 - シナリオの道具の設定は、基盤の担当が、この置き場を読む形で置く
 
-`db` の既定は、DB の契約 (`rdb-schema`) が設定に無ければ `none` である。
-契約の骨格より前に作った設定では `none` になり、契約込みで作り直した設定で `pglite` か `postgres-temp` になる。
 
 ## ゲートとコマンドの対応
 

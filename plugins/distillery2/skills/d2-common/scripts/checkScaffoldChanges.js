@@ -21,26 +21,22 @@
  * - ティアのフォルダ (実行設定の tiers[].dir) の下のファイルだけを見る。ティアの外 (シナリオ・step 定義・実行の記録) は、派遣の write-set の検査が見る。
  * - 変えてよいファイル:
  *     単体テスト       ティアの単体テストの glob に当たるファイル。glob は実行設定の tiers[].unit_tests
- *                      (機械チェックの ADR の checks.tiers.<id>.test の files。0.5.0 から必ず出る)。
- *                      無ければティアの言語の組の tier.unit_tests (0.5.0 より前に作った実行設定のため)
+ *                      (機械チェックの ADR の checks.tiers.<id>.test の files)。単体テストを回すティアに無ければ、誤りにして止める
+ *                      (言語ごとの既定の glob は持たない)
  *     step 定義        シナリオの置き場 (実行設定の testing.scenarios) の step 定義と support のフォルダの下
- *     契約テスト       担当が書くファイル。glob は実行設定の tiers[].contract_tests (機械チェックの ADR の checks.tiers.<id>.contract の files)、
- *                      無ければ `test/contract/` の下 (0.4.0 までの決まった置き場)
+ *     契約テスト       担当が書くファイル。glob は実行設定の tiers[].contract_tests (機械チェックの ADR の checks.tiers.<id>.contract の files)。
+ *                      契約テストを回すティアに無ければ、誤りにして止める
  *   移行ファイルは変えてよいファイルに入らない (足すだけで、既にあるものは書き換えない。0.4.0 までは生成物として作り直しを認めていた)。
  * - それ以外が 1 つでもあれば、そのファイルを 1 行 1 パスで標準出力に出して exit 1。
  *
- * 終了コード: 0 = 変えてよいファイルだけ / 1 = それ以外が変わっている / 2 = 引数・設定の誤り (単体テストの glob が決まらないティアがある、など)
+ * 終了コード: 0 = 変えてよいファイルだけ / 1 = それ以外が変わっている / 2 = 引数・設定の誤り (実行設定にティアが無い、テストの glob が決まらないティアがある、など)
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
-const { profileOf } = require('./lib/profiles');
 const { tiersOf, tierOfPath, relToTier } = require('./lib/tierPaths');
 const { scenariosOf, globToRe, isStepPath } = require('./lib/scenarios');
-
-/** 実行設定に契約テストの glob が無いときの置き場 (ティアのフォルダからの相対。0.4.0 までの決まった置き場) */
-const DEFAULT_CONTRACT_TESTS = ['test/contract/**'];
 
 const norm = (p) => String(p).trim().split(path.sep).join('/').replace(/^\.\//, '');
 
@@ -66,43 +62,56 @@ function loadConfig(root, rel) {
   return parseYaml(fs.readFileSync(p, 'utf8')) || null;
 }
 
+/** 実行設定のティア (id があるものだけ) */
+const configTiers = (config) => ((config && config.tiers) || []).filter((t) => t && t.id);
+
 /**
- * ティアごとの単体テストの glob ({ティア id: [glob]})。設定の unit_tests → 組の tier.unit_tests。
- * 設定が無いとき (ティアが分からない) は、`apps/<名前>/` を TypeScript の組として扱う (0.4.0 までと同じ) ので、'*' に組の glob を入れる。
- * missing は、単体テストを回すのに glob が決まらないティア
+ * ティアごとのテストのファイルの glob ({ティア id: [glob]})。設定の tiers[].<key> だけを見る (言語ごとの既定は持たない)。
+ * missing は、そのテストのコマンド (commands.<command>) があるのに glob が無いティア
  */
-function unitTestGlobs(config) {
-  const out = {};
+function testGlobs(config, key, command) {
+  const globs = {};
   const missing = [];
-  const tiers = ((config && config.tiers) || []).filter((t) => t && t.id);
-  if (!tiers.length) {
-    const prof = profileOf({});
-    out['*'] = (prof && prof.tier && prof.tier.unit_tests) || [];
-    return { globs: out, missing };
+  for (const t of configTiers(config)) {
+    const declared = Array.isArray(t[key]) && t[key].length ? t[key].map(norm) : null;
+    globs[t.id] = declared || [];
+    if (!declared && t.commands && t.commands[command]) missing.push(t.id);
   }
-  for (const t of tiers) {
-    const declared = Array.isArray(t.unit_tests) && t.unit_tests.length ? t.unit_tests.map(norm) : null;
-    const prof = profileOf(t);
-    const fromProfile = prof && prof.tier && Array.isArray(prof.tier.unit_tests) ? prof.tier.unit_tests : null;
-    out[t.id] = declared || fromProfile || [];
-    // 単体テストのコマンドがあるのに glob が無い = 組が無い言語で、決定の記録に files を書いていない
-    if (!declared && !fromProfile && t.commands && t.commands.unit) missing.push(t.id);
-  }
-  return { globs: out, missing };
+  return { globs, missing };
+}
+
+/** ティアごとの単体テストの glob ({globs: {ティア id: [glob]}, missing: [ティア id]})。設定の tiers[].unit_tests */
+function unitTestGlobs(config) { return testGlobs(config, 'unit_tests', 'unit'); }
+
+/** ティアごとの契約テストの glob ({globs, missing})。設定の tiers[].contract_tests */
+function contractTestGlobs(config) { return testGlobs(config, 'contract_tests', 'contract'); }
+
+/** 設定の誤り (検査を始められない理由)。無ければ空。誤りの文には、どの欄に何を書けばよいかを入れる */
+function configErrors(config) {
+  if (!configTiers(config).length) return ['実行設定 (.distillery/config.yaml) にティアが無い (基盤の段で genConfig.js が、ティア構成の ADR の tiers から作る)'];
+  const errors = [];
+  const unit = unitTestGlobs(config).missing;
+  if (unit.length) errors.push(`単体テストのファイルの glob が決まっていないティア: ${unit.join(', ')} (機械チェックの ADR の checks.tiers.<id>.test に files: ["<ティアのフォルダからの glob>"] を書き、実行設定を作り直す)`);
+  const contract = contractTestGlobs(config).missing;
+  if (contract.length) errors.push(`契約テストのファイルの glob が決まっていないティア: ${contract.join(', ')} (機械チェックの ADR の checks.tiers.<id>.contract に files: ["<ティアのフォルダからの glob>"] を書き、実行設定を作り直す)`);
+  return errors;
 }
 
 /**
  * 変えてよいファイル以外を返す。
  * @param {string[]} changed 変更・削除された既存のファイル (リポ相対)
  * @param {object|null} config 実行設定 (.distillery/config.yaml を読んだもの)
- * @returns {{violations: string[], checked: number, missing: string[]}} checked はティアのフォルダの下にあったファイルの数
+ * @returns {{violations: string[], checked: number, errors: string[]}} checked はティアのフォルダの下にあったファイルの数。
+ *   errors は設定の誤り (あれば検査をせず、violations は空)
  */
 function check(changed, config) {
+  const errors = configErrors(config);
+  if (errors.length) return { violations: [], checked: 0, errors };
   const tiers = tiersOf(config || {});
   const layout = scenariosOf(config);
-  const { globs, missing } = unitTestGlobs(config);
-  const res = Object.fromEntries(Object.entries(globs).map(([id, list]) => [id, list.map(globToRe)]));
-  const contractRes = Object.fromEntries(Object.entries(contractTestGlobs(config)).map(([id, list]) => [id, list.map(globToRe)]));
+  const toRes = (globs) => Object.fromEntries(Object.entries(globs).map(([id, list]) => [id, list.map(globToRe)]));
+  const res = toRes(unitTestGlobs(config).globs);
+  const contractRes = toRes(contractTestGlobs(config).globs);
   const violations = [];
   let checked = 0;
   for (const raw of changed) {
@@ -112,20 +121,12 @@ function check(changed, config) {
     if (!tier) continue; // ティアの外は write-set の検査が見る
     checked += 1;
     const rel = relToTier(p, tiers);
-    const tests = res[tier] || res['*'] || [];
-    if (tests.some((re) => re.test(rel))) continue;
+    if ((res[tier] || []).some((re) => re.test(rel))) continue;
     if (isStepPath(layout, p)) continue;
-    if ((contractRes[tier] || contractRes['*'] || []).some((re) => re.test(rel))) continue;
+    if ((contractRes[tier] || []).some((re) => re.test(rel))) continue;
     violations.push(p);
   }
-  return { violations: [...new Set(violations)].sort(), checked, missing };
-}
-
-/** ティアごとの契約テストの glob ({ティア id: [glob]})。設定の contract_tests、無ければ決まった置き場。設定にティアが無いときは '*' */
-function contractTestGlobs(config) {
-  const tiers = ((config && config.tiers) || []).filter((t) => t && t.id);
-  if (!tiers.length) return { '*': DEFAULT_CONTRACT_TESTS };
-  return Object.fromEntries(tiers.map((t) => [t.id, Array.isArray(t.contract_tests) && t.contract_tests.length ? t.contract_tests.map(norm) : DEFAULT_CONTRACT_TESTS]));
+  return { violations: [...new Set(violations)].sort(), checked, errors: [] };
 }
 
 /** 移行ファイルの glob (リポのルートからの相対。実行設定の test_db.migrations)。無ければ空 */
@@ -160,10 +161,11 @@ function changedFromGit(cwd) {
 function printGlobs(config) {
   const tiers = tiersOf(config || {});
   if (!tiers) { console.error('checkScaffoldChanges: 実行設定 (.distillery/config.yaml) にティアが無い'); return 2; }
-  const { globs, missing } = unitTestGlobs(config);
+  const { globs } = unitTestGlobs(config);
   for (const t of tiers) console.log(`${t.id}: <tier-dir> = ${t.dir}、<unit-tests> = ${globs[t.id].length ? globs[t.id].join(', ') : '(単体テストなし)'}`);
-  if (missing.length) { console.error(`checkScaffoldChanges: 単体テストのファイルの glob が決まっていないティア: ${missing.join(', ')}`); return 2; }
-  return 0;
+  const errors = configErrors(config);
+  for (const e of errors) console.error(`checkScaffoldChanges: ${e}`);
+  return errors.length ? 2 : 0;
 }
 
 function main(argv) {
@@ -193,8 +195,8 @@ function main(argv) {
     } else changed = changedFromGit(o.cwd);
   } catch (e) { console.error(`checkScaffoldChanges: ${e.message}`); return 2; }
   const r = check(changed, config);
-  if (r.missing.length) {
-    console.error(`checkScaffoldChanges: 単体テストのファイルの glob が決まっていないティア: ${r.missing.join(', ')} (同梱の組が無い言語は、機械チェックの ADR の checks.tiers.<id>.test に files: ["<ティアのフォルダからの glob>"] を書き、実行設定を作り直す)`);
+  if (r.errors.length) {
+    for (const e of r.errors) console.error(`checkScaffoldChanges: ${e}`);
     return 2;
   }
   if (r.violations.length) {
@@ -207,4 +209,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, unitTestGlobs, contractTestGlobs, migrationGlobs, check, checkMigrations, main };
+module.exports = { parseArgs, unitTestGlobs, contractTestGlobs, configErrors, migrationGlobs, check, checkMigrations, main };

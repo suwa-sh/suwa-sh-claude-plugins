@@ -69,8 +69,6 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
   // {report} はリポの中の gitignore の置き場に書く (リポの外の一時ファイルは headless で作ることも消すことも拒まれた)
   assert.match(impl, /`\{report\}` は `<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json`/);
   assert.match(impl, /必ず絶対パスで渡す \(ティアのフォルダで動く道具があるので、相対パスだと出力先がティアの中にずれる\)/);
-  // どの道具がティアのフォルダで動くかは、言語の組の手引きに書く
-  assert.match(read('skills/d2-common/profiles/typescript/guide.md'), /`\{report\}` は、必ず絶対パスに置き換える \(`npm run -w <tier-dir>` はティアのフォルダで動くので、相対パスだと出力先がティアの中にずれる\)/);
   assert.doesNotMatch(impl, /mktemp/);
   const tmplTier = wsRow('④ tier');
   assert.match(tmplTier, /`<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json` \(gitignore。絶対パスで渡す。回すたびに上書きし、消さない\)/);
@@ -138,7 +136,7 @@ test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は�
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
   const skill = read('skills/d2-asbuilt/SKILL.md');
-  // 依存グラフの実態は archGraph.js が、選んだ道具 (dependency-cruiser / 文字ベース) から取る (0.5.0)
+  // 依存グラフの実態は archGraph.js が、dependency-cruiser から取る (決定の記録のコマンドで検査する構成は、グラフを書かない。0.5.0)
   assert.match(skill, /d2-asbuilt\/scripts\/archGraph\.js" --out \.distillery\/runs\/<slug>\/reports\/depcruise\.json/);
   assert.doesNotMatch(skill, /npx depcruise/, '道具を直書きしない');
   assert.match(skill, /extractAsBuilt\.js/);
@@ -845,7 +843,7 @@ test('0.1.35: 記録だけの課題は troubleshooting の 2 節に (迷った�
   assert.match(how, /\| 人レビュー \| 全体の承認だけで、個別に答えていない回答任意の前提 \| 未回答として `auto_confirmed`/);
   assert.match(how, /\| main マージ \| squash の本文 \(`prTrailers\.js` の出力\) をファイルにする方法 \| 標準出力を `\.distillery\/logs\/` の下のファイルへリダイレクトし/);
   const bugs = t.slice(t.indexOf('## 既知の不具合 (未確認)'));
-  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 5);
+  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 4, '消した生成器 (genApiClient.js) の行は外した');
   assert.match(bugs, /出たら課題 \(`kind: plugin`\) にする/);
   assert.match(read(SKILL), /手順書に書いていない場面で迷ったら、d2-run の troubleshooting の「手順書に書いていない扱い」を見る/);
 });

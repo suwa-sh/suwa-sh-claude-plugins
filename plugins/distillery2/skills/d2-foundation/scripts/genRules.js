@@ -11,8 +11,7 @@
  * - scope: common → common.md / tier:<kind> → tier-<kind>.md / testing → testing.md
  * - tier ファイルは ADR tiers[] に現れた kind だけ生成する (宣言が無ければ全 kind)。
  * - 開発ルールは、決定の記録の rules と、どの言語・どの構成でも同じひな形だけから作る (0.5.0)。
- *   言語や道具に固有の文は、ひな形にもこのスクリプトにも持たない (言語の組の断片 d2-common/profiles/<組>/rules.md は読まない。
- *   断片の文が決定の記録と食い違ったため)。言語に固有の決まりは、決定の担当が決定の記録の rules に書く。
+ *   言語や道具に固有の文は、ひな形にもこのスクリプトにも持たない。言語に固有の決まりは、決定の担当が決定の記録の rules に書く。
  * - 出力は決定論 (2 回実行して同一)。先頭に basis ヘッダを付ける。
  * - 未知の scope は exit 1 で停止する (推測で振り分けない)。
  * - --check: 書かずに、生成物が無いか古ければ exit 1 (basis の行も比べる。生成物を commit する前に回す)。
@@ -127,7 +126,7 @@ const ARCH_NOTE_DEFAULT = '機械で検査するかどうかは、機械チェ�
 function archNote(adrs, tiers) {
   let selected;
   try { selected = repoArchSelection(collectChecks(adrs), tiers && tiers.length ? tiers : null); } catch { return ARCH_NOTE_DEFAULT; }
-  const label = (v) => (v === 'dependency-cruiser' ? 'dependency-cruiser' : v === 'text' ? '文字ベースの検査 `scripts/arch-text-check.mjs`' : '決定の記録が決めた検査のコマンド');
+  const label = (v) => (v === 'dependency-cruiser' ? 'dependency-cruiser' : '決定の記録が決めた検査のコマンド');
   const labels = [...new Set(selected.map(label))];
   if (!labels.length) return 'この構成は、依存の向きを機械で検査しない (機械チェックの決定)。表は、レビューで確かめる決まり。';
   return `違反は静的ゲート (${labels.join(' と ')}) で落ちる。読者が覚える必要はなく、落ちたときに理由を引く表。`;

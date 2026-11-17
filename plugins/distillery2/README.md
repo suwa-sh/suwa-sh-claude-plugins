@@ -136,10 +136,10 @@ CI の定義              .github/workflows/ (PR で一括チェックを回す)
 | 構成 | 確かめた範囲 |
 |---|---|
 | bash のコマンドライン型 (DB あり) | 決定の記録・契約・依頼文だけを渡した担当が基盤を作り、基盤の受理の検査が通るところまでを、手元のリポで確かめた。PR と CI、要望から 1 機能までの通しは確かめていない |
-| TypeScript (画面とバックエンド) | 0.4.0 までの生成器の形で、要望から main マージまで通した。任せる形では確かめていない |
+| TypeScript (画面とバックエンド) | 0.4.0 までの生成器の形 (0.5.0 で外した) で、要望から main マージまで通した。任せる形では確かめていない |
 | 言語が混ざる構成 | 確かめていない |
 
-0.4.0 までの TypeScript 向けの生成器と言語ごとの組 (`skills/d2-common/profiles/`) は、ファイルが残っているが、手順からは呼ばない。
+0.4.0 までの TypeScript 向けの生成器 (骨格・テストの土台・CI・qlty の設定・依存の導入・契約テスト) と、言語ごとの道具の既定は、0.5.0 で外した。
 
 実走で踏んだ環境依存の問題と回避策は、スキルごとの `references/troubleshooting.md` にためる: [d2-run](skills/d2-run/references/troubleshooting.md) (headless の許可) / [d2-foundation](skills/d2-foundation/references/troubleshooting.md) (qlty、テストの道具、依存の導入) / [d2-contract](skills/d2-contract/references/troubleshooting.md) (契約テスト)。
 旧版 (`distillery` / `distillery-impl`) はそのまま残る。

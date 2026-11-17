@@ -5,7 +5,6 @@ const path = require('node:path');
 
 const FIXTURES = path.resolve(__dirname, 'fixtures');
 const SCRIPTS = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-contract/scripts');
-const CONFIG = path.join(FIXTURES, 'config.yaml');
 
 /** fixtures/contracts を一時ディレクトリへ複製し、そのパスを返す。 */
 function freshContracts() {
@@ -13,8 +12,6 @@ function freshContracts() {
   fs.cpSync(path.join(FIXTURES, 'contracts'), path.join(work, 'contracts'), { recursive: true });
   return { work, contractsDir: path.join(work, 'contracts') };
 }
-
-function outRoot() { return fs.mkdtempSync(path.join(os.tmpdir(), 'd2-out-')); }
 
 /**
  * fixture の getBook (GET /books/{id}、ボディ無し) に 401 / 404 / 500 の応答と、operation の追記 (x-test-requests 等) を足した契約を作る。
@@ -37,4 +34,4 @@ function contractsWithGetBookErrors({ opExtra = '', docExtra = '' } = {}) {
   return fresh;
 }
 
-module.exports = { FIXTURES, SCRIPTS, CONFIG, freshContracts, outRoot, contractsWithGetBookErrors };
+module.exports = { FIXTURES, SCRIPTS, freshContracts, contractsWithGetBookErrors };

@@ -119,7 +119,7 @@ test('リポ全体のコマンド: generate / format / lint / security / uc_bdd 
       ...PLAIN_REPO,
       generate: { cmd: 'npm run codegen' },
       format: { cmd: 'qlty check --no-fix --no-progress --no-upgrade-check --filter shfmt --fail-level fmt {files}' },
-      arch: ['dependency-cruiser', 'text'],
+      arch: ['dependency-cruiser', { cmd: 'bash scripts/arch-check.sh' }],
       uc_bdd: { cmd: 'npx cucumber-js --config cucumber.cjs features/uc --tags "@uc:{slug}" --format json:{report}', report: 'cucumber-json' },
     },
     tiers: { '*': BASH_TIER },
@@ -127,9 +127,9 @@ test('リポ全体のコマンド: generate / format / lint / security / uc_bdd 
   const cc = checks.repoCheckCommands(custom, tiers);
   assert.equal(cc.generate, 'npm run codegen');
   assert.match(cc.format, /--filter shfmt --fail-level fmt \{files\}$/, '{files} は、回す側 (ゲート・一括チェック) が置き換える');
-  assert.equal(cc.arch_test, '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err facade tools || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)');
+  assert.equal(cc.arch_test, '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err facade tools || r=1; bash scripts/arch-check.sh || r=1; exit $r)');
   assert.match(cc.uc_bdd, /--config cucumber\.cjs features\/uc/);
-  assert.deepEqual(checks.repoArchSelection(custom), ['dependency-cruiser', 'text']);
+  assert.deepEqual(checks.repoArchSelection(custom), ['dependency-cruiser', { cmd: 'bash scripts/arch-check.sh' }]);
   assert.deepEqual(checks.repoArchSelection(null), [], '書いていなければ、依存の向きは検査しない');
   assert.deepEqual(checks.repoArchSelection({ repo: { arch: 'none' } }), []);
   assert.match(errs(checksOf({ repo: { ...PLAIN_REPO, arch: 'depcruise' }, tiers: { '*': BASH_TIER } }), tiers), /repo\.arch に知らない道具/);

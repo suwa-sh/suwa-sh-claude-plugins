@@ -10,7 +10,6 @@ const path = require('node:path');
 const PLUGIN = path.resolve(__dirname, '../../../plugins/distillery2');
 const SKILLS = path.join(PLUGIN, 'skills');
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
-const PROFILES = path.join(SKILLS, 'd2-common/profiles');
 
 // 言語を問わない手順書 (担当の固定指示と、その入口)
 const NEUTRAL_DOCS = [
@@ -80,9 +79,9 @@ test('置き換えの書き方は d2-common の「パスの書き方」の 1 か
 
 test('担当の手順書は、言語ごとの手引きを読ませない。言語ごとの書き方は、決定の記録と開発ルールに従う (0.5.0)', () => {
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-  // 手順書・正本・派遣表のどこにも、言語の組のフォルダと手引きを読む記述が無い (組のフォルダの中の文書は、消すまで残る)
+  // 手順書・正本・派遣表のどこにも、言語の組のフォルダと手引きを読む記述が無い
   const hits = [];
-  for (const f of [...walk(SKILLS), ...walk(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'README.md')].filter((x) => /\.(md|yaml)$/.test(x) && !x.startsWith(PROFILES + path.sep))) {
+  for (const f of [...walk(SKILLS), ...walk(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'README.md')].filter((x) => /\.(md|yaml)$/.test(x))) {
     fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (/profiles\/<組>|profiles\/(typescript|bash)\/|組の手引き|<組>/.test(l)) hits.push(`${path.relative(PLUGIN, f)}:${i + 1}`); });
   }
   assert.deepEqual(hits, []);
@@ -130,7 +129,8 @@ test('機能の担当の手順: 契約テストは担当が書く (scaffold が�
   const contract = read('skills/d2-contract/SKILL.md');
   assert.match(contract, /書き込むのは `contracts\/\*\*` だけである。契約テスト \(提供するティアの下\)・移行ファイル・契約から作るコードには書かない。/);
   assert.match(contract, /\| 6 \| 変えた要素を報告する \|/);
-  assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器 \(`genContractTests\.js`・`genApiClient\.js`・`genRdbDdl\.js`\) は、手順から呼ばない/);
+  assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器は持たない。担当が、決定の記録に従って書く。/);
+  assert.doesNotMatch(contract, /genContractTests|genApiClient|genRdbDdl/);
   const rules = read('skills/d2-common/references/contract-tests.md');
   assert.match(rules, /\*\*契約テストは担当が書く。\*\* distillery2 は生成しない。/);
   for (const row of ['| 基盤の時点で契約にある要素の分 | 基盤の担当 (d2-foundation) |', '| 機能が足した・変えた要素の分 | 機能の担当 (d2-implement mode=scaffold) |', '| 保留を外して通す | 機能の担当 (d2-implement mode=tier。提供するティア) |']) assert.ok(rules.includes(row), row);
@@ -145,12 +145,6 @@ test('計装を前提にした記述が、手順書・手引き・組の定義�
   // 完了条件は、静的・シナリオ・受入のゲートと、受入基準の網羅だけ
   const done = t.slice(t.indexOf('## 完了条件'));
   assert.deepEqual([...done.matchAll(/^- (?:\*\*)?(`node <skills>\/[^`]+`|受入|報告|共有)/gm)].length, 5);
-  // 組の定義・手引き・開発ルールの断片に、実行の記録の取り方が無い
-  for (const name of fs.readdirSync(PROFILES).filter((n) => fs.existsSync(path.join(PROFILES, n, 'profile.json')))) {
-    assert.equal('trace' in JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8')), false, `${name}/profile.json`);
-    assert.equal(fs.existsSync(path.join(PROFILES, name, 'trace')), false, `${name}/trace/`);
-    for (const f of ['guide.md', 'rules.md']) assert.doesNotMatch(fs.readFileSync(path.join(PROFILES, name, f), 'utf8'), /計装|トレース|tracer|D2_TRACE|BASH_ENV/, `${name}/${f}`);
-  }
   // 手順書と担当の定義のどこにも、記録の置き場・結合の段へ戻す操作・記録から描く図が残っていない
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
   const GONE = /<run>\/traces|runs\/[^\s`]*\/traces|D2_TRACE|return-to-integrate|returned_to_integrate|instrumentation_|sequence\.md` (へ|に)|tracer\.ts` \| シナリオ単位の計装/;
@@ -229,7 +223,11 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   assert.doesNotMatch(data, /d2-contract が DB 契約から生成する/);
   // 基盤が読むキーの説明は、依存の向きの検査の道具を dependency-cruiser に決め打ちしない
   const inputs = read('skills/d2-common/references/adr-inputs.md');
-  assert.match(inputs, /\| `text` \| `scripts\/arch-text-check\.mjs` \|/);
+  assert.match(inputs, /\| `none` か `\{cmd\}` か、書かない \| 作らない \| — \|/);
+  assert.match(inputs, /文字ベースの検査 \(`text`\) は 0\.5\.0 で外した。書いてあれば誤りにする。/);
+  assert.doesNotMatch(inputs, /arch-text-check|`arch\.text`/, '言語ごとの読み方を持つ検査器は外した');
+  assert.match(inputs, /`tiers\[\]` の `profile` \/ `packages` \/ `dev_packages` は 0\.5\.0 で外した。/);
+  assert.match(inputs, /step 定義の置き場は、`steps` か `scenarios\.steps` のどちらかで必ず決める\n  \(ティアの構成から既定を決めない\)/);
   assert.match(inputs, /^## 機械チェックの ADR \(accepted で scope に `system` を含み、`checks` を持つ 1 本\)$/m);
   assert.doesNotMatch(inputs, /生成される dependency-cruiser ルールには影響しない/);
 });
@@ -266,7 +264,8 @@ test('プラグインの README は、言語と構成を決定の段で決める
   assert.doesNotMatch(sec, /^apps\/<tier>\/ /m, '特定の言語の構成を唯一の形として書かない');
   const state = t.slice(t.indexOf('\n## 状態\n'));
   assert.match(state, /\| bash のコマンドライン型 \(DB あり\) \|[^\n]*要望から 1 機能までの通しは確かめていない \|/);
-  assert.match(state, /生成器と言語ごとの組 \(`skills\/d2-common\/profiles\/`\) は、ファイルが残っているが、手順からは呼ばない。/);
+  assert.match(state, /0\.4\.0 までの TypeScript 向けの生成器 \(骨格・テストの土台・CI・qlty の設定・依存の導入・契約テスト\) と、言語ごとの道具の既定は、0\.5\.0 で外した。/);
+  assert.doesNotMatch(t, /d2-common\/profiles|ファイルが残っている/);
   assert.match(t, /\| `d2-contract` \|[^\n]*契約テストは作らない \(担当が書く\) \|/);
 });
 

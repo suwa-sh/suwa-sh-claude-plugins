@@ -26,8 +26,8 @@ function implDirs(root) {
   return [...new Set([...tierTopDirs(loadTiers(root)), 'packages', 'contracts', ...scenarioTopDirs(loadScenarios(root))])];
 }
 const existing = (root, dirs) => dirs.filter((d) => fs.existsSync(path.join(root, d)));
-/** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、選んだ道具のものだけが在る */
-const UPSTREAM_PATHS = ['docs', '.distillery', '.dependency-cruiser.cjs', 'scripts/arch-text-check.mjs'];
+/** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、dependency-cruiser を選んだときだけ在る */
+const UPSTREAM_PATHS = ['docs', '.distillery', '.dependency-cruiser.cjs'];
 
 function parseArgs(argv) {
   const o = { cmd: argv[0], cwd: process.cwd(), slug: null, since: null };
