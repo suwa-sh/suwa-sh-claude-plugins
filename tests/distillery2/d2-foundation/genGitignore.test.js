@@ -41,7 +41,7 @@ test('genGitignore: 担当が書いた行は変えず、管理ブロックが無
   run(c);
   assert.equal(read(c), ['dist/', '', ...G.MANAGED, '', '# 担当が足した行', 'coverage/', ''].join('\n'));
   assert.equal(run(c, ['--check']).status, 0);
-  // 骨格の生成器 (genSkeleton.js) が作る .gitignore も、同じ管理ブロックを持つ
+  // 管理ブロックが既に最新なら、同じ内容を返す
   assert.equal(G.replaceManaged(['node_modules/', '*.log', '', ...G.MANAGED, ''].join('\n')), ['node_modules/', '*.log', '', ...G.MANAGED, ''].join('\n'));
   assert.equal(G.replaceManaged('dist/\n'), null, '管理ブロックが無ければ null');
   assert.equal(run(c, ['--nope']).status, 2);

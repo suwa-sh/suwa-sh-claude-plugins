@@ -133,7 +133,7 @@ function run(o) {
 }
 
 /**
- * 画面の土台 (genSkeleton が置く apps/<frontend>/src/styles.css) が読む CSS の入口を packages/ui/entry.css に書く (0.3.0)。
+ * 画面のスタイルの入口 (apps/<frontend>/src/styles.css) が読む CSS の入口を packages/ui/entry.css に書く (0.3.0)。
  * d2-design の Tailwind の CSS の置き場は版や構成で変わる (src/app/globals.css・src/styles/globals.css) ので、
  * 取り込んだ CSS のうち `@import "tailwindcss"` を持つ 1 本を探して指す。0 本・2 本以上なら書かずに報告する
  */
@@ -143,6 +143,7 @@ const ENTRY_CSS = 'entry.css';
  * 画面部品の入口 (packages/ui/entry.css) を書けたら UI、書けなければ PLAIN。どちらとも一致しないファイル (手で変えたもの) は触らない。
  * Tailwind 固有の書き方 (@source・@theme) は書かない: biome 2.2.5 の lint が未知の at-rule として落とす (0.3.0 の確認で実測)
  */
+// 先頭の文は 0.4.0 までの骨格の生成器が置いた文のまま (1 字でも変えると、0.4.0 までに作ったリポの styles.css を切り替えられなくなる)
 const STYLES_HEAD = '/* distillery2 genSkeleton.js が置いた画面のスタイルの入口。手で変えてよい (変えたら上書きしない)';
 const STYLES_PLAIN = `${STYLES_HEAD}。
  * 画面部品を取り込むと (基盤の仕上げ) packages/ui の入口を読む形に替わる */
@@ -172,7 +173,7 @@ function writeEntryCss(uiDir, relPaths) {
 
 /**
  * 画面の土台の styles.css (apps の各ティアの src/styles.css) を、入口が書けたら packages/ui を読む形に、書けなければ Tailwind を直接読む形にする。
- * genSkeleton が置いた 2 つの形のどちらかと完全に一致するものだけ替える (手で変えたものは触らない)
+ * 上の 2 つの形 (STYLES_PLAIN・STYLES_UI) のどちらかと完全に一致するものだけ替える (手で変えたものは触らない)
  */
 function switchAppStyles(cwd, useUi) {
   const apps = path.join(cwd, 'apps');

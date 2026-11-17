@@ -69,8 +69,6 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
   // {report} はリポの中の gitignore の置き場に書く (リポの外の一時ファイルは headless で作ることも消すことも拒まれた)
   assert.match(impl, /`\{report\}` は `<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json`/);
   assert.match(impl, /必ず絶対パスで渡す \(ティアのフォルダで動く道具があるので、相対パスだと出力先がティアの中にずれる\)/);
-  // どの道具がティアのフォルダで動くかは、言語の組の手引きに書く
-  assert.match(read('skills/d2-common/profiles/typescript/guide.md'), /`\{report\}` は、必ず絶対パスに置き換える \(`npm run -w <tier-dir>` はティアのフォルダで動くので、相対パスだと出力先がティアの中にずれる\)/);
   assert.doesNotMatch(impl, /mktemp/);
   const tmplTier = wsRow('④ tier');
   assert.match(tmplTier, /`<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json` \(gitignore。絶対パスで渡す。回すたびに上書きし、消さない\)/);

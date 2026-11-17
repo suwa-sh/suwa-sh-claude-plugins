@@ -98,8 +98,8 @@ models:
 |---|---|---|
 | `delivery` | ADR の `delivery` (無ければ `pr`) | 進行役 (取り込みの手順) |
 | `tiers[].commands`・`tiers[].reports` | `checks.tiers.<id か *>` | runGates.js、一括チェック |
-| `tiers[].unit_tests` | `checks.tiers.<id>.test.files` | `<skills>/d2-common/scripts/checkScaffoldChanges.js` (足場の段の受理。単体テスト以外を変えていないか) |
-| `tiers[].contract_tests` | `checks.tiers.<id>.contract.files` | 同じ (契約テストは担当が書くファイルとして、変えてよい)。無ければ `test/contract/` の下 |
+| `tiers[].unit_tests` | `checks.tiers.<id>.test.files` | `<skills>/d2-common/scripts/checkScaffoldChanges.js` (足場の段の受理。単体テスト以外を変えていないか)。単体テストを回すティアに無ければ、誤りで止まる (言語ごとの既定の glob は無い) |
+| `tiers[].contract_tests` | `checks.tiers.<id>.contract.files` | 同じ (契約テストは担当が書くファイルとして、変えてよい)。契約テストを回すティアに無ければ、誤りで止まる |
 | `commands`・`reports` | `checks.repo` | runGates.js、一括チェック |
 | `test_db` | `checks.test_db` | runGates.js・一括チェック (用意 → 移行 → テスト → 停止)、`checkScaffoldChanges.js --migrations` (既存の移行ファイルを書き換えていないか) |
 | `ci.setup` | `checks.ci.setup` | CI の定義 (基盤の担当が、この順で並べる) |

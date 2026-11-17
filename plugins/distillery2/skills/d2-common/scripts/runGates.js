@@ -54,7 +54,7 @@ const { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson } = requ
 const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
 const ELEMENT_SCOPES = ['uc', 'all'];
 const ELEMENT_LEVELS = ['passed', 'present'];
-/** DB の契約とみなす契約の種類 (lib/testing.js の DB_CONTRACT_TYPES と同じ) */
+/** DB の契約とみなす契約の種類 (d2-contract/scripts/lib/contractKinds.js の DB_CONTRACT_TYPES と同じ) */
 const DB_CONTRACT_TYPES = ['rdb-schema'];
 /** テスト用の DB を使うゲート */
 const DB_GATES = ['contract', 'uc-bdd', 'acceptance'];

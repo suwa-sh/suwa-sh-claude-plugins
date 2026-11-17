@@ -154,7 +154,7 @@ test('画面の CSS の入口 (packages/ui/entry.css): Tailwind の CSS が 1 �
 });
 
 test('画面の土台の styles.css: 入口が書けたら packages/ui を読む形に替え、書けなければ戻す。手で変えたものと取り込み元の entry.css は触らない (0.3.0)', () => {
-  const { STYLES_PLAIN, STYLES_UI } = require('../../../plugins/distillery2/skills/d2-foundation/scripts/spaStyles');
+  const { STYLES_PLAIN, STYLES_UI } = require('../../../plugins/distillery2/skills/d2-foundation/scripts/importUi');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-'));
   const design = path.join(cwd, 'design');
   const app = path.join(cwd, 'apps/frontend/src/styles.css');

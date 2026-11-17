@@ -97,8 +97,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/genDocsReadme.js` | `docs/README.md` と課題の一覧の生成。d2-run が各段階の commit 前に回す |
 | `scripts/prTrailers.js` | main マージの squash commit の本文 (trailer) |
 | `scripts/tokenReport.js` | headless 実行のトークン集計 (開発時の計測) |
-| `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`。言語と構成を実行設定から引く `profiles`・`tierPaths`・`scenarios`・`testing`・`testReport`) |
-| `profiles/` | 前の版の言語ごとの組 (道具の既定・骨格のひな形・手引き)。手順からは読まない。定義 (`profile.json`) の一部を、スクリプト (文字ベースの依存の向きの検査、一括チェック) が読む |
+| `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`。構成を実行設定から引く `tierPaths`・`scenarios`・`testReport`) |
 
 各スキルのスクリプトは、共通ライブラリを `../../d2-common/scripts/lib/<x>` で require する。
 
