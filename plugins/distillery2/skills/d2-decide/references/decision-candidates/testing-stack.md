@@ -1,7 +1,7 @@
 # 決定候補カタログ: テスト方針
 
-4 段テスト (受入 / UC BDD / 契約 / 単体) の構成とスタックを決める。ADR の `scope: [testing]`。
-4 段の位置づけはどの言語でも同じである。スタックは、ティアの言語と種類に合わせて選ぶ。
+4 段テスト (受入 / UC BDD / 契約 / 単体) の方針と決まりを決める。ADR の `scope: [testing]`。
+4 段の位置づけはどの言語でも同じである。テストの土台 (step から使う部品・テスト用の DB の道具・契約テスト) は、この決定に従って基盤の担当が作る。
 
 ---
 
@@ -9,57 +9,84 @@
 
 | 段 | 目的 | 実装 |
 |---|---|---|
-| 単体 | ティア内のロジック | 各ティアの単体テスト (置き場とファイル名は言語で決まる。同梱の組は、typescript が実装と同じフォルダ、bash が `test/` の下) |
-| 契約 | 契約 (OpenAPI/AsyncAPI/DB スキーマ) と実装の一致 | 契約から機械生成する契約テスト |
-| UC BDD | UC 1 本の振る舞い | `features/` の Gherkin を、ドライバ (HTTP・コマンド) で実行 |
+| 単体 | ティア内のロジック | 各ティアの単体テスト (道具・置き場・ファイル名を決める) |
+| 契約 | 契約 (OpenAPI / AsyncAPI / DB スキーマ / コマンド) と実装の一致 | 契約の要素ごとの契約テスト (担当が書く。下の「契約テストの決まり」) |
+| UC BDD | UC 1 本の振る舞い | `features/` の Gherkin を、対象を動かす部品 (HTTP・コマンドの起動など) で実行 |
 | 受入 | 受入基準の充足 | `@acceptance:` タグ付き Scenario。ブラウザ確認は `@browser` タグで opt-in |
 
-- ティア別 BDD は作らない。契約は「別ファイルへの転写」ではなく、契約から生成した契約テストで検証する。
+- ティア別 BDD は作らない。契約は、契約テストで検証する。
 - 受入シナリオはブラウザで確かめるものも含めてすべて Gherkin (`features/`) に置く。別ディレクトリの e2e spec は作らない。
-- 単体と契約のテストの道具は、機械チェックの ADR ([machine-checks.md](machine-checks.md)) がティアの言語ごとに決める。
+- テストを回すコマンド・レポートの形・テストのファイルの glob・テスト用の DB のコマンドは、機械チェックの ADR ([machine-checks.md](machine-checks.md)) の `checks` に書く。
 
-## テストの土台の方式
+## 決定の記録に書くことと、担当に任せること
 
-シナリオ (UC BDD と受入) を回す土台を、3 つの欄 (`steps`・`drivers`・`db`) と、シナリオの置き場 (`scenarios`) で決める。ADR の front matter の `testing` に書く。
+決定の記録に書くのは、機能の担当や後の検査が頼る約束である。道具の中身は担当に任せる (全部を決めようとしない)。
+
+| 決定の記録に書く | 担当に任せる |
+|---|---|
+| シナリオの道具・タグ・置き場、step から使う部品の呼び方 (機能の担当がそのまま使う) | support のファイルの分け方、制限時間 |
+| レポートの形 (`checks` の `report`) と、単体テストの見分け方 (`checks` の `test.files`) | — |
+| テスト用の DB の用意・移行・停止のコマンドと、接続先の変数 (`checks.test_db`) | initdb の引数、データの置き場、ソケットか TCP か |
+| 契約テストの道具、テスト名に要素の ID を入れること、何を照合するか | DB を読む手段、照合のコードの書き方 |
+| 未実装の入口のふるまい (終了コードや状態コードと、出力) | — |
+
+担当が自分で決めたことは、引き継ぎに書かせる。後の段が頼るものは、前のステップの課題として決定の記録か開発ルールへ戻す。
+
+## シナリオの道具
+
+シナリオ (UC BDD と受入) は、どの構成でも cucumber-js (`@cucumber/cucumber`) で回す。対象の言語と、step の言語は別に決める。
+
+決めること (`rules[]` に `scope: testing` で書く):
+
+| 決めること | 例 |
+|---|---|
+| タグ | Feature に `@uc:<機能の slug>`。受入基準のシナリオに `@acceptance` と `@acceptance:<受入基準の ID>`。ブラウザで確かめるものに `@browser` |
+| 置き場 | 既定は `features/<業務>/<slug>.feature`。変えるなら `testing.scenarios` (下) |
+| step と support の言語 | TypeScript か JavaScript (`testing.steps`)。cucumber の設定ファイルの名前と置き場も書く |
+| step から使う部品の呼び方 | 対象を動かす部品 (API を呼ぶ・コマンドを起動する・画面を操作する) を、step がどう呼ぶか。機能の担当がそのまま使えるように、関数の名前と引数まで書く |
+| 前提のデータの入れ方 | 対象の機能を経由せず、step から DB に直接入れる (読み書きの手段も書く) |
+| テスト用の DB の作り直し | シナリオ 1 本ごとに、`checks.test_db` の用意と移行のコマンドを順に呼ぶ (作り直しの処理を support に別に書かない)。接続先の変数が無ければ、飛ばさずに落とす |
+
+- ゲートは、機能のシナリオと受入のシナリオを、タグ (`@uc:<slug>` と `@acceptance`) で選んで回す。タグに当たるシナリオが 0 本なら落とす (タグの打ち間違いを通さない)。
+
+## 契約テストの決まり
+
+契約テストは担当が書く。次の決まりを `rules[]` に `scope: testing` で書く。
+
+| 決まり | 理由 |
+|---|---|
+| 道具と置き場 (機械チェックの ADR の `checks.tiers.<id>.contract` のコマンド・`report`・`files` と合わせる) | ゲートが回し、レポートを読む |
+| **テスト名に契約の要素の ID を入れる** (operation の ID・メッセージの名前・表の名前・コマンドの名前)。要素ごとにまとまりを 1 つ作り、名前を要素の ID にする | ゲートが、要素ごとに通った契約テストがあるかを、テスト名で照合する |
+| 期待する値をテストに書き写さず、実行のたびに契約のまとめ (`contracts/generated/`) を読んで照合する | 契約を変えたとき、テストが古い値で通り続けない |
+| **照合するもの (DB)**: 表ごとの列の名前・型・NULL 可否・主キー・列挙値・既定値・契約に書いた制約 (UNIQUE・索引・外部キー) | 契約に書けるものは、すべて照合する |
+| **照合するもの (API・コマンド)**: 契約の例ごとに、入力・状態コードか終了コード・出力 | 例が契約の具体的な約束である |
+| DB の契約テストは、渡された接続先 (`checks.test_db.env`) の DB を契約と照合するだけにする。自分で DB を起こさない・移行を流さない | ゲートが、空の DB を用意する → 移行を流す → 契約テスト の順で回す。移行ファイルと契約の一致を、同じ DB で確かめる |
+| 基盤の時点で、まだ実装が無い要素 (operation・コマンド) の契約テストは、中身を全部書いて「保留」にする。保留は、要素のまとまり (外側) に付ける。機能の担当が、実装の後で外す | 中のテストにだけ保留を付けると、外し忘れが見えにくい。機能の受理は「通った」テストだけを数えるので、保留のままなら落ちる |
+
+## 未実装の入口のふるまい
+
+基盤の時点の入口 (まだ機能が無い) が、何を返すかを決める (`rules[]`)。例: コマンドは終了コード 1 と標準エラーの `not implemented`、API は 501。
+機能の担当と、保留にした契約テストが、このふるまいを前提にする。
+
+## テストの土台の欄 `testing`
+
+ADR の front matter の `testing` に、step の言語とシナリオの置き場を書く。書かなければ既定になる。
 
 ```yaml
 capabilities: { browser: false }
 testing:
-  steps: javascript        # step 定義と support の言語
-  drivers: [command]       # シナリオが対象を動かす口
-  db: postgres-temp        # テスト用の DB の起こし方
+  steps: javascript        # step 定義と support の言語 (typescript | javascript)
+  scenarios:               # シナリオと step 定義の置き場 (既定と違うときだけ)
+    uc: features/uc/<slug>.feature
 ```
 
-書かなかった欄は、ティア構成の ADR から既定が決まる。既定で足りるなら `testing` を書かない。
-同梱の組が無い言語のティアだけの構成では、既定で決まる組み合わせにひな形が無いことがある (例: `backend` だけの構成は `javascript` と `http` になり、ひな形が無い)。
-そのときは、ひな形のある組み合わせ (下の各表の「ひな形は…だけ」の注記) を選んで `testing` に書く。合うものが無ければ、ADR にその旨を書いて課題にする。
-
-### step の言語 `steps`
-
-シナリオは、どの構成でも cucumber-js が回す。対象の言語と、step の言語は別に決める。
-
-| 選択肢 | 向く条件 | 既定になる条件 |
+| 欄 | 選択肢 | 向く条件 |
 |---|---|---|
-| `typescript` | TypeScript のティアがあり、step からアプリの型や部品を直接使う | TypeScript のティアが 1 つでもある |
-| `javascript` | TypeScript のティアが無い (bash のコマンドなど)。変換の道具 (tsx) を入れずに済ませる | TypeScript のティアが無い |
+| `steps` | `typescript` | TypeScript のティアがあり、step からアプリの型や部品を直接使う |
+| `steps` | `javascript` | TypeScript のティアが無い。変換の道具を入れずに済ませる |
+| `capabilities.browser` | `true` / `false` | 画面を通した受入をブラウザで確かめるか (`@browser` のシナリオ)。true なら、機械チェックの ADR に `acceptance_browser` のコマンドを書く |
 
-### ドライバ `drivers`
-
-| 選択肢 | 向く条件 | 既定になる条件 |
-|---|---|---|
-| `http` | backend の API を、テスト用の composition root 越しにプロセスの中で叩く。ひな形は `steps: typescript` だけ | `backend` のティアがある |
-| `command` | コマンドライン型の対象を起動し、終了コード・標準出力・標準エラーを確かめる。作業フォルダはシナリオごとの一時フォルダ | `cli` のティアがある |
-| `browser` | 画面を通した受入をブラウザで確かめる (`@browser` のシナリオ)。ひな形は `steps: typescript` だけ | `capabilities.browser` が true |
-
-複数を書ける (例: `[http, command]`)。`browser` の有無は `capabilities.browser` と合わせる。
-
-### テスト用の DB `db`
-
-| 選択肢 | 向く条件 | 既定になる条件 |
-|---|---|---|
-| `pglite` | DB が PostgreSQL 互換で、アプリがプロセスの中の DB を受け取れる (TypeScript)。docker も PostgreSQL の導入も要らない。ひな形は `steps: typescript` だけ | DB の契約があり、DB の移行ファイルを持つティアが TypeScript |
-| `postgres-temp` | 対象が接続先を環境変数 (`PGHOST` など) で受け取る (bash の `psql` など)。`initdb` と `pg_ctl` で一時インスタンスを起こす。開発機と CI に PostgreSQL の導入が要る | DB の契約があり、DB の移行ファイルを持つティアが TypeScript 以外 |
-| `none` | DB を持たない | DB の契約が無い |
+`drivers` と `db` の欄は、同梱のひな形 (TypeScript 向け) を使う構成のための欄である。テストの土台を担当が作る構成では書かない (テスト用の DB は `checks.test_db` に書く)。
 
 ### シナリオの置き場 `scenarios`
 
@@ -77,32 +104,38 @@ testing:
 
 | 選択肢 | 向く条件 |
 |---|---|
-| 書かない (既定: `features/<業務>/<slug>.feature`・`features/acceptance/`・`features/step_definitions/`・`features/support/`) | 新しく作るプロジェクト。基盤のひな形の cucumber の設定がこの置き場を読む |
+| 書かない (既定: `features/<業務>/<slug>.feature`・`features/acceptance/`・`features/step_definitions/`・`features/support/`) | 新しく作るプロジェクト |
 | 置き場を書く | 旧版や別の道具で作ったシナリオが既にあり、ファイルも step 定義も cucumber の設定も動かさずに取り込む |
 | `acceptance_first: true` | 受入基準 1 件 = シナリオ 1 件の受入のシナリオが先に全部ある。シナリオの段は新しく書かず、既存のシナリオに UC のタグが付いていることと、割り当てた受入基準がそろっていることを確かめる |
 
 欄の形と既定は `<skills>/d2-common/references/config-schema.md` の「シナリオの置き場」にある。
-置き場を変えたときは、cucumber の設定 (読み込む step 定義と support) をプロジェクトの側で合わせる (基盤のひな形は既定の置き場を読む)。
+cucumber の設定 (読み込む step 定義と support) は、決めた置き場に合わせて担当が書く。
 
-- **向かない / 逸脱**: 上の表に無い方式 (別の DB・起動済みのサーバを叩く HTTP のドライバなど) が要るときは、ひな形が無い。
-  ADR にその旨を書き、課題にする (種類を足す手順は d2-foundation の `references/test-infra.md` の「種類を足すとき」)。
 - **派生するルール例**:
   ```yaml
   - scope: testing
-    text: "UC のシナリオは features/ の Gherkin として書き、同じ Scenario をドライバ越しに実行する"
+    text: "UC のシナリオは features/ の Gherkin として書き、cucumber-js で回す。Feature に @uc:<機能の slug> を付け、受入基準のシナリオには @acceptance と @acceptance:<受入基準の ID> を付ける"
   - scope: testing
-    text: "契約テストは契約から生成し、手で編集しない"
+    text: "契約テストのテスト名には、契約の要素の ID を必ず含める。要素ごとにまとまりを 1 つ作って名前を要素の ID にし、保留はまとまりに付ける"
+  - scope: testing
+    text: "契約テストは、期待する値をテストに書き写さず、実行のたびに契約のまとめ (contracts/generated/) を読んで照合する"
+  - scope: testing
+    text: "DB の契約テストは、渡された接続先の DB を契約と照合するだけにする。自分で DB を起こさない・移行を流さない。確かめるのは表ごとの列の名前・型・NULL 可否・主キー・列挙値・既定値・契約に書いた制約"
   - scope: testing
     text: "シナリオの前提のデータは step から DB に直接入れ、対象の機能を経由して作らない"
+  - scope: testing
+    text: "テストのための分岐・環境変数・入口を、本番で動くコードに入れない。テストは、本番と同じ入口を、接続先の変数だけ変えて動かす"
   ```
 
-## スタックの例
+## 道具の例
 
-| 構成 | 単体・契約 | シナリオ | `testing` |
+| 構成 | 単体 | 契約 | シナリオ |
 |---|---|---|---|
-| TypeScript のモノレポ (backend・frontend) | vitest | cucumber-js + supertest、ブラウザは Playwright をライブラリとして使う | 書かない (既定が `typescript` / `[http]` / `pglite`) |
-| bash のコマンドライン型 | bats | cucumber-js (step は JavaScript) がコマンドを起動する | 書かない (既定が `javascript` / `[command]` / DB の契約があれば `postgres-temp`) |
-| TypeScript の backend と bash の運用コマンド | vitest と bats | cucumber-js (step は TypeScript) | 既定が `typescript` / `[http, command]` / `pglite` |
+| TypeScript のモノレポ (backend・frontend) | vitest | vitest | cucumber-js (step は TypeScript)。ブラウザは Playwright をライブラリとして使う |
+| bash のコマンドライン型 | bats | node:test (コマンドを子プロセスで起動して照合する) | cucumber-js (step は JavaScript) がコマンドを起動する |
+| Go の backend | go test | go test | cucumber-js (step は JavaScript) が、起動したサーバの API を呼ぶ |
+
+道具の引数と落とし穴は、公式の文書と手元の実行で確かめて書く (例: bats 1.14 はテストが 0 件だと exit 1、Node 22 の `node --test` はフォルダを渡すと失敗するので glob で渡す)。
 
 ## 実行の記録
 
