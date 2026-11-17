@@ -60,8 +60,8 @@
     "template_row": "③ 基盤",
     "write_set": [
       "`<tier-dir>/**`",
-      "`<tier-dir>/test/contract/**`",
-      "`<owner-dir>/migrations/**`",
+      "`<tier-dir>/<contract-tests>`",
+      "`<migrations>`",
       "`features/**/*.feature` (見本のシナリオだけ)",
       "`features/step_definitions/**`",
       "`features/support/**`",
@@ -86,11 +86,11 @@
       },
       {
         "id": "contract-tests",
-        "path": "<tier-dir>/test/contract/**"
+        "path": "<tier-dir>/<contract-tests>"
       },
       {
         "id": "migrations",
-        "path": "<owner-dir>/migrations/**"
+        "path": "<migrations>"
       },
       {
         "id": "feature",
@@ -172,7 +172,7 @@
     "write_set": [
       "`features/step_definitions/**`",
       "`<tier-dir>/<unit-tests>`",
-      "`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)",
+      "`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)",
       "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)",
       "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
     ],
@@ -192,7 +192,7 @@
       },
       {
         "id": "contract-tests",
-        "path": "<tier-dir>/test/contract/**"
+        "path": "<tier-dir>/<contract-tests>"
       },
       {
         "id": "reports",
@@ -204,7 +204,7 @@
     "template_row": "④ tier",
     "write_set": [
       "`<tier-dir>/**`",
-      "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)",
+      "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)",
       "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     ],
     "notes": [
@@ -218,7 +218,7 @@
       },
       {
         "id": "migrations",
-        "path": "<owner-dir>/migrations/**"
+        "path": "<migrations>"
       },
       {
         "id": "assumptions",

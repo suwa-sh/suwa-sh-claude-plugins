@@ -45,8 +45,12 @@ test('入出力の正本 (dataflow.yaml) と d2-run の表は、ティアのフ�
   assert.doesNotMatch(yaml, /\bapps\/|\.test\.ts|\.steps\.ts|test-app/);
   assert.match(yaml, /path: "<tier-dir>\/\*\*"/);
   assert.match(yaml, /- "<tier-dir>\/<unit-tests>"/);
-  assert.match(yaml, /path: "<tier-dir>\/test\/contract\/\*\*"/);
-  assert.match(yaml, /path: "<owner-dir>\/migrations\/\*\*"/);
+  // 契約テストと移行ファイルの置き場は、実行設定の glob (tiers[].contract_tests・test_db.migrations) を指す置き換えで書く
+  assert.match(yaml, /path: "<tier-dir>\/<contract-tests>"/);
+  assert.match(yaml, /path: "<migrations>"/);
+  for (const rel of ['skills/d2-common/references/dataflow.yaml', 'skills/d2-run/references/direct-io.md', 'skills/d2-run/references/subagent-template.md', 'skills/d2-implement/references/scaffold.md', 'skills/d2-implement/references/tier-impl.md']) {
+    assert.doesNotMatch(read(rel), /<tier-dir>\/test\/contract|<owner-dir>/, `${rel}: 契約テストと移行ファイルの置き場を決め打ちで書かない`);
+  }
   assert.match(yaml, /- "features\/step_definitions\/<slug>\.steps\.<ext>"/);
   for (const rel of ['skills/d2-run/references/direct-io.md', 'skills/d2-run/references/subagent-template.md']) {
     assert.doesNotMatch(read(rel), /\bapps\/|\.test\.ts|\.steps\.ts|test-app/, rel);
@@ -57,7 +61,7 @@ test('置き換えの書き方は d2-common の「パスの書き方」の 1 か
   const common = read('skills/d2-common/SKILL.md');
   const i = common.indexOf('\n## パスの書き方\n');
   const sec = common.slice(i, common.indexOf('\n## ', i + 5));
-  for (const token of ['<tier-dir>', '<owner-dir>', '<unit-tests>', '<ext>']) {
+  for (const token of ['<tier-dir>', '<unit-tests>', '<contract-tests>', '<migrations>', '<ext>']) {
     assert.match(sec, new RegExp(`^\\| \`${token.replace(/[<>]/g, '\\$&')}\` \\|`, 'm'), `${token} の定義の行`);
   }
   assert.match(sec, /`apps\/` や拡張子を直書きしない/);

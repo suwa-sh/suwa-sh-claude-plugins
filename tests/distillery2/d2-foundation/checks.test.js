@@ -80,8 +80,7 @@ test('単体テストと契約テストのファイルの glob (files) は必須
   const go = (test) => checksOf({ tiers: { svc: { ...GO, test } } });
   assert.match(errs(go({ cmd: 'go test ./{dir}/... >{report}', report: 'tap' }), [svc]), /tiers\.svc\.test: files \(単体テストのファイルの glob。ティアのフォルダからの相対\) が無い/);
   assert.match(errs(checksOf({ tiers: { facade: { ...BASH_TIER, contract: { cmd: 'node --test >{report}', report: 'tap' } } } }), [facade]), /tiers\.facade\.contract: files \(契約テストのファイルの glob/);
-  // 回さないティアには glob が無い
-  assert.equal(checks.tierUnitTests(go('none'), svc), null);
+  // 契約テストを回さないティアには、契約テストの glob が無い
   assert.equal(checks.tierContractTests(go(GO.test), svc), null);
   assert.deepEqual(checks.tierUnitTests(go({ cmd: 'go test >{report}', report: 'tap', files: ['./**/*_test.go'] }), svc), { globs: ['**/*_test.go'] });
   // files の形の誤りと、書けない場所
@@ -91,6 +90,20 @@ test('単体テストと契約テストのファイルの glob (files) は必須
   assert.match(errs(checksOf({ tiers: { facade: { ...BASH_TIER, lint: { cmd: 'shellcheck', files: ['**/*.sh'] } } } }), [facade]), /files \(テストのファイルの glob\) を書けるのは、ティアの test と contract だけ/);
   assert.match(errs(checksOf({ repo: { ...PLAIN_REPO, format: { cmd: 'x', files: ['a'] } }, tiers: { facade: BASH_TIER } }), [facade]), /ティアの test と contract だけ/);
   assert.match(errs(checksOf({ tiers: { facade: { ...BASH_TIER, build: { cmd: 'x', fiels: ['a'] } } } }), [facade]), /使える欄は cmd \/ report \/ files \(fiels\)/);
+});
+
+test('ゲートが必ず回す検査は none にできない: ティアの単体テスト、機能のシナリオ、受入 (API)。ほかの観点は none にできる', () => {
+  const tierNone = (aspect) => errs(checksOf({ tiers: { facade: { ...BASH_TIER, [aspect]: 'none' } } }), [facade]);
+  assert.match(tierNone('test'), /tiers\.facade\.test: none にできない \(単体テストのゲートは、どのティアでも必ず回す。\{cmd: [^\n]*report[^\n]*files/);
+  assert.match(errs(checksOf({ tiers: { '*': { ...BASH_TIER, test: 'none' } } }), [facade]), /tiers\.facade\.test: none にできない/, '"*" に書いても同じ');
+  for (const aspect of ['format', 'lint', 'build', 'security', 'contract']) assert.equal(tierNone(aspect), '', `ティアの ${aspect} は none にできる`);
+  const repoNone = (aspect) => errs(checksOf({ repo: { ...PLAIN_REPO, [aspect]: 'none' }, tiers: { '*': BASH_TIER } }), [facade]);
+  assert.match(repoNone('uc_bdd'), /repo\.uc_bdd: none にできない \(機能のシナリオのゲートは必ず回す。\{cmd: [^\n]*\{slug\}[^\n]*\{report\}/);
+  assert.match(repoNone('acceptance_api'), /repo\.acceptance_api: none にできない \(受入のゲートは必ず回す/);
+  for (const aspect of ['generate', 'format', 'lint', 'arch', 'acceptance_browser']) assert.equal(repoNone(aspect), '', `リポ全体の ${aspect} は none にできる`);
+  assert.match(repoNone('security'), /repo\.security: 空にしない/);
+  // false も none と同じ扱い
+  assert.match(errs(checksOf({ repo: { ...PLAIN_REPO, uc_bdd: false }, tiers: { '*': BASH_TIER } }), [facade]), /repo\.uc_bdd: none にできない/);
 });
 
 test('契約を提供するティア (ADR の provides) は、契約テストを none にできない (条件 C1)', () => {

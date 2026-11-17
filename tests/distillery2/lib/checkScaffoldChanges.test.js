@@ -136,15 +136,22 @@ test('0.5.0 checkScaffoldChanges (CLI): 単体テストの glob が決まらな�
   assert.match(n.stderr, /実行設定 \(\.distillery\/config\.yaml\) にティアが無い/);
 });
 
-test('0.5.0 checkScaffoldChanges --globs: ティアごとのフォルダと単体テストの glob を 1 行ずつ出す (派遣文の <tier-dir> と <unit-tests> の値)。設定にティアが無ければ exit 2', () => {
+test('0.5.0 checkScaffoldChanges --globs: ティアごとのフォルダと単体テスト・契約テストの glob を 1 行ずつ、最後に移行ファイルの glob を出す (派遣文の置き換えの値)。設定にティアが無ければ exit 2', () => {
   const { root } = repo('tiers:\n  - id: backend-api\n    lang: typescript\n    unit_tests:\n      - "src/**/*.test.ts"\n      - "src/**/*.test.tsx"\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n  - id: svc\n    dir: services/svc\n    lang: go\n    unit_tests:\n      - "**/*_test.go"\n    commands:\n      unit: go test\n  - id: docs-only\n    dir: tools/docs\n    lang: go\n    commands: {}\n');
   const r = run(root, ['--globs']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(r.stdout.trim().split('\n'), [
-    'backend-api: <tier-dir> = apps/backend-api、<unit-tests> = src/**/*.test.ts, src/**/*.test.tsx',
-    'facade: <tier-dir> = facade、<unit-tests> = (単体テストなし)',
-    'svc: <tier-dir> = services/svc、<unit-tests> = **/*_test.go',
-    'docs-only: <tier-dir> = tools/docs、<unit-tests> = (単体テストなし)',
+    'backend-api: <tier-dir> = apps/backend-api、<unit-tests> = src/**/*.test.ts, src/**/*.test.tsx、<contract-tests> = (契約テストなし)',
+    'facade: <tier-dir> = facade、<unit-tests> = (単体テストなし)、<contract-tests> = (契約テストなし)',
+    'svc: <tier-dir> = services/svc、<unit-tests> = **/*_test.go、<contract-tests> = (契約テストなし)',
+    'docs-only: <tier-dir> = tools/docs、<unit-tests> = (単体テストなし)、<contract-tests> = (契約テストなし)',
+    '<migrations> = (移行ファイルなし)',
+  ]);
+  // 契約テストと移行ファイルの glob は、実行設定に書いた値をそのまま出す
+  const full = repo('tiers:\n  - id: api\n    dir: service/api\n    unit_tests:\n      - "**/*_test.go"\n    contract_tests:\n      - "tests/contracts/**"\ntest_db:\n  migrations:\n    - "service/api/db/migrations/**"\n');
+  assert.deepEqual(run(full.root, ['--globs']).stdout.trim().split('\n'), [
+    'api: <tier-dir> = service/api、<unit-tests> = **/*_test.go、<contract-tests> = tests/contracts/**',
+    '<migrations> = service/api/db/migrations/**',
   ]);
   const none = repo(null);
   assert.equal(run(none.root, ['--globs']).status, 2);

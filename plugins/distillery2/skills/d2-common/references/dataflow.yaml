@@ -3,7 +3,7 @@
 # tests/distillery2/integration/dataflow.test.js で照合する。図は scripts/genDataflow.js が dataflow.md に生成する。
 #
 # 置換変数: <slug> UC の slug / <tier> ティア ID / <n> attempt 番号 / <業務> <UC> 業務名・UC 名 /
-#           <tier-dir> ティアのフォルダ / <owner-dir> DB の移行ファイルを持つティアのフォルダ / <unit-tests> 単体テストのファイルの glob /
+#           <tier-dir> ティアのフォルダ / <unit-tests> 単体テストのファイルの glob / <contract-tests> 契約テストのファイルの glob / <migrations> 移行ファイルの glob /
 #           <ext> step 定義の拡張子 (定義は d2-common/SKILL.md の「パスの書き方」。apps/ や拡張子を直書きしない)
 # シナリオの置き場: stores の feature / acceptance / steps / features-support は、既定の置き場の表記で書く。
 #   実際の置き場は実行設定の testing.scenarios (uc / acceptance / steps・acceptance_steps / support) で決まる
@@ -270,17 +270,15 @@ stores:
       - "contracts/generated/slices/<slug>/contract-slice.json"
       - "rdb-slice.yaml"
   - id: contract-tests
-    name: 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests。ここは既定の置き場の表記)
+    name: 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)
     group: contracts
-    path: "<tier-dir>/test/contract/**"
+    path: "<tier-dir>/<contract-tests>"
     origin: produced
   - id: migrations
-    name: DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations。ここは既定の置き場の表記)
+    name: DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)
     group: contracts
-    path: "<owner-dir>/migrations/**"
+    path: "<migrations>"
     origin: produced
-    aliases:
-      - "<owner-dir>/migrations/"
   - id: design
     name: デザインシステム (Storybook アプリ)
     group: design
@@ -556,8 +554,8 @@ processes:
     template_row: "③ 基盤"
     write_set:
       - "`<tier-dir>/**`"
-      - "`<tier-dir>/test/contract/**`"
-      - "`<owner-dir>/migrations/**`"
+      - "`<tier-dir>/<contract-tests>`"
+      - "`<migrations>`"
       - "`features/**/*.feature` (見本のシナリオだけ)"
       - "`features/step_definitions/**`"
       - "`features/support/**`"
@@ -627,7 +625,7 @@ processes:
     write_set:
       - "`features/step_definitions/**`"
       - "`<tier-dir>/<unit-tests>`"
-      - "`<tier-dir>/test/contract/**` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)"
+      - "`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)"
       - "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)"
       - "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
     reads: [feature, acceptance, steps, features-support, contract-slice, contract-tests, rules, config]
@@ -648,7 +646,7 @@ processes:
     template_row: "④ tier"
     write_set:
       - "`<tier-dir>/**`"
-      - "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
+      - "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
       - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     reads: [rules, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations]

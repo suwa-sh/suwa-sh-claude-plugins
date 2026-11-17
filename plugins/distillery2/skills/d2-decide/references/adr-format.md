@@ -148,8 +148,8 @@ ui:
 
 | 欄 | 書くこと |
 |---|---|
-| `repo` | リポ全体の観点: `generate` (生成のコマンド。無ければ `none`)・`format`・`lint`・`security`・`uc_bdd`・`acceptance_api` は必須。`arch` (依存の向き) と `acceptance_browser` は、書かなければ回さない |
-| `tiers` | ティアごとの 6 観点 (`format` / `lint` / `build` / `test` / `contract` / `security`)。`*` が全ティア、ティア id で観点ごとに上書きする。どのティアも 6 つすべてが決まっていること |
+| `repo` | リポ全体の観点: `generate` (生成のコマンド。無ければ `none`)・`format`・`lint`・`security`・`uc_bdd`・`acceptance_api` は必須。`security`・`uc_bdd`・`acceptance_api` は `none` にできない (ゲートが必ず回す)。`arch` (依存の向き) と `acceptance_browser` は、書かなければ回さない |
+| `tiers` | ティアごとの 6 観点 (`format` / `lint` / `build` / `test` / `contract` / `security`)。`*` が全ティア、ティア id で観点ごとに上書きする。どのティアも 6 つすべてが決まっていること。`test` (単体テスト) と、契約を提供するティアの `contract` は `none` にできない (ゲートが必ず回す) |
 | `test_db` | テスト用の DB: `prepare` (空の DB を用意する)・`migrate` (移行を流す)・`stop` (止める。無くてよい)・`env` (接続先の環境変数)・`migrations` (移行ファイルの glob)。DB を使わなければ `none` |
 | `ci` | `setup`: CI の準備の手順の並び。要らなければ `[]` |
 

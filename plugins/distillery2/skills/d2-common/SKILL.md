@@ -39,13 +39,14 @@ distillery2 の各スキルが共通に参照する定義とスクリプトの�
 | 書き方 | 指すもの | 値の出どころ |
 |---|---|---|
 | `<tier-dir>` | そのティアのフォルダ。ティアを限らない文脈では、すべてのティアのフォルダ | 実行設定の `tiers[].dir` (ティア構成の決定の `dir`。書かなければ `apps/<ティアの id>`。リポ直下の `facade` でもよい) |
-| `<owner-dir>` | DB の移行ファイルを持つティアのフォルダ | 実行設定の `datastore_owner` のティアの `dir` |
 | `<unit-tests>` | 単体テストのファイルの glob (ティアのフォルダからの相対)。`<tier-dir>/<unit-tests>` と書く | 実行設定の `tiers[].unit_tests` (機械チェックの決定の `test` の `files`) |
+| `<contract-tests>` | 契約テストのファイルの glob (ティアのフォルダからの相対)。`<tier-dir>/<contract-tests>` と書く。契約を提供するティアだけにある | 実行設定の `tiers[].contract_tests` (機械チェックの決定の `contract` の `files`) |
+| `<migrations>` | DB の移行ファイルの glob (リポのルートからの相対)。DB を使う構成だけにある | 実行設定の `test_db.migrations` (機械チェックの決定の `test_db` の `migrations`) |
 | `<ext>` | step 定義のファイルの拡張子 | 実行設定の `testing.steps` (typescript は `ts`、javascript は `js`) |
 
 - シナリオと step 定義のパス (`features/...`) は、既定の置き場の表記で書く。実際の置き場は実行設定の `testing.scenarios` で決まる (読み替えの表は `<skills>/d2-implement/references/scenario.md` の「置き場とタグの決まり」)
 - 言語ごとの書き方 (単体テスト、読み込み、step からの対象の動かし方) は、手順書に書かない。対象リポの決定の記録が決め、開発ルール (`docs/rules/`) に出る。プラグインは、言語ごとの手引きを持たない
-- ティアごとの `<tier-dir>` と `<unit-tests>` の値は、`node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` が 1 行ずつ出す
+- ティアごとの `<tier-dir>`・`<unit-tests>`・`<contract-tests>` の値は、`node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` が 1 行ずつ出す。`<migrations>` の値は、最後の 1 行に出す
 
 ## 参照の向き
 

@@ -193,7 +193,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.doesNotMatch(accDoc + fnd, /\bC\d{1,2}\b/, '条件を内部の ID で呼ばない');
   // 派遣表
   assert.match(row(read(TEMPLATE), /^\| ③ 基盤 \|/), /`d2-foundation` \| 既定 \| `受理の検査の --base: <担当を派遣する前の commit の ID>`/);
-  assert.match(wsRow('③ 基盤'), /`<tier-dir>\/\*\*`、`<tier-dir>\/test\/contract\/\*\*`、`<owner-dir>\/migrations\/\*\*`/);
+  assert.match(wsRow('③ 基盤'), /`<tier-dir>\/\*\*`、`<tier-dir>\/<contract-tests>`、`<migrations>`/);
   assert.match(wsRow('③ 基盤'), /distillery2 が作るファイルは変えない \(受理の検査が、変更を誤りにする\)/);
   assert.match(read(TEMPLATE), /基盤 \(③ 基盤\) の write-set は、`git status` との照合ではなく、`checkFoundation\.js` の範囲の項目で確かめる/);
   assert.match(read(TEMPLATE), /例外: ③ の画面部品 \(d2-design\) は完了報告/);
@@ -683,7 +683,7 @@ test('0.1.31 2-6: 派遣表の表に write-set の列が無く、「派遣ごと
   assert.match(t, /\{write_set\}   ← 下の「派遣ごとの write-set」のその段階の行 \(正本から生成\)/);
   assert.match(wsRow('③ 基盤'), /`\.gitignore` \(管理ブロックの外にだけ行を足す\)、`docs\/README\.md` \(自分で確かめる前に genDocsReadme\.js で作り直す。手では書かない\)/, '注記の位置が保たれる');
   assert.equal(wsRow('④ contract').trim().split('|')[2].trim(), '`contracts/**`', '契約の担当は、契約テスト・移行ファイル・契約からのコードを書かない');
-  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/test\/contract\/\*\*` \(この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする\)/);
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<contract-tests>` \(この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする\)/);
 });
 
 test('0.1.31 小さい修正: models_resolved は再開時に同じ ID なら記録しない (N2)、還流の受理の検査は <wt> を実行ディレクトリに (N8)、残った作業の追記から scenario を外す (N12)', () => {

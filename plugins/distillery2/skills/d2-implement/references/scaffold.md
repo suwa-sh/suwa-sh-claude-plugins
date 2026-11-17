@@ -3,7 +3,7 @@
 承認済みシナリオと契約 slice から、UC BDD の step 骨格、ティアごとの最初の失敗する単体テスト、この機能が足した・変えた契約の要素の契約テストを作る。
 v1 の 4 段 red baseline を「上位段は静的確認、実行して落とすのは単体だけ」に変えたもの。
 
-パスの `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<ext>` (step 定義の拡張子) は、
+パスの `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<contract-tests>` (契約テストのファイルの glob)・`<ext>` (step 定義の拡張子) は、
 `<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
 単体テスト・契約テスト・step 定義の、言語ごとの書き方 (置き場・ファイル名・失敗のさせ方・保留の付け方・入口のスタブの形) は、開発ルール (`docs/rules/`) と、既にあるテスト (基盤が置いた見本、前の機能のテスト) に合わせる。
 
@@ -13,7 +13,7 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 - 既存の `features/step_definitions/**` と `features/support/**` (基盤が置いた、step から使う部品)
 - `.distillery/config.yaml` の `testing.scenarios` (シナリオと step 定義の置き場。この手順書のシナリオと step 定義のパスは既定の置き場の表記で、読み替えは scenario.md の「置き場とタグの決まり」)
 - `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`
-- 既にある契約テスト (`<tier-dir>/test/contract/**`。置き場は実行設定の `tiers[].contract_tests`。書き方を合わせる)
+- 既にある契約テスト (`<tier-dir>/<contract-tests>`。書き方を合わせる)
 - `docs/rules/testing.md` と自ティアの `docs/rules/tier-<kind>.md`、`.distillery/config.yaml` (tiers と commands)
 
 ## 書くもの
@@ -22,7 +22,7 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 |---|---|
 | `features/step_definitions/<slug>.steps.<ext>` | シナリオの全 step に対応する定義。**本体は `return 'pending'`** (cucumber の pending)。既存の step と同文のものは再定義しない。置き場は設定の `testing.scenarios.steps` (機能のシナリオの step) と `acceptance_steps` (受入のシナリオの置き場にあるシナリオの step)。既にある step 定義 (取り込んだプロジェクトの実装済みの step) は pending に戻さない |
 | `<tier-dir>/<unit-tests>` | ティアごとに、UC の中心となる振る舞い 1 つに対する**失敗する単体テスト 1 本以上**。まだ無いファイルや関数を読み込んで落ちるのではなく、実装が無いことを理由に、振る舞いの確認 (assert) が落ちる形にする |
-| `<tier-dir>/test/contract/**` | この機能が足した契約の要素 (切り出しにあって、契約テストがまだ無い operation・メッセージ・表・コマンド) ごとに、契約テストのまとまりを 1 つ書く。テストの名前に要素の ID を入れ、期待する値は契約のまとめか切り出しから読む。**中身を全部書いて、保留にする** (保留は要素のまとまりに付ける)。契約が変わった既存の要素のテストは、契約に合わせて直す。書き方は、共通の定義の「契約テストの決まり」(本体の「細目の文書」の表にある) |
+| `<tier-dir>/<contract-tests>` | この機能が足した契約の要素 (切り出しにあって、契約テストがまだ無い operation・メッセージ・表・コマンド) ごとに、契約テストのまとまりを 1 つ書く。テストの名前に要素の ID を入れ、期待する値は契約のまとめか切り出しから読む。**中身を全部書いて、保留にする** (保留は要素のまとまりに付ける)。契約が変わった既存の要素のテストは、契約に合わせて直す。書き方は、共通の定義の「契約テストの決まり」(本体の「細目の文書」の表にある) |
 | `<run>/reports/` | 完了条件の `runGates.js --expect-red unit` が書くゲートの記録 (自分では書かない) |
 | `<tier-dir>/**` の入口のスタブ | テストが読み込む入口 (画面の入口関数、ユースケース、コマンドの部品) がまだ無ければ、**新規ファイルとして**最小のスタブを置く。スタブは中立の値 (空の結果、何もせずに返る、失敗を表す結果) を返し、テストの確認で落ちるようにする (例外や異常終了で落とさない。確認の前に落ちるので red の理由にならない)。tier 段階で実装に置き換わる前提。置き場は開発ルールのレイヤの決まりに従う |
 

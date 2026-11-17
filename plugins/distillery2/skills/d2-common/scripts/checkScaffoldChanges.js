@@ -8,8 +8,9 @@
  * 単体テストのファイル名とティアのフォルダは言語と決定の記録で変わるので、判定をここに置く。
  *
  *   node checkScaffoldChanges.js [--cwd <repo>] [--files-from <一覧のファイル | ->]
- *   node checkScaffoldChanges.js --globs [--cwd <repo>]     ティアごとのフォルダと単体テストの glob を 1 行ずつ出す
- *                                                          (`<ティアの id>: <tier-dir> = <フォルダ>、<unit-tests> = <glob>, <glob>`。派遣文の置き換えの値に使う)
+ *   node checkScaffoldChanges.js --globs [--cwd <repo>]     ティアごとのフォルダと、単体テスト・契約テストの glob を 1 行ずつ出し、最後に移行ファイルの glob を 1 行出す
+ *                                                          (`<ティアの id>: <tier-dir> = <フォルダ>、<unit-tests> = <glob>, <glob>、<contract-tests> = <glob>` と
+ *                                                          `<migrations> = <glob>`。派遣文の置き換えの値に使う)
  *   node checkScaffoldChanges.js --migrations --base <rev> [--cwd <repo>]
  *                                                          移行ファイルを「足すだけ」にしているかを確かめる (機能ごとの段の条件。0.5.0):
  *                                                          <rev> (機能の作業ブランチの土台。main の commit) にあった移行ファイルが、変わっても消えてもいないこと。
@@ -157,12 +158,15 @@ function changedFromGit(cwd) {
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
-/** ティアごとのフォルダと単体テストの glob を出す (派遣文の <tier-dir> と <unit-tests> の値) */
+/** ティアごとのフォルダと単体テスト・契約テストの glob、移行ファイルの glob を出す (派遣文の <tier-dir>・<unit-tests>・<contract-tests>・<migrations> の値) */
 function printGlobs(config) {
   const tiers = tiersOf(config || {});
   if (!tiers) { console.error('checkScaffoldChanges: 実行設定 (.distillery/config.yaml) にティアが無い'); return 2; }
   const { globs } = unitTestGlobs(config);
-  for (const t of tiers) console.log(`${t.id}: <tier-dir> = ${t.dir}、<unit-tests> = ${globs[t.id].length ? globs[t.id].join(', ') : '(単体テストなし)'}`);
+  const contract = contractTestGlobs(config).globs;
+  for (const t of tiers) console.log(`${t.id}: <tier-dir> = ${t.dir}、<unit-tests> = ${globs[t.id].length ? globs[t.id].join(', ') : '(単体テストなし)'}、<contract-tests> = ${(contract[t.id] || []).length ? contract[t.id].join(', ') : '(契約テストなし)'}`);
+  const migrations = migrationGlobs(config);
+  console.log(`<migrations> = ${migrations.length ? migrations.join(', ') : '(移行ファイルなし)'}`);
   const errors = configErrors(config);
   for (const e of errors) console.error(`checkScaffoldChanges: ${e}`);
   return errors.length ? 2 : 0;
