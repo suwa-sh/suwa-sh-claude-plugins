@@ -83,3 +83,72 @@ test('add --handoff <findings>: 検証役の findings の問いも記録でき�
   assert.equal(e.id, 'handoff:verify:tz');
   assert.equal(e.provisional, true);
 });
+
+// ---- 答え待ちの確認ページの控え ----
+
+function cli(...args) {
+  try { return { code: 0, json: JSON.parse(execFileSync(process.execPath, [path.join(SCRIPTS, 'decisionLog.js'), ...args], { encoding: 'utf8' })) }; }
+  catch (e) { return { code: e.status, json: JSON.parse(String(e.stdout || '{}').trim() || '{}') }; }
+}
+
+test('page-open: 確認ページは .distillery/logs/reviews/ の下だけ。ほかの場所・無いファイル・問いなしを拒む', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-'));
+  fs.mkdirSync(path.join(root, 'tmp/reviews'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'tmp/reviews/decide.html'), '<html></html>');
+  const bad = cli('page-open', '--root', root, '--stage', 'decide', '--file', path.join(root, 'tmp/reviews/decide.html'), '--ask', 'page:decide:approve');
+  assert.equal(bad.code, 1);
+  assert.match(bad.json.error, /確認ページは \.distillery\/logs\/reviews\/ の下に置く/);
+  const page = path.join(root, '.distillery/logs/reviews/decide-20261118T000000Z.html');
+  assert.equal(cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'page:decide:approve').code, 1, '無いファイル');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  assert.equal(cli('page-open', '--root', root, '--stage', 'decide', '--file', page).code, 2, '問いなし');
+  assert.equal(cli('page-open', '--root', root, '--file', page, '--ask', 'page:decide:approve').code, 2, '段なし');
+  assert.deepEqual(cli('page-status', '--root', root).json, { pending: null });
+});
+
+test('page-open → page-close: 控えた問いすべてに、控えた後の答えが記録されるまで閉じない。前の答えは数えない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-'));
+  const page = path.join(root, '.distillery/logs/reviews/decide-20261118T000000Z.html');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  const open = cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'page:decide:approve', '--ask', 'handoff:decide:retention');
+  assert.equal(open.code, 0, JSON.stringify(open.json));
+  assert.equal(open.json.opened.file, '.distillery/logs/reviews/decide-20261118T000000Z.html');
+  assert.deepEqual(open.json.opened.asks, ['page:decide:approve', 'handoff:decide:retention']);
+  // 控える前の時刻の答えは、この確認ページの答えではない
+  const log = path.join(root, '.distillery/decisions.jsonl');
+  fs.writeFileSync(log, `${JSON.stringify({ at: '2020-01-01T00:00:00Z', id: 'page:decide:approve', answer: '承認', by: 'human' })}\n`);
+  const st = cli('page-status', '--root', root);
+  assert.deepEqual(st.json.missing, ['page:decide:approve', 'handoff:decide:retention']);
+  assert.equal(cli('page-close', '--root', root).code, 1);
+  D.add({ root, page: 'page:decide:approve', question: 'この決定で進めてよいか', answer: '承認', by: 'human' });
+  const half = cli('page-close', '--root', root);
+  assert.equal(half.code, 1);
+  assert.match(half.json.error, /答えが記録されていない問いがある[^\n]*handoff:decide:retention/);
+  assert.ok(fs.existsSync(path.join(root, '.distillery/logs/reviews/pending.json')), '足りなければ控えを残す');
+  fs.appendFileSync(log, `${JSON.stringify({ at: new Date(Date.now() + 1000).toISOString().replace(/\.\d+Z$/, 'Z'), id: 'handoff:decide:retention', answer: '1 年', by: 'human' })}\n`);
+  const done = cli('page-close', '--root', root);
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.equal(done.json.closed, 'decide');
+  assert.deepEqual(done.json.answers.map((a) => a.answer), ['承認', '1 年']);
+  assert.ok(!fs.existsSync(path.join(root, '.distillery/logs/reviews/pending.json')));
+  assert.deepEqual(cli('page-close', '--root', root).json, { closed: null }, '控えが無ければ何もしない');
+});
+
+test('page-open --run: 機能の中の確認ページは、その run の記録の答えも数える', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-'));
+  const run = path.join(root, '.distillery/runs/book-room');
+  fs.mkdirSync(run, { recursive: true });
+  const page = path.join(root, '.distillery/logs/reviews/book-room-review-20261118T000000Z.html');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  const open = D.pageOpen({ root, run, stage: 'review', file: page, asks: ['page:review:approve'] });
+  assert.equal(open.opened.run, '.distillery/runs/book-room');
+  assert.deepEqual(D.pageStatus({ root }).missing, ['page:review:approve']);
+  D.add({ run, page: 'page:review:approve', question: 'この実装で進めてよいか', answer: '進める', by: 'human' });
+  assert.equal(D.pageClose({ root }).closed, 'review');
+  // 開き直し: 前の控えが残っていたら、置き換えたことを返す
+  D.pageOpen({ root, stage: 'scenario', file: page, asks: ['page:scenario:approve'] });
+  assert.equal(D.pageOpen({ root, stage: 'review', file: page, asks: ['page:review:approve'] }).replaced.stage, 'scenario');
+});

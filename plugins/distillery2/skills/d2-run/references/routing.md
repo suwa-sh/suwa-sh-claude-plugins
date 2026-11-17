@@ -28,6 +28,43 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 人に返すときは human-html-review の確認ページを出して止まる。確認ページには、人に返す問いをすべて載せ、選択肢ごとに影響を、問いごとに推奨 (初期選択) を書く。
 **推奨の無い確認ページを作らない** (推奨が決まらない問いだけは「推奨なし (理由)」と書く)。人が答えたら `--by human` で記録する。
 
+### 確認ページの置き場と、止まった後の再開
+
+確認ページは、どの段でも `.distillery/logs/reviews/` に置く (git 管理外)。
+名前は、上流の段が `<段>-<ts>.html`、機能の中が `<slug>-<段>-<ts>.html` である (`<ts>` は `date -u +%Y%m%dT%H%M%SZ`)。
+human-html-review には、このパスを出力先として渡す。
+ほかの場所 (`tmp/` など) に置かない。追跡される場所に置くと、次の段の `git add -A` で commit に混ざる。
+
+人に返して止まるとき:
+
+| 順 | すること |
+|---|---|
+| 1 | 確認ページを置き場に作る |
+| 2 | `<D> page-open --root . [--run <run>] --stage <段> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]` で、答え待ちを控える。確認ページに載せた、人に返す問いの ID をすべて並べる (機能の中は `--run` も付ける。置き場が違うと exit 1) |
+| 3 | 確認ページの URL とパスを報告して止まる |
+
+次の起動では、自動選択が、止まった段をもう一度返す。
+
+| 止まった段 | 自動選択が返すもの |
+|---|---|
+| 要求・決定 (commit の前) | `requirements` / `decide` に `uncommitted: true` が付く |
+| 基盤 | `foundation` |
+| 機能の中 | `continue-feature` |
+| 上流の差分 | `continue-upstream` |
+
+答え待ちの控えがあれば、どの action にも `pending_page` (段・確認ページ・問いの ID) が付く。
+`pending_page` があるときは、その段の担当を派遣し直さない (成果物は作業ツリーに残っている)。次の順に進める。
+
+| 順 | すること |
+|---|---|
+| 1 | 起動の指示か人の発言から、`pending_page.asks` の問いごとの答えを読む。答えが届いていない問いがあれば、確認ページのパスを示し直して止まる (確認ページを作り直さない) |
+| 2 | 答えを、問いごとに `<D> add (--run <run> \| --root .) ... --by human` で記録する (推奨と同じ答えでも `human`) |
+| 3 | `<D> page-close --root .` で控えを閉じる (記録の足りない問いがあれば exit 1) |
+| 4 | 答えに従って、その段の手順の、確認ページの次から続ける。承認なら commit へ進む。直す点があるか、推奨と違う答えで成果物の直しが要るなら、その段の担当を、直す点を添えて派遣し直す |
+| 5 | commit の後、自動選択をもう一度呼ぶ |
+
+`pending_page` が無いのに `uncommitted: true` が返ったとき (commit の前に起動が切れた) は、その段を手順の最初からやり直す (担当の派遣は再実行して安全)。
+
 ### 確認ページの問いの ID と推奨
 
 | 問い | ID | 推奨 |
@@ -138,10 +175,11 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 
 1. **始め**: clean な main で、remote `origin` があれば `git fetch origin` して `git merge --ff-only origin/main` (分岐していたら止まって報告する)。`git switch -c upstream/<1 件目の課題の名前> main` (課題が 0 件で既存の持ち越しだけなら `upstream/carry-over`)
 2. **段ごとの commit**: この branch に入れる (段ごとの commit は squash しない。basis が commit の ID を使う)。
-   commit のたびに `git status --porcelain --untracked-files=all` を見る。起動シーケンス 5 の clean 判定の対象が残っていれば、その差分の write-set の中なら追加の commit に入れ (`--amend` はしない)、外なら止まって報告する
+   commit のたびに `git status --porcelain --untracked-files=all` を見る。起動シーケンス 5 の clean 判定の対象 (`implPaths.js dirty` の `targets`) が残っていれば、その差分の write-set の中なら追加の commit に入れ (`--amend` はしない)、外なら止まって報告する
 3. **確定**: `git switch main` → `git merge --ff-only upstream/<名前>` → `git branch -d upstream/<名前>` → remote `origin` があれば `git push origin main` と `git push origin 'refs/distillery2/*:refs/distillery2/*'`。ff できなければ (人が main に commit した) 止まって報告する。
    `delivery: pr` のときは、main を手元で早送りせず、この branch を PR で取り込む (pr-delivery.md「上流の直し・基盤・課題だけの取り込み」。CI が通ってから merge commit で取り込み、段ごとの commit の ID は変わらない。取り込む前に main が進んでいたら、同じ文書の「main が進んだとき」)
-4. **途中で止まったとき** (人に返した・落ちた・起動が切れた): 自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す (どの派遣も再実行して安全で、済んだ commit は残る。確認ページの答えが `.distillery/decisions.jsonl` にあれば、その答えで進める)
+4. **途中で止まったとき** (人に返した・落ちた・起動が切れた): 自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す (どの派遣も再実行して安全で、済んだ commit は残る。確認ページの答えが `.distillery/decisions.jsonl` にあれば、その答えで進める)。
+   ただし、人に返して止まった後 (自動選択の結果に `pending_page` がある) は、最初から回し直さない。「確認ページの置き場と、止まった後の再開」のとおり、担当を派遣し直さずに答えを記録して、確認ページの次の手順から続ける
 5. 確定の後は自動選択をもう一度呼ぶ (写し直し待ちの機能が先に選ばれる)
 
 ### 決定の差分 (`upstream.decide`)

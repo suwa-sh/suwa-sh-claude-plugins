@@ -48,10 +48,16 @@ function issue(root, id, fm = 'target_step: decide') { w(root, `docs/feedback/${
 
 test('1 最初の段: 要求 → 決定 → 基盤', () => {
   const root = repo({ initial: false });
-  assert.equal(NA.decide(root).action, 'requirements');
+  assert.deepEqual(NA.decide(root), { action: 'requirements' });
+  // 要求を書いたが commit の前 (確認ページで止まった後の起動): まだ要求。次の段へ進まない
   w(root, 'docs/requirements/use-cases.yaml', UCS());
-  assert.equal(NA.decide(root).action, 'decide');
+  assert.deepEqual(NA.decide(root), { action: 'requirements', uncommitted: true });
+  commitAll(root, 'req: initial requirements');
+  assert.deepEqual(NA.decide(root), { action: 'decide' });
+  // 決定を書いたが commit の前: まだ決定
   w(root, 'docs/adr/0001-x.md', '# x\n');
+  assert.deepEqual(NA.decide(root), { action: 'decide', uncommitted: true });
+  commitAll(root, 'decide: nfr and adr');
   assert.equal(NA.decide(root).action, 'foundation');
   // 基盤が config を書いたが commit の前に止まった: まだ基盤
   w(root, '.distillery/config.yaml', 'tiers: []\n');
@@ -343,6 +349,25 @@ test('プラグイン宛の課題で止めた機能は、課題を回避済み�
   assert.equal(rs.issueStillBlocks(null), false);
   assert.equal(rs.issueStillBlocks('---\nkind: rule\nworkaround: true\n---\n'), true, 'プラグイン宛でない課題は、消えるまで止める');
   assert.equal(rs.issueStillBlocks('本文だけ'), true);
+});
+
+test('答え待ちの確認ページの控えがあれば、どの action にも pending_page を添える (担当を派遣し直さず、答えを記録してから続ける)', () => {
+  const DL = require(path.join(PLUGIN, 'd2-common/scripts/decisionLog'));
+  const root = repo({ initial: false });
+  w(root, 'docs/requirements/use-cases.yaml', UCS());
+  w(root, '.distillery/logs/reviews/requirements-20261118T000000Z.html', '<html></html>');
+  DL.pageOpen({ root, stage: 'requirements', file: path.join(root, '.distillery/logs/reviews/requirements-20261118T000000Z.html'), asks: ['page:requirements:approve'] });
+  const r = NA.decide(root);
+  assert.equal(r.action, 'requirements');
+  assert.equal(r.uncommitted, true);
+  assert.equal(r.pending_page.stage, 'requirements');
+  assert.equal(r.pending_page.file, '.distillery/logs/reviews/requirements-20261118T000000Z.html');
+  assert.deepEqual(r.pending_page.asks, ['page:requirements:approve']);
+  // 答えを記録して閉じると、添えなくなる
+  DL.add({ root, page: 'page:requirements:approve', question: 'この要求で進めてよいか', answer: '承認', by: 'human' });
+  DL.pageClose({ root });
+  assert.equal(NA.decide(root).pending_page, undefined);
+  assert.equal(g(root, 'status', '--porcelain', '--', '.distillery/logs'), '', '控えと確認ページは git 管理外');
 });
 
 test('名指し: 進行中・途中・写し直し待ちが名指しと別にあれば拒む。名指し自身なら続ける。反映待ちの機能は課題を示して拒む', () => {

@@ -52,3 +52,37 @@ test('0.5.0 implPaths: 設定が無ければ apps/ を実装のフォルダと�
   assert.equal(run(root, 'changed', '--since', 'HEAD; rm -rf x').status, 2, 'commit の ID の形だけ通す');
   assert.equal(run(root, 'nope').status, 2);
 });
+
+test('implPaths dirty: clean 判定は 1 か所。追跡済みの変更と、distillery2 が扱う場所の未追跡だけを数える', () => {
+  const { root, git, write } = repo('tiers:\n  - id: tier-facade\n    dir: facade\n');
+  write('facade/src/a.sh');
+  write('docs/README.md');
+  write('package.json', '{}\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const dirty = () => JSON.parse(run(root, 'dirty').stdout);
+  assert.deepEqual(dirty(), { clean: true, targets: [], ignored: [] });
+  // 数えない: ルート直下の未追跡、扱わないフォルダの下の未追跡、git 管理外の作業の置き場 (確認ページ・控え)
+  write('run-stage.sh');
+  write('tmp/reviews/old-page.html');
+  write('.distillery/logs/reviews/decide-20261118T000000Z.html');
+  write('.distillery/logs/reviews/pending.json');
+  write('.distillery/worktrees/x/y');
+  let d = dirty();
+  assert.equal(d.clean, true);
+  assert.deepEqual(d.targets, []);
+  assert.ok(d.ignored.includes('run-stage.sh') && d.ignored.includes('tmp/reviews/old-page.html'));
+  // 数える: 追跡済みの変更 (どこにあっても)、扱う場所の未追跡
+  write('package.json', '{"a":1}\n');
+  write('docs/adr/0001-x.md');
+  write('facade/src/b.sh');
+  write('.distillery/handoff/decide-1.yaml');
+  d = dirty();
+  assert.equal(d.clean, false);
+  assert.deepEqual(d.targets.sort(), ['.distillery/handoff/decide-1.yaml', 'docs/adr/0001-x.md', 'facade/src/b.sh', 'package.json']);
+  // 名前の変更は、新しい名前で 1 件
+  git('add', '-A', '--', 'package.json', 'docs', 'facade', '.distillery/handoff');
+  git('commit', '-q', '-m', 'more');
+  git('mv', 'facade/src/b.sh', 'facade/src/c.sh');
+  assert.deepEqual(dirty().targets, ['facade/src/c.sh']);
+});

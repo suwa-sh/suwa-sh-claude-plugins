@@ -67,7 +67,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | action | すること |
 |---|---|
 | `pr` | 取り込み待ちの PR を進める。`step` ごとの手順は [references/pr-delivery.md](references/pr-delivery.md)「取り込み待ちの PR」(同じ段を作り直さない) |
-| `requirements` / `decide` / `foundation` | ① / ② / ③ |
+| `requirements` / `decide` / `foundation` | ① / ② / ③ (`uncommitted: true` は、その段の途中。routing.md「確認ページの置き場と、止まった後の再開」) |
 | `cleanup` | `features` ごとに、その feature を checkout していれば clean を確かめて `git switch main`。`legacy: true` なら `git update-ref refs/distillery2/legacy/<slug>/<ts> feature/<slug>` で退避してから `git branch -D`、それ以外は `git branch -d`。`upstream` の branch は `git branch -d` |
 | `continue-feature` | その UC の ④ を続ける (起動シーケンス 4〜5) |
 | `resume` / `finish-resume` | 写し直し (routing.md「写し直し」)。終わったらその UC の ④ を続ける |
@@ -107,7 +107,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | git は自分だけ | **git 操作は自分だけが行う** (単一コミッタ)。サブエージェントには git 禁止を必ず伝える ([references/git-delivery.md](references/git-delivery.md)) |
 | attribution を付ける | 自分が作るすべての commit に attribution 行を trailer で付ける (git-delivery.md「commit の attribution」) |
 | 実行状態はファイルに持つ | 実行状態は `.distillery/runs/<slug>/` の events + done ([references/run-state.md](references/run-state.md))。操作は `<skills>/d2-common/scripts/lib/runState.js` を通す。status ファイルは持たない |
-| 人への確認は確認ページで | 人に確認するときは **必ず `human-html-review`** で確認ページを作り、showme の URL とローカルパスを示す |
+| 人への確認は確認ページで | 人に確認するときは **必ず `human-html-review`** で確認ページを作り、showme の URL とローカルパスを示す。置き場は `.distillery/logs/reviews/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける (routing.md「確認ページの置き場と、止まった後の再開」) |
 | 引き継ぎファイルを処理する | 担当を受理するたびに引き継ぎファイル (人に聞くこと・前のステップの課題) を処理する (routing.md「引き継ぎファイルの処理」)。報告の本文に書かれただけの問いや課題は扱わない |
 | レビューを回す | 成果物ごとに 7 か所で、別系統のモデルの縦・横レビューを回す (routing.md「縦・横レビュー」) |
 | 上流を再生成しない | 上流 (要求・ADR・契約) の再生成はしない。ズレは `<skills>/d2-common/scripts/lib/basis.js check` で見つけ、戻し先付きの課題にして routing.md の振り分けで直す |
@@ -183,4 +183,3 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境 (headless の許可、npm、補助スクリプト) で踏んだ問題と回避策 |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を読むとき | `.distillery/config.yaml` |
 
-使うスクリプト: `<skills>/d2-common/scripts/runGates.js`、`prTrailers.js`、`deliverPr.js`、`tokenReport.js`、`handoff.js`、`decisionLog.js`、`reviewStep.js`、`lib/runState.js`、`lib/basis.js`

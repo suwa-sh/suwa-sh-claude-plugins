@@ -462,6 +462,12 @@ stores:
     path: ".distillery/decisions.jsonl"
     origin: produced
     terminal: true
+  - id: review-pages
+    name: 確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)
+    group: records
+    path: ".distillery/logs/reviews/**"
+    origin: produced
+    terminal: true
   - id: reviews-run
     name: 縦・横レビューの依頼文と結果 (機能の中)
     group: records
@@ -829,8 +835,8 @@ processes:
     kind: orchestrator
     actor: d2-run
     run_table_row: "④ の段階の進行・確認ページ"
-    reads: [config, use-cases, run-events, reports, asbuilt-report, findings, assumptions, issues, issues-asbuilt, uc-index, asbuilt-system, feature, acceptance, run-archive]
-    writes: [run-events, use-cases, asbuilt-report, issues-asbuilt, feedback-docs, worktrees, issues-consumed, run-archive]
+    reads: [config, use-cases, run-events, reports, asbuilt-report, findings, assumptions, issues, issues-asbuilt, uc-index, asbuilt-system, feature, acceptance, run-archive, review-pages]
+    writes: [run-events, use-cases, asbuilt-report, issues-asbuilt, feedback-docs, worktrees, issues-consumed, run-archive, review-pages]
   - id: run.uc.check-scenario
     name: シナリオの静的確認
     parent: run.uc
@@ -994,7 +1000,7 @@ processes:
     actor: d2-run
     scripts: [nextAction.js]
     run_table_row: "起動時の nextAction.js"
-    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status]
+    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages]
     writes: []
   # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
   - id: run.deliver-pr
@@ -1084,8 +1090,8 @@ processes:
     actor: d2-run
     scripts: [decisionLog.js]
     run_table_row: "どの段でも decisionLog.js"
-    reads: [handoff-run, handoff-upstream, decisions-run, decisions-upstream, run-archive]
-    writes: [decisions-run, decisions-upstream]
+    reads: [handoff-run, handoff-upstream, decisions-run, decisions-upstream, run-archive, review-pages]
+    writes: [decisions-run, decisions-upstream, review-pages]
   - id: run.review-upstream
     name: 縦・横レビュー (上流の段: 要求・決定・基盤)
     stage: records

@@ -839,7 +839,7 @@ flowchart LR
   g_settings[("基盤の設定<br/>実行設定")]
   g_run[("実行の記録<br/>実行の記録 (events / done / 退避した done)・写し直しの処理の記録 (gitignore。途中で止まったら続きから行う)・やり直した UC の前の run (runState.js reopen が移す。0.1.35)・PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)・PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)")]
   g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)")]
-  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>決めたことの記録 (上流の段)")]
+  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>決めたことの記録 (上流の段)・確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)")]
   g_requirements --> p_run_next_action
   g_decisions --> p_run_next_action
   g_settings --> p_run_next_action
@@ -850,7 +850,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json` | — |
+| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json`<br>`.distillery/logs/reviews/**` | — |
 
 #### 旧形式の run の課題を課題ファイルにする (起動時の移行)
 
@@ -1004,18 +1004,21 @@ flowchart LR
   s_decisions_run[("決めたことの記録 (機能の中)<br/>#lt;run#gt;/decisions.jsonl")]
   s_decisions_upstream[("決めたことの記録 (上流の段)<br/>.distillery/decisions.jsonl")]
   s_run_archive[("やり直した UC の前の run (runState.js reopen が移す。0.1.35)<br/>.distillery/archive/runs/#lt;slug#gt;/**")]
+  s_review_pages[("確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)<br/>.distillery/logs/reviews/**")]
   s_handoff_run --> p_run_decisions
   s_handoff_upstream --> p_run_decisions
   s_decisions_run --> p_run_decisions
   s_decisions_upstream --> p_run_decisions
   s_run_archive --> p_run_decisions
+  s_review_pages --> p_run_decisions
   p_run_decisions --> s_decisions_run
   p_run_decisions --> s_decisions_upstream
+  p_run_decisions --> s_review_pages
 ```
 
 | 読む | 書く |
 |---|---|
-| `<run>/handoff/**`<br>`.distillery/handoff/**`<br>`<run>/decisions.jsonl`<br>`.distillery/decisions.jsonl`<br>`.distillery/archive/runs/<slug>/**` | `<run>/decisions.jsonl`<br>`.distillery/decisions.jsonl` |
+| `<run>/handoff/**`<br>`.distillery/handoff/**`<br>`<run>/decisions.jsonl`<br>`.distillery/decisions.jsonl`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/reviews/**` | `<run>/decisions.jsonl`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/reviews/**` |
 
 #### 縦・横レビュー (上流の段: 要求・決定・基盤)
 
@@ -1084,6 +1087,7 @@ flowchart LR
   g_contracts[("契約<br/>UC ごとの契約の索引")]
   g_asbuilt[("as-built<br/>システム横断の as-built")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・受入シナリオ")]
+  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)")]
   g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)")]
   g_settings --> p_run_uc
   g_requirements --> p_run_uc
@@ -1091,14 +1095,16 @@ flowchart LR
   g_contracts --> p_run_uc
   g_asbuilt --> p_run_uc
   g_scenarios --> p_run_uc
+  g_records --> p_run_uc
   p_run_uc --> g_run
   p_run_uc --> g_requirements
   p_run_uc --> g_docs
+  p_run_uc --> g_records
 ```
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`docs/requirements/use-cases.yaml`<br>`<run>/events.jsonl`<br>`<run>/reports/**`<br>`<run>/reports/asbuilt.json`<br>`<run>/attempt-<n>/findings.<tier>.yaml`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<run>/issues/**`<br>`<run>/issues/<ts>_asbuilt_<slug>.md`<br>`contracts/uc-index.yaml`<br>`docs/as-built/_system/**`<br>`features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`.distillery/archive/runs/<slug>/**` | `<run>/events.jsonl`<br>`docs/requirements/use-cases.yaml`<br>`<run>/reports/asbuilt.json`<br>`<run>/issues/<ts>_asbuilt_<slug>.md`<br>`docs/feedback/**`<br>`.distillery/worktrees/**`<br>`<run>/issues/consumed/**`<br>`.distillery/archive/runs/<slug>/**` |
+| `.distillery/config.yaml`<br>`docs/requirements/use-cases.yaml`<br>`<run>/events.jsonl`<br>`<run>/reports/**`<br>`<run>/reports/asbuilt.json`<br>`<run>/attempt-<n>/findings.<tier>.yaml`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<run>/issues/**`<br>`<run>/issues/<ts>_asbuilt_<slug>.md`<br>`contracts/uc-index.yaml`<br>`docs/as-built/_system/**`<br>`features/<業務>/<slug>.feature`<br>`features/acceptance/**`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/reviews/**` | `<run>/events.jsonl`<br>`docs/requirements/use-cases.yaml`<br>`<run>/reports/asbuilt.json`<br>`<run>/issues/<ts>_asbuilt_<slug>.md`<br>`docs/feedback/**`<br>`.distillery/worktrees/**`<br>`<run>/issues/consumed/**`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/reviews/**` |
 
 #### シナリオの静的確認
 
@@ -1401,6 +1407,7 @@ flowchart LR
 | 引き継ぎファイル (上流の段: ①②③・上流の差分) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 決めたことの記録 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/decisions.jsonl` | 生成 (最終成果物) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 決めたことの記録 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/decisions.jsonl` | 生成 (最終成果物) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
+| 確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/logs/reviews/**` | 生成 (最終成果物) | d2-run (④)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | d2-run (④)、次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 縦・横レビューの依頼文と結果 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/reviews/**` | 生成 (最終成果物) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 縦・横レビューの依頼文と結果 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/reviews/**` | 生成 (最終成果物) | 縦・横レビュー (上流の段: 要求・決定・基盤) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | 写し直しで統合できなかった機能側の差分 (担当が反映するか取り下げる) | 実行の記録 | `<run>/resume/**` | 生成 | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) |

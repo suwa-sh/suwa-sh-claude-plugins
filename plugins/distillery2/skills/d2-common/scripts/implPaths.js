@@ -13,7 +13,11 @@
  *                                                           (依存の検査の生成物は道具で変わるので、在るものだけを入れる)
  *   node implPaths.js changed --since <ref> [--cwd <repo>]    <ref>..HEAD で変わった実装のファイルを 1 行 1 パスで出す
  *                                                           (依存の一覧 package.json / package-lock.json だけの変更は数えない)
- * 終了コード: 0 = できた (changed は 0 件でも 0) / 2 = 引数・読み込みの誤り / 1 = git が失敗
+ *   node implPaths.js dirty [--cwd <repo>]                    作業ツリーの clean 判定。JSON 1 行 {clean, targets, ignored}
+ *                                                           targets: 追跡済みの変更と、distillery2 が扱う場所 (docs・.distillery・実装のフォルダ) の下の未追跡。1 つでもあれば clean でない
+ *                                                           ignored: それ以外の未追跡 (ハーネスの実行スクリプトなど。数えない。報告に載せるだけ)
+ *                                                           手順書の「clean」「何も無い」は、どれもこの判定 (targets が空) を指す
+ * 終了コード: 0 = できた (changed は 0 件でも 0。dirty は clean でなくても 0) / 2 = 引数・読み込みの誤り / 1 = git が失敗
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,6 +32,31 @@ function implDirs(root) {
 const existing = (root, dirs) => dirs.filter((d) => fs.existsSync(path.join(root, d)));
 /** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、選んだ道具のものだけが在る */
 const UPSTREAM_PATHS = ['docs', '.distillery', '.dependency-cruiser.cjs', 'scripts/arch-text-check.mjs'];
+
+/** clean 判定で数える未追跡の置き場 (リポ直下の名前)。実装のフォルダと docs と .distillery */
+function watchedDirs(root) { return [...new Set([...implDirs(root), 'docs', '.distillery'])]; }
+/** .distillery の下でも数えない置き場 (git 管理外の作業の置き場。基盤の前は .gitignore がまだ無いので、名前で外す) */
+const UNWATCHED = ['.distillery/logs/', '.distillery/worktrees/'];
+
+/**
+ * 作業ツリーの clean 判定。追跡済みの変更は、どこにあっても数える。未追跡は、distillery2 が扱う場所の下だけを数える。
+ * 「未追跡を含めて何も無い」と「直下の未追跡は数えない」が手順書の場所ごとに食い違っていたので、判定を 1 か所に置く
+ */
+function dirty(root) {
+  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd: root, encoding: 'utf8' });
+  const parts = out.split('\0').filter(Boolean);
+  const watched = watchedDirs(root);
+  const targets = [], ignored = [];
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i].slice(0, 2), file = parts[i].slice(3);
+    // 名前の変更とコピーは、次の区切りに元のパスが続く
+    if (code[0] === 'R' || code[0] === 'C') i++;
+    if (code !== '??') { targets.push(file); continue; }
+    const isWatched = watched.some((d) => file === d || file.startsWith(`${d}/`)) && !UNWATCHED.some((p) => file.startsWith(p));
+    (isWatched ? targets : ignored).push(file);
+  }
+  return { clean: targets.length === 0, targets, ignored };
+}
 
 function parseArgs(argv) {
   const o = { cmd: argv[0], cwd: process.cwd(), slug: null, since: null };
@@ -47,6 +76,7 @@ function main(argv) {
   const dirs = existing(o.cwd, implDirs(o.cwd));
   try {
     if (o.cmd === 'list') { for (const d of dirs) console.log(d); return 0; }
+    if (o.cmd === 'dirty') { console.log(JSON.stringify(dirty(o.cwd))); return 0; }
     if (o.cmd === 'add') {
       if (!/^[a-z][a-z0-9-]*$/.test(String(o.slug || ''))) { console.error('--slug <slug> が要る'); return 2; }
       const paths = existing(o.cwd, [...dirs, 'docs', `.distillery/runs/${o.slug}`]);
@@ -71,9 +101,9 @@ function main(argv) {
     console.error(e.message);
     return 1;
   }
-  console.error('Usage: implPaths.js list | add --slug <slug> | add-upstream | changed --since <commit> [--cwd <repo>]');
+  console.error('Usage: implPaths.js list | dirty | add --slug <slug> | add-upstream | changed --since <commit> [--cwd <repo>]');
   return 2;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { implDirs, UPSTREAM_PATHS, main };
+module.exports = { implDirs, UPSTREAM_PATHS, dirty, main };

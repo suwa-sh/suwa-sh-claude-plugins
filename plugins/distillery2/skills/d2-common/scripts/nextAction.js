@@ -12,7 +12,9 @@
  *                        あれば、最初に開いた PR の状態から step を決める: merged → finish (手元の main を進めて先へ) / ci_pending → wait / ci_passed → merge /
  *                        behind (main が進んだ) → rebase / needs_push → open / ci_failed → failed (止まって報告) / closed → closed (止まって報告) / ほか → stop。
  *                        作り直しの途中の機能 (作業ブランチの先頭に完了の記録が無い) の控えは数えない (3 の continue-feature が続け、PR を開き直す)
- *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)
+ *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)。
+ *                        要求と決定も、作業ツリーにあって main に無ければ、その段の途中 (確認ページで止まった後か、commit の前に切れた) として同じ段を uncommitted: true で返す
+ *                        (作業ツリーだけを見ると、承認も commit もしていない要求のまま次の段へ進んでしまう)
  *   2  片付け            main の run に main マージの done がある feature/* (legacy なら退避して -D)、先端が main に入った upstream/*・main-work/*・foundation/*  → cleanup。
  *                        pr で、main に入っていない main-work/* (commit した後、PR を開く前に止まった) があれば  → pr (step: open)
  *   3  進行中の機能      run の最後の止まりが上流の止め (blocked_on_upstream) でない feature/* (写し直しの記録が残るものは 4)  → continue-feature
@@ -29,6 +31,8 @@
  * 名指し (--uc / --stage) は 1・2 の後に、3・4・6 に当たるもの (進行中・途中・写し直し待ち) が名指しと別にあれば refuse を返す。
  * --uc では、途中の上流の直しは拒まず continue-upstream (for_uc 付き) を返す。名指しした UC が上流の課題の反映待ちなら 5〜9 へ進み、
  * 選べる上流の差分があればそれを返し、無ければ refuse を返す (進行役は同じ名指しのまま呼び直せる)
+ * 答え待ちの確認ページの控え (.distillery/logs/reviews/pending.json。decisionLog.js page-open が書く) があれば、どの action にも pending_page を添える
+ * (進行役は、担当を派遣し直さずに、人の答えを記録して閉じてから続ける)
  */
 'use strict';
 
@@ -39,6 +43,7 @@ const { parseYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
 const delivery = require('./lib/delivery');
 const { cmdScan } = require('./feedbackBatch');
+const { readPending } = require('./decisionLog');
 
 function git(root, args) {
   const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -102,7 +107,13 @@ function prAction(pending, prStatus) {
   return { action: 'pr', step: PR_STEP[st.state] || 'stop', state: st.state, ...brief(rec), ...(st.url ? { url: st.url } : {}), ...failing, ...(pending.length > 1 ? { others: pending.slice(1).map(brief) } : {}) };
 }
 
-function decide(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
+function decide(rootArg, opts = {}) {
+  const action = decideAction(rootArg, opts);
+  const pending = readPending(path.resolve(rootArg));
+  return pending ? { ...action, pending_page: pending } : action;
+}
+
+function decideAction(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
   const root = path.resolve(rootArg);
   // 0 取り込み待ちの PR (ほかのどの判定より先)
   const mode = delivery.deliveryMode(root);
@@ -111,8 +122,12 @@ function decide(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
     if (pending.length) return prAction(pending, prStatus);
   }
   // 1 最初の段
+  // 要求と決定は main に commit して終わる。作業ツリーにあっても main に無ければ、その段の途中で止まっている
+  // (確認ページで止まった後の起動で、承認も commit もしていない要求のまま決定へ進んでいた)
   if (!fs.existsSync(path.join(root, 'docs', 'requirements', 'use-cases.yaml'))) return { action: 'requirements' };
+  if (!existsAt(root, 'main', 'docs/requirements/use-cases.yaml')) return { action: 'requirements', uncommitted: true };
   if (!fs.existsSync(path.join(root, 'docs', 'adr'))) return { action: 'decide' };
+  if (!existsAt(root, 'main', 'docs/adr')) return { action: 'decide', uncommitted: true };
   // 基盤は最後に config を main へ commit する。作業ツリーにあっても main に無ければ基盤の途中で止まっている (0.3.0 の実地確認 3 起動目)
   if (!fs.existsSync(path.join(root, '.distillery', 'config.yaml')) || !existsAt(root, 'main', '.distillery/config.yaml')) return { action: 'foundation' };
   // 2 片付け

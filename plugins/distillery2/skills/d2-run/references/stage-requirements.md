@@ -9,7 +9,7 @@
 | 3 | 承認されたら commit する。差し戻しなら 1 に戻る |
 
 1. 要望テキストを `docs/input/要望-<YYYYMMDD>.md` に写す (本文で渡されたときも、リポの外のファイルで渡されたときも。要求の入力の正本として 3 の commit に入る。要求のレビューが縦の整合を見る相手)。sub `d2-requirements` (input=<写したファイルのパス>) を派遣する
-2. 引き継ぎファイルを処理し、要求のレビュー (routing.md。`--point requirements`) を回す。その後 `docs/requirements/_review-summary.md` を材料に human-html-review で確認ページを作る
+2. 引き継ぎファイルを処理し、要求のレビュー (routing.md。`--point requirements`) を回す。その後 `docs/requirements/_review-summary.md` を材料に human-html-review で確認ページを作る (置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに 3 から続ける)
    (UC 一覧、業務ルール、状態遷移、受入基準、人に返す問い、レビューの結果。判断は「この要求で進めてよいか / 直す点」。auto でも必ず人に返す。recommend は推奨で承認して記録)
 3. 承認されたら `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A -- docs .distillery ':(exclude).distillery/logs' && git commit -m "req: initial requirements" -m "<attribution 行>"` で commit する。差し戻しなら指摘を input に足して 1 に戻る
 

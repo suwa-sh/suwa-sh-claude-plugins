@@ -31,10 +31,10 @@ d2-run が作る**すべての commit** (簿記の commit `impl(<slug>): <stage>
 
 ## UC branch の開始と再開
 
-1. 開始条件: `git status --porcelain=v1 --untracked-files=all` が空、detached HEAD でない、`feature/*` 上でない、
+1. 開始条件: 作業ツリーが clean (`implPaths.js dirty` の `clean` が `true`。startup.md「手順 5: 作業ツリーの clean 判定」)、detached HEAD でない、`feature/*` 上でない、
    upstream と HEAD が一致。満たさなければ勝手に stash / commit せず、整理を依頼して停止する。
    upstream が設定されていなければ (リモート無し・base を未 push。`git rev-parse --abbrev-ref @{upstream}` が失敗する)
-   upstream 一致の条件は飛ばし、報告に「upstream なし」と書く (0.1.16 実走)。clean 判定の対象は startup.md の「手順 5: 作業ツリーの clean 判定」に従う
+   upstream 一致の条件は飛ばし、報告に「upstream なし」と書く (0.1.16 実走)
 2. `use-cases.yaml` の `slug` で `git switch -c feature/<slug>`。作成直後に `runState.js open` で run を開き、その直後に `events.jsonl` へ
    `branch_started {base_branch, base_head, feature_branch}` を追記する (`models_resolved` はその後。stage-uc.md「始めるとき」。0.1.34 Q11)
 3. 再開時 (main マージの done が無い) は `branch_started` の `feature_branch` と現在 branch が一致することを確認する。違う branch なら
@@ -66,7 +66,7 @@ main マージの done は main の上で commit する (`impl(<slug>): delivere
 
 ## 手順 (squash)
 
-1. `git status --porcelain=v1 --untracked-files=all` が空、`git diff --quiet`、`git diff --cached --quiet`、
+1. 作業ツリーが clean (`implPaths.js dirty` の `clean` が `true`。対象の外の未追跡 (`ignored`) は数えず、squash にも入らない)、`git diff --quiet`、`git diff --cached --quiet`、
    `git merge-base --is-ancestor <base_head> HEAD`、`git log <base_head>..HEAD` に merge commit が無いことを確認。
    件名の検査 (`git log <base_head>..HEAD --format=%s` の件名がすべて `impl(<slug>): ` か `req(<slug>): ` で始まる。段階ごとの commit の規則。d2-run 以外が足した commit はこの形にならない) は
    **main マージ 1 の冒頭で検査済み** (main-merge.md「手順 1: 3 つの作業」。gates.json の作り直しや課題ファイルの commit より前に見る。0.1.32 N1)。

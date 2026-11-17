@@ -1133,3 +1133,28 @@ test('前のステップの課題にする線は引き継ぎの約束の 1 か�
   assert.deepEqual(copies.map((p) => path.relative(PLUGIN, p)), ['skills/d2-common/references/handoff.md']);
 });
 
+
+test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まるときに答え待ちを控える。次の起動は担当を派遣し直さず、答えを記録して続ける', () => {
+  const p = routingSection('### 確認ページの置き場と、止まった後の再開');
+  assert.match(p, /確認ページは、どの段でも `\.distillery\/logs\/reviews\/` に置く \(git 管理外\)/);
+  assert.match(p, /`<D> page-open --root \. \[--run <run>\] --stage <段> --file <確認ページ> --ask <問いの ID>/);
+  assert.match(p, /\| 要求・決定 \(commit の前\) \| `requirements` \/ `decide` に `uncommitted: true` が付く \|/);
+  assert.match(p, /`pending_page` があるときは、その段の担当を派遣し直さない/);
+  assert.match(p, /`<D> page-close --root \.` で控えを閉じる/);
+  assert.match(p, /commit の後、自動選択をもう一度呼ぶ/);
+  // 段ごとの手順から、この節へ案内する
+  for (const f of ['stage-requirements.md', 'stage-decide.md', 'stage-foundation.md', 'stage-uc.md', 'review.md']) {
+    assert.match(raw(`skills/d2-run/references/${f}`), /routing\.md「確認ページの置き場と、止まった後の再開」/, f);
+  }
+  assert.match(raw(SKILL), /置き場は `\.distillery\/logs\/reviews\/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける/);
+  // 人レビューの根拠の hash: 確認ページを作ったときに控え、承認を記録するときに比べる (起動が分かれてもよい)
+  const rv = raw('skills/d2-run/references/review.md');
+  assert.match(rv, /--save-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /--expect-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /同じ起動で 2 回計算した値どうしを比べない/);
+  // clean 判定は 1 か所 (implPaths.js dirty)。squash の前の確認も同じ判定を使う
+  assert.match(raw('skills/d2-run/references/startup.md'), /判定は `node <skills>\/d2-common\/scripts\/implPaths\.js dirty --cwd \.` で行う/);
+  const gd = raw(DELIVERY);
+  assert.doesNotMatch(gd, /`git status --porcelain=v1 --untracked-files=all` が空/, '「未追跡を含めて何も無い」の条件を残さない');
+  assert.equal((gd.match(/`implPaths\.js dirty` の `clean` が `true`/g) || []).length, 2, '開始条件と squash の前');
+});
