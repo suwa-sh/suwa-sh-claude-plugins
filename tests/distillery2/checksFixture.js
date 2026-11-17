@@ -64,16 +64,15 @@ const LANG_TIER = { typescript: TS_TIER, ts: TS_TIER, bash: BASH_TIER, sh: BASH_
 
 /**
  * ティア構成 ([{id, lang}]) に合わせた checks。TypeScript と bash のティアには上のコマンドを入れ、
- * リポ全体は、TypeScript のティアがあれば biome の整形と dependency-cruiser、bash のティアがあれば文字ベースの検査を入れる
+ * リポ全体は、TypeScript のティアがあれば biome の整形と dependency-cruiser を入れる
  * (0.5.0 の途中まで生成器が既定で決めていた組み合わせ。いまは決定の記録に書く)。
  * over は上書き ({repo, tiers: {<id>: {<観点>: ...}}, test_db, ci})。ほかの言語のティアは over.tiers に全部の観点を書く
  */
 function checksForTiers(tiers, over = {}) {
-  const langOf = (t) => String(t.profile || t.lang || 'typescript').toLowerCase();
+  const langOf = (t) => String(t.lang || 'typescript').toLowerCase();
   const hasTs = tiers.some((t) => LANG_TIER[langOf(t)] === TS_TIER);
-  const hasBash = tiers.some((t) => LANG_TIER[langOf(t)] === BASH_TIER);
-  const arch = [...(hasTs ? ['dependency-cruiser'] : []), ...(hasBash ? ['text'] : [])];
-  const repo = { ...PLAIN_REPO, ...(hasTs ? { format: TS_REPO.format, acceptance_browser: 'cucumber-js' } : {}), ...(arch.length ? { arch: arch.length === 1 ? arch[0] : arch } : {}), ...(over.repo || {}) };
+  const arch = hasTs ? ['dependency-cruiser'] : [];
+  const repo = { ...PLAIN_REPO, ...(hasTs ? { format: TS_REPO.format, acceptance_browser: 'cucumber-js' } : {}), ...(arch.length ? { arch: arch[0] } : {}), ...(over.repo || {}) };
   const byTier = {};
   for (const t of tiers) {
     const base = LANG_TIER[langOf(t)];

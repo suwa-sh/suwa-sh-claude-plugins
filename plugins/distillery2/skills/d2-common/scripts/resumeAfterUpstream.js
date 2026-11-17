@@ -44,7 +44,7 @@ const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
 const STEPS = [2, 3, 4, 5, 6, 7, 8, 9];
 const SUBJECT_COMMIT = (slug) => `impl(${slug}): resume after upstream`;
 // 9 の commit に入れる置き場 (機能の run のほか、作り直す生成物の置き場すべて。lib/generators.js の outputs と揃える)
-const COMMIT_PATHS = ['docs', 'contracts', 'apps', 'packages', 'features', '.dependency-cruiser.cjs', 'scripts/arch-text-check.mjs', 'scripts/check.mjs', '.githooks', '.distillery/distillery2.lock.json', '.distillery/config.yaml'];
+const COMMIT_PATHS = ['docs', 'contracts', 'apps', 'packages', 'features', '.dependency-cruiser.cjs', 'scripts/check.mjs', '.githooks', '.distillery/distillery2.lock.json', '.distillery/config.yaml'];
 /** commit に入れるパス。ティアのフォルダは実行設定から引く (apps/ の下とは限らない。0.5.0) */
 const commitPaths = (tiers, layout = null) => [...new Set([...COMMIT_PATHS, ...tierTopDirs(tiers), ...scenarioTopDirs(layout)])];
 const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;

@@ -23,7 +23,7 @@
 ## 2 つのモード
 
 - **ci**: 全ティア・全観点。PR の CI と `npm run check` が回す
-- **hook**: コミットするファイルに関わるものだけ (変えたティアのビルド・単体テスト、整形・lint、distillery2 の生成物の鮮度、秘密情報)。git の `commit-msg` の hook が回す (git の標準の仕組み。追加の依存なし)。d2-run の commit は回さない (d2-run は記録付きのゲートを自分で回す)
+- **hook**: コミットするファイルに関わるものだけ (変えたティアのビルド・単体テスト、整形・lint、distillery2 の生成物の鮮度、秘密情報)。ティアのフォルダの外のファイル (共有のコード・ルートの設定など。文書のフォルダは除く) がコミットに入れば、全ティアを回す。git の `commit-msg` の hook が回す (git の標準の仕組み。追加の依存なし)。d2-run の commit は回さない (d2-run は記録付きのゲートを自分で回す)
 
 ## 整形・lint・セキュリティ (qlty)
 
@@ -84,7 +84,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティア) は `none` にできない |
 | `acceptance_browser` | テスト方針の `capabilities.browser` が true なら必須 |
 
-- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `text` (文字ベース。読み込み文と、関数の定義と参照を見る。読み方の設定がある言語だけ) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, text]` と並べる。書かなければ回さない
+- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)
 - 例のコマンドは書き方を示すもので、道具の引数は公式の文書で確かめて書く
 
 ## テスト用の DB `checks.test_db`

@@ -1,6 +1,7 @@
 'use strict';
 // 足場の段 (scaffold) の受理の検査: 既にあるファイルのうち、変えてよいもの (単体テスト・step 定義・契約の生成物) 以外が変わっていないこと。
-// 単体テストのファイル名とティアのフォルダは言語と決定の記録で変わるので、拡張子を手順書に直書きせず、このスクリプトで判定する (0.5.0)
+// 単体テストのファイル名とティアのフォルダは言語と決定の記録で変わるので、拡張子を手順書に直書きせず、このスクリプトで判定する (0.5.0)。
+// テストのファイルの glob は、実行設定の tiers[].unit_tests / contract_tests (決定の記録の checks.tiers.<id> の files) だけを見る。言語ごとの既定は無い
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,12 +11,21 @@ const { spawnSync, execFileSync } = require('node:child_process');
 
 const SCRIPTS = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts');
 const script = path.join(SCRIPTS, 'checkScaffoldChanges.js');
-const { check, unitTestGlobs } = require(script);
+const { check, unitTestGlobs, configErrors } = require(script);
 
-const TS = { tiers: [{ id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript', commands: { unit: 'x' } }, { id: 'frontend', dir: 'apps/frontend', lang: 'typescript', commands: { unit: 'x' } }] };
-const BASH = { tiers: [{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash', commands: { unit: 'bats' } }, { id: 'ops', dir: 'ops', kind: 'cli', lang: 'sh', commands: { unit: 'bats' } }], testing: { steps: 'javascript', drivers: ['command'], db: 'postgres-temp' } };
+const TS_UNIT = ['src/**/*.test.ts', 'src/**/*.test.tsx'];
+const BASH_UNIT = ['test/**/*.bats', 'test/**/*.bash'];
+const CONTRACT = ['test/contract/**'];
+const TS = { tiers: [
+  { id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript', commands: { unit: 'x', contract: 'x' }, unit_tests: TS_UNIT, contract_tests: CONTRACT },
+  { id: 'frontend', dir: 'apps/frontend', lang: 'typescript', commands: { unit: 'x' }, unit_tests: TS_UNIT },
+] };
+const BASH = { tiers: [
+  { id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash', commands: { unit: 'bats', contract: 'node --test' }, unit_tests: BASH_UNIT, contract_tests: CONTRACT },
+  { id: 'ops', dir: 'ops', kind: 'cli', lang: 'sh', commands: { unit: 'bats' }, unit_tests: BASH_UNIT },
+], testing: { steps: 'javascript' } };
 
-test('0.5.0 checkScaffoldChanges: TypeScript のティアは、単体テスト (src の下の *.test.ts / *.test.tsx) と契約テストだけ変えてよい', () => {
+test('0.5.0 checkScaffoldChanges: 単体テスト (実行設定の unit_tests の glob。ここでは src の下の *.test.ts / *.test.tsx) と契約テストだけ変えてよい', () => {
   const ok = ['apps/backend-api/src/usecase/register-loan.test.ts', 'apps/frontend/src/screens/Loan.test.tsx', 'apps/backend-api/test/contract/api.createLoan.test.ts', 'features/step_definitions/register-loan.steps.ts', 'docs/README.md'];
   assert.deepEqual(check(ok, TS).violations, []);
   const r = check([...ok, 'apps/backend-api/src/usecase/register-loan.ts', 'apps/backend-api/src/test-app.ts', 'apps/frontend/package.json', 'apps/backend-api/test/helper.test.ts'], TS);
@@ -23,30 +33,43 @@ test('0.5.0 checkScaffoldChanges: TypeScript のティアは、単体テスト (
   assert.equal(r.checked, 7, 'ティアのフォルダの外 (features・docs) は数えない');
 });
 
-test('0.5.0 checkScaffoldChanges: bash のティア (リポ直下) は、test の下の *.bats と *.bash を変えてよい。src の下の *.sh は変えられない', () => {
+test('0.5.0 checkScaffoldChanges: リポ直下のティアで、glob が test の下の *.bats と *.bash なら、それを変えてよい。src の下の *.sh は変えられない', () => {
   const ok = ['facade/test/usecase/check.bats', 'facade/test/test_helper.bash', 'ops/test/domain/slot.bats', 'facade/test/contract/cli.check.test.mjs', 'features/step_definitions/check.steps.js', 'features/support/world.js'];
   assert.deepEqual(check(ok, BASH).violations, []);
   assert.deepEqual(check([...ok, 'facade/src/usecase/check.sh', 'facade/bin/relay-gate', 'ops/src/domain/slot.test.ts'], BASH).violations, ['facade/bin/relay-gate', 'facade/src/usecase/check.sh', 'ops/src/domain/slot.test.ts']);
 });
 
-test('0.5.0 checkScaffoldChanges: 組が無い言語は実行設定の tiers[].unit_tests を使う。無ければ決まっていないティアとして返す。単体テストを回さないティアは glob が無くてよい', () => {
+test('0.5.0 checkScaffoldChanges: テストのファイルの glob は実行設定の tiers[].unit_tests だけを見る (ティアの言語から決めない)。回すのに glob が無ければ誤り。回さないティアは無くてよい', () => {
   const go = (extra) => ({ tiers: [{ id: 'svc', dir: 'services/svc', lang: 'go', commands: { unit: 'go test ./services/svc/...' }, ...extra }] });
   const withGlobs = go({ unit_tests: ['**/*_test.go'] });
   assert.deepEqual(unitTestGlobs(withGlobs), { globs: { svc: ['**/*_test.go'] }, missing: [] });
   assert.deepEqual(check(['services/svc/internal/loan/loan_test.go', 'services/svc/loan_test.go'], withGlobs).violations, []);
   assert.deepEqual(check(['services/svc/internal/loan/loan.go'], withGlobs).violations, ['services/svc/internal/loan/loan.go']);
-  assert.deepEqual(check([], go({})).missing, ['svc']);
-  assert.deepEqual(check([], { tiers: [{ id: 'svc', dir: 'services/svc', lang: 'go', commands: {} }] }).missing, []);
-  // 組がある言語でも、設定の unit_tests が優先する
+  assert.deepEqual(unitTestGlobs(go({})).missing, ['svc']);
+  assert.match(check([], go({})).errors.join('\n'), /単体テストのファイルの glob が決まっていないティア: svc \(機械チェックの ADR の checks\.tiers\.<id>\.test に files: \["<ティアのフォルダからの glob>"\] を書き、実行設定を作り直す\)/);
+  assert.deepEqual(check([], { tiers: [{ id: 'svc', dir: 'services/svc', lang: 'go', commands: {} }] }).errors, []);
+  // 言語が typescript や bash でも、glob を書いていなければ誤り (既定の glob で補わない)
+  for (const lang of ['typescript', 'bash']) {
+    const r = check(['apps/x/src/a.ts'], { tiers: [{ id: 'x', dir: 'apps/x', lang, commands: { unit: 'x' } }] });
+    assert.match(r.errors.join('\n'), /単体テストのファイルの glob が決まっていないティア: x/, lang);
+    assert.deepEqual(r.violations, [], '誤りのときは検査しない');
+  }
+  // 契約テストを回すティアも同じ
+  assert.match(configErrors({ tiers: [{ id: 'x', dir: 'x', commands: { unit: 'u', contract: 'c' }, unit_tests: ['t/**'] }] }).join('\n'), /契約テストのファイルの glob が決まっていないティア: x \(機械チェックの ADR の checks\.tiers\.<id>\.contract に files/);
+  // 設定の glob がそのまま効く
   const custom = { tiers: [{ ...BASH.tiers[0], unit_tests: ['spec/**/*.bats'] }] };
   assert.deepEqual(check(['facade/spec/a.bats', 'facade/test/a.bats'], custom).violations, ['facade/test/a.bats']);
 });
 
-test('0.5.0 checkScaffoldChanges: step 定義をティアのフォルダの下に置く構成では、その置き場も変えてよい。設定が無ければ apps/<名前>/ を TypeScript として見る', () => {
+test('0.5.0 checkScaffoldChanges: step 定義をティアのフォルダの下に置く構成では、その置き場も変えてよい。設定が無い・ティアが無いときは誤り (言語を決め打ちしない)', () => {
   const inTier = { ...BASH, testing: { ...BASH.testing, scenarios: { steps: 'facade/features/steps/<slug>.steps.js', support: ['facade/features/support/**'] } } };
   assert.deepEqual(check(['facade/features/steps/check.steps.js', 'facade/features/support/world.js'], inTier).violations, []);
   assert.deepEqual(check(['facade/features/steps/check.steps.js'], BASH).violations, ['facade/features/steps/check.steps.js']);
-  assert.deepEqual(check(['apps/x/src/a.test.ts', 'apps/x/src/a.ts', 'facade/src/a.sh'], null).violations, ['apps/x/src/a.ts']);
+  for (const cfg of [null, {}, { tiers: [] }]) {
+    const r = check(['apps/x/src/a.test.ts', 'apps/x/src/a.ts'], cfg);
+    assert.match(r.errors.join('\n'), /実行設定 \(\.distillery\/config\.yaml\) にティアが無い/);
+    assert.deepEqual(r.violations, []);
+  }
 });
 
 function repo(configYaml) {
@@ -62,7 +85,7 @@ function repo(configYaml) {
 const run = (root, args = [], input) => spawnSync(process.execPath, [script, '--cwd', root, ...args], { encoding: 'utf8', input });
 
 test('0.5.0 checkScaffoldChanges (CLI): git から変更・削除された既存のファイルを取る。新しいファイル (入口のスタブ) は数えない。違反はファイルを出して exit 1', () => {
-  const { root, git, write } = repo('tiers:\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats -r facade/test\n');
+  const { root, git, write } = repo('tiers:\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats -r facade/test\n    unit_tests:\n      - "test/**/*.bats"\n');
   write('facade/src/usecase/check.sh');
   write('facade/src/usecase/old.sh');
   write('facade/test/usecase/check.bats');
@@ -89,7 +112,7 @@ test('0.5.0 checkScaffoldChanges (CLI): git から変更・削除された既存
 });
 
 test('0.5.0 checkScaffoldChanges (CLI): 既存のファイルの名前の付け替え (git mv) は、元のファイルの削除として数える (付け替えで検査をすり抜けない)', () => {
-  const { root, git, write } = repo('tiers:\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats -r facade/test\n');
+  const { root, git, write } = repo('tiers:\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats -r facade/test\n    unit_tests:\n      - "test/**/*.bats"\n');
   write('facade/src/usecase/check.sh', 'check_main() {\n  echo "a long enough body so that git detects the rename"\n  return 0\n}\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
@@ -106,15 +129,20 @@ test('0.5.0 checkScaffoldChanges (CLI): 単体テストの glob が決まらな�
   assert.match(r.stderr, /単体テストのファイルの glob が決まっていないティア: svc/);
   assert.equal(run(root, ['--nope']).status, 2);
   assert.equal(run(root, ['--files-from', 'no-such-file.txt']).status, 2);
+  // 実行設定が無い・ティアが無いリポも exit 2
+  const none = repo(null);
+  const n = run(none.root, ['--files-from', '-'], 'apps/x/src/a.ts\n');
+  assert.equal(n.status, 2, n.stdout + n.stderr);
+  assert.match(n.stderr, /実行設定 \(\.distillery\/config\.yaml\) にティアが無い/);
 });
 
 test('0.5.0 checkScaffoldChanges --globs: ティアごとのフォルダと単体テストの glob を 1 行ずつ出す (派遣文の <tier-dir> と <unit-tests> の値)。設定にティアが無ければ exit 2', () => {
-  const { root } = repo('tiers:\n  - id: backend-api\n    lang: typescript\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n  - id: svc\n    dir: services/svc\n    lang: go\n    unit_tests:\n      - "**/*_test.go"\n    commands:\n      unit: go test\n  - id: docs-only\n    dir: tools/docs\n    lang: go\n    commands: {}\n');
+  const { root } = repo('tiers:\n  - id: backend-api\n    lang: typescript\n    unit_tests:\n      - "src/**/*.test.ts"\n      - "src/**/*.test.tsx"\n  - id: facade\n    dir: facade\n    kind: cli\n    lang: bash\n  - id: svc\n    dir: services/svc\n    lang: go\n    unit_tests:\n      - "**/*_test.go"\n    commands:\n      unit: go test\n  - id: docs-only\n    dir: tools/docs\n    lang: go\n    commands: {}\n');
   const r = run(root, ['--globs']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(r.stdout.trim().split('\n'), [
     'backend-api: <tier-dir> = apps/backend-api、<unit-tests> = src/**/*.test.ts, src/**/*.test.tsx',
-    'facade: <tier-dir> = facade、<unit-tests> = test/**/*.bats, test/**/*.bash',
+    'facade: <tier-dir> = facade、<unit-tests> = (単体テストなし)',
     'svc: <tier-dir> = services/svc、<unit-tests> = **/*_test.go',
     'docs-only: <tier-dir> = tools/docs、<unit-tests> = (単体テストなし)',
   ]);
@@ -130,15 +158,15 @@ test('0.5.0 checkScaffoldChanges --globs: ティアごとのフォルダと単�
 
 const { contractTestGlobs, migrationGlobs, checkMigrations } = require(script);
 
-test('0.5.0 checkScaffoldChanges: 契約テストの置き場は実行設定の tiers[].contract_tests (決定の記録の checks.tiers.<id>.contract の files)。無ければ test/contract/ の下', () => {
+test('0.5.0 checkScaffoldChanges: 契約テストの置き場は実行設定の tiers[].contract_tests (決定の記録の checks.tiers.<id>.contract の files) だけ。決まった置き場 (test/contract/) では補わない', () => {
   const cfg = { tiers: [
     { id: 'tool', dir: 'tool', commands: { unit: 'bats' }, unit_tests: ['test/unit/**/*.bats'], contract_tests: ['spec/contract/**/*.test.mjs'] },
     { id: 'api', dir: 'services/api', commands: { unit: 'go test' }, unit_tests: ['**/*_test.go'] },
   ] };
-  assert.deepEqual(contractTestGlobs(cfg), { tool: ['spec/contract/**/*.test.mjs'], api: ['test/contract/**'] });
-  assert.deepEqual(contractTestGlobs(null), { '*': ['test/contract/**'] });
-  const r = check(['tool/spec/contract/stock-receive.test.mjs', 'tool/test/contract/old-place.test.mjs', 'services/api/test/contract/createLoan_test.go', 'tool/test/unit/quantity.bats'], cfg);
-  assert.deepEqual(r.violations, ['tool/test/contract/old-place.test.mjs'], '決定の記録に書いた置き場だけが契約テスト');
+  assert.deepEqual(contractTestGlobs(cfg), { globs: { tool: ['spec/contract/**/*.test.mjs'], api: [] }, missing: [] });
+  assert.deepEqual(contractTestGlobs(null), { globs: {}, missing: [] });
+  const r = check(['tool/spec/contract/stock-receive.test.mjs', 'tool/test/contract/old-place.test.mjs', 'services/api/test/contract/createLoan.test.mjs', 'tool/test/unit/quantity.bats'], cfg);
+  assert.deepEqual(r.violations, ['services/api/test/contract/createLoan.test.mjs', 'tool/test/contract/old-place.test.mjs'], '決定の記録に書いた置き場だけが契約テスト');
 });
 
 test('0.5.0 checkScaffoldChanges: 移行ファイルは、足場の段で変えてよいファイルに入らない (0.4.0 までは生成物として作り直しを認めていた)', () => {

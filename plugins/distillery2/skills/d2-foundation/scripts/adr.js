@@ -64,7 +64,7 @@ function collectCapabilities(adrs) {
   return {};
 }
 
-/** 採用済みの testing ADR の testing (テストの土台の方式: steps / drivers / db。無ければ null。d2-common/scripts/lib/testing.js) */
+/** 採用済みの testing ADR の testing (step 定義の言語 steps とシナリオの置き場 scenarios。無ければ null。d2-common/scripts/lib/scenarios.js) */
 function collectTesting(adrs) {
   for (const adr of adrs) {
     if (isAccepted(adr) && hasScope(adr, 'testing') && adr.testing && typeof adr.testing === 'object') return adr.testing;

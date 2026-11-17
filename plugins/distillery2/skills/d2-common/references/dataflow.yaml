@@ -201,11 +201,6 @@ stores:
     group: settings
     path: ".dependency-cruiser.cjs"
     origin: produced
-  - id: arch-text-check
-    name: 依存方向の文字ベースの検査器
-    group: settings
-    path: "scripts/arch-text-check.mjs"
-    origin: produced
   - id: features-support
     name: シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)
     group: test-infra
@@ -792,7 +787,7 @@ processes:
     scripts: [genRules.js, genArchTests.js, genConfig.js, genCheck.js, genGitignore.js]
     run_table_row: "③ のスクリプト (開発ルール・実行設定・一括チェック)"
     reads: [adr, rule-templates, contracts-catalog, gitignore]
-    writes: [rules, depcruise-config, arch-text-check, config, check-script, githooks, plugin-lock, gitignore]
+    writes: [rules, depcruise-config, config, check-script, githooks, plugin-lock, gitignore]
   - id: run.foundation.finish-scripts
     name: 契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)
     parent: run.foundation
@@ -899,7 +894,7 @@ processes:
     actor: d2-run
     scripts: [runGates.js]
     run_table_row: "④ の runGates.js"
-    reads: [config, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, arch-text-check, reports]
+    reads: [config, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, reports]
     writes: [reports]
   - id: run.uc.check-migrations
     name: 移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)
@@ -974,8 +969,8 @@ processes:
     actor: d2-run
     scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js]
     run_table_row: "② の決定の差分の取り込み"
-    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, arch-text-check]
-    writes: [adr, rules, depcruise-config, arch-text-check, reports, feedback-docs]
+    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config]
+    writes: [adr, rules, depcruise-config, reports, feedback-docs]
   # ================= ③ 基盤の差分 (0.2.0。派遣は ③ の行 (契約の骨格・画面部品・基盤) を回し直す。ここは d2-run の直接作業だけ) =================
   - id: run.foundation-diff
     name: 基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)
@@ -1015,7 +1010,7 @@ processes:
     scripts: [resumeAfterUpstream.js]
     run_table_row: "④ の resumeAfterUpstream.js (写し直し)"
     reads: [run-events, feedback-docs, resume-journal, resume-diffs, handoff-run]
-    writes: [run-events, resume-diffs, resume-journal, reviews-run, contracts-src, contract-tests, rules, depcruise-config, arch-text-check, adr, docs-readme, feedback-index, check-script, githooks, plugin-lock]
+    writes: [run-events, resume-diffs, resume-journal, reviews-run, contracts-src, contract-tests, rules, depcruise-config, adr, docs-readme, feedback-index, check-script, githooks, plugin-lock]
   # ================= 起動時の移行 (UC の外。課題を数える前に、0.1.x の残りを片付ける) =================
   # main マージ済みなのに課題ファイルにしていない run の課題を課題ファイルにする (0.1.28)
   - id: run.migrate-issues

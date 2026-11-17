@@ -99,7 +99,7 @@ write-set の行の `<tier-dir>` (ティアのフォルダ)・`<unit-tests>` (�
 | ティアごとの派遣 (④ tier) | `node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` の出力のうち、そのティアの 1 行 (例 `facade: <tier-dir> = facade、<unit-tests> = test/**/*.bats, test/**/*.bash`)。DB の移行ファイルを持つティアには `<owner-dir>` = そのティアのフォルダも添える |
 | 複数のティアを書く派遣 (④ scaffold・③ 基盤) | 同じ出力のうち、関与ティア (③ は全ティア) の行すべて。`<owner-dir>` は実行設定の `datastore_owner` のティアのフォルダ |
 
-step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typescript なら `ts`、javascript なら `js` である (書いていなければ typescript)。
+step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typescript なら `ts`、javascript なら `js` である (`testing.steps` が無い設定は、`testing.scenarios.steps` のひな形が step 定義の置き場をそのまま決める)。
 
 ### 言語ごとの書き方
 

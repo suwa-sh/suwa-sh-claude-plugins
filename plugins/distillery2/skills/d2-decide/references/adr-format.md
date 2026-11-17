@@ -88,8 +88,8 @@ tiers:
     lang: typescript           # 言語 (必須)。言語ごとの既定の道具は無い。検査のコマンドは機械チェックの ADR の checks に書く
     provides: [api, events]    # 提供する契約 id (contracts.json と一致させる。骨格前は空でよい)
     consumes: [db]
-    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。基盤の担当が導入する。npm を使うティアだけに書ける。ほかの言語のティアは [] (その言語の依存は、決定の本文と規則に書く)
-    dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の担当が導入する (版は npm が解決する)
+    # 使う枠組み・ライブラリは、ここには書かない (packages / dev_packages / profile の欄は 0.5.0 で外した。書くと validateAdr が誤りにする)。
+    # 決定の本文と rules に書き、基盤の担当が、その言語の道具で入れる
 datastore_owner: backend-api   # 移行ファイルを持つティア
 
 # 取り込みの方式 (任意。scope に system を含む ADR の 1 本だけ。書かなければ pr)
@@ -106,12 +106,11 @@ contexts:
   - id: catalog
     name: 蔵書コンテキスト
 
-# テスト方針の ADR (scope に testing を含む) — 任意
+# テスト方針の ADR (scope に testing を含む) — capabilities と testing は必須
 capabilities:
-  browser: false               # @browser シナリオをブラウザドライバで実行するか (既定 false)
-testing:                       # テストの土台の欄 (0.5.0)。書かなかった欄は既定になる
-  steps: javascript            # step 定義と support の言語: typescript | javascript
-  # drivers / db は、同梱のひな形 (TypeScript 向け) を使う構成のための欄。テストの土台を担当が作る構成では書かない (テスト用の DB は checks.test_db)
+  browser: false               # @browser シナリオをブラウザドライバで実行するか
+testing:                       # step 定義の言語とシナリオの置き場 (0.5.0)。step 定義の置き場は必ず決める: steps か scenarios.steps のどちらかを書く
+  steps: javascript            # step 定義と support の言語: typescript | javascript (既定の置き場の拡張子が決まる)。ほかの言語の step 定義は、scenarios.steps に置き場を書く
   scenarios:                   # シナリオと step 定義の置き場。書かなかった欄は既定 (features/<業務>/<slug>.feature など)
     uc: features/uc/<slug>.feature                          # 機能のシナリオのファイルのひな形 (<業務> と <slug> を置き換える)
     acceptance: ["features/atdd/**/*.feature"]              # 受入のシナリオの置き場 (glob の配列)
@@ -201,13 +200,15 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
 - `capabilities` は `scope` に `testing` を含む ADR だけが宣言でき、あるなら `{ browser: boolean }` の形
   (それ以外のキーはエラー)。`accepted` かつ `scope` に `testing` を含む ADR は `capabilities.browser` を**必須**とし、
   `capabilities` を宣言する `accepted` ADR は**1 本まで**。
-- `testing` (テストの土台の方式) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
-  欄は `steps` / `scenarios` (と、同梱のひな形を使う構成のための `drivers` / `db`) で、知らない欄と知らない値は誤りになる。
+- `testing` (step 定義の言語とシナリオの置き場) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
+  `accepted` かつ `scope` に `testing` を含む ADR は、`testing` に `steps` か `scenarios.steps` のどちらかを**必須**とする
+  (step 定義の置き場を、ティアの言語から推し量らない)。
+  欄は `steps` / `scenarios` だけで、知らない欄と知らない値は誤りになる。`drivers` と `db` は 0.5.0 で外した (書くと誤りになる。
+  シナリオが対象を動かす口は決定の本文と rules に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く)。
   `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
   ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
   [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。
-  `drivers` と `db` を書いたときは、同梱のひな形が無い組み合わせ (例: `steps: javascript` と `http`) も誤りになる。`testing` を書かなければ、この検査はしない。
-  `drivers` を書くときは、`browser` の有無を `capabilities.browser` と合わせる。
+- `tiers[]` の `profile` / `packages` / `dev_packages` は 0.5.0 で外した (書くと誤りになる)。使う枠組み・ライブラリは決定の本文と rules に書く。
 
 ## rules[] のカバレッジ (validateAdr が検査)
 

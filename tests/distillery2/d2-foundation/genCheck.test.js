@@ -318,3 +318,87 @@ test('0.5.0 format: qlty の整形の検査は、hook では --all を外して 
   assert.match(check(root, ['--mode', 'hook', '--only', 'lint'], env).stdout, /\[lint\] repo: echo LINT 'docs\/a b\.md' 'docs\/notes\.md'/);
   assert.match(check(root, ['--mode', 'ci', '--only', 'lint'], env).stdout, /\[lint\] repo: echo LINT \./);
 });
+
+// ---- 0.5.0: 言語ごとの決まりを持たない (コマンドは決定の記録のまま) ----
+
+test('0.5.0 計画: config のコマンドから組む。{report} と {slug} を残さず、契約テストは提供側だけ、browser 有効のときだけブラウザの受入。テストが 0 件のときの足し方は持たない', () => {
+  const config = {
+    tiers: [{ id: 'api', dir: 'apps/api', lang: 'typescript', provides: ['api'], commands: {
+      format_check: 'npm run format:check -w apps/api', lint: 'npm run lint -w apps/api', build: 'npm run build -w apps/api',
+      unit: 'npm run test -w apps/api -- --run --reporter=json --outputFile={report}',
+      contract: 'npm run test:contract -w apps/api -- --run --reporter=json --outputFile={report}',
+    } }, { id: 'web', dir: 'apps/web', lang: 'typescript', commands: { unit: 'npm run test -w apps/web', contract: 'npm run test:contract -w apps/web' } },
+    { id: 'tool', dir: 'tool', lang: 'bash', provides: ['cli'], commands: { unit: 'bats -r --formatter tap tool/test >{report}', contract: 'node --test --test-reporter=tap tool/test/contract/*.test.mjs > {report}' } },
+    { id: 'svc', dir: 'services/svc', lang: 'python', commands: { unit: 'pytest services/svc --junitxml={report}' } }],
+    commands: {
+      arch_test: 'npx depcruise apps',
+      uc_bdd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}',
+      acceptance_api: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}',
+      acceptance_browser: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and @browser" --format json:{report}',
+    },
+    capabilities: { browser: true },
+  };
+  const plan = GC.buildPlan(config);
+  const text = JSON.stringify(plan);
+  assert.ok(!text.includes('{slug}'));
+  // 道具ごとの引数の落とし方は持たない: {report} は残し、一括チェックが回すときに管理外の置き場に置き換える (どの言語のティアも同じ扱い)
+  assert.equal(plan.tiers[0].unit, 'npm run test -w apps/api -- --run --reporter=json --outputFile={report}');
+  assert.equal(plan.tiers[0].contract, 'npm run test:contract -w apps/api -- --run --reporter=json --outputFile={report}');
+  assert.equal(plan.tiers[3].unit, 'pytest services/svc --junitxml={report}');
+  assert.ok(!JSON.stringify(plan.scenarios).includes('{report}'), 'シナリオの道具のレポートの引数は落とす');
+  // 標準出力をレポートへ書く形は、画面に出す
+  assert.equal(plan.tiers[2].unit, 'bats -r --formatter tap tool/test');
+  assert.equal(plan.tiers[2].contract, 'node --test --test-reporter=tap tool/test/contract/*.test.mjs');
+  // テストが 0 件のときの足し方 (--passWithNoTests など) は足さない。決定の記録のコマンドのまま
+  assert.equal(plan.tiers[1].unit, 'npm run test -w apps/web');
+  assert.doesNotMatch(text, /passWithNoTests|grep -q \. \|\| exit 0/);
+  assert.equal(plan.tiers[1].contract, null, '消費側には契約テストが無い');
+  assert.equal(plan.scenarios.uc_bdd, 'npx cucumber-js --tags "not @browser"');
+  assert.deepEqual(plan.scenarios.acceptance, ['npx cucumber-js --tags "@acceptance and not @browser"', 'npx cucumber-js --tags "@acceptance and @browser"']);
+  assert.equal(GC.buildPlan({ ...config, capabilities: { browser: false } }).scenarios.acceptance.length, 1);
+  assert.equal(GC.stripReport('go test -json ./... > {report}'), 'go test -json ./...');
+  assert.equal(GC.ciCucumber('npx cucumber-js --tags "@uc:{slug} and @smoke" --format json:{report}', 'not @browser'), 'npx cucumber-js --tags "@smoke"');
+});
+
+test('0.5.0 hook: ティアのフォルダの外が変われば全ティア (共有のコード・ルートの設定・シナリオ。言語ごとの一覧は持たない)。文書のフォルダだけの変更は数えない', () => {
+  // 計画: ティアの言語で変わらない。除くのは文書のフォルダ (設定の docs_root) だけ
+  const tiersOfLang = (lang) => [{ id: 'a', dir: 'apps/a', lang, commands: {} }];
+  for (const lang of ['typescript', 'bash', 'go']) assert.deepEqual(GC.buildPlan({ tiers: tiersOfLang(lang), commands: {} }).all_tiers_except, ['^docs/'], lang);
+  assert.deepEqual(GC.buildPlan({ tiers: [], commands: {} }).all_tiers_except, ['^docs/'], 'ティアが無い設定でも、言語を決め打ちしない');
+  assert.deepEqual(GC.buildPlan({ docs_root: './doc.s/', tiers: [], commands: {} }).all_tiers_except, ['^doc\\.s/']);
+  assert.equal('all_tiers_on' in GC.buildPlan({ tiers: [], commands: {} }), false);
+  const root = repo();
+  const builds = (files) => {
+    fs.rmSync(path.join(root, 'check.log'), { force: true });
+    for (const f of files) w(root, f, `${Date.now()}-${Math.random()}\n`);
+    g(root, 'add', '-A');
+    const r = check(root, ['--mode', 'hook', '--only', 'build']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    g(root, 'commit', '-q', '--no-verify', '-m', 'x');
+    return log(root);
+  };
+  // どの言語の「ルートの設定」でも同じ: 一覧に無いファイルでも全ティア
+  for (const f of ['packages/shared/index.ts', 'lib/common.sh', 'go.work', 'biome.json', '.shellcheckrc', 'Cargo.toml', 'features/uc/a.feature', 'contracts/openapi/openapi.yaml']) {
+    assert.deepEqual(builds([f]), ['build-backend-api', 'build-frontend'], f);
+  }
+  // ティアの中だけ → そのティアだけ
+  assert.deepEqual(builds(['apps/frontend/src/b.ts']), ['build-frontend']);
+  // 文書だけ → ティアは回さない。文書とティアの外のファイルが混ざれば全ティア
+  assert.deepEqual(builds(['docs/notes.md', 'docs/adr/x.md']), []);
+  assert.deepEqual(builds(['docs/notes.md', 'apps/backend-api/src/a.ts']), ['build-backend-api']);
+  assert.deepEqual(builds(['docs/notes.md', 'go.work']), ['build-backend-api', 'build-frontend']);
+});
+
+test('0.5.0 レポートの出力先: コマンドに残った {report} は、回すときにリポのルートの .distillery/logs/check/ の下の絶対パスになる (別のフォルダで回るコマンドでも、ティアの中にファイルを残さない)', () => {
+  const root = repo();
+  // ティアのフォルダへ移ってからレポートを書くコマンド (workspace を指定して回す道具と同じ動き)
+  const writer = "node -e \"process.chdir('apps/backend-api'); require('fs').writeFileSync(process.argv[1], 'report')\" {report}";
+  reconfigure(root, (cfg) => { cfg.tiers[0].commands.unit = writer; cfg.tiers[1].commands.unit = 'node -e "process.exit(0)" -- --out={report}'; });
+  const r = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.match(r.stdout, /\[test\] backend-api unit: node -e [^\n]* '[^'\n]*\/\.distillery\/logs\/check\/test-backend-api-unit'\n/);
+  assert.match(r.stdout, /\[test\] frontend unit: [^\n]*--out='[^'\n]*\/\.distillery\/logs\/check\/test-frontend-unit'\n/);
+  assert.doesNotMatch(r.stdout, /FAIL \[test\] (backend-api|frontend) unit/);
+  assert.equal(fs.readFileSync(path.join(root, '.distillery/logs/check/test-backend-api-unit'), 'utf8'), 'report');
+  assert.ok(!fs.existsSync(path.join(root, 'apps/backend-api/.distillery')), 'ティアの中には書かない');
+  assert.equal(g(root, 'status', '--porcelain'), '', '追跡されないファイルを残さない (.distillery/logs/ は管理外)');
+});

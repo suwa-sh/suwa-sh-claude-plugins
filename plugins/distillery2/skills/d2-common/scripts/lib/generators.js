@@ -55,8 +55,8 @@ function generatorsFor(_tiers = null, layout = null) {
   },
   {
     id: 'arch-tests',
-    // どちらを作るかは機械チェックの ADR の checks.repo.arch で決まる (dependency-cruiser / text。genArchTests.js が選ばなかった方を消す)
-    outputs: [/^\.dependency-cruiser\.cjs$/, /^scripts\/arch-text-check\.mjs$/],
+    // 作るかどうかは機械チェックの ADR の checks.repo.arch で決まる (dependency-cruiser を選んだときだけ。選ばなければ genArchTests.js が消す)
+    outputs: [/^\.dependency-cruiser\.cjs$/],
     inputs: [/^docs\/adr\/\d[^/]*\.md$/],
     needs: 'docs/adr',
     gen: [['<skills>/d2-foundation/scripts/genArchTests.js', '--adr', 'docs/adr', '--out', '.dependency-cruiser.cjs', '--cwd', '.']],

@@ -5,12 +5,11 @@
  *
  *   node archGraph.js --out <run>/reports/depcruise.json [--cwd <repo>]
  *
- * 依存の向きの検査の道具は決定の記録が選ぶ (dependency-cruiser / 文字ベース / 両方 / なし)。
- * 基盤が作った生成物が在る道具だけを回す:
+ * 依存の向きの検査の道具は決定の記録が選ぶ (dependency-cruiser / 決定の記録のコマンド / なし)。
+ * グラフを取れるのは、基盤が設定を作る道具 (dependency-cruiser) だけ。その生成物が在れば回す:
  *   .dependency-cruiser.cjs      → npx depcruise --output-type json <ティアのフォルダ> packages
- *   scripts/arch-text-check.mjs  → node scripts/arch-text-check.mjs --output json
- * どちらも dependency-cruiser の JSON の形 ({modules: [{source, dependencies: [{resolved}]}], summary}) を出すので、
- * modules と違反をつなげて --out に書く (extractAsBuilt.js --depcruise に渡す)。
+ * dependency-cruiser の JSON の形 ({modules: [{source, dependencies: [{resolved}]}], summary}) を
+ * --out に書く (extractAsBuilt.js --depcruise に渡す)。決定の記録のコマンド ({cmd}) で検査する構成は、グラフを書かない。
  * 道具が違反で exit 1 を返しても、JSON が読めればグラフとして使う (違反は summary.violations に入る)。
  * 道具が 1 つも無い・どれも JSON を出さなかったときは --out を書かない (抽出は設定から「決定からの図」を描く)。
  * 終了コード: 0 = 書いた、または書くものが無い / 2 = 引数の誤り
@@ -28,9 +27,6 @@ function plan(cwd) {
   if (fs.existsSync(path.join(cwd, '.dependency-cruiser.cjs'))) {
     const dirs = [...tierTopDirs(loadTiers(cwd)), 'packages'].filter((d, i, a) => a.indexOf(d) === i && fs.existsSync(path.join(cwd, d)));
     if (dirs.length) tools.push({ name: 'dependency-cruiser', cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.cjs', '--output-type', 'json', ...dirs] });
-  }
-  if (fs.existsSync(path.join(cwd, 'scripts', 'arch-text-check.mjs'))) {
-    tools.push({ name: 'text', cmd: process.execPath, args: ['scripts/arch-text-check.mjs', '--output', 'json'] });
   }
   return tools;
 }
@@ -61,7 +57,7 @@ function main(argv) {
   }
   if (!o.out) { console.error('Usage: archGraph.js --out <run>/reports/depcruise.json [--cwd <repo>]'); return 2; }
   const tools = plan(o.cwd);
-  if (!tools.length) { console.log('archGraph: 依存の向きの検査の生成物が無い (道具は none)。グラフは書かない'); return 0; }
+  if (!tools.length) { console.log('archGraph: 依存の向きの検査の生成物 (.dependency-cruiser.cjs) が無い。グラフは書かない'); return 0; }
   const graphs = [];
   for (const t of tools) {
     const r = spawnSync(t.cmd, t.args, { cwd: o.cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });

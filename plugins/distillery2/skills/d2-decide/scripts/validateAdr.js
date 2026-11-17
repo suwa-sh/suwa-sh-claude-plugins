@@ -20,18 +20,19 @@
  *      - tiers[] を宣言する (非空) accepted ADR はちょうど 1 つ (0 件・2 件以上はエラー)
  *      - その ADR は scope に system を含む
  *      - その ADR は tiers[].id を指す datastore_owner を持つ (他の ADR には不要)
+ *      - tiers[] に profile / packages / dev_packages は書けない (0.5.0 で外した。依存を入れるのは担当)
  *      - ティア構成 ADR 以外は tiers キーを持てない (空配列でもエラー。下流の取り違えを防ぐ)
  *      - capabilities は任意だが、あるなら { browser: boolean } (schema で検証)
  *   8. テスト方針の front matter (指摘4):
  *      - scope に testing を含む accepted ADR は capabilities: { browser: <bool> } を宣言する
  *      - capabilities を宣言する accepted ADR はちょうど 1 つまで、かつ scope に testing を含む
- *  11. テストの土台の方式 (0.5.0): testing を宣言する accepted ADR は 1 つまで、scope に testing を含み、
- *      steps / drivers / db が表にある値で、決まった組み合わせにひな形がある (d2-common/scripts/lib/testing.js)。
- *      scenarios (シナリオの置き場) の欄の形も見る (d2-common/scripts/lib/scenarios.js の validateScenarios)
+ *  11. step 定義の言語とシナリオの置き場 (0.5.0): testing を宣言する accepted ADR は 1 つまでで、scope に testing を含む。テスト方針の ADR があれば、必ず宣言する。
+ *      欄は steps と scenarios だけ (drivers と db は外した)。step 定義の置き場 (steps か scenarios.steps) は必ず決める
+ *      (d2-common/scripts/lib/scenarios.js の validateTesting)
  *  10. 機械チェックの ADR (0.3.0。0.5.0 で必須): checks を宣言する accepted ADR はちょうど 1 つで、scope に system を含み、
  *      ティアの 6 観点とリポ全体の観点・テスト用の DB (test_db)・CI の準備 (ci.setup) がすべて書いてある (言語ごとの既定は無い)。
  *      テストのコマンドは {report} にレポートを書く。tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
- *      checks.repo.arch が text (文字ベースの検査) のとき、ティアの言語の組に arch.text がある (d2-foundation/scripts/genArchTests.js)
+ *      checks.repo.arch の text (文字ベースの検査) は外した (書いてあれば誤り)
  *  12. 取り込みの方式 (0.5.0): delivery (pr | local) を宣言する accepted ADR は 1 つまでで、scope に system を含む
  *  13. front matter に知らない欄があれば誤り (書いたつもりの決定が黙って無視されるのを防ぐ。schema-adr.json)
  *   9. rules[] のカバレッジ (下流の rules 文書 / アーキテスト生成の入力):
@@ -169,8 +170,12 @@ const SCOPES_REQUIRING_RULES = ['system', 'app', 'data', 'testing', 'ui'];
  *   検証を通った空 tiers[] が下流で先に読まれてティアが消える取り違えを防ぐ。
  * scope に system を含む一般の ADR には tiers[] を要求しない (決定領域ごとに ADR を分けられる)。
  */
-// npm のパッケージ名 (scope 付き可、版の指定 @x.y は不可)
-const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+/** 0.5.0 で外した tiers[] の欄 (書いてあれば誤りにして、外したことを伝える) */
+const REMOVED_TIER_KEYS = {
+  profile: '言語ごとの組は外した。検査のコマンドは、機械チェックの ADR の checks.tiers に書く',
+  packages: '依存は基盤が入れない。担当が、ティアの定義のファイルに書いて入れる。使う枠組みやライブラリは、決定の本文と rules に書く',
+  dev_packages: '依存は基盤が入れない。担当が、ティアの定義のファイルに書いて入れる。使う道具は、決定の本文と rules に書く',
+};
 
 function tierStructureErrors(adrs) {
   const errors = [];
@@ -198,12 +203,9 @@ function tierStructureErrors(adrs) {
       errors.push({ file, message: 'ティア構成 ADR (tiers[] を宣言する) は scope に system を含む必要がある (下流はティア構成を system ADR から読む)' });
     }
     const ids = new Set(fm.tiers.map(t => t && t.id).filter(Boolean));
-    // tiers[].packages / dev_packages: ティアが使う npm のパッケージ名 (版を付けない)。基盤の F7 が npm install で入れる (0.3.0)
     for (const t of fm.tiers) {
-      for (const key of ['packages', 'dev_packages']) {
-        if (!t || t[key] === undefined) continue;
-        const bad = !Array.isArray(t[key]) ? [String(t[key])] : t[key].filter(n => typeof n !== 'string' || !NPM_NAME.test(n));
-        if (bad.length) errors.push({ file, message: `tiers[${t.id}].${key} は npm のパッケージ名の配列にする (版は付けない。基盤が npm install で解決する): ${bad.join(', ')}` });
+      for (const [key, why] of Object.entries(REMOVED_TIER_KEYS)) {
+        if (t && t[key] !== undefined) errors.push({ file, message: `tiers[${t.id}].${key} は 0.5.0 で外した (${why})` });
       }
     }
     if (!fm.datastore_owner) {
@@ -286,45 +288,34 @@ function checksErrors(adrs) {
   }
   // 機械チェックの ADR が無ければ、検査のコマンドが 1 つも決まらない (言語ごとの既定は無い。0.5.0)
   if (!declaring.length && tiers) errors.push({ file: tierAdr.file, message: '機械チェックの ADR が無い (checks を宣言する accepted の ADR が 1 つ必要。ティアごとのコマンド・リポ全体のコマンド・テスト用の DB・CI の準備を書く。言語ごとの既定は無い)' });
-  // 依存の向きの検査に text (文字ベース) を選んだとき、ティアの言語の組にその設定 (arch.text) があるか (0.5.0)
-  if (tiers) {
-    const { textArchErrors } = require('../../d2-foundation/scripts/genArchTests');
-    const src = declaring[0] || tierAdr;
-    for (const m of textArchErrors(declaring[0] ? declaring[0].fm.checks : null, tiers)) errors.push({ file: src.file, message: m });
-  }
   return errors;
 }
 
 /**
- * テストの土台の方式 (テスト方針の ADR の testing。0.5.0) の検査。
- * - testing を宣言する accepted ADR は 1 つまでで、scope に testing を含む
- * - steps / drivers / db は表 (d2-common/scripts/lib/testing.js) にある値だけ (知らない値・知らない欄は誤り)
- * - scenarios (シナリオの置き場) は欄の形を見る (d2-common/scripts/lib/scenarios.js)
- * - 決まった組み合わせにひな形があること。testing を書かなくても、ティアの構成から決まる既定で検査する
- *   (例: 同梱の TypeScript のティアが無いのに backend があると、HTTP のドライバのひな形が無いので誤り)
+ * step 定義の言語とシナリオの置き場 (テスト方針の ADR の testing。0.5.0) の検査。
+ * - testing を宣言する accepted ADR は 1 つまでで、scope に testing を含む。テスト方針の ADR (scope に testing を含む) があれば、必ず宣言する
+ * - 欄は steps と scenarios だけ。step 定義の置き場 (steps か scenarios.steps) は必ず決める (ティアの言語から推し量らない)。
+ *   欄の形は d2-common/scripts/lib/scenarios.js の validateTesting が見る
  */
 function testingStackErrors(adrs) {
-  const { validateTesting } = require('../../d2-common/scripts/lib/testing');
+  const { validateTesting } = require('../../d2-common/scripts/lib/scenarios');
   const errors = [];
   const accepted = adrs.filter(a => a.fm && isAccepted(a.fm));
   const declaring = accepted.filter(a => a.fm.testing !== undefined);
   if (declaring.length > 1) errors.push({ file: declaring.map(d => d.file).join(', '), message: `testing を宣言する accepted ADR は 1 つだけにする (${declaring.length} 件が宣言している)` });
   for (const { file, fm } of declaring) {
-    if (!hasScope(fm, 'testing')) errors.push({ file, message: 'testing (テストの土台の方式) は scope に testing を含む ADR だけが宣言できる' });
+    if (!hasScope(fm, 'testing')) errors.push({ file, message: 'testing (step 定義の言語とシナリオの置き場) は scope に testing を含む ADR だけが宣言できる' });
   }
   const tierAdr = accepted.find(a => declaresTiers(a.fm));
   if (!tierAdr) return errors; // ティア構成が無い誤りは tierStructureErrors が出す
-  const capAdr = accepted.find(a => hasScope(a.fm, 'testing') && a.fm.capabilities);
-  const ctx = {
-    tiers: tierAdr.fm.tiers.filter(t => t && t.id),
-    datastore_owner: tierAdr.fm.datastore_owner,
-    browser: capAdr ? Boolean(capAdr.fm.capabilities.browser) : undefined,
-    contracts: null, // 契約は決定の後に作るので、DB の契約があるものとして検査する
-  };
-  // testing を書いていない構成は、テストの土台を担当が作る (0.5.0)。同梱のひな形があるかは問わない
-  // (0.5.0 の途中までは、ティアの構成から決めた既定の組み合わせにひな形が無いと誤りにしていた。同梱のひな形が無い言語のバックエンドが通らなかった)
-  if (!declaring.length) return errors;
-  for (const m of validateTesting(declaring[0].fm.testing, ctx)) errors.push({ file: declaring[0].file, message: m });
+  if (!declaring.length) {
+    // テスト方針の ADR があるのに testing が無ければ、step 定義の置き場が決まらない
+    // (テスト方針の ADR そのものが無い構成は、ここでは問わない。実行設定を作る genConfig.js が、決まっていないと止める)
+    const testingAdr = accepted.find(a => hasScope(a.fm, 'testing'));
+    if (testingAdr) for (const m of validateTesting(undefined)) errors.push({ file: testingAdr.file, message: m });
+    return errors;
+  }
+  for (const m of validateTesting(declaring[0].fm.testing)) errors.push({ file: declaring[0].file, message: m });
   return errors;
 }
 

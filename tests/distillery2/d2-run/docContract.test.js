@@ -138,7 +138,7 @@ test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は�
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
   const skill = read('skills/d2-asbuilt/SKILL.md');
-  // 依存グラフの実態は archGraph.js が、選んだ道具 (dependency-cruiser / 文字ベース) から取る (0.5.0)
+  // 依存グラフの実態は archGraph.js が、dependency-cruiser から取る (決定の記録のコマンドで検査する構成は、グラフを書かない。0.5.0)
   assert.match(skill, /d2-asbuilt\/scripts\/archGraph\.js" --out \.distillery\/runs\/<slug>\/reports\/depcruise\.json/);
   assert.doesNotMatch(skill, /npx depcruise/, '道具を直書きしない');
   assert.match(skill, /extractAsBuilt\.js/);
@@ -845,7 +845,7 @@ test('0.1.35: 記録だけの課題は troubleshooting の 2 節に (迷った�
   assert.match(how, /\| 人レビュー \| 全体の承認だけで、個別に答えていない回答任意の前提 \| 未回答として `auto_confirmed`/);
   assert.match(how, /\| main マージ \| squash の本文 \(`prTrailers\.js` の出力\) をファイルにする方法 \| 標準出力を `\.distillery\/logs\/` の下のファイルへリダイレクトし/);
   const bugs = t.slice(t.indexOf('## 既知の不具合 (未確認)'));
-  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 5);
+  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 4, '消した生成器 (genApiClient.js) の行は外した');
   assert.match(bugs, /出たら課題 \(`kind: plugin`\) にする/);
   assert.match(read(SKILL), /手順書に書いていない場面で迷ったら、d2-run の troubleshooting の「手順書に書いていない扱い」を見る/);
 });

@@ -214,23 +214,6 @@ test('実行の記録を取る部品は、どの構成にも置かない (TypeSc
 
 // ---- 実行時の部品 ----
 
-test('runtime.cjs: genConfig が書いた設定からティアのフォルダと DB の移行ファイルの置き場を引く', () => {
-  const c = tmp();
-  writeAdrs(c, { tiers: BASH_TIERS, owner: 'ops' });
-  assert.equal(node(GEN_CONFIG, ['--cwd', c, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']).code, 0);
-  const runtime = require(path.join(TEMPLATES, 'features-support-shared/lib/runtime.cjs'));
-  const cfg = runtime.readConfig(c);
-  assert.deepEqual(cfg.tiers.map((t) => [t.id, t.dir, t.lang]), [['facade', 'facade', 'bash'], ['ops', 'tools/ops', 'sh']]);
-  assert.equal(cfg.datastoreOwner, 'ops');
-  assert.equal(runtime.migrationsDir(c), path.join(c, 'tools/ops/migrations'));
-  assert.equal(runtime.tierDir('ops', { repoRoot: c }), path.join(c, 'tools/ops'));
-  assert.throws(() => runtime.tierDir('nope', { repoRoot: c }), /ティア nope が \.distillery\/config\.yaml に無い/);
-  assert.equal(runtime.tierOfPath(path.join(c, 'tools/ops/bin/x'), { repoRoot: c }).id, 'ops');
-  assert.equal(runtime.tierOfPath(path.join(c, 'elsewhere/x'), { repoRoot: c }), null);
-  // 設定が無いリポでは空
-  assert.deepEqual(runtime.readConfig(tmp()), { tiers: [], datastoreOwner: null });
-});
-
 test('in-process の fetch: Request 入力の method / headers / body を読み、204 は本文なしの Response にする。シナリオのヘッダは足さない', async () => {
   const src = fs.readFileSync(path.join(TEMPLATES, 'test-support/src/in-process-fetch.ts'), 'utf8');
   const dir = tmp();
@@ -263,57 +246,6 @@ test('in-process の fetch: Request 入力の method / headers / body を読み�
   const h = inProcessFetch(async (req) => (req.path === '/t' ? { status: 200, body: 'hello', headers: { 'content-type': 'text/plain' } } : { status: 200, body: { a: 1 }, headers: { 'content-type': 'application/problem+json' } }));
   assert.equal(await (await h('http://x/t')).text(), 'hello');
   assert.deepEqual(await (await h('http://x/j')).json(), { a: 1 });
-});
-
-test('pglite のハーネス: 移行ファイルの置き場は設定のティアのフォルダ (無ければ apps/<ティア>)', () => {
-  const src = fs.readFileSync(path.join(TEMPLATES, 'test-support/src/pglite-harness.ts'), 'utf8');
-  const dir = tmp();
-  write(dir, 'node_modules/@electric-sql/pglite/index.js', 'exports.PGlite = class {};\n');
-  fs.writeFileSync(path.join(dir, 'harness.cjs'), ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
-  const h = require(path.join(dir, 'harness.cjs'));
-  const repo = tmp();
-  assert.equal(h.migrationsDirFor('backend-api', repo), path.join(repo, 'apps/backend-api/migrations'), '設定が無ければ 0.4.0 までと同じ');
-  writeAdrs(repo, { tiers: [{ id: 'api', dir: 'services/api', kind: 'backend', lang: 'typescript' }, { id: 'web', dir: 'apps/web', kind: 'frontend', lang: 'typescript' }], owner: 'api' });
-  node(GEN_CONFIG, ['--cwd', repo, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']);
-  assert.equal(h.tierDirOf('api', repo), 'services/api');
-  assert.equal(h.migrationsDirFor('api', repo), path.join(repo, 'services/api/migrations'));
-  assert.equal(h.migrationsDirFor(h.datastoreOwner(repo), repo), path.join(repo, 'services/api/migrations'));
-  assert.equal(h.tierDirOf('unknown', repo), path.join('apps', 'unknown'));
-});
-
-test('コマンドのドライバ: 終了コードと出力を返し、標準入力・環境変数・作業フォルダを渡し、sandbox を消す (ESM からも読める)', async () => {
-  const c = tmp();
-  writeAdrs(c, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  node(GEN, ['--cwd', c]);
-  node(GEN_CONFIG, ['--cwd', c, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']);
-  write(c, 'facade/bin/echo-all', '#!/usr/bin/env bash\necho "args:$*"\necho "stdin:$(cat)"\necho "pwd:$PWD"\necho "extra:${EXTRA:-}"\necho "oops" >&2\nexit 3\n', 0o755);
-  const { CommandDriver } = require(path.join(c, 'features/support/drivers/command.cjs'));
-  const driver = new CommandDriver({ repoRoot: c });
-  const r = await driver.run(['bin/echo-all', 'a', 'b'], { tier: 'facade', stdin: 'hello', env: { EXTRA: 'x' } });
-  assert.equal(r.exit, 3);
-  assert.equal(r.stderr, 'oops\n');
-  const sandbox = driver.sandbox;
-  assert.equal(r.stdout, `args:a b\nstdin:hello\npwd:${fs.realpathSync(sandbox)}\nextra:x\n`);
-  assert.equal(driver.last, r);
-  assert.equal(driver.tierPath('ops', 'bin/x'), path.join(c, 'tools/ops/bin/x'));
-  // ティアのフォルダに無い名前は PATH のコマンド
-  assert.equal((await driver.run(['bash', '-c', 'echo ok'], { tier: 'facade' })).stdout, 'ok\n');
-  await assert.rejects(driver.run(['no-such-command-d2']), /コマンドを起動できない: no-such-command-d2/);
-  // 設定に無いティアは誤り。記録用の環境変数は付けない
-  assert.throws(() => driver.run(['bash', '-c', 'true'], { tier: 'nope' }), /ティア nope が \.distillery\/config\.yaml に無い/);
-  assert.throws(() => driver.run([driver.tierPath('facade', 'bin/echo-all')], { tier: 'nope' }), /ティア nope が/, '絶対パスで起動するときも確かめる');
-  assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_FILE:-none}|${BASH_ENV:-none}"'], { tier: 'facade' })).stdout, 'none|none\n');
-  assert.equal('scenario' in driver, false, 'シナリオの文脈 (記録の置き場) を持たない');
-  // setEnv で足した環境変数より、run の env が勝つ
-  driver.setEnv({ EXTRA: 'from-setenv' });
-  assert.match((await driver.run(['bin/echo-all'], { tier: 'facade' })).stdout, /extra:from-setenv\n/);
-  assert.match((await driver.run(['bin/echo-all'], { tier: 'facade', env: { EXTRA: 'from-run' } })).stdout, /extra:from-run\n/);
-  await driver.teardown();
-  assert.ok(!fs.existsSync(sandbox), 'sandbox が消える');
-
-  // TypeScript の step (ESM) からも、名前付きで読める
-  write(c, 'esm-check.mjs', "import { CommandDriver } from './features/support/drivers/command.cjs';\nconsole.log(typeof CommandDriver);\n");
-  assert.equal(node(path.join(c, 'esm-check.mjs'), []).out.trim(), 'function');
 });
 
 // ---- cucumber-js で実際に回す ----
@@ -399,42 +331,6 @@ test('一時の PostgreSQL: initdb が無い環境では、分かる文で落ち
   const r = spawnSync(process.execPath, [path.join(c, 'check.cjs')], { encoding: 'utf8', env: { ...process.env, PATH: empty } });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /postgres-temp: initdb が見つからない。PostgreSQL の initdb \/ pg_ctl \/ psql を入れて PATH を通す/);
-});
-
-test('一時の PostgreSQL: 起こして移行ファイルを流し、シナリオごとの DB を作り、止めて消す', async (t) => {
-  if (!['initdb', 'pg_ctl', 'psql'].every(has)) return t.skip('initdb / pg_ctl / psql が無い');
-  const c = tmp();
-  writeAdrs(c, { tiers: BASH_TIERS, owner: 'ops' });
-  node(GEN, ['--cwd', c]);
-  node(GEN_CONFIG, ['--cwd', c, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']);
-  const { PostgresTemp } = require(path.join(c, 'features/support/db/postgres-temp.cjs'));
-  assert.equal(PostgresTemp.hasMigrations({ repoRoot: c }), false, '移行ファイルのフォルダが無ければ DB を起こさない');
-  // 移行ファイルは、設定のティアのフォルダ (tools/ops) の migrations/ を名前の昇順で
-  write(c, 'tools/ops/migrations/0002_seed.sql', "INSERT INTO items (name) VALUES ('seed');\n");
-  write(c, 'tools/ops/migrations/0001_schema.sql', 'CREATE TABLE items (id serial PRIMARY KEY, name text NOT NULL);\n');
-  assert.equal(PostgresTemp.hasMigrations({ repoRoot: c }), true);
-  const server = await PostgresTemp.start({ repoRoot: c });
-  const base = server.baseDir;
-  try {
-    const a = await server.createDatabase();
-    assert.deepEqual(Object.keys(a.env).sort(), ['PGDATABASE', 'PGHOST', 'PGPORT', 'PGUSER']);
-    assert.equal(a.psql('SELECT name FROM items'), 'seed', '移行ファイルの初期データが入る');
-    a.psql("INSERT INTO items (name) VALUES ('from-a')");
-    assert.equal(a.psql('SELECT count(*) FROM items'), '2');
-    // 接続先は環境変数で、ほかの道具 (ここでは psql) にそのまま渡せる
-    const viaEnv = spawnSync('psql', ['-X', '-A', '-t', '-c', 'SELECT current_database()'], { encoding: 'utf8', env: { ...process.env, ...a.env } });
-    assert.equal(viaEnv.stdout.trim(), a.name);
-    const b = await server.createDatabase();
-    assert.equal(b.psql('SELECT count(*) FROM items'), '1', '前のシナリオの書込は残らない');
-    assert.throws(() => b.psql('SELECT * FROM no_such_table'), /postgres-temp: psql .* が落ちた/s);
-    await a.drop();
-    await b.drop();
-  } finally {
-    await server.stop();
-  }
-  assert.ok(!fs.existsSync(base), '一時フォルダが消える');
-  const alive = spawnSync('pg_ctl', ['-D', path.join(base, 'data'), 'status'], { encoding: 'utf8' });
-  assert.notEqual(alive.status, 0, 'インスタンスが止まっている');
 });
 
 test('JavaScript の step + コマンドのドライバ + 一時の PostgreSQL を cucumber-js で回す: 接続先がコマンドに渡り、シナリオごとに新しい DB になる', (t) => {

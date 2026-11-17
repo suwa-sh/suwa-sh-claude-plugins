@@ -72,7 +72,7 @@ function readUcIndex(contractsDir) {
 
 function generatedDir(contractsDir) { return path.join(contractsDir, 'generated'); }
 
-/** 生成済み bundle を読む (存在すれば)。downstream (genContractTests 等) が使う。 */
+/** 生成済み bundle を読む (存在すれば)。 */
 function readBundle(contractsDir, name) {
   const file = path.join(generatedDir(contractsDir), name);
   if (!fs.existsSync(file)) return null;

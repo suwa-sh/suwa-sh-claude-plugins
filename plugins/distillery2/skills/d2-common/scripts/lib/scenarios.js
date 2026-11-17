@@ -4,9 +4,13 @@
  *
  * 0.4.0 までは `features/<業務>/<slug>.feature`・`features/acceptance/`・`features/step_definitions/`・`features/support/` を
  * 各スクリプトと手順書が直書きしていた。置き場はテスト方針の ADR (scope に testing を含む) の front matter の
- * `testing.scenarios` で決め、genConfig が設定 (.distillery/config.yaml) の `testing.scenarios` に写す (既定と同じ欄は書かない)。
+ * `testing` で決め、genConfig が設定 (.distillery/config.yaml) の `testing` に写す (scenarios は、既定と同じ欄は書かない)。
+ * `testing` の欄は steps と scenarios の 2 つだけ (drivers と db は 0.5.0 で外した。テストの土台は担当が作り、どのスクリプトも読まない)。
+ * step 定義の置き場は必ず決める: `testing.steps` (step 定義の言語。既定の置き場の拡張子が決まる) か `testing.scenarios.steps` (置き場のひな形) のどちらか。
+ * ティアの言語から推し量らない (言語ごとの既定をプラグインに持たない)。
  *
  *   testing:
+ *     steps: javascript                                        # step 定義の言語 (typescript / javascript)。既定の置き場の拡張子 (ts / js) が決まる
  *     scenarios:
  *       uc: features/uc/<slug>.feature                         # 機能のシナリオの置き場のひな形 (<業務> と <slug> を置き換える)
  *       acceptance: ["features/atdd/**\/*.feature"]            # 受入のシナリオの置き場 (glob の配列。機能のシナリオのファイルは常に含む)
@@ -30,10 +34,19 @@ const { parseFeature } = require('./gherkin');
 const PH_BUSINESS = '<業務>';
 const PH_SLUG = '<slug>';
 const KEYS = ['uc', 'acceptance', 'steps', 'acceptance_steps', 'support', 'acceptance_first'];
-/** step の言語が分からないときの拡張子 (0.4.0 までと同じ) */
+/** testing の欄 */
+const TESTING_KEYS = ['steps', 'scenarios'];
+/** 0.5.0 で外した testing の欄 (書いてあれば誤りにして、外したことを伝える) */
+const REMOVED_TESTING_KEYS = ['drivers', 'db'];
+/** step 定義の言語 (シナリオの道具 cucumber-js が読む形)。ext は step 定義の既定の置き場の拡張子 */
+const STEP_LANGS = {
+  typescript: { ext: 'ts' },
+  javascript: { ext: 'js' },
+};
+/** 設定が無い・設定に step の言語が無いときの拡張子 (0.4.0 までと同じ。決定の記録を検査する側は、決まっていなければ誤りにする) */
 const DEFAULT_STEP_EXT = 'ts';
 
-/** 既定の置き場 (0.4.0 までの固定の置き場)。stepExt は step 定義の拡張子 (lib/testing.js の STEP_LANGS の ext) */
+/** 既定の置き場 (0.4.0 までの固定の置き場)。stepExt は step 定義の拡張子 (STEP_LANGS の ext) */
 function defaultScenarios(stepExt = DEFAULT_STEP_EXT) {
   const steps = `features/step_definitions/${PH_SLUG}.steps.${stepExt}`;
   return {
@@ -173,13 +186,48 @@ function scenariosForConfig(declared, stepExt = DEFAULT_STEP_EXT) {
   return Object.keys(out).length ? out : null;
 }
 
+/** step 定義の言語 (testing.steps) から、既定の置き場の拡張子 */
+function stepExtOf(testing) {
+  const lang = testing && typeof testing === 'object' ? STEP_LANGS[testing.steps] : null;
+  return lang ? lang.ext : DEFAULT_STEP_EXT;
+}
+
 /** 設定 (.distillery/config.yaml を読んだもの) の置き場。testing.scenarios が無ければ既定 */
 function scenariosOf(config) {
-  // lib/testing.js はこのファイルを読むので、循環を避けてここで読む
-  const { STEP_LANGS, testingOf } = require('./testing');
-  const t = testingOf(config || {});
-  const ext = (STEP_LANGS[t.steps] && STEP_LANGS[t.steps].ext) || DEFAULT_STEP_EXT;
-  return resolveScenarios(config && config.testing && config.testing.scenarios, ext);
+  const testing = config && config.testing;
+  return resolveScenarios(testing && testing.scenarios, stepExtOf(testing));
+}
+
+const STEPS_UNDECIDED = `step 定義の置き場が決まっていない。テスト方針の ADR の testing に、steps (step 定義の言語: ${Object.keys(STEP_LANGS).join(' / ')}) か scenarios.steps (置き場のひな形。例 "features/steps/<slug>.steps.py") を書く (ティアの言語からは決めない)`;
+
+/**
+ * テスト方針の ADR の testing の検査。誤りの文の配列を返す (空なら通る)。
+ * declared が無い (null / undefined) ときも、step 定義の置き場が決まらないので誤り
+ */
+function validateTesting(declared) {
+  if (declared === undefined || declared === null) return [`testing: ${STEPS_UNDECIDED}`];
+  if (typeof declared !== 'object' || Array.isArray(declared)) return [`testing は {${TESTING_KEYS.join(', ')}} の形にする`];
+  const errors = [];
+  for (const k of Object.keys(declared)) {
+    if (REMOVED_TESTING_KEYS.includes(k)) errors.push(`testing.${k} は 0.5.0 で外した (テストの土台は担当が作る。シナリオが対象を動かす口とテスト用の DB は、決定の本文・rules と、機械チェックの ADR の checks.test_db に書く)`);
+    else if (!TESTING_KEYS.includes(k)) errors.push(`testing に知らない欄: ${k} (使える欄: ${TESTING_KEYS.join(' / ')})`);
+  }
+  if (declared.steps !== undefined && !STEP_LANGS[declared.steps]) errors.push(`testing.steps に知らない値: ${JSON.stringify(declared.steps)} (${Object.keys(STEP_LANGS).join(' / ')}。ほかの言語の step 定義は、testing.scenarios.steps に置き場のひな形を書く)`);
+  errors.push(...validateScenarios(declared.scenarios));
+  const scenarios = declared.scenarios && typeof declared.scenarios === 'object' ? declared.scenarios : {};
+  if (declared.steps === undefined && scenarios.steps === undefined) errors.push(`testing: ${STEPS_UNDECIDED}`);
+  return errors;
+}
+
+/**
+ * 設定に書く testing ({steps?, scenarios?})。steps は書いたときだけ、scenarios は既定と違う欄だけ。
+ * step 定義の置き場が決まっていなければ投げる (既定で補わない)
+ */
+function testingForConfig(declared) {
+  const errors = validateTesting(declared);
+  if (errors.length) throw new Error(errors.join('\n'));
+  const scenarios = scenariosForConfig(declared.scenarios, stepExtOf(declared));
+  return { ...(declared.steps !== undefined ? { steps: declared.steps } : {}), ...(scenarios ? { scenarios } : {}) };
 }
 
 /** リポの設定から置き場を引く。設定が無い・読めないときは既定 (0.4.0 までと同じ) */
@@ -308,7 +356,8 @@ function ucScenarioFingerprint(feature, slug) {
 }
 
 module.exports = {
-  KEYS, PH_BUSINESS, PH_SLUG, DEFAULT_STEP_EXT,
+  KEYS, TESTING_KEYS, STEP_LANGS, PH_BUSINESS, PH_SLUG, DEFAULT_STEP_EXT,
+  validateTesting, testingForConfig,
   defaultScenarios, validateScenarios, resolveScenarios, scenariosForConfig, scenariosOf, loadScenarios,
   globToRe, templateGlob, staticRoot, listByGlobs,
   ucFeaturePath, stepFilePath, acceptanceStepFilePath, acceptanceFeatureFiles, findUcFeatures,

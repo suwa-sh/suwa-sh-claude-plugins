@@ -130,7 +130,8 @@ test('機能の担当の手順: 契約テストは担当が書く (scaffold が�
   const contract = read('skills/d2-contract/SKILL.md');
   assert.match(contract, /書き込むのは `contracts\/\*\*` だけである。契約テスト \(提供するティアの下\)・移行ファイル・契約から作るコードには書かない。/);
   assert.match(contract, /\| 6 \| 変えた要素を報告する \|/);
-  assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器 \(`genContractTests\.js`・`genApiClient\.js`・`genRdbDdl\.js`\) は、手順から呼ばない/);
+  assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器は持たない。担当が、決定の記録に従って書く。/);
+  assert.doesNotMatch(contract, /genContractTests|genApiClient|genRdbDdl/);
   const rules = read('skills/d2-common/references/contract-tests.md');
   assert.match(rules, /\*\*契約テストは担当が書く。\*\* distillery2 は生成しない。/);
   for (const row of ['| 基盤の時点で契約にある要素の分 | 基盤の担当 (d2-foundation) |', '| 機能が足した・変えた要素の分 | 機能の担当 (d2-implement mode=scaffold) |', '| 保留を外して通す | 機能の担当 (d2-implement mode=tier。提供するティア) |']) assert.ok(rules.includes(row), row);
@@ -229,7 +230,11 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   assert.doesNotMatch(data, /d2-contract が DB 契約から生成する/);
   // 基盤が読むキーの説明は、依存の向きの検査の道具を dependency-cruiser に決め打ちしない
   const inputs = read('skills/d2-common/references/adr-inputs.md');
-  assert.match(inputs, /\| `text` \| `scripts\/arch-text-check\.mjs` \|/);
+  assert.match(inputs, /\| `none` か `\{cmd\}` か、書かない \| 作らない \| — \|/);
+  assert.match(inputs, /文字ベースの検査 \(`text`\) は 0\.5\.0 で外した。書いてあれば誤りにする。/);
+  assert.doesNotMatch(inputs, /arch-text-check|`arch\.text`/, '言語ごとの読み方を持つ検査器は外した');
+  assert.match(inputs, /`tiers\[\]` の `profile` \/ `packages` \/ `dev_packages` は 0\.5\.0 で外した。/);
+  assert.match(inputs, /step 定義の置き場は、`steps` か `scenarios\.steps` のどちらかで必ず決める\n  \(ティアの構成から既定を決めない\)/);
   assert.match(inputs, /^## 機械チェックの ADR \(accepted で scope に `system` を含み、`checks` を持つ 1 本\)$/m);
   assert.doesNotMatch(inputs, /生成される dependency-cruiser ルールには影響しない/);
 });

@@ -127,7 +127,7 @@ const ARCH_NOTE_DEFAULT = '機械で検査するかどうかは、機械チェ�
 function archNote(adrs, tiers) {
   let selected;
   try { selected = repoArchSelection(collectChecks(adrs), tiers && tiers.length ? tiers : null); } catch { return ARCH_NOTE_DEFAULT; }
-  const label = (v) => (v === 'dependency-cruiser' ? 'dependency-cruiser' : v === 'text' ? '文字ベースの検査 `scripts/arch-text-check.mjs`' : '決定の記録が決めた検査のコマンド');
+  const label = (v) => (v === 'dependency-cruiser' ? 'dependency-cruiser' : '決定の記録が決めた検査のコマンド');
   const labels = [...new Set(selected.map(label))];
   if (!labels.length) return 'この構成は、依存の向きを機械で検査しない (機械チェックの決定)。表は、レビューで確かめる決まり。';
   return `違反は静的ゲート (${labels.join(' と ')}) で落ちる。読者が覚える必要はなく、落ちたときに理由を引く表。`;

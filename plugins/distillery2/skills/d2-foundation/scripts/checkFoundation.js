@@ -207,7 +207,7 @@ function checkTestFiles(ctx, kind) {
   const providers = providerIds(ctx.config);
   const targets = kind === 'unit' ? all : all.filter((t) => providers.has(t.id));
   if (!targets.length) return skipped(kind === 'unit' ? '実行設定にティアが無い' : '契約を提供するティアが無い');
-  const globs = kind === 'unit' ? unitTestGlobs(ctx.config).globs : contractTestGlobs(ctx.config);
+  const globs = (kind === 'unit' ? unitTestGlobs(ctx.config) : contractTestGlobs(ctx.config)).globs;
   const perTier = targets.map((t) => ({ tier: t.id, globs: globs[t.id] || [], files: tierFiles(ctx, t, globs[t.id] || []) }));
   const empty = perTier.filter((x) => !x.files.length);
   const details = { tiers: perTier.map((x) => ({ tier: x.tier, globs: x.globs, count: x.files.length, files: x.files.slice(0, 20) })) };

@@ -39,8 +39,8 @@
 
 ```yaml
 tiers:
-  - { id: backend-api, dir: apps/backend-api, kind: backend, lang: typescript, provides: [], consumes: [], packages: [express, pg] }
-  - { id: facade, dir: facade, kind: cli, lang: bash, provides: [], consumes: [], packages: [] }   # リポ直下のフォルダでもよい
+  - { id: backend-api, dir: apps/backend-api, kind: backend, lang: typescript, provides: [], consumes: [] }
+  - { id: facade, dir: facade, kind: cli, lang: bash, provides: [], consumes: [] }   # リポ直下のフォルダでもよい
 datastore_owner: backend-api
 ```
 
@@ -56,12 +56,12 @@ datastore_owner: backend-api
 | 機械チェックの ADR の `checks.tiers.<id>` | 6 つの観点 (format / lint / build / test / contract / security) のすべてを、`{cmd: "<コマンド>"}` か `none` で。整形・lint・セキュリティは qlty をリポ全体で回すので `none` | validateAdr が誤りにする |
 | 同じ `test` の `report` と `files` | 単体テストのレポートの形 (`junit-xml` / `tap` など) と、単体テストのファイルの glob (ティアのフォルダからの相対。例 `["**/*_test.go"]`)。契約テスト (`contract`) も同じ | validateAdr が誤りにする |
 | 機械チェックの ADR の `checks.ci.setup` | CI で言語の実行環境と道具を入れる手順 (要らなければ `[]`) | validateAdr が誤りにする |
-| 機械チェックの ADR の `checks.repo.arch` | 依存の向きの検査。文字ベースの検査 (`text`) は、読み方の設定がある言語だけで使える。無い言語は `{cmd: "<その言語の検査の道具>"}` か `none` | `text` を選ぶと validateAdr が誤りにする |
-| テスト方針の ADR の `testing` | step の言語とシナリオの置き場 ([testing-stack.md](testing-stack.md)) | 既定 (step は JavaScript か TypeScript、置き場は `features/`) になる |
+| 機械チェックの ADR の `checks.repo.arch` | 依存の向きの検査。JS/TS は `dependency-cruiser`、ほかの言語は `{cmd: "<その言語の検査の道具>"}`。検査しないなら `none` | 書かなければ回さない (`none` と同じ) |
+| テスト方針の ADR の `testing` | step の言語 (`steps`) か step 定義の置き場 (`scenarios.steps`) と、シナリオの置き場 ([testing-stack.md](testing-stack.md)) | step 定義の置き場が決まらず、validateAdr と genConfig が誤りにする (シナリオの置き場は、書かなければ `features/`) |
 | ティア構成・レイヤ構成・テスト方針の ADR の `rules[]` | 実装の置き場 (レイヤのフォルダ)、単体テストの置き場と名前、読み込みの書き方、その言語に固有の決まりを、開発ルールになる文で書く (`scope: tier:<kind>` と `testing`) | 担当が置き場を推測する |
 
 骨格・テストの土台・CI・契約テスト・契約からのコード・ティアの依存の導入は、決定の記録と開発ルールに従って担当が作る。
-`tiers[].packages` (ティアが使う npm のパッケージ) は、npm を使うティアにだけ書ける。ほかのティアは `packages: []` にし、依存はその言語の道具で入れる。
+使う枠組み・ライブラリは、決定の本文と `rules[]` に書く (`tiers[]` の `packages` / `dev_packages` / `profile` は 0.5.0 で外した。書くと validateAdr が誤りにする)。担当が、その言語の道具で入れる。
 
 - **派生するルール例**:
   ```yaml

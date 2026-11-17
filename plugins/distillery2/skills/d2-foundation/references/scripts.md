@@ -10,7 +10,7 @@
 | スクリプト | 読む | 書く | `--check` |
 |---|---|---|---|
 | `genRules.js --adr docs/adr --out docs/rules --cwd <repo>` | `docs/adr/*.md` (`rules[]`・`tiers[]`・機械チェックの `checks.repo.arch`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` | ある |
-| `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs`、`scripts/arch-text-check.mjs` (選んだ道具の分だけ。`none` なら作らない) | ある |
+| `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs` (`dependency-cruiser` を選んだときだけ) | ある |
 | `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` | 無い |
 | `genCheck.js --cwd <repo>` | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる | ある |
 | `genGitignore.js --cwd <repo>` | `.gitignore` | `.gitignore` の管理ブロック (ほかの行は変えない) | ある |
@@ -41,19 +41,13 @@
 | `checks.repo.arch` | 作る生成物 | 検査のコマンド (`commands.arch_test`) |
 |---|---|---|
 | `dependency-cruiser` | `.dependency-cruiser.cjs` | JS/TS の import を見る。道具そのものは、基盤の担当が導入する |
-| `text` | `scripts/arch-text-check.mjs` | `node scripts/arch-text-check.mjs` (文字で見る。依存なし) |
-| `[dependency-cruiser, text]` | 両方 | 両方を回し、どちらかが落ちれば落ちる |
+| `[dependency-cruiser, {cmd: "..."}]` | `.dependency-cruiser.cjs` | 並べた分を回し、どれかが落ちれば落ちる |
 | `{cmd: "..."}` | 作らない | 決定の記録に書いたコマンド (道具と設定は、基盤の担当が置く) |
-| `none` | どちらも作らない | 回さない。開発ルールの「依存の向き」の表は、レビューで確かめる決まりになる |
+| `none` | 作らない | 回さない。開発ルールの「依存の向き」の表は、レビューで確かめる決まりになる |
 
-選ばなかった方の生成物が残っていたら、`genArchTests.js` が消す。
-
-`text` (文字ベースの検査) の決まり:
-
-- 依存は 2 通りで拾う。読み込み文を解決したものと、関数の定義に対するほかのファイルからの同じ名前の参照である
-- 解決できない読み込み文は失敗にする。検査の外に置く読み込みは、同じ行かすぐ上のコメントに `arch-text-ignore` と書く
-- 規則は `.dependency-cruiser.cjs` と同じ決定の記録の `rules[].arch_test` (`forbid` は違反で exit 1、`allow` は一覧に無い依存を警告)
-- 読める言語は、distillery2 が読み方 (対象のファイル・コメント・定義・読み込み文の書き方) を持つ言語だけである。読めない言語のティアがあるのに `text` だけを選ぶと、`validateAdr.js` と `genArchTests.js` が誤りにする。そのときは `{cmd: "..."}` を並べる
+選ばなかったのに生成物が残っていたら、`genArchTests.js` が消す。
+文字ベースの検査 (`text`) は 0.5.0 で外した (言語ごとの読み方を、プラグインに持たない)。書いてあれば、`validateAdr.js` と `genConfig.js` が誤りにする。
+JS/TS 以外の言語は、その言語の道具を `{cmd: "..."}` で書く。
 
 ## 一括チェックと hook (genCheck.js)
 

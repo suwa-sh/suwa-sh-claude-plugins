@@ -13,6 +13,11 @@ const { parseYaml } = require('./yaml');
 const norm = (d) => String(d || '').replace(/^\.\//, '').replace(/\/+$/, '');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** ティアのフォルダ (リポのルートからの相対パス)。ティア構成の ADR か設定の tiers[] の dir をそのまま使い、無ければ apps/<id> */
+function tierDir(tier) {
+  return norm(tier && tier.dir) || `apps/${tier.id}`;
+}
+
 /** 設定のティア ([{id, dir}])。設定が無い・読めない・ティアが無いなら null */
 function loadTiers(root, configRel = '.distillery/config.yaml') {
   const p = path.resolve(root, configRel);
@@ -72,4 +77,4 @@ function tierTopDirs(tiers) {
   return [...new Set(tiers.map((t) => t.dir.split('/')[0]))];
 }
 
-module.exports = { loadTiers, tiersOf, tierDirPattern, tierPathRe, tierOfPath, relToTier, tierTopDirs };
+module.exports = { tierDir, loadTiers, tiersOf, tierDirPattern, tierPathRe, tierOfPath, relToTier, tierTopDirs };

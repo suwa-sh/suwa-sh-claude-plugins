@@ -31,14 +31,6 @@ test('installTierPackages: ADR の tiers[].packages のうち、まだ無いも�
 
 });
 
-test('validateAdr: tiers[].packages / dev_packages は npm のパッケージ名の配列 (版の指定は誤り)', () => {
-  const fm = (packages) => ({ id: '0001', status: 'accepted', scope: ['system'], datastore_owner: 'b', tiers: [{ id: 'b', dir: 'apps/b', kind: 'backend', lang: 'ts', packages }] });
-  assert.deepEqual(tierStructureErrors([{ file: 'a.md', fm: fm(['express', '@types/express']) }]), []);
-  assert.deepEqual(tierStructureErrors([{ file: 'a.md', fm: fm(undefined) }]), [], '無いのは検証で落とさない (手順書で必須にする)');
-  assert.ok(tierStructureErrors([{ file: 'a.md', fm: fm(['express@5']) }]).some((e) => /express@5/.test(e.message)));
-  assert.ok(tierStructureErrors([{ file: 'a.md', fm: fm('express') }]).some((e) => /配列/.test(e.message)));
-});
-
 test('installTierPackages: dir は骨格と同じく ADR の dir そのまま (無ければ apps/<id>) に解決し、入れるものがあるのに package.json が無ければ失敗する', () => {
   const root = repo();
   assert.deepEqual(plan(root, [{ id: 'b', dir: 'apps/backend-api', packages: ['hono'] }]).map((s) => s.dir), ['apps/backend-api']);

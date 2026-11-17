@@ -12,7 +12,7 @@
  *     ドキュメント化された各 2xx/4xx status の response example があること
  *  4. x-test-requests が参照する fixture が x-test-fixtures (文書直下か operation) に宣言されていること
  *  5. 区別できない例が無いこと: 1 つの operation で status の違う 2 つの例が、同じ要求
- *     (URL・ヘッダ・fixture・本文。contractGraph.contractTestCases で生成側と同じ計算) を送らないこと
+ *     (URL・ヘッダ・fixture・本文。contractGraph.contractTestCases で計算) を送らないこと
  *  3〜5 は openapi の決まり。コマンド (cli-command) は、起動するコマンドと例 (x-test-examples) の必須・例の形・区別できない例を見る。
  *  種類ごとの検査は契約の種類の表 (lib/contractKinds.js) の checkUse が持ち、このスクリプトは表を回す。
  *

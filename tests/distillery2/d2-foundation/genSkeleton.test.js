@@ -311,33 +311,6 @@ test('genCi: passWithNoTests は vitest / npm run test にだけ付け、二重�
   assert.equal(passWithNoTests('npm run test:contract -w apps/api -- --run'), 'npm run test:contract -w apps/api -- --run --passWithNoTests');
 });
 
-test('genCheck: 一括チェックの計画は config のコマンドから組む。{report} と {slug} を残さず、契約テストは提供側だけ、単体と契約は 0 件で落とさず、browser 有効のときだけブラウザ受入 (Finding 6・0.1.26 を genCi から移した)', () => {
-  const { buildPlan } = require(path.join(SKILL, 'scripts/genCheck.js'));
-  const config = {
-    tiers: [{ id: 'api', dir: 'apps/api', provides: ['api'], commands: {
-      format_check: 'npm run format:check -w apps/api', lint: 'npm run lint -w apps/api', build: 'npm run build -w apps/api',
-      unit: 'npm run test -w apps/api -- --run --reporter=json --outputFile={report}',
-      contract: 'npm run test:contract -w apps/api -- --run --reporter=json --outputFile={report}',
-    } }, { id: 'web', dir: 'apps/web', commands: { unit: 'npm run test -w apps/web', contract: 'npm run test:contract -w apps/web' } }],
-    commands: {
-      arch_test: 'npx depcruise apps packages',
-      uc_bdd: 'npx cucumber-js --tags "@uc:{slug}" --format json:{report}',
-      acceptance_api: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and not @browser" --format json:{report}',
-      acceptance_browser: 'npx cucumber-js --tags "@uc:{slug} and @acceptance and @browser" --format json:{report}',
-    },
-    capabilities: { browser: true },
-  };
-  const plan = buildPlan(config);
-  const text = JSON.stringify(plan);
-  assert.ok(!text.includes('{report}') && !text.includes('{slug}'));
-  assert.equal(plan.tiers[0].unit, 'npm run test -w apps/api -- --run --passWithNoTests');
-  assert.equal(plan.tiers[0].contract, 'npm run test:contract -w apps/api -- --run --passWithNoTests');
-  assert.equal(plan.tiers[1].contract, null, '消費側には契約テストが無い');
-  assert.equal(plan.scenarios.uc_bdd, 'npx cucumber-js --tags "not @browser"');
-  assert.deepEqual(plan.scenarios.acceptance, ['npx cucumber-js --tags "@acceptance and not @browser"', 'npx cucumber-js --tags "@acceptance and @browser"']);
-  assert.equal(buildPlan({ ...config, capabilities: { browser: false } }).scenarios.acceptance.length, 1);
-});
-
 test('0.3.0: 既存の root package.json にも check と prepare (hook を入れる) を足す。既存の prepare は残す', () => {
   const c = tmp();
   fs.writeFileSync(path.join(c, 'package.json'), JSON.stringify({ name: 'x', scripts: { prepare: 'husky' } }));

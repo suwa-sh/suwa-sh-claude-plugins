@@ -168,7 +168,7 @@ mode=uc は、契約の中身を変えない呼び出しでも書き換える。
 `--check` は書き込まずに、生成物が古いと exit 1 を返す。
 CI と d2-run のチェックポイントで使う。
 
-契約テスト・クライアント・移行ファイルの生成器 (`genContractTests.js`・`genApiClient.js`・`genRdbDdl.js`) は、手順から呼ばない ([../d2-common/references/contract-tests.md](../d2-common/references/contract-tests.md) の「スクリプトの挙動」)。
+契約テスト・クライアント・移行ファイルの生成器は持たない。担当が、決定の記録に従って書く。
 
 ## 注意
 

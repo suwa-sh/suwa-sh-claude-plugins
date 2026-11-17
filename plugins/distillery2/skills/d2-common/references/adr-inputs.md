@@ -39,14 +39,14 @@ rules:
 ## genArchTests.js が読むキー
 
 - `rules[].arch_test.{from, to, effect}`。forbid → 禁止の規則、allow → 許可の規則。名前は `adr-<id>-<n>`。
-- 機械チェックの ADR の `checks.repo.arch` で、作る生成物が決まる (言語ごとの既定は無い。書かなければ `none`)。選ばなかった道具の生成物は消す。
+- 機械チェックの ADR の `checks.repo.arch` で、生成物を作るかが決まる (言語ごとの既定は無い。書かなければ `none`)。選ばなかったのに残っている生成物は消す。
 
   | `checks.repo.arch` | 生成物 | 読むもの |
   |---|---|---|
-  | `dependency-cruiser` | `.dependency-cruiser.cjs` | JS / TS の import |
-  | `text` | `scripts/arch-text-check.mjs` | 読み込み文と、関数の定義とほかのファイルでの同じ名前の参照。読み方の設定 (`arch.text`) がある言語のティアだけ |
-  | 両方の並び (言語が混ざるリポ) | 両方 | それぞれの言語のティア |
+  | `dependency-cruiser` (並びの中にあるときも) | `.dependency-cruiser.cjs` | JS / TS の import |
   | `none` か `{cmd}` か、書かない | 作らない | — |
+
+  文字ベースの検査 (`text`) は 0.5.0 で外した。書いてあれば誤りにする。
 
 - **`arch_test.level` (`tier` | `layer`) は読まない**。level は d2-decide の `validateAdr` が
   「ティア構成 ADR は level: tier を、app scope があれば level: layer を最低 1 つ持つ」を検査するための
@@ -74,7 +74,8 @@ datastore_owner: backend-api
   単体テストと契約テストのファイルの glob (`tiers[].unit_tests`・`tiers[].contract_tests`)、テスト用の DB (`test_db`)、CI の準備 (`ci.setup`) を作る。
   言語ごとの既定は無い。機械チェックの ADR が無い・観点の書き忘れがあると、genConfig は設定を書かずに誤りで止まる (下の「機械チェックの ADR」)。
 - `genConfig.js`: ADR の `delivery` (取り込みの方式。`pr` | `local`) を、config の `delivery` にする (どの ADR にも無ければ `pr`)。
-- スクリプトが読まないキー: `ui` (画面の枠組み)、`tiers[].packages` / `dev_packages` (導入する依存)。基盤の担当が、決定の記録から読んで、画面の土台と依存の導入を行う。
+- スクリプトが読まないキー: `ui` (画面の枠組み)。基盤の担当が、決定の記録 (本文と rules) から読んで、画面の土台と依存の導入を行う。
+- `tiers[]` の `profile` / `packages` / `dev_packages` は 0.5.0 で外した。書いてあれば `validateAdr` が誤りにする。
 
 ## 機械チェックの ADR (accepted で scope に `system` を含み、`checks` を持つ 1 本)
 
@@ -110,10 +111,10 @@ capabilities: { browser: false }
   `capabilities` を宣言する accepted ADR は 1 本までに制限する。
 - `genConfig.js`: `collectCapabilities` が accepted な testing ADR の `capabilities.browser` を読み、
   config の `capabilities.browser` にする (既定 false)。false ならブラウザ受入ジョブを組まない。
-- `testing: { steps, drivers[], db, scenarios }` (テストの土台の欄。0.5.0) の書かなかった欄は、ティアの構成から既定が決まる
-  (`<skills>/d2-common/scripts/lib/testing.js`)。`validateAdr` は、書いた `testing` の知らない欄・知らない値・同梱のひな形が無い組み合わせを誤りにする
-  (`testing` を書いていなければ、ひな形の有無は見ない。テストの土台は担当が作る)。
-- `genConfig.js` が config の `testing` にする (既定どおりで TypeScript・HTTP・pglite の形なら書かない)。手順が読むのは、step の言語 (`steps`) とシナリオの置き場 (`scenarios`) である。
+- `testing: { steps, scenarios }` (step 定義の言語とシナリオの置き場。0.5.0)。step 定義の置き場は、`steps` か `scenarios.steps` のどちらかで必ず決める
+  (ティアの構成から既定を決めない)。`validateAdr` は、accepted な testing ADR に置き場が無い・知らない欄・知らない値を誤りにする
+  (`<skills>/d2-common/scripts/lib/scenarios.js` の `validateTesting`)。`drivers` と `db` は 0.5.0 で外した (書いてあれば誤り)。
+- `genConfig.js` が config の `testing` にする (`steps` は書いたときだけ、`scenarios` は既定と違う欄だけ)。step 定義の置き場が決まっていなければ、設定を書かずに誤りで止まる。
 
 ## 契約入力 (contracts/contracts.json)
 

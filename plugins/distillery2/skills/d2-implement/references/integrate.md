@@ -16,7 +16,7 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 - `contracts/generated/slices/<slug>/contract-slice.json`
 - 各ティアの、シナリオが動かす口 (`<tier-dir>/**` のうち、利用者と同じ入口。場所は契約と開発ルール)
 - `docs/requirements/use-cases.yaml` の該当行 (`tiers`: この UC が通るティア)
-- `.distillery/config.yaml` (commands、`testing` の drivers と db、capabilities.browser)
+- `.distillery/config.yaml` (commands、`test_db`、`testing` の steps と scenarios、capabilities.browser)
 
 ## 書くもの
 

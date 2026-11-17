@@ -45,11 +45,10 @@
     },
     "testing": {
       "type": "object",
-      "description": "テストの土台の方式 (0.5.0)。テスト方針の ADR だけが持つ。値の種類は d2-common/scripts/lib/testing.js の表が検査する",
+      "description": "step 定義の言語 (steps) とシナリオの置き場 (scenarios)。テスト方針の ADR だけが持つ。欄と値は d2-common/scripts/lib/scenarios.js の validateTesting が検査する",
       "properties": {
         "steps": { "type": "string", "minLength": 1 },
-        "drivers": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "db": { "type": "string", "minLength": 1 }
+        "scenarios": { "type": "object" }
       }
     },
     "ui": {
