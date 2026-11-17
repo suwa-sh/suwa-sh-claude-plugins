@@ -69,7 +69,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 
 | 戻し先 | 機能の作業中 | main マージ済みの機能について |
 |---|---|---|
-| scenario / contract / implementation | **その場で巻き戻す**: `<RS> rewind <run> <戻し先> --issue <下書き> [--issue <下書き> ...] --reason "<題名>"` (同じ戻し先の下書きはまとめて渡す)。implementation は attempt を上げて tier から。次の段からやり直す。戻し先がまだ done でない段なら巻き戻さずに `deferred: true` を返す (回数に数えない): その段の派遣文に下書き (`consumed_all`) の絶対パスを添える | 課題ファイルのまま残す。次の起動の自動選択が `reopen_targets` で開き直す |
+| scenario / contract / implementation | **その場で巻き戻す**: `<RS> rewind <run> <戻し先> --issue <下書き> [--issue <下書き> ...] --reason "<題名>"` (同じ戻し先の下書きはまとめて渡す)。implementation は attempt を上げて tier から。contract・scenario も、tier を終えた後なら attempt が上がる (stage-uc.md「attempt を上げるとき」)。次の段からやり直す。戻し先がまだ done でない段なら巻き戻さずに `deferred: true` を返す (回数に数えない): その段の派遣文に下書き (`consumed_all`) の絶対パスを添える | 課題ファイルのまま残す。次の起動の自動選択が `reopen_targets` で開き直す |
 | requirements / decide / foundation | **機能を止める**: 下書きを「上流で止めるとき」の手順で課題ファイルにして main に入れ、`blocked_on_upstream {issues}` を記録して feature に commit する (feature は消さない。上流の差分の後に写し直す) | 課題ファイルのまま。自動選択が上流の差分を選ぶ |
 
 - 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)

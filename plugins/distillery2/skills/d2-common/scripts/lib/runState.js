@@ -294,6 +294,8 @@ function rewindCount(runDir) { return readEvents(runDir).filter(e => e.type === 
 /**
  * 機能の中で前のステップへ巻き戻す (0.2.0)。前のステップの課題 (target_step) が scenario / contract / implementation のとき、進行中の run で行う。
  *  - implementation は attempt を 1 つ上げて tier から (今の attempt++ と同じ。契約ゲート・結合・検証・人レビューの差し戻しもこれで行う)
+ *  - scenario / contract も、tier を終えた後 (tier の done がある) なら attempt を 1 つ上げる。tier をもう一度回すことになり、
+ *    上げないと前回の前提の記録と検証結果 (attempt-<n>/assumptions.*・findings.*) を上書きして、検証結果を次の担当へ渡せない
  *  - 課題の下書き (issues/*.md) を渡すと issues/consumed/ へ移す (その場で直すので課題ファイルにしない。main マージの file-issues は consumed/ を読まない)
  *  - 回数が上限なら巻き戻さずに LimitError (人に返す)
  */
@@ -320,7 +322,8 @@ function rewind(runDir, target, { issue = null, issues = null, reason = '', over
   }
   if (count >= MAX_REWINDS && !overrideLimit) throw new LimitError(`巻き戻しが上限 (${MAX_REWINDS} 回) に達した (${count} 回)。人に返す`);
   let attempt = currentAttempt(runDir);
-  if (target === 'implementation') { attempt += 1; attemptDir(runDir, attempt); }
+  // done を退避する前に見る: tier を終えていれば、戻り先がどこでも tier をやり直すので attempt を上げる
+  if (target === 'implementation' || isDone(runDir, 'tier')) { attempt += 1; attemptDir(runDir, attempt); }
   const invalidated = invalidateFrom(runDir, stage, reason || `前のステップへ巻き戻す: ${target}`).map(x => path.relative(runDir, x));
   const consumed = consume();
   appendEvent(runDir, 'rewound', { to: target, stage, attempt, issue: consumed[0] || null, ...(consumed.length > 1 ? { issues: consumed } : {}), reason, ...(overrideLimit && count >= MAX_REWINDS ? { over_limit: true } : {}) });

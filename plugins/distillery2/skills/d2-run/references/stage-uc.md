@@ -249,11 +249,18 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 
 ## attempt を上げるとき
 
-attempt++ は `runState.js rewind <run> implementation` で行う (`tier` 以降の done の退避と attempt-<n+1> の作成をまとめて行い、戻った回数を数える)。
+attempt++ は `runState.js rewind` が行う (done の退避と attempt-<n+1> の作成をまとめて行い、戻った回数を数える)。
+
+| 巻き戻し先 | attempt |
+|---|---|
+| `implementation` | 必ず上げる (`tier` 以降の done を退避する) |
+| `contract` / `scenario` | tier を終えた後 (tier の done がある) なら上げる。tier をもう一度回すので、前回の前提の記録と検証結果を上書きしないためである。tier の前なら上げない |
+
+上がったかどうかは、`rewind` の結果の `attempt` と `runState.js status <run>` の `attempt` で見る (自分で数えない)。
 
 | 順 | すること |
 |---|---|
-| 1 | 前 attempt の findings パスを tier の派遣に渡す |
+| 1 | 前 attempt に検証結果 (`<run>/attempt-<n-1>/findings.<tier>.yaml`) があれば、そのパスを tier の派遣に渡す (契約・シナリオへ巻き戻して attempt が上がったときも同じ。巻き戻しの間の段 (contract・scaffold) の派遣には、巻き戻しの課題の下書きを渡す) |
 | 2 | 戻さないティアの assumptions は `node runState.js carry-assumptions <run> --tiers <戻さないティア>` で新 attempt に複製する (carry-forward。複製したファイルの `attempt` フィールドを新しい番号に書き換える。hash の対象外なので値は変わらない) |
 | 3 | 複製後に全ティアで `validateAssumptions.js record <assumptions> --uc <slug> --tier <tier> --attempt <n+1>` を再実行して ok を確認してから verify に進む |
 

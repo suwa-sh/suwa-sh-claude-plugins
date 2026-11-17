@@ -939,7 +939,10 @@ test('0.2.0: 契約ゲート・結合・検証・人レビューからの戻し�
   assert.match(row(t, /^\| \*\*integrate\*\* \|/), /`rewind <run> implementation` で該当ティアを tier に戻す/);
   assert.match(row(t, /^\| \*\*verify\*\* \|/), /blocker があれば `rewind <run> implementation` で該当ティアを tier に戻す \(回数の上限は rewind が数える\)/);
   assert.match(section(SKILL, '## 人レビュー (review 段階)', '## main マージ (deliver 段階)'), /「実装を直す」が 1 件でもあれば `review_rejected \{rejected_assumptions\}` を記録し、`rewind <run> implementation` で該当ティアを tier に戻す/);
-  assert.match(t, /attempt\+\+ は `runState\.js rewind <run> implementation` で行う/);
+  assert.match(t, /attempt\+\+ は `runState\.js rewind` が行う/);
+  // 契約・シナリオへ巻き戻しても、tier を終えた後なら attempt が上がる (前回の検証結果を上書きしない。tier の派遣に渡す)
+  assert.match(t, /\| `contract` \/ `scenario` \| tier を終えた後 \(tier の done がある\) なら上げる。[^\n]*tier の前なら上げない \|/);
+  assert.match(t, /前 attempt に検証結果 \(`<run>\/attempt-<n-1>\/findings\.<tier>\.yaml`\) があれば、そのパスを tier の派遣に渡す/);
   const issues = routingSection('## 前のステップの課題');
   assert.match(issues, /契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す \(回数を数えるため\)/);
   assert.match(issues, /\*\*その場で巻き戻す\*\*: `<RS> rewind <run> <戻し先> --issue <下書き> \[--issue <下書き> \.\.\.\] --reason "<題名>"`/);
