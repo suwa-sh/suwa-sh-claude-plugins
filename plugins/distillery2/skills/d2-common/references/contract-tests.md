@@ -181,13 +181,15 @@ commands:
 
 ### classifyContractChanges.js
 
-変わった契約の生成物と契約テストを `git status` から拾い、次の 3 つに分ける。
+変わった契約のまとめ・切り出し・契約テスト・移行ファイルを `git status` から拾い、次の 3 つに分ける。
+契約テストと移行ファイルの置き場は、実行設定から引く (契約テストは `tiers[].contract_tests`、移行ファイルは `test_db.migrations`)。実行設定に無い種類は、そのファイルが無いものとして扱う。
+契約テストがどの operation・コマンドのものかは、ファイル名に入っている要素の ID で決める。
 
 | 分類 | 中身 |
 |---|---|
-| own | この UC の operation とコマンド。同じ operation・コマンドを使う他 UC を併記する |
-| other_uc | 他 UC の operation とコマンド |
-| shared | UC で分けられないもの (メッセージと表の契約テスト、移行ファイル、まとめ) |
+| own | この UC の operation とコマンドの契約テスト、この UC の切り出し。同じ operation・コマンドを使う他 UC を併記する |
+| other_uc | 他 UC の operation とコマンドの契約テスト、他 UC の切り出し |
+| shared | UC で分けられないもの (ファイル名に operation・コマンドの ID が無い契約テスト、移行ファイル、まとめ) |
 
 d2-run が contract 段の受理時に使い、他の UC にも効く変更を人レビューに載せる。
 

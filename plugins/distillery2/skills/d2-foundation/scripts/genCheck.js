@@ -8,7 +8,11 @@
  * 観点は 6 つ: generate (生成物の鮮度) / format / lint / build / test / security。リポ全体 (文書類・設定) とティアごと (ソース) に当てる。
  * コマンドは config (genConfig が機械チェックの ADR から作る) と、生成物の表 (d2-common/scripts/lib/generators.js) から埋め込む。
  * 生成した check.mjs は依存なし (node だけ): `node scripts/check.mjs --mode ci|hook [--only <観点>] [--no-codegen]`
- *   ci   : 全ティア・全観点 (test は単体・契約・UC のシナリオ・受入、security は依存の脆弱性と SAST と秘密情報)
+ *   ci   : 全ティア・全観点 (test は単体・契約・機能のシナリオ・受入、security は依存の脆弱性と SAST と秘密情報)
+ *          シナリオと受入は、ゲートと同じコマンド (設定の commands.uc_bdd / acceptance_*) を、機能ごとに {slug} を入れて回す。
+ *          機能の一覧は、機能のシナリオの置き場 (設定の testing.scenarios.uc) にあるファイルの、タグ @uc:<slug> から取る
+ *          (基盤の見本のシナリオも同じ置き場にあるので回る)。1 つも無ければ「対象なし」と出して通す。
+ *          設定にコマンドが無い観点は回さない (既定のコマンドは持たない)
  *   hook : コミットするファイルに関わるものだけ (変えたティアの format・lint・build・単体テスト、文書類の format・lint、生成物の鮮度、秘密情報)
  * generate が見るもの (0.5.0):
  *   - distillery2 が作る生成物 (契約のまとめと切り出し・開発ルール・依存の向きの検査の設定・決定の索引・一括チェック自身・入口の文書) の鮮度。
@@ -34,7 +38,7 @@ const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, templateGlob, staticRoot, globToRe } = require('../../d2-common/scripts/lib/scenarios');
 const { KINDS, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -58,32 +62,15 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * 設定のコマンドを一括チェック用に整える。一括チェックの判定は終了コードなので、レポートは読まない。
- *  - シナリオの道具 (cucumber-js) の `--format json:{report}` と、標準出力をレポートへ書く形 (`>{report}`) は落とす (結果を画面に出す)
+ *  - 標準出力をレポートへ書く形 (シェルの `>{report}`) は落とす (結果を画面に出す)
  *  - 残った {report} はそのまま残す。一括チェックが回すときに、管理外の置き場 (リポのルートの .distillery/logs/check/ の下の絶対パス) に置き換える。
- *    道具ごとの引数の落とし方は持たない (言語ごとの決まりをプラグインに持たない。0.5.0)。
- *    結果を画面にも出したいときは、決定の記録のコマンドに、画面にも出す指定を書く
+ *    道具ごとの引数は読まない・落とさない・足さない (言語ごとの決まりをプラグインに持たない。0.5.0)。
+ *    レポートをファイルに書く道具は画面に何も出さないことがあるので、落ちたときは一括チェックがレポートの末尾を画面に出す
  */
 function stripReport(cmd) {
   return String(cmd)
-    .replace(/\s*--format\s+json:\{report\}/g, '')
     .replace(/\s*>\s*\{report\}/g, '')
     .trim();
-}
-
-/**
- * cucumber のコマンドを一括チェック用にする。ゲートは {slug} で 1 つの機能に絞るが、一括チェックは全部の機能を回すので、
- * --tags の式から `@uc:{slug}` を外し、空になったら fallbackTags (not @browser など) を入れる
- */
-function ciCucumber(cmd, fallbackTags) {
-  return stripReport(cmd).replace(/--tags\s+"([^"]*)"/, (_, expr) => {
-    let e = expr
-      .replace(/@uc:\{slug\}\s+and\s+/g, '')
-      .replace(/\s+and\s+@uc:\{slug\}/g, '')
-      .replace(/@uc:\{slug\}/g, '')
-      .trim();
-    if (!e) e = fallbackTags;
-    return `--tags "${e}"`;
-  });
 }
 
 /**
@@ -115,8 +102,15 @@ function buildPlan(config) {
       security: c.security ? stripReport(c.security) : null,
     };
   });
-  const acceptance = [cmds.acceptance_api ? ciCucumber(cmds.acceptance_api, '@acceptance and not @browser') : 'npx cucumber-js --tags "@acceptance and not @browser"'];
-  if (config.capabilities && config.capabilities.browser) acceptance.push(cmds.acceptance_browser ? ciCucumber(cmds.acceptance_browser, '@acceptance and @browser') : 'npx cucumber-js --tags "@acceptance and @browser"');
+  // シナリオと受入: ゲートと同じコマンドを、機能ごとに {slug} を入れて回す ({slug} は一括チェックが回すときに入れる)。
+  // 設定にコマンドが無い観点 (決定の記録で none) は回さない。既定のコマンドは持たない
+  const acceptance = [];
+  if (cmds.acceptance_api) acceptance.push({ name: 'acceptance', cmd: stripReport(cmds.acceptance_api) });
+  if (config.capabilities && config.capabilities.browser && cmds.acceptance_browser) acceptance.push({ name: 'acceptance-browser', cmd: stripReport(cmds.acceptance_browser) });
+  // 機能の一覧の取り先: 機能のシナリオの置き場 (受入のシナリオの置き場は除く)
+  const layout = scenariosOf(config);
+  const ucGlob = templateGlob(layout.uc);
+  const features = { root: staticRoot(ucGlob), include: globToRe(ucGlob).source, exclude: layout.acceptance.map((g) => globToRe(g).source) };
   // テスト用の DB。DB の契約のまとめ (表があるときだけ作られる) があれば、ci のテストの前に用意と移行を回す
   const db = config.test_db && typeof config.test_db === 'object' ? config.test_db : null;
   const testDb = db && db.prepare && db.migrate ? {
@@ -127,7 +121,7 @@ function buildPlan(config) {
     tiers,
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
-    scenarios: { uc_bdd: cmds.uc_bdd ? ciCucumber(cmds.uc_bdd, 'not @browser') : 'npx cucumber-js --tags "not @browser"', acceptance },
+    scenarios: { uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features },
     // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
     all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
@@ -165,10 +159,12 @@ const results = [];
 // コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする (判定は終了コード。レポートは読まない)。
 // 絶対パスにするのは、コマンドが別のフォルダへ移って回っても、追跡されないファイルをティアの中に残さないため
 const reportDir = path.join(root, '.distillery', 'logs', 'check');
+const reportOf = (aspect, name) => path.join(reportDir, \`\${aspect}-\${name}\`.replace(/[^A-Za-z0-9._-]+/g, '-'));
 function withReport(aspect, name, cmd) {
   if (!cmd.includes('{report}')) return cmd;
   fs.mkdirSync(reportDir, { recursive: true });
-  return cmd.replace(/\\{report\\}/g, () => q(path.join(reportDir, \`\${aspect}-\${name}\`.replace(/[^A-Za-z0-9._-]+/g, '-'))));
+  fs.rmSync(reportOf(aspect, name), { force: true });
+  return cmd.replace(/\\{report\\}/g, () => q(reportOf(aspect, name)));
 }
 function step(aspect, name, rawCmd, { skip = null, env = null } = {}) {
   if (only && aspect !== only) return false;
@@ -178,7 +174,12 @@ function step(aspect, name, rawCmd, { skip = null, env = null } = {}) {
   const r = spawnSync(cmd, { shell: true, stdio: 'inherit', env: env ? { ...process.env, ...env } : process.env });
   const ok = r.status === 0;
   results.push({ aspect, name, status: ok ? 'pass' : 'fail' });
-  if (!ok) console.log(\`[\${aspect}] \${name}: FAIL (exit \${r.status})\`);
+  if (!ok) {
+    console.log(\`[\${aspect}] \${name}: FAIL (exit \${r.status})\`);
+    // レポートをファイルに書くコマンドは、画面に何も出さないことがある。落ちたときは、レポートの末尾を画面に出す
+    const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
+    if (report && fs.existsSync(report) && fs.statSync(report).isFile()) console.log(\`[\${aspect}] \${name}: レポートの末尾 (\${report})\\n\${fs.readFileSync(report, 'utf8').slice(-4000)}\`);
+  }
   return ok;
 }
 // 作業ツリー全体の tree の ID (無視するファイルを除く。追跡していないファイルも含む)。git のリポでなければ null
@@ -214,6 +215,39 @@ const allTiers = !staged || staged.some((f) => !inTier(f) && !PLAN.all_tiers_exc
 const tiers = PLAN.tiers.filter((t) => allTiers || staged.some((f) => f === t.dir || f.startsWith(\`\${t.dir}/\`)));
 const repoFiles = present ? present.filter((f) => !inTier(f)) : null;
 const forFiles = (cmd, files) => \`\${cmd.replace(/\\s--all\\b/, '')} \${files.map(q).join(' ')}\`;
+
+// 機能の一覧: 機能のシナリオの置き場にあるファイルの、タグ @uc:<slug> (Feature のタグと Scenario のタグ。タグの行は @ で始まる。doc string の中は読まない)。
+// 基盤の見本のシナリオも同じ置き場にあるので入る。受入のシナリオの置き場だけにあるタグ (まだ実装していない機能) は入らない
+const DOC_FENCES = ['"'.repeat(3), String.fromCharCode(96).repeat(3)];
+function featureSlugs() {
+  const f = PLAN.scenarios.features;
+  const include = new RegExp(f.include);
+  const exclude = f.exclude.map((s) => new RegExp(s));
+  const found = new Set();
+  const walk = (rel) => {
+    let entries;
+    try { entries = fs.readdirSync(rel || '.', { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name === 'node_modules' || e.name === '.git') continue;
+      const p = rel ? \`\${rel}/\${e.name}\` : e.name;
+      if (e.isDirectory()) { walk(p); continue; }
+      if (!include.test(p) || exclude.some((re) => re.test(p))) continue;
+      let doc = null;
+      for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
+        const line = raw.trim();
+        const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
+        if (doc) { if (fence === doc) doc = null; continue; }
+        if (fence) { doc = fence; continue; }
+        if (!line.startsWith('@')) continue;
+        for (const t of line.split(/\\s+/)) if (t.startsWith('@uc:')) found.add(t.slice(4));
+      }
+    }
+  };
+  walk(f.root);
+  const all = [...found].sort();
+  const valid = (s) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s);
+  return { slugs: all.filter(valid), invalid: all.filter((s) => !valid(s)) };
+}
 
 // generate: 生成物の鮮度。distillery2 のスクリプトの場所を探す
 let skillsWhy = 'D2_SKILLS で場所を渡す';
@@ -273,18 +307,19 @@ if (!only || only === 'generate') {
 }
 
 // format / lint: リポ全体 (文書類・設定) とティアごと (ソース)
-// 文書類の format: hook はコミットするファイルだけ (biome は . の代わりにファイルを受ける。知らない種類と対象外は飛ばす)
-// {files} があればそこにファイルを入れ (ci は全体を表す .)、qlty の --all 付きは --all を外してファイルを渡し、biome の . で終わる形は . の代わりにファイルを渡す。
-// どれでもない独自のコマンドは hook で飛ばす (リポ全体を見て、コミットしないファイルで止めない)
-const formatFiles = (cmd, files) => (cmd.includes('{files}') ? cmd.replace(/\\{files\\}/g, files.map(q).join(' '))
-  : /^qlty\\s/.test(cmd) && /\\s--all\\b/.test(cmd) ? forFiles(cmd, files)
-  : /\\s\\.$/.test(cmd) ? \`\${cmd.replace(/\\s\\.$/, '')} --no-errors-on-unmatched --files-ignore-unknown=true \${files.map(q).join(' ')}\` : null);
+// hook はコミットするファイルだけを見る。ファイルの渡し方は 2 つだけ:
+//   {files} があれば、そこにファイルを入れる (ci は全体を表す .)
+//   名前で選べる qlty の形 (qlty で始まり --all が付く) は、--all を外してファイルを渡す
+// どちらでもないコマンドには、引数を足さない (道具ごとの引数は持たない)。format と lint は hook で飛ばす (リポ全体を見て、コミットしないファイルで止めない)
+const onFiles = (cmd, files) => (cmd.includes('{files}') ? cmd.replace(/\\{files\\}/g, files.map(q).join(' '))
+  : /^qlty\\s/.test(cmd) && /\\s--all\\b/.test(cmd) ? forFiles(cmd, files) : null);
 const whole = (cmd) => cmd.replace(/\\{files\\}/g, '.');
-const repoFormat = PLAN.repo.format ? (repoFiles ? formatFiles(PLAN.repo.format, repoFiles) : whole(PLAN.repo.format)) : null;
-if (PLAN.repo.format) step('format', 'repo', repoFormat || PLAN.repo.format, { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : (!repoFormat ? 'format のコマンドにファイルを渡せない ({files} を書けば hook でも回る)' : null) });
+const noFiles = (what) => \`\${what} のコマンドにファイルを渡せない ({files} を書けば hook でも回る)\`;
+const repoFormat = PLAN.repo.format ? (repoFiles ? onFiles(PLAN.repo.format, repoFiles) : whole(PLAN.repo.format)) : null;
+if (PLAN.repo.format) step('format', 'repo', repoFormat || PLAN.repo.format, { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : (!repoFormat ? noFiles('format') : null) });
 for (const t of tiers) if (t.format) step('format', t.id, t.format);
-const lintFiles = (cmd, files) => (cmd.includes('{files}') ? cmd.replace(/\\{files\\}/g, files.map(q).join(' ')) : forFiles(cmd, files));
-if (PLAN.repo.lint) step('lint', 'repo', repoFiles ? lintFiles(PLAN.repo.lint, repoFiles) : whole(PLAN.repo.lint), { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : null });
+const repoLint = PLAN.repo.lint ? (repoFiles ? onFiles(PLAN.repo.lint, repoFiles) : whole(PLAN.repo.lint)) : null;
+if (PLAN.repo.lint) step('lint', 'repo', repoLint || PLAN.repo.lint, { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : (!repoLint ? noFiles('lint') : null) });
 if (PLAN.repo.arch_test) step('lint', 'arch', PLAN.repo.arch_test, { skip: staged && !tiers.length ? 'ティアの変更なし' : null });
 for (const t of tiers) if (t.lint) step('lint', t.id, t.lint);
 // build
@@ -298,14 +333,24 @@ if (mode === 'ci') {
   const ready = !db || (step('test', 'test-db prepare', db.prepare, { env }) && step('test', 'test-db migrate', db.migrate, { env }));
   if (ready || (only && only !== 'test')) {
     for (const t of tiers) if (t.contract) step('test', \`\${t.id} contract\`, t.contract, { env });
-    step('test', 'uc-bdd', PLAN.scenarios.uc_bdd, { env });
-    for (const [i, c] of PLAN.scenarios.acceptance.entries()) step('test', \`acceptance\${i ? \` \${i + 1}\` : ''}\`, c, { env });
+    // シナリオと受入: ゲートと同じコマンドを、機能ごとに {slug} を入れて回す。設定にコマンドが無い観点は回さない
+    const runs = [['uc-bdd', PLAN.scenarios.uc_bdd], ...PLAN.scenarios.acceptance.map((a) => [a.name, a.cmd])].filter(([, c]) => c);
+    if (runs.length && (!only || only === 'test')) {
+      const { slugs, invalid } = featureSlugs();
+      for (const t of invalid) { results.push({ aspect: 'test', name: \`scenarios \${t}\`, status: 'fail', note: '機能のシナリオのタグ @uc:<slug> の slug が kebab-case でない' }); console.log(\`[test] scenarios: FAIL (slug が kebab-case でないタグ: @uc:\${t})\`); }
+      if (!slugs.length && !invalid.length) step('test', 'scenarios', '', { skip: '対象なし (機能のシナリオの置き場に、タグ @uc:<slug> を持つファイルが無い)' });
+      for (const [name, c] of runs) {
+        // {slug} の無いコマンドは、機能で絞れないので 1 回だけ回す
+        if (!c.includes('{slug}')) { if (slugs.length) step('test', name, whole(c), { env }); continue; }
+        for (const slug of slugs) step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env });
+      }
+    }
   }
   // 止めるコマンドが落ちても、検査の結果は変えない
   if (db && db.stop && (!only || only === 'test')) { console.log(\`[test] test-db stop: \${db.stop}\`); spawnSync(db.stop, { shell: true, stdio: 'inherit', env: { ...process.env, ...env } }); }
 }
-// security: 秘密情報はリポ全体 (hook はコミットするファイル)、依存の脆弱性と SAST はティアごと (ci だけ)
-if (PLAN.repo.secrets) step('security', 'secrets', present ? lintFiles(PLAN.repo.secrets, present) : whole(PLAN.repo.secrets), { skip: present && !present.length ? 'ファイルの追加・変更なし' : null });
+// security: 秘密情報はリポ全体 (hook はコミットするファイル。ファイルを渡せないコマンドは、飛ばさずに全体で回す)、依存の脆弱性と SAST はティアごと (ci だけ)
+if (PLAN.repo.secrets) step('security', 'secrets', (present && onFiles(PLAN.repo.secrets, present)) || whole(PLAN.repo.secrets), { skip: present && !present.length ? 'ファイルの追加・変更なし' : null });
 if (mode === 'ci') for (const t of tiers) if (t.security) step('security', t.id, t.security);
 
 const failed = results.filter((r) => r.status === 'fail');
@@ -394,4 +439,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, buildPlan, allTiersExcept, stripReport, ciCucumber, renderCheck, renderHook, pluginCommit, run, D2_SUBJECTS };
+module.exports = { parseArgs, buildPlan, allTiersExcept, stripReport, renderCheck, renderHook, pluginCommit, run, D2_SUBJECTS };

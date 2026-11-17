@@ -51,7 +51,7 @@ node <skills>/d2-foundation/scripts/checkFoundation.js --base <担当を派遣�
 | `hook` | `git config core.hooksPath` が `.githooks` で、`.githooks/commit-msg` と `scripts/check.mjs` がある | `node <skills>/d2-foundation/scripts/genCheck.js --cwd <repo>` が作って入れる |
 | `ci` | CI の定義が PR で起動し、PR で動く job の手順 (`steps[].run`) が一括チェック (`node scripts/check.mjs --mode ci`) を、`--only` で絞らずに呼ぶ (定義を YAML として読む。一括チェックは、それだけを実行する手順に書く: `run` は `node scripts/check.mjs --mode ci` の 1 行だけにし (前に置けるのは環境変数の代入だけ。`&&`・`||`・`;`・`|`・リダイレクト・行の継続・コメントを書かない)、その手順に `if`・`continue-on-error`・`shell` を付けず、job にも `if`・`continue-on-error` を付けない。準備は別の手順に書き、環境変数は手順の `env` で渡す。この形でない手順は、呼び出しに数えない)。実行設定の `ci.setup` の `uses` の手順が、CI の定義にある。取り込みの方式が `pr` なら、`node <skills>/d2-common/scripts/deliverPr.js check <repo> --require-ci` も通る | `details.workflows`、`details.pr_check`。`pr_check.exit` が 3 か 4 のときは、担当ではなく人に返す (GitHub の CLI・認証・リポの設定の問題) |
 | `gates` | ゲートを、基盤の受理の厳しさで回して通る (下の「ゲートの厳しさ」) | `details.gates` (ゲートごとの結果)、`details.failed_jobs` (落ちたジョブの出力の末尾と、落ちたテストの名前)、`details.contract_elements` |
-| `full_check` | 一括チェックを、絞らずに回して通る (`node scripts/check.mjs --mode ci`)。CI が回すものと同じである | `details.output_tail` |
+| `full_check` | 一括チェックを、絞らずに回して通る (`node scripts/check.mjs --mode ci`)。CI が回すものと同じである。シナリオと受入は、ゲートと同じコマンドで、見本のシナリオ (機能のシナリオの置き場にあるタグ `@uc:<sample>`) を回す | `details.output_tail` |
 | `clean_tree` | ゲートと一括チェックを回した後で、作業ツリーに新しい変更が出ていない (検査が作るファイルが、無視の規則で管理外に出ている。検査が追跡しているファイルを書き換えない) | `details.files`。無視の規則を、担当が `.gitignore` の管理ブロックの外 (終わりの印の下) に足す |
 
 ### ゲートの厳しさ

@@ -428,23 +428,20 @@ function cmdReclassify(root, id, opts) {
   if (opts['workaround-file'] && !workaround) throw new Fail(`回避の内容が空: ${opts['workaround-file']}`);
   if (workaround) nfm.workaround = true;
   const section = ['## プラグインへ持ち帰る理由', '', reason, '', ...(workaround ? ['## リポの中での回避', '', workaround, ''] : [])].join('\n');
-  fs.writeFileSync(fp, joinFrontMatter(nfm, `\n${section}\n${body.replace(/^\n+/, '')}`));
   const rel = path.relative(root, fp).split(path.sep).join('/');
-  git(root, ['add', '--', rel]);
   const lines = [`feedback: plugin ${id}`, '', `Feedback-Reclassified: ${rel}`, 'Feedback-Kind: plugin', `Feedback-Kind-Original: ${original || 'unknown'}`, `Feedback-From-UC: ${fm.from_uc || 'unknown'}`];
   const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
   if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
-  const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
-  const msg = path.join(tmpDir, 'msg.txt');
-  fs.writeFileSync(msg, `${lines.join('\n')}\n`);
-  try { git(root, ['commit', '-q', '-F', msg, '--', rel]); } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  rewriteAndCommit(root, fp, rel, joinFrontMatter(nfm, `\n${section}\n${body.replace(/^\n+/, '')}`), lines);
   return { reclassified: id, kind_original: original, sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
 }
 
 /**
  * もう kind: plugin の課題を「回避済み」に変え、今の branch に commit する。
  * 担当が課題を返した時点では回避が無く、後から進行役か人がリポの中で回避した場合の口 (reclassify は kind: plugin の課題を拒む)。
- * workaround: true が付くと scan の plugin_blocking から外れ、自動選択が次の機能へ進む。課題ファイルは main に残る (プラグインを直すまで消さない)
+ * workaround: true が付くと scan の plugin_blocking から外れ、自動選択が次の機能へ進む。課題ファイルは main に残る (プラグインを直すまで消さない)。
+ * commit に失敗したら、課題ファイルと index を元に戻す (同じコマンドでやり直せる)。
+ * 書き換えた後・commit の前に落ちて、commit していない workaround: true が残っていたら、書き換えずに commit から続ける
  */
 function cmdWorkaround(root, id, opts) {
   if (!id || !opts['workaround-file']) throw new Fail('workaround <issue> --workaround-file <f> [--co-author <値>]', 2);
@@ -452,21 +449,46 @@ function cmdWorkaround(root, id, opts) {
   if (!fs.existsSync(fp)) throw new Fail(`課題ファイルが無い: ${path.relative(root, fp)}`);
   const { fm, body } = splitFrontMatter(fs.readFileSync(fp, 'utf8'));
   if (fm.kind !== 'plugin') throw new Fail(`kind: plugin の課題ではない (プラグインへ持ち帰る課題にするのは reclassify): ${id}`);
-  if (fm.workaround) throw new Fail(`もう回避済みの課題: ${id}`);
+  const rel = path.relative(root, fp).split(path.sep).join('/');
+  // commit していない workaround: true (HEAD の課題ファイルには付いていない) は、前の起動が commit の前に落ちた跡。commit から続ける
+  const committed = git(root, ['show', `HEAD:${rel}`], { allowFail: true });
+  const pending = Boolean(fm.workaround) && !(committed.ok && splitFrontMatter(`${committed.out}\n`).fm.workaround);
+  if (fm.workaround && !pending) throw new Fail(`もう回避済みの課題: ${id}`);
   const workaround = fs.readFileSync(path.resolve(root, opts['workaround-file']), 'utf8').trim();
   if (!workaround) throw new Fail(`回避の内容が空: ${opts['workaround-file']}`);
   const section = ['## リポの中での回避', '', workaround, ''].join('\n');
-  fs.writeFileSync(fp, joinFrontMatter({ ...fm, workaround: true }, `\n${section}\n${body.replace(/^\n+/, '')}`));
-  const rel = path.relative(root, fp).split(path.sep).join('/');
-  git(root, ['add', '--', rel]);
+  const text = pending ? null : joinFrontMatter({ ...fm, workaround: true }, `\n${section}\n${body.replace(/^\n+/, '')}`);
   const lines = [`feedback: plugin workaround ${id}`, '', `Feedback-Workaround: ${rel}`, 'Feedback-Kind: plugin'];
   const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
   if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
+  rewriteAndCommit(root, fp, rel, text, lines);
+  return { workaround: id, sha: revParse(root, 'HEAD'), branch: currentBranch(root), ...(pending ? { resumed: true } : {}) };
+}
+
+/**
+ * 課題ファイルを書き換えて、そのファイルだけを commit する (ほかの staged の変化は混ぜない)。
+ * commit に失敗したら (hook・署名・git の設定など)、課題ファイルと index を書き換える前に戻してから失敗を返す。
+ * 書き換えたまま残すと、同じコマンドのやり直しが「もう書き換え済み」で拒まれる。
+ * text が null なら書き換えず、今の中身を commit する (前の起動が書き換えた後に落ちたときの続き。失敗しても戻さない)
+ */
+function rewriteAndCommit(root, fp, rel, text, lines) {
+  const before = text === null ? null : { text: fs.readFileSync(fp, 'utf8'), index: git(root, ['ls-files', '-s', '--', rel]) };
   const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
-  const msg = path.join(tmpDir, 'msg.txt');
-  fs.writeFileSync(msg, `${lines.join('\n')}\n`);
-  try { git(root, ['commit', '-q', '-F', msg, '--', rel]); } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
-  return { workaround: id, sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
+  try {
+    if (text !== null) fs.writeFileSync(fp, text);
+    const msg = path.join(tmpDir, 'msg.txt');
+    fs.writeFileSync(msg, `${lines.join('\n')}\n`);
+    git(root, ['add', '--', rel]);
+    git(root, ['commit', '-q', '-F', msg, '--', rel]);
+  } catch (e) {
+    if (before) {
+      fs.writeFileSync(fp, before.text);
+      const m = /^(\d+) ([0-9a-f]+) 0\t/.exec(before.index);
+      if (m) git(root, ['update-index', '--cacheinfo', `${m[1]},${m[2]},${rel}`], { allowFail: true });
+      else git(root, ['rm', '-q', '--cached', '--ignore-unmatch', '--', rel], { allowFail: true });
+    }
+    throw new Fail(`${e.message}${before ? ' (課題ファイルは書き換える前に戻した。原因を直して、同じコマンドでやり直す)' : ''}`, e instanceof Fail ? e.code : 1, e.extra || {});
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
 }
 
 

@@ -12,7 +12,7 @@
 | `genRules.js --adr docs/adr --out docs/rules --cwd <repo>` | `docs/adr/*.md` (`rules[]`・`tiers[]`・機械チェックの `checks.repo.arch`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` | ある |
 | `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs` (`dependency-cruiser` を選んだときだけ) | ある |
 | `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` | 無い |
-| `configDrift.js --cwd <repo> [--file-issue [--chain-from <課題ファイル>]]` (決定の差分の終わりに回す) | `docs/adr/*.md`、`contracts/contracts.json`、`.distillery/config.yaml` | 実行設定は書かない (一時の出力は `.distillery/logs/config-drift/`。git 管理外)。`--file-issue` で差があるときだけ、基盤への課題 `docs/feedback/<ts>_decide_config-drift_config-drift.md` | 無い |
+| `configDrift.js --cwd <repo> [--file-issue [--chain-from <課題ファイル>]]` (決定の差分の終わりに回す) | `docs/adr/*.md`、`contracts/contracts.json`、`.distillery/config.yaml` | 実行設定は書かない (一時の出力は `.distillery/logs/config-drift/`。git 管理外)。`--file-issue` で差があるときだけ、基盤への課題 `docs/feedback/<ts>_decide_config-drift_config-drift.md` (既にあれば書かずに、その課題を結果の `issue` に返す) | 無い |
 | `genCheck.js --cwd <repo>` | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる | ある |
 | `genGitignore.js --cwd <repo>` | `.gitignore` | `.gitignore` の管理ブロック (ほかの行は変えない) | ある |
 | `<skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements contracts=contracts --cwd <repo>` | `docs/adr/*.md`、`contracts/contracts.json`、`docs/requirements/rdra/**` | `docs/adr/architecture.md` (構成図) | 無い |
@@ -64,7 +64,12 @@ JS/TS 以外の言語は、その言語の道具を `{cmd: "..."}` で書く。
 | `node scripts/check.mjs --mode hook` | commit するファイルに関わるものだけ。`.githooks/commit-msg` が呼ぶ |
 
 - ci は、テスト用の DB (実行設定の `test_db`) があれば、契約テストとシナリオの前に 空の DB を用意する → 移行を流す を回し、最後に止める。
-- ci は、シナリオを機能で絞らずに全部回す (ゲートは `@uc:<slug>` で絞る)。
+- ci は、機能のシナリオと受入を、ゲートと同じコマンド (実行設定の `commands.uc_bdd`・`commands.acceptance_api`・`commands.acceptance_browser`) のまま、機能ごとに `{slug}` を入れて回す。道具ごとの引数は読み替えない。
+  - 機能の一覧は、機能のシナリオの置き場 (実行設定の `testing.scenarios.uc`) にあるファイルの、タグ `@uc:<slug>` から取る。基盤の見本のシナリオも同じ置き場にあるので、機能と同じに回る。受入のシナリオの置き場だけにあるタグは数えない
+  - タグが 1 つも無ければ、`[test] scenarios: skip (対象なし …)` と出して通す
+  - 実行設定にコマンドが無い観点 (決定の記録で `none`) は回さない
+- コマンドの `{report}` は、管理外の置き場 (`.distillery/logs/check/` の下の絶対パス) に置き換える。標準出力をレポートへ書く形 (`>{report}`) は外して、結果を画面に出す。コマンドが落ちたときは、レポートの末尾を画面に出す。
+- hook でコミットするファイルだけを見るのは、コマンドに `{files}` があるとき (そこにファイルを入れる) と、名前で選べる qlty の形 (`qlty` で始まり `--all` が付く。`--all` を外してファイルを渡す) だけである。どちらでもないコマンドには引数を足さない: 整形と lint は hook で飛ばし (ci とゲートが全体で回す)、秘密情報の検出は全体で回す。
 - 「生成」の観点は、distillery2 のスクリプトが要る。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、`genCheck.js` は何も書かずに exit 2 で止まる。固定の写しを使うときは、環境変数 `D2_PLUGIN_COMMIT` に公開済みの commit (40 桁) を渡す。
 - hook は、進行役の commit (件名が `impl(` `req(` `req: ` `decide: ` `foundation: ` `precheck(` `feedback` で始まるもの、機能をまとめた commit) では回さない。進行役は、ゲートを記録付きで回すためである。
 - hook は作業ツリーの内容を読む。ステージした内容と作業ツリーの内容が違うファイルがあれば止まる。

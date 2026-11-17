@@ -45,7 +45,7 @@ contracts:
     source: contracts/db/rdb-schema.yaml
     provider: backend-api
     consumers: [worker]
-commands:                            # ティアをまたぐコマンド。{slug} は UC slug、{report} はレポート出力先、{files} は検査するファイル (ゲートと ci は全体を表す .、hook はコミットするファイル)
+commands:                            # ティアをまたぐコマンド。{slug} は UC slug (ゲートはいまの機能、一括チェックの ci は機能ごとに回して入れる)、{report} はレポート出力先、{files} は検査するファイル (ゲートと ci は全体を表す .、hook はコミットするファイル)
   generate: npm run codegen          # 生成のコマンド (契約からのコードなど)。checks.repo.generate が none なら出ない。ゲートと ci は、回した後に作業ツリーに差分が出たら落とす
   arch_test: npx depcruise --config .dependency-cruiser.cjs --output-type err apps   # 依存の向き。checks.repo.arch を書いたときだけ。道具の名前で書くと、対象はティアのフォルダだけ (共有のフォルダも見るなら {cmd} で書く)
   format: qlty check --no-fix --no-progress --no-upgrade-check --filter biome --fail-level fmt {files}   # 整形の検査 (qlty の整形器だけ)

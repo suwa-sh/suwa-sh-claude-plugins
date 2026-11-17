@@ -394,3 +394,57 @@ test('workaround: もう kind: plugin の課題を回避済みに変えて commi
   assert.equal(git(r.root, 'status', '--porcelain'), '', '課題ファイルだけを commit し、作業ツリーに何も残さない');
   assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'もう回避済みの課題は拒む');
 });
+
+test('workaround / reclassify: commit に失敗したら課題ファイルと index を戻し、原因を直せば同じコマンドでやり直せる', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  r.w('docs/feedback/d1.md', issueFile({ kind: 'rule', target_step: 'decide', title: '決定の課題', status: 'open', created: '2026-11-18T00:00:02Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  const rf = path.join(r.base, 'reason.txt');
+  fs.writeFileSync(rf, '手順書の誤り');
+  // commit を拒む hook (git の設定や hook で commit が失敗する場面)
+  const hook = path.join(r.root, '.git', 'hooks', 'pre-commit');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const before = { p1: fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), d1: fs.readFileSync(path.join(r.root, 'docs/feedback/d1.md'), 'utf8') };
+  const head = git(r.root, 'rev-parse', 'HEAD');
+  const failed = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(failed.code, 1);
+  assert.match(failed.json.error, /課題ファイルは書き換える前に戻した/);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), before.p1, '課題ファイルが元のまま');
+  const failed2 = r.fb('reclassify', 'd1', '--reason-file', rf);
+  assert.equal(failed2.code, 1);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/d1.md'), 'utf8'), before.d1);
+  assert.equal(git(r.root, 'status', '--porcelain'), '', '作業ツリーにも index にも何も残さない');
+  assert.equal(git(r.root, 'rev-parse', 'HEAD'), head);
+  // 原因を直して、同じコマンドでやり直す
+  fs.rmSync(hook);
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.match(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), /^workaround: true$/m);
+  const done2 = r.fb('reclassify', 'd1', '--reason-file', rf);
+  assert.equal(done2.code, 0, JSON.stringify(done2.json));
+  assert.equal(git(r.root, 'status', '--porcelain'), '');
+});
+
+test('workaround: commit していない workaround: true (書き換えた後に落ちた跡) は、書き換えずに commit から続ける', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  // 前の起動が書き換えた後・commit の前に落ちた状態
+  const half = issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z', workaround: true }, '## リポの中での回避\n\n空のフォルダを置いた\n\n## 事実\n\n- 課題の本文\n');
+  r.w('docs/feedback/p1.md', half);
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.equal(done.json.resumed, true);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), half, '回避の節を二重に足さない');
+  assert.match(git(r.root, 'log', '-1', '--format=%s'), /^feedback: plugin workaround p1$/);
+  assert.equal(git(r.root, 'status', '--porcelain'), '');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'commit 済みの回避は拒む');
+});

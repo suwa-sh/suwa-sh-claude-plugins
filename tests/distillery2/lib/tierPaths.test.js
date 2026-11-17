@@ -45,17 +45,20 @@ test('0.5.0 生成物の表: ティアのフォルダの下 (契約テスト・�
 });
 
 test('0.5.0 写し直し: パスの段の判定が、直下のティアでも同じ', () => {
-  assert.equal(stageOfPath('ops/migrations/0002_add.sql', ROOT_TIERS), 'contract');
-  assert.equal(stageOfPath('facade/test/contract/a.test.mjs', ROOT_TIERS), 'contract');
-  assert.equal(stageOfPath('facade/src/domain/x.sh', ROOT_TIERS), 'tier');
-  assert.equal(stageOfPath('apps/backend-api/migrations/0002.sql'), 'contract', '設定なしは apps/ の下');
+  const { contractPathsOf } = require(path.join(SKILLS, 'd2-common/scripts/lib/contractPaths'));
+  const CP = contractPathsOf({ tiers: ROOT_TIERS.map((t) => ({ ...t, contract_tests: ['test/contract/**'] })), test_db: { migrations: ['ops/migrations/**'] } });
+  assert.equal(stageOfPath('ops/migrations/0002_add.sql', ROOT_TIERS, null, CP), 'contract');
+  assert.equal(stageOfPath('facade/test/contract/a.test.mjs', ROOT_TIERS, null, CP), 'contract');
+  assert.equal(stageOfPath('facade/src/domain/x.sh', ROOT_TIERS, null, CP), 'tier');
+  assert.equal(stageOfPath('ops/migrations/0002_add.sql', ROOT_TIERS), 'tier', '置き場の判定を渡さなければ、既定の置き場で補わない');
   assert.equal(stageOfPath('features/uc/a.feature', ROOT_TIERS), 'scenario');
 });
 
 test('0.5.0 契約の変更の分類: 直下のティアの契約テストを、機能ごとに分類する', () => {
   const { classify } = require(classifyPath);
   const ucIndex = { ucs: [{ slug: 'define-slot-job-maps', operations: ['validate-config'] }, { slug: 'other', operations: ['housekeep'] }] };
-  const r = classify({ slug: 'define-slot-job-maps', ucIndex, tiers: ROOT_TIERS, files: ['facade/test/contract/validate-config.test.mjs', 'ops/test/contract/housekeep.test.mjs', 'ops/migrations/0001_schema.sql', 'facade/src/domain/x.sh'] });
+  const config = { tiers: ROOT_TIERS.map((t) => ({ ...t, contract_tests: ['test/contract/**'] })), test_db: { migrations: ['ops/migrations/**'] } };
+  const r = classify({ slug: 'define-slot-job-maps', ucIndex, config, files: ['facade/test/contract/validate-config.test.mjs', 'ops/test/contract/housekeep.test.mjs', 'ops/migrations/0001_schema.sql', 'facade/src/domain/x.sh'] });
   assert.deepEqual(r.own.map((o) => o.file), ['facade/test/contract/validate-config.test.mjs']);
   assert.deepEqual(r.other_uc.map((o) => o.file), ['ops/test/contract/housekeep.test.mjs']);
   assert.deepEqual(r.shared, ['ops/migrations/0001_schema.sql']);

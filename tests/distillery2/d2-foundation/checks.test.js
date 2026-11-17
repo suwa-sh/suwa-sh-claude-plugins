@@ -129,6 +129,12 @@ test('リポ全体のコマンド: generate / format / lint / security / uc_bdd 
   assert.match(cc.format, /--filter shfmt --fail-level fmt \{files\}$/, '{files} は、回す側 (ゲート・一括チェック) が置き換える');
   assert.equal(cc.arch_test, '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err facade tools || r=1; bash scripts/arch-check.sh || r=1; exit $r)');
   assert.match(cc.uc_bdd, /--config cucumber\.cjs features\/uc/);
+  // 機能のシナリオと受入のコマンドは、{slug} でその機能だけを選ぶ (ゲートと一括チェックが、同じコマンドに機能の slug を入れて回す)
+  for (const aspect of ['uc_bdd', 'acceptance_api', 'acceptance_browser']) {
+    const repo = { ...PLAIN_REPO, [aspect]: { cmd: 'pytest -m acceptance --junitxml={report}', report: 'junit-xml' } };
+    assert.match(errs(checksOf({ repo, tiers: { '*': BASH_TIER } }), tiers), new RegExp(`checks の repo\\.${aspect}: コマンドに \\{slug\\} が無い`), aspect);
+  }
+  assert.equal(checks.repoCheckCommands(checksOf({ repo: { ...PLAIN_REPO, uc_bdd: { cmd: "pytest -m 'uc_{slug}' --junitxml={report}", report: 'junit-xml' } }, tiers: { '*': BASH_TIER } }), tiers).uc_bdd, "pytest -m 'uc_{slug}' --junitxml={report}");
   assert.deepEqual(checks.repoArchSelection(custom), ['dependency-cruiser', { cmd: 'bash scripts/arch-check.sh' }]);
   assert.deepEqual(checks.repoArchSelection(null), [], '書いていなければ、依存の向きは検査しない');
   assert.deepEqual(checks.repoArchSelection({ repo: { arch: 'none' } }), []);

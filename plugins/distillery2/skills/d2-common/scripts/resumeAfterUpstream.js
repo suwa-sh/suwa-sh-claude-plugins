@@ -56,7 +56,8 @@ const REASON_MAIN = 'main_advanced';
 // 表に入るのは distillery2 が作るものだけ。契約テスト・移行ファイル・契約からのコードは担当が書くファイルなので、
 // 写し直しでも普通のファイルとして統合する (衝突しなければ機能の側が残り、衝突すれば機能側の差分を担当に渡す。main の側で黙って置き換えない。0.5.0)
 const { GENERATORS: REGENERABLE, generatorsFor } = require('./lib/generators');
-const { loadTiers, tierOfPath, relToTier, tierTopDirs } = require('./lib/tierPaths');
+const { loadTiers, tierOfPath, tierTopDirs } = require('./lib/tierPaths');
+const { loadContractPaths } = require('./lib/contractPaths');
 const { loadScenarios, isScenarioPath, isStepPath, scenarioTopDirs } = require('./lib/scenarios');
 
 class Fail extends Error { constructor(msg, code = 1, extra = {}) { super(msg); this.code = code; this.extra = extra; } }
@@ -98,12 +99,12 @@ function writeJournal(p, j) {
 /**
  * パス → 続きの段 (機能の中でそのパスを書く担当の段。dataflow.yaml の write-set に揃える)。
  * step 定義と Cucumber の support は scaffold も骨格を書くが、写し直しでは結合 (integrate) に渡す (scaffold は red を前提にするので、実装の済んだ機能では回し直せない)。
- * シナリオ・step 定義・support の置き場は実行設定の testing.scenarios から引く (layout。lib/scenarios.js。null なら既定の features/ 配下)
+ * シナリオ・step 定義・support の置き場は実行設定の testing.scenarios から引く (layout。lib/scenarios.js。null なら既定の features/ 配下)。
+ * 契約テストと移行ファイルの置き場も実行設定から引く (contractPaths。lib/contractPaths.js。設定に無い種類は、そのファイルが無いものとして扱う)
  */
-function stageOfPath(p, tiers = null, layout = null) {
+function stageOfPath(p, tiers = null, layout = null, contractPaths = null) {
   if (isScenarioPath(layout, p)) return 'scenario';
-  const rel = relToTier(p, tiers);
-  if (/^contracts\//.test(p) || p === 'docs/requirements/use-cases.yaml' || (rel !== null && /^(migrations|test\/contract)\//.test(rel)) || /^packages\/contracts\//.test(p)) return 'contract';
+  if (/^contracts\//.test(p) || p === 'docs/requirements/use-cases.yaml' || (contractPaths && (contractPaths.isContractTest(p) || contractPaths.isMigration(p)))) return 'contract';
   if (isStepPath(layout, p)) return 'integrate';
   return 'tier';
 }
@@ -258,7 +259,7 @@ function step8(ctx, j) {
     if (r && r.entries.some((e) => e.stale)) stale.push(p);
   }
   j.stale = stale;
-  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout)), ...stale.map((p) => stageOfPath(p, ctx.tiers, ctx.layout))];
+  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths)), ...stale.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths))];
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
   // main が進んだだけ (衝突も古い生成物も無く、全段が済んでいる) なら、main マージだけをやり直す
   j.from_stage = earliest(candidates) || (j.reason === REASON_MAIN ? 'deliver' : 'tier');
@@ -317,7 +318,7 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
   const tiers = loadTiers(root);
   const layout = loadScenarios(root);
   if (!table) table = generatorsFor(tiers, layout);
-  const ctx = { root, slug, table, tiers, layout, coAuthor, runDir: runState.runDirOf(root, slug) };
+  const ctx = { root, slug, table, tiers, layout, contractPaths: loadContractPaths(root), coAuthor, runDir: runState.runDirOf(root, slug) };
   const journal = journalPath(root, slug);
   let j = readJournal(journal);
   if (j) {
@@ -397,8 +398,8 @@ function addedLines(diffText) {
 }
 
 /** 差分を受け持つ段とティア (差分のパスのうち最も早い段。ティアはティアのフォルダの下のとき) */
-function ownerOfDiff(paths, tiers = null, layout = null) {
-  const stage = earliest(paths.map((p) => stageOfPath(p, tiers, layout))) || 'tier';
+function ownerOfDiff(paths, tiers = null, layout = null, contractPaths = null) {
+  const stage = earliest(paths.map((p) => stageOfPath(p, tiers, layout, contractPaths))) || 'tier';
   const tier = paths.map((p) => tierOfPath(p, tiers)).find(Boolean);
   return { stage, tier: stage === 'tier' && tier ? tier : null };
 }
@@ -414,7 +415,8 @@ function checkDiffs(runDirArg, handoffFiles, { stage = null, tier = null } = {})
   const all = last ? (last.diffs || []) : [];
   const tiers = loadTiers(root);
   const layout = loadScenarios(root);
-  const owner = (d) => ownerOfDiff((last.diff_paths || {})[d] || [], tiers, layout);
+  const contractPaths = loadContractPaths(root);
+  const owner = (d) => ownerOfDiff((last.diff_paths || {})[d] || [], tiers, layout, contractPaths);
   const expected = all.filter((d) => (!stage || owner(d).stage === stage) && (!tier || owner(d).tier === tier));
   const { parseYaml } = require('./lib/yaml');
   const files = (Array.isArray(handoffFiles) ? handoffFiles : [handoffFiles]).filter(Boolean);

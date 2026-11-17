@@ -220,7 +220,11 @@ function repoCheckSpecs(checks, tiers = null) {
   const arch = list(r.arch).filter((v) => !isNone(v)).map((v) => sub(resolveTool(COMMON_REPO_TOOLS, 'arch', v, 'repo')));
   out.arch = arch.length > 1 ? { cmd: allOf(arch.map((s) => s.cmd)), report: null } : arch[0] || null;
   out.security = list(r.security).filter((v) => !isNone(v)).map((v) => resolveTool(COMMON_REPO_TOOLS, 'security', v, 'repo'));
-  for (const a of REPO_TEST_ASPECTS) requireReport(out[a], a, 'repo');
+  for (const a of REPO_TEST_ASPECTS) {
+    requireReport(out[a], a, 'repo');
+    // 機能のシナリオと受入は、{slug} でその機能のシナリオだけを選ぶ (ゲートはいまの機能、一括チェックの ci は機能ごとに、同じコマンドを回す。道具の引数は読み替えない)
+    if (out[a] && !out[a].cmd.includes('{slug}')) throw new ChecksError(`checks の repo.${a}: コマンドに {slug} が無い (その機能のシナリオだけを選ぶ形に書く。例: タグ @uc:{slug} で選ぶ。ゲートと一括チェックが、機能の slug を入れて回す)`);
+  }
   return out;
 }
 

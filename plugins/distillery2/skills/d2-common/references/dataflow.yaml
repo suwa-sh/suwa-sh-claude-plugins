@@ -890,7 +890,7 @@ processes:
     actor: d2-run
     scripts: [classifyContractChanges.js]
     run_table_row: "④ の classifyContractChanges.js"
-    reads: [uc-index, contract-tests, migrations, contract-slice]
+    reads: [config, uc-index, contract-tests, migrations, contract-slice]
     writes: []
   - id: run.uc.gates
     name: ゲートの実行

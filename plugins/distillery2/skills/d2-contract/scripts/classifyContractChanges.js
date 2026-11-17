@@ -8,15 +8,16 @@
  * 契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる (0.1.16 実走)。
  * その変化を UC の差分に紛れさせず、人レビューの材料に載せるための分類。
  *
- * 対象 (契約の生成物): `<ティアのフォルダ>/test/contract/**`、`<ティアのフォルダ>/migrations/**`、`packages/contracts/**`、`contracts/generated/**`
- * (ティアのフォルダは実行設定から引く。設定が無ければ `apps/<名前>/`)
- *  - own:      この UC の operation の `<operationId>.test.ts`・コマンドの `<コマンドの ID>.test.mjs`、この UC の slice (`contracts/generated/slices/<slug>/**`)。
+ * 対象: 契約のまとめと切り出し (`contracts/generated/**`)、契約テスト、移行ファイル。
+ * 契約テストと移行ファイルの置き場は、実行設定から引く (契約テストは `tiers[].contract_tests`、移行ファイルは `test_db.migrations`)。
+ * 設定に無い種類は、そのファイルが無いものとして扱う (既定の置き場で補わない)。
+ *  - own:      この UC の operation・コマンドの契約テスト、この UC の slice (`contracts/generated/slices/<slug>/**`)。
+ *              契約テストがどの要素のものかは、ファイル名に入っている要素の ID で決める (ID の前後が英数字でないこと。複数当たれば長い ID)。
  *              (コマンドの契約テストも、結果の項目名は operation のまま。値はコマンドの ID)
  *              同じ operation を使う他 UC を `also_used_by` に併記する (共有 operation の変更は他 UC にも効く)
- *  - other_uc: 他 UC の operation の `<operationId>.test.ts`、他 UC の slice。使う UC を `used_by` に併記
- *              (uc-index に無い operation は used_by が空)
- *  - shared:   それ以外の生成物 (`messages.test.ts`、`db-schema.test.ts`、DDL、`packages/contracts/**`、bundle)
- * 生成物でないファイル (分割ファイルの `contracts/openapi/**` など) は数だけ `ignored` に出す。
+ *  - other_uc: 他 UC の operation・コマンドの契約テスト、他 UC の slice。使う UC を `used_by` に併記
+ *  - shared:   それ以外 (ファイル名に uc-index の operation・コマンドの ID が無い契約テスト、移行ファイル、bundle)
+ * それ以外のファイル (分割ファイルの `contracts/openapi/**`、実装など) は数だけ `ignored` に出す。
  *
  * 変更ファイルは既定で `git status --porcelain --untracked-files=all` から取る。`--base <ref>` を付けると、その commit から作業ツリーまでの差分
  * (`git diff --name-only <ref>`。commit 済みの変更も入る) に未追跡を足す。上流の直しの後の写し直しでは機能の契約の変更が commit 済みになり、
@@ -29,14 +30,10 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const C = require('./lib/contractsDir');
 const K = require('./lib/contractKinds');
-const { loadTiers, tierPathRe } = require('../../d2-common/scripts/lib/tierPaths');
+const { contractPathsOf, loadContractPaths } = require('../../d2-common/scripts/lib/contractPaths');
 
-const generatedRes = (tiers) => [
-  tierPathRe(tiers, 'test\\/contract\\/'),
-  tierPathRe(tiers, 'migrations\\/'),
-  /^packages\/contracts\//,
-  /^contracts\/generated\//,
-];
+const GENERATED_RE = /^contracts\/generated\//;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * `git status --porcelain` の 1 行からパスを取る。rename / copy は旧・新の両方を返す
@@ -50,10 +47,13 @@ function pathsOfPorcelain(line) {
   return arrow >= 0 ? [unquote(rest.slice(0, arrow)), unquote(rest.slice(arrow + 4))] : [unquote(rest)];
 }
 
-function classify({ slug, ucIndex, files, tiers = null }) {
-  const GENERATED = generatedRes(tiers);
-  // 契約テストのファイル名は <operationId>.test.<拡張子> (拡張子は言語による)
-  const contractTestRe = tierPathRe(tiers, 'test\\/contract\\/([^/]+)\\.test\\.[A-Za-z0-9]+$');
+/**
+ * @param {object} o
+ * @param {object|null} [o.config] 実行設定 (.distillery/config.yaml を読んだもの)。paths を渡さないときに使う
+ * @param {object|null} [o.paths] 置き場の判定 (lib/contractPaths.js)。無ければ config から作る
+ */
+function classify({ slug, ucIndex, files, config = null, paths = null }) {
+  const P = paths || contractPathsOf(config);
   // 要素ごとに契約テストを 1 ファイル作る種類 (openapi の operation・cli-command のコマンド) の、要素の ID -> [slug]
   const elementKeys = K.KINDS.filter(k => k.testPerElement).map(k => k.ucIndexKey);
   const usedBy = new Map();
@@ -63,30 +63,38 @@ function classify({ slug, ucIndex, files, tiers = null }) {
       if (!usedBy.get(op).includes(uc.slug)) usedBy.get(op).push(uc.slug);
     }
   }
+  // 長い ID を先に (get-book と get-book-list のような前方一致を取り違えない)
+  const ids = [...usedBy.keys()].sort((a, b) => b.length - a.length);
   const slugs = new Set((ucIndex.ucs || []).map(u => u.slug));
   const out = { uc: slug, own: [], other_uc: [], shared: [], ignored: 0 };
   for (const raw of files) {
     const file = String(raw).replace(/\\/g, '/').replace(/^\.\//, '');
     if (!file) continue;
-    if (!GENERATED.some(re => re.test(file))) { out.ignored++; continue; }
+    const isTest = P.isContractTest(file);
+    if (!isTest && !P.isMigration(file) && !GENERATED_RE.test(file)) { out.ignored++; continue; }
     const slice = file.match(/^contracts\/generated\/slices\/([^/]+)\//);
     if (slice && slugs.has(slice[1])) {
       if (slice[1] === slug) out.own.push({ file, slice: slug, also_used_by: [] });
       else out.other_uc.push({ file, slice: slice[1], used_by: [slice[1]] });
       continue;
     }
-    const test = file.match(contractTestRe);
-    if (test && usedBy.has(test[1])) {
-      const users = usedBy.get(test[1]);
-      if (users.includes(slug)) out.own.push({ file, operation: test[1], also_used_by: users.filter(s => s !== slug) });
-      else out.other_uc.push({ file, operation: test[1], used_by: users });
+    const element = isTest ? elementOfTest(file, ids) : null;
+    if (element) {
+      const users = usedBy.get(element);
+      if (users.includes(slug)) out.own.push({ file, operation: element, also_used_by: users.filter(s => s !== slug) });
+      else out.other_uc.push({ file, operation: element, used_by: users });
       continue;
     }
-    // uc-index に無い operation のテスト (改名・未登録) は他 UC 扱い。使う UC は分からない
-    if (test && !['messages', 'db-schema'].includes(test[1])) { out.other_uc.push({ file, operation: test[1], used_by: [] }); continue; }
+    // ファイル名に uc-index の要素の ID が無い契約テスト (メッセージ・表のテスト、改名・未登録の要素) は、UC で分けられないので共有に入れる
     out.shared.push(file);
   }
   return out;
+}
+
+/** 契約テストのファイル名に入っている要素の ID (前後が英数字でないもの)。無ければ null */
+function elementOfTest(file, ids) {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  return ids.find(id => new RegExp(`(^|[^A-Za-z0-9])${escapeRe(id)}([^A-Za-z0-9]|$)`).test(base)) || null;
 }
 
 function changedFiles(cwd, base) {
@@ -109,7 +117,7 @@ function main(argv) {
   const from = argVal(argv, '--files-from');
   let files;
   try { files = from ? fs.readFileSync(path.resolve(cwd, from), 'utf8').split('\n') : changedFiles(cwd, argVal(argv, '--base')); } catch (e) { console.error(e.message); return 2; }
-  const r = classify({ slug, ucIndex, files, tiers: loadTiers(cwd) });
+  const r = classify({ slug, ucIndex, files, paths: loadContractPaths(cwd) });
   if (argv.includes('--json')) { console.log(JSON.stringify(r, null, 2)); return 0; }
   const also = r.own.filter(o => o.also_used_by.length);
   console.log(`contract changes (${slug}): own=${r.own.length} (他 UC と共有 ${also.length}) other_uc=${r.other_uc.length} shared=${r.shared.length} ignored=${r.ignored}`);

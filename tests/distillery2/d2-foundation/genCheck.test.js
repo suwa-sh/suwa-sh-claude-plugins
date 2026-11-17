@@ -37,6 +37,8 @@ function repo() {
   w(root, 'apps/backend-api/src/a.ts', 'export const a = 1;\n');
   w(root, 'apps/frontend/src/b.ts', 'export const b = 1;\n');
   w(root, 'docs/notes.md', '# notes\n');
+  // 機能のシナリオが 1 つある (一括チェックは、機能のシナリオの置き場のタグから機能の一覧を取る)
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
   const r = GC.run({ cwd: root, config: '.distillery/config.yaml' });
   assert.equal(r.code, 0);
   g(root, 'add', '-A');
@@ -142,7 +144,10 @@ test('hook モード: ステージした内容と作業ツリーが違うファ�
   GC.run({ cwd: root, config: '.distillery/config.yaml' });
   g(root, 'add', 'docs/notes.md');
   const r2 = check(root, ['--mode', 'hook', '--only', 'format']);
-  assert.match(r2.stdout, /\[format\] repo: echo FORMAT --no-errors-on-unmatched --files-ignore-unknown=true [^\n]*'docs\/notes\.md'/);
+  // . で終わるコマンドでも、道具ごとの引数を足さない ({files} が無ければ hook では飛ばす)
+  assert.match(r2.stdout, /\[format\] repo: skip \(format のコマンドにファイルを渡せない/);
+  assert.doesNotMatch(r2.stdout, /no-errors-on-unmatched|files-ignore-unknown/);
+  assert.doesNotMatch(GC.renderCheck(GC.buildPlan({ tiers: [], commands: {} })), /no-errors-on-unmatched|files-ignore-unknown/);
 });
 
 test('hook モード: 独自の format のコマンドは {files} にコミットするファイルが入る。{files} が無ければ飛ばす。ci は {files} に . が入る', () => {
@@ -340,12 +345,10 @@ test('0.5.0 計画: config のコマンドから組む。{report} と {slug} を
   };
   const plan = GC.buildPlan(config);
   const text = JSON.stringify(plan);
-  assert.ok(!text.includes('{slug}'));
   // 道具ごとの引数の落とし方は持たない: {report} は残し、一括チェックが回すときに管理外の置き場に置き換える (どの言語のティアも同じ扱い)
   assert.equal(plan.tiers[0].unit, 'npm run test -w apps/api -- --run --reporter=json --outputFile={report}');
   assert.equal(plan.tiers[0].contract, 'npm run test:contract -w apps/api -- --run --reporter=json --outputFile={report}');
   assert.equal(plan.tiers[3].unit, 'pytest services/svc --junitxml={report}');
-  assert.ok(!JSON.stringify(plan.scenarios).includes('{report}'), 'シナリオの道具のレポートの引数は落とす');
   // 標準出力をレポートへ書く形は、画面に出す
   assert.equal(plan.tiers[2].unit, 'bats -r --formatter tap tool/test');
   assert.equal(plan.tiers[2].contract, 'node --test --test-reporter=tap tool/test/contract/*.test.mjs');
@@ -353,11 +356,102 @@ test('0.5.0 計画: config のコマンドから組む。{report} と {slug} を
   assert.equal(plan.tiers[1].unit, 'npm run test -w apps/web');
   assert.doesNotMatch(text, /passWithNoTests|grep -q \. \|\| exit 0/);
   assert.equal(plan.tiers[1].contract, null, '消費側には契約テストが無い');
-  assert.equal(plan.scenarios.uc_bdd, 'npx cucumber-js --tags "not @browser"');
-  assert.deepEqual(plan.scenarios.acceptance, ['npx cucumber-js --tags "@acceptance and not @browser"', 'npx cucumber-js --tags "@acceptance and @browser"']);
+  // シナリオと受入は、ゲートと同じコマンドのまま ({slug} と {report} は、一括チェックが機能ごとに回すときに入れる。道具の引数は読み替えない)
+  assert.equal(plan.scenarios.uc_bdd, config.commands.uc_bdd);
+  assert.deepEqual(plan.scenarios.acceptance, [{ name: 'acceptance', cmd: config.commands.acceptance_api }, { name: 'acceptance-browser', cmd: config.commands.acceptance_browser }]);
   assert.equal(GC.buildPlan({ ...config, capabilities: { browser: false } }).scenarios.acceptance.length, 1);
   assert.equal(GC.stripReport('go test -json ./... > {report}'), 'go test -json ./...');
-  assert.equal(GC.ciCucumber('npx cucumber-js --tags "@uc:{slug} and @smoke" --format json:{report}', 'not @browser'), 'npx cucumber-js --tags "@smoke"');
+  assert.equal(GC.stripReport('npx cucumber-js --format json:{report}'), 'npx cucumber-js --format json:{report}', '道具の引数は落とさない');
+  assert.equal(GC.ciCucumber, undefined, 'cucumber の引数の読み替えは持たない');
+  // 機能の一覧の取り先は、機能のシナリオの置き場 (受入のシナリオの置き場は除く)
+  assert.deepEqual(plan.scenarios.features, { root: 'features', include: '^features\\/(?:.*\\/)?[^/]*\\.feature$', exclude: ['^features\\/acceptance\\/(?:.*\\/)?[^/]*\\.feature$'] });
+  const custom = GC.buildPlan({ ...config, testing: { scenarios: { uc: 'spec/uc/<slug>.feature', acceptance: ['spec/atdd/**/*.feature'], steps: 'spec/steps/<slug>.py' } } });
+  assert.deepEqual(custom.scenarios.features, { root: 'spec/uc', include: '^spec\\/uc\\/[^/]*\\.feature$', exclude: ['^spec\\/atdd\\/(?:.*\\/)?[^/]*\\.feature$'] });
+});
+
+test('シナリオの検査を回さない構成 (設定にコマンドが無い) では、一括チェックもシナリオを回さない (既定のコマンドを持たない)', () => {
+  const none = GC.buildPlan({ tiers: [], commands: {} }).scenarios;
+  assert.equal(none.uc_bdd, null);
+  assert.deepEqual(none.acceptance, []);
+  assert.doesNotMatch(GC.renderCheck(GC.buildPlan({ tiers: [], commands: {} })), /cucumber/, '生成物に cucumber の既定のコマンドが無い');
+  // ブラウザの受入は、browser が有効でも、コマンドが無ければ回さない
+  assert.deepEqual(GC.buildPlan({ tiers: [], commands: { acceptance_api: 'a {slug}' }, capabilities: { browser: true } }).scenarios.acceptance, [{ name: 'acceptance', cmd: 'a {slug}' }]);
+  const root = repo();
+  reconfigure(root, (cfg) => { delete cfg.commands.uc_bdd; delete cfg.commands.acceptance_api; });
+  const r = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(log(root), ['unit-backend-api', 'unit-frontend', 'contract-backend-api']);
+  assert.doesNotMatch(r.stdout, /uc-bdd|acceptance|scenarios/);
+});
+
+test('ci のシナリオと受入: ゲートと同じコマンドを、機能ごとに {slug} を入れて回す (引用符の形や道具を問わない)。{report} は管理外の置き場', () => {
+  const root = repo();
+  const echo = (name, rest) => `node -e "require('fs').appendFileSync('check.log', process.argv.slice(1).join(' ')+'\\n')" ${name} ${rest}`;
+  reconfigure(root, (cfg) => {
+    cfg.commands.uc_bdd = echo('uc', "--tags '@uc:{slug}' --format json:{report}");
+    cfg.commands.acceptance_api = echo('acc', '-m "uc_{slug} and acceptance" --junitxml={report}');
+    cfg.commands.acceptance_browser = echo('browser', '{slug}');
+    cfg.capabilities.browser = true;
+  });
+  // タグの行だけを読む (コメントと doc string の中の @uc: は機能に数えない)
+  w(root, 'features/rooms/cancel-room.feature', '# 取り消し @uc:in-comment\n\n@smoke @uc:cancel-room\nFeature: 取り消す\n\n  Scenario: x\n    Given 次の文\n      """\n      @uc:in-doc-string\n      """\n');
+  // 受入のシナリオの置き場だけにあるタグ (まだ実装していない機能) は、機能の一覧に入れない
+  w(root, 'features/acceptance/SPEC-001.feature', '@uc:not-yet\nFeature: 受入\n');
+  fs.rmSync(path.join(root, 'check.log'), { force: true });
+  const r = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const dir = fs.realpathSync(path.join(root, '.distillery/logs/check'));
+  assert.deepEqual(log(root).filter((l) => /^(uc|acc|browser) /.test(l)), [
+    `uc --tags @uc:book-room --format json:${dir}/test-uc-bdd-book-room`,
+    `uc --tags @uc:cancel-room --format json:${dir}/test-uc-bdd-cancel-room`,
+    `acc -m uc_book-room and acceptance --junitxml=${dir}/test-acceptance-book-room`,
+    `acc -m uc_cancel-room and acceptance --junitxml=${dir}/test-acceptance-cancel-room`,
+    'browser book-room',
+    'browser cancel-room',
+  ]);
+  assert.match(r.stdout, /\[test\] uc-bdd cancel-room: /);
+  assert.match(r.stdout, /\[test\] acceptance-browser book-room: /);
+  // kebab-case でない slug のタグは、コマンドに入れずに落とす
+  w(root, 'features/rooms/bad.feature', '@uc:Bad_Slug\nFeature: x\n');
+  const bad = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /FAIL \[test\] scenarios Bad_Slug/);
+});
+
+test('ci のシナリオ: 機能が 1 つも無ければ「対象なし」と出して通す。基盤の見本のシナリオ (機能のシナリオと同じ置き場) は回す', () => {
+  const root = repo();
+  reconfigure(root, (cfg) => { cfg.commands.uc_bdd = `node -e "require('fs').appendFileSync('check.log','uc '+process.argv[1]+'\\n')" {slug}`; });
+  fs.rmSync(path.join(root, 'features'), { recursive: true });
+  fs.rmSync(path.join(root, 'check.log'), { force: true });
+  const none = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /\[test\] scenarios: skip \(対象なし/);
+  assert.ok(!log(root).some((l) => l.startsWith('uc ') || l === 'acceptance'), '{slug} の無いコマンドも、機能が無ければ回さない');
+  w(root, 'features/sample/smoke.feature', '@uc:foundation-sample\nFeature: 見本\n');
+  fs.rmSync(path.join(root, 'check.log'), { force: true });
+  const sample = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(sample.status, 0, sample.stdout + sample.stderr);
+  assert.deepEqual(log(root).filter((l) => l.startsWith('uc ') || l === 'acceptance'), ['uc foundation-sample', 'acceptance']);
+});
+
+test('ci: レポートをファイルに書くコマンドが落ちたら、レポートの末尾を画面に出す', () => {
+  const root = repo();
+  reconfigure(root, (cfg) => { cfg.commands.uc_bdd = `node -e "require('fs').writeFileSync(process.argv[1], 'FAILED-SCENARIO-DETAIL'); process.exit(1)" {report} {slug}`; });
+  const r = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /\[test\] uc-bdd book-room: レポートの末尾 \([^\n]*test-uc-bdd-book-room\)\nFAILED-SCENARIO-DETAIL/);
+});
+
+test('hook: ファイルを渡せない独自のコマンドに引数を足さない。lint は飛ばし、秘密情報の検出は全体で回す', () => {
+  const root = repo();
+  reconfigure(root, (cfg) => { cfg.commands.quality = 'echo LINT-WHOLE'; cfg.commands.secrets = 'echo SECRETS-WHOLE'; });
+  w(root, 'docs/notes.md', '# hook\n');
+  g(root, 'add', 'docs/notes.md');
+  const r = check(root, ['--mode', 'hook']);
+  assert.match(r.stdout, /\[lint\] repo: skip \(lint のコマンドにファイルを渡せない/);
+  assert.match(r.stdout, /\[security\] secrets: echo SECRETS-WHOLE\n/);
+  const ci = check(root, ['--mode', 'ci', '--only', 'lint']);
+  assert.match(ci.stdout, /\[lint\] repo: echo LINT-WHOLE\n/);
 });
 
 test('0.5.0 hook: ティアのフォルダの外が変われば全ティア (共有のコード・ルートの設定・シナリオ。言語ごとの一覧は持たない)。文書のフォルダだけの変更は数えない', () => {

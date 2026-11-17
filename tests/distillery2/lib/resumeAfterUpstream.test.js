@@ -106,11 +106,19 @@ test('作り直せる生成物の表: 契約の分割ファイルは入らず、
   assert.equal(R.stageOfPath('features/rooms/book-room.feature'), 'scenario');
   assert.equal(R.stageOfPath('contracts/openapi/paths/rooms.yaml'), 'contract');
   assert.equal(R.stageOfPath('apps/backend/src/a.ts'), 'tier');
-  assert.equal(R.stageOfPath('apps/backend/migrations/001.sql'), 'contract', 'migration は契約の段が書く');
+  const CP = require(path.join(PLUGIN, 'd2-common/scripts/lib/contractPaths')).contractPathsOf({
+    tiers: [{ id: 'backend', dir: 'service/api', contract_tests: ['tests/contracts/**'] }], test_db: { migrations: ['service/api/db/migrations/**'] },
+  });
+  const tiersCP = [{ id: 'backend', dir: 'service/api' }];
+  assert.equal(R.stageOfPath('service/api/db/migrations/001.sql', tiersCP, null, CP), 'contract', '移行ファイル (実行設定の test_db.migrations) は契約の段が書く');
+  assert.equal(R.stageOfPath('service/api/tests/contracts/createBooking.test.js', tiersCP, null, CP), 'contract', '契約テスト (実行設定の tiers[].contract_tests) は契約の段');
+  assert.equal(R.stageOfPath('service/api/migrations/001.sql', tiersCP, null, CP), 'tier', '設定に無い置き場は、移行ファイルとみなさない');
+  assert.equal(R.stageOfPath('service/api/test/contract/createBooking.test.ts', tiersCP, null, CP), 'tier', '設定に無い置き場は、契約テストとみなさない');
+  assert.equal(R.stageOfPath('apps/backend/migrations/001.sql'), 'tier', '実行設定が無ければ、既定の置き場で補わない');
+  assert.equal(R.stageOfPath('apps/backend/test/contract/createBooking.test.ts'), 'tier');
+  assert.equal(R.stageOfPath('packages/contracts/api/client.ts', tiersCP, null, CP), 'tier', '契約から作るコードの置き場は決め打ちにしない');
   assert.equal(R.stageOfPath('features/step_definitions/book-room.steps.ts'), 'integrate', 'step 定義は結合に渡す (scaffold は red が前提)');
   assert.equal(R.stageOfPath('features/support/world.ts'), 'integrate');
-  assert.equal(R.stageOfPath('packages/contracts/api/client.ts'), 'contract', '契約の codegen は契約の段');
-  assert.equal(R.stageOfPath('apps/backend/test/contract/createBooking.test.ts'), 'contract');
   // 0.5.0: 契約テスト・移行ファイル・契約からのコードは担当が書くファイル。作り直せる生成物に数えると、写し直しが main の側で置き換えて担当の作業が消える
   for (const p of ['packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts', 'packages/contracts/db/tables.ts',
     'apps/backend/migrations/0001_schema.sql', 'apps/backend/migrations/0002_seed_rooms.sql', 'apps/backend/test/contract/db-schema.test.ts', 'apps/backend/test/contract/createBooking.test.ts']) assert.equal(R.isRegenerable(p, t), false, p);
