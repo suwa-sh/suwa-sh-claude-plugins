@@ -270,14 +270,14 @@ test('0.3.0: 自動選択は nextAction.js が決め、進行役は action ご�
   const a = autoSelect();
   assert.match(a, /`node <skills>\/d2-common\/scripts\/nextAction\.js <リポのルート> \[--uc <slug>\] \[--stage <段>\]` を呼ぶ \(読むだけ。JSON 1 行の `action`\)/);
   assert.match(a, /\*\*起動を終えずにもう一度呼ぶ\*\*/);
-  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
+  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'plugin-blocked', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
     assert.match(a, new RegExp('`' + act + '`'), `action ${act} の行`);
   }
   assert.match(a, /0\.1\.x の還流で止まった課題 \(`stopped: true`\) も同じに扱う/, '止まった課題もきっかけにする (止まる理由だった還流が無くなった)');
   assert.match(a, /課題は戻し先のステップ \(`target_step`。無い古い課題は `kind` から\) で振り分ける/);
   assert.match(a, /force push はしない/);
   const head = read(NEXT_ACTION).split('*/')[0];
-  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 開き直し', '11 次の機能'];
+  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 プラグインの課題', '11 開き直し', '12 次の機能'];
   let last = -1;
   for (const o of order) { const i = head.indexOf(o); assert.ok(i > last, `自動選択の順: ${o}`); last = i; }
   assert.match(head, /名指し \(--uc \/ --stage\) は 1・2 の後に、3・4・6 に当たるもの/);
@@ -377,7 +377,12 @@ test('0.2.0: 決定の差分・基盤の差分: clean な main で回し、決�
   // 0.3.0: 決定のレビューの基盤向けの指摘は main に戻さず、同じ branch で基盤の差分まで回して確定する (指摘の連鎖を断つ)
   assert.match(dd, /戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する/);
   // 基盤向けの指摘を残したら、決定の差分では確定しない (確定は基盤の差分の 4 の 1 回だけ)
-  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したなら、ここでは確定せず');
+  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず');
+  // 決定の直しで実行設定に出る欄が変わったら、機械で見つけて基盤への課題にする (進行役が気づくことに頼らない。人には聞かない)
+  assert.match(dd, /開発ルールとアーキテストを 3 と同じコマンドで作り直す[^\n]*→ 実行設定の差を調べる \(下の「実行設定の差」\) → 反映した課題を `git rm`/);
+  assert.match(dd, /`node <skills>\/d2-foundation\/scripts\/configDrift\.js --cwd \. --file-issue --chain-from <この差分で直している 1 件目の課題ファイル>`/);
+  assert.match(dd, /「人に返すとき」の表の上流への課題として人に聞かない \(auto でも止まらない\)/);
+  assert.match(routingSection('## 人に返すとき'), /決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない/);
   assert.ok(s3 > dd.indexOf('`decide: feedback` で commit') && s3 < dd.indexOf('「上流の差分の branch」の 3 で main へ確定する'), '確定の前に基盤の差分へ分岐する');
   assert.match(dd, /非機能グレード表の根拠だけの訂正 \(レベルを変えない\) なら ADR は足さず表だけを直す/);
   const fd = routingSection('### 基盤の差分');
@@ -800,7 +805,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
   const a = autoSelect();
   assert.match(a, /`delivered` で `notes\.uncovered_done` に入っていれば stage-requirements\.md「やり直し」/);
   assert.match(a, /\| `uc` \| その UC の ④ \(`reopened: true` は stage-requirements\.md「やり直し」\) \|/);
-  assert.match(read(NEXT_ACTION), /11 次の機能          scan の reopened の先頭/);
+  assert.match(read(NEXT_ACTION), /12 次の機能          scan の reopened の先頭/);
   assert.match(a, /`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる/, 'uncovered_done は報告に載せる (自動ではやり直さない)');
   const r = section(SKILL, '### 要求の差分', '### やり直し');
   assert.match(r, /\*\*やり直す UC\*\*: 要求担当の反映の後の作業ツリーで `FB scan` を回し、`uncovered_done` の UC ごとに/);
@@ -937,7 +942,10 @@ test('0.2.0: 契約ゲート・結合・検証・人レビューからの戻し�
   assert.match(row(t, /^\| \*\*integrate\*\* \|/), /`rewind <run> implementation` で該当ティアを tier に戻す/);
   assert.match(row(t, /^\| \*\*verify\*\* \|/), /blocker があれば `rewind <run> implementation` で該当ティアを tier に戻す \(回数の上限は rewind が数える\)/);
   assert.match(section(SKILL, '## 人レビュー (review 段階)', '## main マージ (deliver 段階)'), /「実装を直す」が 1 件でもあれば `review_rejected \{rejected_assumptions\}` を記録し、`rewind <run> implementation` で該当ティアを tier に戻す/);
-  assert.match(t, /attempt\+\+ は `runState\.js rewind <run> implementation` で行う/);
+  assert.match(t, /attempt\+\+ は `runState\.js rewind` が行う/);
+  // 契約・シナリオへ巻き戻しても、tier を終えた後なら attempt が上がる (前回の検証結果を上書きしない。tier の派遣に渡す)
+  assert.match(t, /\| `contract` \/ `scenario` \| tier を終えた後 \(tier の done がある\) なら上げる。[^\n]*tier の前なら上げない \|/);
+  assert.match(t, /前 attempt に検証結果 \(`<run>\/attempt-<n-1>\/findings\.<tier>\.yaml`\) があれば、そのパスを tier の派遣に渡す/);
   const issues = routingSection('## 前のステップの課題');
   assert.match(issues, /契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す \(回数を数えるため\)/);
   assert.match(issues, /\*\*その場で巻き戻す\*\*: `<RS> rewind <run> <戻し先> --issue <下書き> \[--issue <下書き> \.\.\.\] --reason "<題名>"`/);
@@ -1123,3 +1131,83 @@ test('前のステップの課題にする線は引き継ぎの約束の 1 か�
   assert.deepEqual(copies.map((p) => path.relative(PLUGIN, p)), ['skills/d2-common/references/handoff.md']);
 });
 
+
+test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まるときに答え待ちを控える。次の起動は担当を派遣し直さず、答えを記録して続ける', () => {
+  const p = routingSection('### 確認ページの置き場と、止まった後の再開');
+  assert.match(p, /確認ページは、どの段でも `\.distillery\/logs\/reviews\/` に置く \(git 管理外\)/);
+  assert.match(p, /`<D> page-open --root \. \[--run <run>\] --stage <段> --file <確認ページ> --ask <問いの ID>/);
+  assert.match(p, /\| 要求・決定 \(commit の前\) \| `requirements` \/ `decide` に `uncommitted: true` が付く \|/);
+  assert.match(p, /`pending_page` があるときは、その段の担当を派遣し直さない/);
+  assert.match(p, /`<D> page-close --root \.` で控えを閉じる/);
+  assert.match(p, /commit の後、自動選択をもう一度呼ぶ/);
+  // 段ごとの手順から、この節へ案内する
+  for (const f of ['stage-requirements.md', 'stage-decide.md', 'stage-foundation.md', 'stage-uc.md', 'review.md']) {
+    assert.match(raw(`skills/d2-run/references/${f}`), /routing\.md「確認ページの置き場と、止まった後の再開」/, f);
+  }
+  assert.match(raw(SKILL), /置き場は `\.distillery\/logs\/reviews\/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける/);
+  // 人レビューの根拠の hash: 確認ページを作ったときに控え、承認を記録するときに比べる (起動が分かれてもよい)
+  const rv = raw('skills/d2-run/references/review.md');
+  assert.match(rv, /--save-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /--expect-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /同じ起動で 2 回計算した値どうしを比べない/);
+  // clean 判定は 1 か所 (implPaths.js dirty)。squash の前の確認も同じ判定を使う
+  assert.match(raw('skills/d2-run/references/startup.md'), /判定は `node <skills>\/d2-common\/scripts\/implPaths\.js dirty --cwd \.` で行う/);
+  const gd = raw(DELIVERY);
+  assert.doesNotMatch(gd, /`git status --porcelain=v1 --untracked-files=all` が空/, '「未追跡を含めて何も無い」の条件を残さない');
+  assert.equal((gd.match(/`implPaths\.js dirty` の `clean` が `true`/g) || []).length, 2, '開始条件と squash の前');
+});
+
+test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まった形、環境変数を前に置かない、決定の担当はひな形と言語ごとの組を読まない、DB の要るテストは試し回しで回す', () => {
+  const t = raw(TEMPLATE);
+  const common = t.slice(t.indexOf('## 共通テンプレート'), t.indexOf('## 引き継ぎファイルの置き場'));
+  assert.match(common, /報告は日本語で書いてください[^\n]*見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください/);
+  assert.match(common, /コマンドの前に環境変数を置く書き方 \(`VAR=値 コマンド`\) を使わないでください/);
+  const rowOf = (name) => t.split('\n').find((l) => l.startsWith(`| ${name} |`));
+  assert.match(rowOf('② 決定'), /このプラグインの中のひな形と、前の版の言語ごとの組 \(templates\/ と <skills>\/d2-common\/profiles\/\) を読まない・写さない・決定の根拠にしない/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /「② 決定」の行の `このプラグインの中のひな形と…` も、同じ文のまま追記する/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /`この直しで足した決定の記録: </);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /`記録付きの runGates\.js は使わない/);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /runGates\.js --uc <slug> --tiers <tier> --only contract --trial で回す/);
+  // 反証して直すは、元の派遣の追記をそのまま持つ (決定の反証の担当にも「読まない」が届く)
+  assert.match(rowOf('反証して直す'), /元の派遣の additional_instructions に/);
+  // 決定の手引きにも同じ決まり
+  assert.match(raw('skills/d2-decide/SKILL.md'), /\| 根拠にしないもの \| このプラグインの中のひな形と、前の版の言語ごとの組 \(`templates\/`・`<skills>\/d2-common\/profiles\/`\) を読まない・写さない・決定の根拠にしない/);
+});
+
+test('0.5.0: 決定の手引き。生成物を整形と lint から外す決まりは 1 か所を指す。後の段が頼る細目を先に書く。1 回の直しの中で同じ決定への変更を 1 本にまとめる', () => {
+  const gen = raw('skills/d2-common/references/generated-files.md');
+  for (const p of ['`.distillery/**`', '`scripts/check.mjs`', '`.dependency-cruiser.cjs`', '`.githooks/**`', '`contracts/contracts.json`', '`contracts/generated/**`', '`docs/rules/**`', '`docs/as-built/**`']) {
+    assert.ok(gen.includes(p), `外すパスの一覧に ${p}`);
+  }
+  assert.match(gen, /`contracts\/\*\*` と `docs\/\*\*` を丸ごと外さない/);
+  assert.match(gen, /秘密情報の検出からは外さない/);
+  // 生成器の表 (作り直せる生成物) の出力は、どれも一覧のどれかに入る
+  const { GENERATORS } = require(path.join(PLUGIN, 'skills/d2-common/scripts/lib/generators.js'));
+  const listed = [...gen.matchAll(/`([^`\s]+)`/g)].map((m) => m[1]).filter((p) => /[/.]/.test(p) && !p.startsWith('[['));
+  const covers = (sample) => listed.some((p) => (p.endsWith('/**') ? sample.startsWith(p.slice(0, -2)) : p === sample));
+  const samples = { contracts: 'contracts/generated/openapi.bundle.yaml', rules: 'docs/rules/index.md', 'arch-tests': '.dependency-cruiser.cjs' };
+  for (const g of GENERATORS) {
+    const sample = samples[g.id];
+    if (!sample) continue;
+    assert.ok(g.outputs.some((re) => re.test(sample)), `${g.id}: 見本のパスが生成物の表に当たる`);
+    assert.ok(covers(sample), `${g.id} の生成物 ${sample} が、外すパスの一覧に入っている`);
+  }
+  assert.ok(covers('scripts/check.mjs'));
+  // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
+  assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
+  assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);
+  // 後の段が頼る細目
+  const req = raw('skills/d2-decide/references/required-decisions.md');
+  assert.match(req, /## 後の段が頼る細目 \(決定の記録に先に書く\)/);
+  for (const w of ['保留の付け方', 'テストが対象を組み立てる入口の名前と返すもの', '言語の動かし方', 'hook を clone した人に入れる手順', 'CI の実行環境']) assert.ok(req.includes(w), w);
+  // 1 回の直しの中で、同じ決定への変更を 1 本にまとめる (検査つき)
+  const fb = raw('skills/d2-decide/references/feedback.md');
+  assert.match(fb, /1 回の決定の直し \(1 つの branch で、課題を順に直す\) の中では、同じ決定への変更を 1 本の ADR にまとめる/);
+  assert.match(routingSection('### 決定の差分'), /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js docs\/adr --base <1 で branch を切ったときの main の commit>` が exit 0/);
+  // 上流への課題は 1 回の確認ページにまとめて聞く
+  assert.match(routingSection('## 人に返すとき'), /上流への課題は、1 回の確認ページにまとめて聞く。/);
+  // 壊して確かめる写しは、スクリプトで作る (cp -R と rsync を使わない)
+  const bi = raw('skills/d2-foundation/references/build-items.md');
+  assert.match(bi, /`node <skills>\/d2-foundation\/scripts\/breakCopy\.js --name <名前> --cwd <repo>` で写しを作る/);
+  assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
+});

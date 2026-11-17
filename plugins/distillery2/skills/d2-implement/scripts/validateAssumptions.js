@@ -8,6 +8,8 @@
  *   verdicts <findings.yaml> --assumptions <assumptions.yaml> --uc <uc_slug> --tier <tier_id> --attempt <n>
  *   evidence <tier_id>:<assumptions_sha256>:<assumption_verdicts_sha256> ...   # 人レビュー承認の assumption_evidence_sha256 を算出
  *   review   <attempt のディレクトリ> --uc <uc_slug> --attempt <n> --tiers <関与ティア (カンマ区切り)>   # 人レビューの材料を 1 回で集める (全ティアの record と verdicts を回し直す)
+ *            [--save-evidence <file>]     # 根拠の hash を控えに書く (確認ページを作るとき。置き場は .distillery/logs/reviews/<slug>-evidence.json)
+ *            [--expect-evidence <file>]   # 控えの hash と比べ、違えば失敗 (承認を記録するとき。起動が分かれても比べられる)
  *     --tiers のティアすべてに assumptions と findings が揃っていなければ失敗する (片方も無いティアを黙って落とさない)
  *     出力: tiers[{tier, assumptions_sha256, assumption_verdicts_sha256, counts}]、assumption_evidence_sha256、
  *           assumptions[{tier, id, title, assumption, verdict, category, verified_category, severity, required, recommended}] (required = 回答必須。recommended = 承認 | 実装を直す)、
@@ -362,6 +364,30 @@ function reviewMaterial(attemptDir, expect, errors) {
 }
 
 const REQUIRED_OPTS = { record: ['uc', 'tier', 'attempt'], verdicts: ['assumptions', 'uc', 'tier', 'attempt'], evidence: [], review: ['uc', 'attempt', 'tiers'] };
+// 人レビューの根拠の hash の控え (git 管理外の .distillery/logs/reviews/ に置く)。
+// 確認ページを作る起動と、承認を記録する起動が分かれても、確認ページを作ったときの値と比べられる
+//  --save-evidence <file>   : 集めた材料の hash を控えに書く (確認ページを作るとき)
+//  --expect-evidence <file> : 控えの hash と比べ、違えば失敗にする (承認を記録するとき)
+const OPTIONAL_OPTS = { review: ['save-evidence', 'expect-evidence'] };
+
+/** 根拠の hash を控えに書く */
+function saveEvidence(file, expect, result) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ uc: expect.uc, attempt: expect.attempt, tiers: expect.tiers, assumption_evidence_sha256: result.assumption_evidence_sha256, saved_at: new Date().toISOString() }, null, 2)}\n`);
+}
+
+/** 控えの hash と比べる。食い違いを errors に足す */
+function expectEvidence(file, expect, result, errors) {
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { errors.push(`evidence file cannot be read (確認ページを作ったときの控えが無い): ${file}: ${e.message}`); return; }
+  if (saved.uc !== expect.uc || Number(saved.attempt) !== expect.attempt) {
+    errors.push(`evidence file is for another review (uc ${saved.uc} attempt ${saved.attempt}; expected uc ${expect.uc} attempt ${expect.attempt}): 確認ページを作ったときの機能か attempt と違う。確認ページから作り直す`);
+    return;
+  }
+  if (saved.assumption_evidence_sha256 !== result.assumption_evidence_sha256) {
+    errors.push(`assumption_evidence_sha256 changed since the review page was made (saved ${saved.assumption_evidence_sha256}, now ${result.assumption_evidence_sha256}): 確認ページを作った後に前提の記録か検証結果が変わった。承認を記録せず、検証からやり直す`);
+  }
+}
 
 function parseArgs(argv) {
   const [cmd, file, ...rest] = argv;
@@ -378,7 +404,7 @@ function parseArgs(argv) {
     return { cmd, tiers };
   }
   if (!file || file.startsWith('--')) throw new Error(`${cmd}: <file> is required`);
-  const allowed = REQUIRED_OPTS[cmd];
+  const allowed = [...REQUIRED_OPTS[cmd], ...(OPTIONAL_OPTS[cmd] || [])];
   const opts = {};
   for (let i = 0; i < rest.length; i += 2) {
     const name = rest[i];
@@ -390,7 +416,7 @@ function parseArgs(argv) {
     if (value === undefined || value.startsWith('--')) throw new Error(`option --${key} requires a value`);
     opts[key] = value;
   }
-  for (const key of allowed) if (!(key in opts)) throw new Error(`option --${key} is required for ${cmd}`);
+  for (const key of REQUIRED_OPTS[cmd]) if (!(key in opts)) throw new Error(`option --${key} is required for ${cmd}`);
   if (!/^\d+$/.test(opts.attempt)) throw new Error('--attempt must be a positive integer');
   return { cmd, file, opts };
 }
@@ -410,7 +436,18 @@ function run(argv) {
   if (cmd === 'review') {
     const tiers = String(opts.tiers).split(',').map(t => t.trim()).filter(Boolean);
     if (!tiers.length) errors.push('--tiers must list at least one tier');
-    else result = reviewMaterial(path.resolve(file), { uc: opts.uc, attempt: Number(opts.attempt), tiers }, errors);
+    else {
+      const want = { uc: opts.uc, attempt: Number(opts.attempt), tiers };
+      result = reviewMaterial(path.resolve(file), want, errors);
+      if (result && opts['expect-evidence']) {
+        expectEvidence(path.resolve(opts['expect-evidence']), want, result, errors);
+        if (!errors.length) result.evidence_matches = true;
+      }
+      if (result && !errors.length && opts['save-evidence']) {
+        saveEvidence(path.resolve(opts['save-evidence']), want, result);
+        result.evidence_saved = opts['save-evidence'];
+      }
+    }
   } else if (cmd === 'record') {
     const doc = loadYaml(path.resolve(file), errors);
     if (doc) result = validateRecord(doc, expect, errors);

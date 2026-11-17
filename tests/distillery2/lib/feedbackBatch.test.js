@@ -211,7 +211,7 @@ test('CLI: --cwd はサブコマンドの前でも後でもよい。外したサ
   for (const cmd of ['start', 'commit-issue', 'regen', 'discard', 'record-static', 'stop-issue', 'finalize', 'record-gate', 'decide', 'rebuild']) {
     const x = spawnSync(process.execPath, [SCRIPT, cmd, '--cwd', r.root], { encoding: 'utf8' });
     assert.equal(x.status, 2, cmd);
-    assert.match(x.stderr, /file-issues\|scan\|hold\|reclassify\|status\|merge\|abandon/);
+    assert.match(x.stderr, /file-issues\|scan\|hold\|reclassify\|workaround\|status\|merge\|abandon/);
   }
 });
 
@@ -361,4 +361,36 @@ test('0.1.36 S2: as-built の要約役の下書き (_asbuilt_) も file-issues �
   assert.deepEqual(a.json.filed, ['docs/feedback/20261103T010000Z_asbuilt_same-key-race.md']);
   assert.match(fs.readFileSync(path.join(r.root, 'docs/feedback/20261103T010000Z_asbuilt_same-key-race.md'), 'utf8'), /kind: requirement/);
   assert.ok(r.fb('scan').json.requirement.includes('20261103T010000Z_asbuilt_same-key-race'));
+});
+
+test('workaround: もう kind: plugin の課題を回避済みに変えて commit する。scan の plugin_blocking から外れる', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  r.w('docs/feedback/d1.md', issueFile({ kind: 'rule', target_step: 'decide', title: '決定の課題', status: 'open', created: '2026-11-18T00:00:02Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  assert.deepEqual(r.fb('scan').json.plugin_blocking, ['p1']);
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  assert.equal(r.fb('workaround', 'p1').code, 2, '回避の仕方のファイルが要る');
+  assert.equal(r.fb('workaround', 'd1', '--workaround-file', wf).code, 1, 'プラグイン宛でない課題は拒む');
+  const empty = path.join(r.base, 'empty.txt');
+  fs.writeFileSync(empty, ' \n');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', empty).code, 1, '空の回避は拒む');
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf, '--co-author', 'T <t@example.com>');
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.equal(done.json.workaround, 'p1');
+  const t = fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8');
+  assert.match(t, /^workaround: true$/m);
+  assert.match(t, /^kind: "?plugin"?$/m);
+  assert.match(t, /## リポの中での回避\n\n空のフォルダを置いた/);
+  const sc = r.fb('scan').json;
+  assert.deepEqual(sc.plugin, ['p1']);
+  assert.deepEqual(sc.plugin_blocking, []);
+  const msg = git(r.root, 'log', '-1', '--format=%B');
+  assert.match(msg, /^feedback: plugin workaround p1/);
+  assert.match(msg, /Feedback-Workaround: docs\/feedback\/p1\.md/);
+  assert.match(msg, /Co-Authored-By: T <t@example\.com>/);
+  assert.equal(git(r.root, 'status', '--porcelain'), '', '課題ファイルだけを commit し、作業ツリーに何も残さない');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'もう回避済みの課題は拒む');
 });

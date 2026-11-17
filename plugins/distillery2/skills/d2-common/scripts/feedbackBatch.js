@@ -13,6 +13,8 @@
  *   hold <issue> --reason-file <f>   要求の差分の確認ページで外して残す課題に止まった印を付ける (main の作業ツリーで書き換えるだけ。commit は d2-run)
  *   reclassify <issue> --reason-file <f> [--workaround-file <f>] [--co-author <値>]   直す場所がプラグイン側の課題を kind: plugin に書き換え、今の branch に commit (決定・基盤の差分で使う)。
  *                               --workaround-file: リポの中で回避したときの回避の仕方。workaround: true を付け、止めない課題にする (0.3.0)
+ *   workaround <issue> --workaround-file <f> [--co-author <値>]   もう kind: plugin の課題を回避済み (workaround: true) に変え、今の branch に commit。
+ *                               担当が返した後で、進行役か人がリポの中で回避したときに使う。scan の plugin_blocking から外れる
  *   status                      途中のバッチの地点 (none | issues | gate | rebuild | merge | cleanup | broken)
  *   merge                       main へ取り込み済み (cleanup) のバッチの push と後始末。それ以外の地点は拒む (abandon を使う)
  *   abandon                     main へ取り込む前のバッチを捨てる。対象の課題ファイルがすべて main に残っていることを確かめてから worktree・branch・状態を消す
@@ -439,6 +441,34 @@ function cmdReclassify(root, id, opts) {
   return { reclassified: id, kind_original: original, sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
 }
 
+/**
+ * もう kind: plugin の課題を「回避済み」に変え、今の branch に commit する。
+ * 担当が課題を返した時点では回避が無く、後から進行役か人がリポの中で回避した場合の口 (reclassify は kind: plugin の課題を拒む)。
+ * workaround: true が付くと scan の plugin_blocking から外れ、自動選択が次の機能へ進む。課題ファイルは main に残る (プラグインを直すまで消さない)
+ */
+function cmdWorkaround(root, id, opts) {
+  if (!id || !opts['workaround-file']) throw new Fail('workaround <issue> --workaround-file <f> [--co-author <値>]', 2);
+  const fp = feedbackPath(root, id);
+  if (!fs.existsSync(fp)) throw new Fail(`課題ファイルが無い: ${path.relative(root, fp)}`);
+  const { fm, body } = splitFrontMatter(fs.readFileSync(fp, 'utf8'));
+  if (fm.kind !== 'plugin') throw new Fail(`kind: plugin の課題ではない (プラグインへ持ち帰る課題にするのは reclassify): ${id}`);
+  if (fm.workaround) throw new Fail(`もう回避済みの課題: ${id}`);
+  const workaround = fs.readFileSync(path.resolve(root, opts['workaround-file']), 'utf8').trim();
+  if (!workaround) throw new Fail(`回避の内容が空: ${opts['workaround-file']}`);
+  const section = ['## リポの中での回避', '', workaround, ''].join('\n');
+  fs.writeFileSync(fp, joinFrontMatter({ ...fm, workaround: true }, `\n${section}\n${body.replace(/^\n+/, '')}`));
+  const rel = path.relative(root, fp).split(path.sep).join('/');
+  git(root, ['add', '--', rel]);
+  const lines = [`feedback: plugin workaround ${id}`, '', `Feedback-Workaround: ${rel}`, 'Feedback-Kind: plugin'];
+  const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
+  if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
+  const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
+  const msg = path.join(tmpDir, 'msg.txt');
+  fs.writeFileSync(msg, `${lines.join('\n')}\n`);
+  try { git(root, ['commit', '-q', '-F', msg, '--', rel]); } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  return { workaround: id, sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
+}
+
 
 function cleanupBatch(ctx) {
   if (fs.existsSync(ctx.wt)) git(ctx.root, ['worktree', 'remove', '--force', ctx.wt]);
@@ -548,6 +578,7 @@ function main(argv) {
     scan: () => cmdScan(root),
     hold: () => cmdHold(root, opts._[0], opts),
     reclassify: () => cmdReclassify(root, opts._[0], opts),
+    workaround: () => cmdWorkaround(root, opts._[0], opts),
     status: () => batchStatus(root),
     merge: () => cmdMerge(root),
     abandon: () => cmdAbandon(root),

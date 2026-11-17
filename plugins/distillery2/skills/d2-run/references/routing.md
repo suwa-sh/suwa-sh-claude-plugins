@@ -24,8 +24,47 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | 終わったとき | 完了報告 | 完了報告と、推奨で決めたものの一覧の確認ページ 1 枚 (`<D> list --root . --since <起動の時刻> --format md`) |
 
 `mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ (要求の承認と人レビューも推奨で承認する)。それ以外の止まりは不具合として報告する。
+上流への課題のうち、決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない (「決定の差分」の「実行設定の差」)。
+上流への課題は、1 回の確認ページにまとめて聞く。同じ段で受理する担当 (並列のティア、基盤の 3 つの派遣) の引き継ぎファイルをすべて処理してから、課題ごとの問い (`page:upstream:<課題>`) を、その段の確認ページ 1 枚に並べる。課題を 1 件見つけるたびに確認ページを出さない。上流の差分の途中で担当が返した次の段への課題も、その差分の確認ページに一緒に載せる。
 人に返すときは human-html-review の確認ページを出して止まる。確認ページには、人に返す問いをすべて載せ、選択肢ごとに影響を、問いごとに推奨 (初期選択) を書く。
 **推奨の無い確認ページを作らない** (推奨が決まらない問いだけは「推奨なし (理由)」と書く)。人が答えたら `--by human` で記録する。
+
+### 確認ページの置き場と、止まった後の再開
+
+確認ページは、どの段でも `.distillery/logs/reviews/` に置く (git 管理外)。
+名前は、上流の段が `<段>-<ts>.html`、機能の中が `<slug>-<段>-<ts>.html` である (`<ts>` は `date -u +%Y%m%dT%H%M%SZ`)。
+human-html-review には、このパスを出力先として渡す。
+ほかの場所 (`tmp/` など) に置かない。追跡される場所に置くと、次の段の `git add -A` で commit に混ざる。
+
+人に返して止まるとき:
+
+| 順 | すること |
+|---|---|
+| 1 | 確認ページを置き場に作る |
+| 2 | `<D> page-open --root . [--run <run>] --stage <段> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]` で、答え待ちを控える。確認ページに載せた、人に返す問いの ID をすべて並べる (機能の中は `--run` も付ける。置き場が違うと exit 1) |
+| 3 | 確認ページの URL とパスを報告して止まる |
+
+次の起動では、自動選択が、止まった段をもう一度返す。
+
+| 止まった段 | 自動選択が返すもの |
+|---|---|
+| 要求・決定 (commit の前) | `requirements` / `decide` に `uncommitted: true` が付く |
+| 基盤 | `foundation` |
+| 機能の中 | `continue-feature` |
+| 上流の差分 | `continue-upstream` |
+
+答え待ちの控えがあれば、どの action にも `pending_page` (段・確認ページ・問いの ID) が付く。
+`pending_page` があるときは、その段の担当を派遣し直さない (成果物は作業ツリーに残っている)。次の順に進める。
+
+| 順 | すること |
+|---|---|
+| 1 | 起動の指示か人の発言から、`pending_page.asks` の問いごとの答えを読む。答えが届いていない問いがあれば、確認ページのパスを示し直して止まる (確認ページを作り直さない) |
+| 2 | 答えを、問いごとに `<D> add (--run <run> \| --root .) ... --by human` で記録する (推奨と同じ答えでも `human`) |
+| 3 | `<D> page-close --root .` で控えを閉じる (記録の足りない問いがあれば exit 1) |
+| 4 | 答えに従って、その段の手順の、確認ページの次から続ける。承認なら commit へ進む。直す点があるか、推奨と違う答えで成果物の直しが要るなら、その段の担当を、直す点を添えて派遣し直す |
+| 5 | commit の後、自動選択をもう一度呼ぶ |
+
+`pending_page` が無いのに `uncommitted: true` が返ったとき (commit の前に起動が切れた) は、その段を手順の最初からやり直す (担当の派遣は再実行して安全)。
 
 ### 確認ページの問いの ID と推奨
 
@@ -41,6 +80,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | この実装で進めてよいか (人レビュー) | `page:review:approve` | 進める (回答必須の前提に「実装を直す」が無いとき) |
 | 上流への課題をどうするか | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
 | 戻り道の上限を超えた | `page:limit:<slug>` | 止めて見直す (続けるなら `--override-limit`) |
+| 回避していないプラグイン宛の課題をどうするか | `page:plugin:<課題>` | プラグインを直してから続ける |
 | レビューを回せない | `page:review-unavailable:<場所>` | 同じモデルで代わりにレビューする |
 | 途中で止まった還流 (0.1.x) | `page:migration:abandon` | 捨てる (課題ファイルは残る) |
 
@@ -68,7 +108,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 
 | 戻し先 | 機能の作業中 | main マージ済みの機能について |
 |---|---|---|
-| scenario / contract / implementation | **その場で巻き戻す**: `<RS> rewind <run> <戻し先> --issue <下書き> [--issue <下書き> ...] --reason "<題名>"` (同じ戻し先の下書きはまとめて渡す)。implementation は attempt を上げて tier から。次の段からやり直す。戻し先がまだ done でない段なら巻き戻さずに `deferred: true` を返す (回数に数えない): その段の派遣文に下書き (`consumed_all`) の絶対パスを添える | 課題ファイルのまま残す。次の起動の自動選択が `reopen_targets` で開き直す |
+| scenario / contract / implementation | **その場で巻き戻す**: `<RS> rewind <run> <戻し先> --issue <下書き> [--issue <下書き> ...] --reason "<題名>"` (同じ戻し先の下書きはまとめて渡す)。implementation は attempt を上げて tier から。contract・scenario も、tier を終えた後なら attempt が上がる (stage-uc.md「attempt を上げるとき」)。次の段からやり直す。戻し先がまだ done でない段なら巻き戻さずに `deferred: true` を返す (回数に数えない): その段の派遣文に下書き (`consumed_all`) の絶対パスを添える | 課題ファイルのまま残す。次の起動の自動選択が `reopen_targets` で開き直す |
 | requirements / decide / foundation | **機能を止める**: 下書きを「上流で止めるとき」の手順で課題ファイルにして main に入れ、`blocked_on_upstream {issues}` を記録して feature に commit する (feature は消さない。上流の差分の後に写し直す) | 課題ファイルのまま。自動選択が上流の差分を選ぶ |
 
 - 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)
@@ -105,10 +145,19 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 
 1. 課題ファイルが既にあれば、理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> [--workaround-file <回避の仕方のファイル>] --co-author "<attribution の値>"` (`kind: plugin` に書き換えて今の branch に commit。回避したら `workaround: true` が付く)。下書きなら `file-drafts` が `kind: plugin` (回避したら `workaround: true`) で書く
 2. **回避した (`workaround` がある)**: 止めない。機能の中なら下書きのまま続け、main マージで課題ファイルにする (squash に入る)。上流の段なら課題ファイルをその段の commit に入れて続ける。終わったときの完了報告に「回避して続けたプラグインの不具合」として載せる
-3. **回避できない**: 機能の中なら、その機能を「上流で止めるとき」の手順で止める (`blocked_on_upstream` の課題は `{"id": "<課題>", "target": "plugin"}`)。課題ファイルが main に残る間は写し直さない。ほかの機能は自動選択が続ける。
+3. **回避できない**: 機能の中なら、その機能を「上流で止めるとき」の手順で止める (`blocked_on_upstream` の課題は `{"id": "<課題>", "target": "plugin"}`)。回避済みでない課題ファイルが main に残る間は写し直さない。
    人に返す (`page:plugin:<課題>`。推奨: プラグインを直してから課題ファイルを `git rm` する)
 4. **進行役が自分で回避したとき** (担当ではなく進行役が、手順書に無い扱いやスクリプトの不足を自分で埋めた): 続ける前に `<D> add (--run <run> | --root .) --page page:workaround:<短い名前> --question "<詰まったこと>" --answer "<回避の仕方>" --by rule` で記録し、完了報告の「手順書に無い回避」に載せる (担当の回避は引き継ぎファイルの `workaround` に残るが、進行役の回避は記録しないと消える)
 5. `kind: plugin` の課題は自動選択のきっかけにしない。止まるかどうかは `FB scan` の `plugin_blocking` (回避していないもの) だけで決める (`plugin` は回避したものも含む一覧)
+6. **回避していない課題が main に残るとき** (自動選択が `plugin-blocked` を返す。`issues` が課題の一覧): 新しい機能も開き直しも始めず、人に返す (`page:plugin:<課題>`。課題ごとに 1 問)。進行中の機能と上流の差分は、自動選択が先に選ぶので止まらない。選択肢と、答えの後にすること:
+
+   | 答え | すること |
+   |---|---|
+   | プラグインを直してから続ける (推奨) | 止まって報告する。人が distillery2 を直して課題ファイルを `git rm` した後の起動で続く |
+   | リポの中で回避したので続ける | 回避の仕方をファイル (`.distillery/logs/` の下) に書き、`FB workaround <課題> --workaround-file <ファイル> --co-author "<attribution の値>"` で回避済みに変える (`workaround: true` を付けて今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。自動選択をもう一度呼ぶ。その課題で止めた機能は、写し直し待ちになって続く |
+   | 回避せずに、ほかの機能を進める | 止まって報告する。人が `uc=<slug>` の名指しで起動した機能だけを進める (名指しは `plugin-blocked` を返さない) |
+
+   進行役が自分でリポの中の回避をした後 (4) も、課題ファイルがあれば同じ `FB workaround` で回避済みに変える。変えないと、次の起動の自動選択が `plugin-blocked` で止まる
 
 ### 課題の消し方
 
@@ -127,29 +176,43 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 
 1. **始め**: clean な main で、remote `origin` があれば `git fetch origin` して `git merge --ff-only origin/main` (分岐していたら止まって報告する)。`git switch -c upstream/<1 件目の課題の名前> main` (課題が 0 件で既存の持ち越しだけなら `upstream/carry-over`)
 2. **段ごとの commit**: この branch に入れる (段ごとの commit は squash しない。basis が commit の ID を使う)。
-   commit のたびに `git status --porcelain --untracked-files=all` を見る。起動シーケンス 5 の clean 判定の対象が残っていれば、その差分の write-set の中なら追加の commit に入れ (`--amend` はしない)、外なら止まって報告する
+   commit のたびに `git status --porcelain --untracked-files=all` を見る。起動シーケンス 5 の clean 判定の対象 (`implPaths.js dirty` の `targets`) が残っていれば、その差分の write-set の中なら追加の commit に入れ (`--amend` はしない)、外なら止まって報告する
 3. **確定**: `git switch main` → `git merge --ff-only upstream/<名前>` → `git branch -d upstream/<名前>` → remote `origin` があれば `git push origin main` と `git push origin 'refs/distillery2/*:refs/distillery2/*'`。ff できなければ (人が main に commit した) 止まって報告する。
    `delivery: pr` のときは、main を手元で早送りせず、この branch を PR で取り込む (pr-delivery.md「上流の直し・基盤・課題だけの取り込み」。CI が通ってから merge commit で取り込み、段ごとの commit の ID は変わらない。取り込む前に main が進んでいたら、同じ文書の「main が進んだとき」)
-4. **途中で止まったとき** (人に返した・落ちた・起動が切れた): 自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す (どの派遣も再実行して安全で、済んだ commit は残る。確認ページの答えが `.distillery/decisions.jsonl` にあれば、その答えで進める)
+4. **途中で止まったとき** (人に返した・落ちた・起動が切れた): 自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す (どの派遣も再実行して安全で、済んだ commit は残る。確認ページの答えが `.distillery/decisions.jsonl` にあれば、その答えで進める)。
+   ただし、人に返して止まった後 (自動選択の結果に `pending_page` がある) は、最初から回し直さない。「確認ページの置き場と、止まった後の再開」のとおり、担当を派遣し直さずに答えを記録して、確認ページの次の手順から続ける
 5. 確定の後は自動選択をもう一度呼ぶ (写し直し待ちの機能が先に選ばれる)
 
 ### 決定の差分 (`upstream.decide`)
 
 1. 前提: 進行中の UC が無い。「上流の差分の branch」の 1 で branch を切る
-2. 課題ごとに sub `d2-decide mode=feedback issue=<docs/feedback/<issue>.md> result=<.distillery/logs/decide-<issue>.result.json>` (派遣表「② 決定の差分 (ADR)」。ADR を 1 本足す。非機能グレード表の根拠だけの訂正 (レベルを変えない) なら ADR は足さず表だけを直す。結果ファイルは派遣の前に消す)。受理: 結果が `applied`、`validateAdr.js docs/adr` が exit 0 (非機能グレード表を直したら `validateNfrGrade.js docs/nfr/nfr-grade.yaml` も exit 0)、write-set の外が変わっていない。
+2. 課題ごとに sub `d2-decide mode=feedback issue=<docs/feedback/<issue>.md> result=<.distillery/logs/decide-<issue>.result.json>` (派遣表「② 決定の差分 (ADR)」。ADR を 1 本足す。非機能グレード表の根拠だけの訂正 (レベルを変えない) なら ADR は足さず表だけを直す。結果ファイルは派遣の前に消す)。受理: 結果が `applied`、`validateAdr.js docs/adr` が exit 0 (非機能グレード表を直したら `validateNfrGrade.js docs/nfr/nfr-grade.yaml` も exit 0)、write-set の外が変わっていない、`node <skills>/d2-decide/scripts/checkAdrDiff.js docs/adr --base <1 で branch を切ったときの main の commit>` が exit 0 (この直しで足した ADR が、同じ直しの中で置き換えられていない。exit 1 なら、出た ADR を添えて担当に差し戻し、置き換えた側に中身を寄せさせる)。
+   2 件目からの派遣文には、`この直しで足した決定の記録: <前の課題の結果ファイルの targets のうち足した ADR>` を添える (同じ決定への変更を、その ADR に書き足させる。1 本しか持てない決定に課題が重なっても、置き換えが連ならない)。
    結果が `blocked` なら: `reason_kind: plugin` は「プラグインの不具合」(理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> --co-author "<attribution の値>"` でプラグインへ持ち帰る課題にする)。`reason_kind: scope` は auto なら人に返し (推奨: 戻し先を基盤にする)、recommend なら推奨どおり課題の `target_step` を `foundation` に書き換え (`kind` も合わせる) て `<D> add --root . --page page:upstream:<課題> --question "決定では直せない課題の戻し先をどうするか" --answer "戻し先を基盤にする" --by recommended` で記録し、基盤の差分で直す
 3. 索引・開発ルール・アーキテストを作り直す (1 コマンドずつ): `node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements`、`node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd .`、`node <skills>/d2-foundation/scripts/genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd .`。続けて `runGates.js --uc d2-feedback --only static` が通り、`contracts/` があれば `node <skills>/d2-contract/scripts/validateUcIndex.js contracts` が exit 0 (落ちたら「人に返すとき」の表のゲートの再失敗の行に従う: auto は人に返し、recommend は担当を 2 回まで派遣し直して 3 回目で人に返す)
-4. 決定のレビュー (下の「縦・横レビュー」の `decide`。指摘のうち戻し先が decide のものは、次の決定の差分にせず、この差分の「反証して直す」で扱う。戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に**同じ branch のまま**下の「基盤の差分」の 2〜4 で直してから確定する (5 の 3。課題ファイルは `--chain-from` を付けてこの branch に書き、基盤の差分の 4 で消す。連鎖の上限は同じ。0.3.0: 指摘が次の上流の差分を生み続けて往復が長くなった) → 確認ページ (`page:decide:approve`。足した ADR (表だけの訂正なら直した表の項目と根拠) を載せる。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
+4. 決定のレビュー (下の「縦・横レビュー」の `decide`。指摘のうち戻し先が decide のものは、次の決定の差分にせず、この差分の「反証して直す」で扱う。戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に**同じ branch のまま**下の「基盤の差分」の 2〜4 で直してから確定する (5 の 3。課題ファイルは `--chain-from` を付けてこの branch に書き、基盤の差分の 4 で消す。連鎖の上限は同じ。0.3.0: 指摘が次の上流の差分を生み続けて往復が長くなった)。担当が引き継ぎファイルで返した基盤への課題 (戻し先 foundation) も同じに扱う: 課題ファイルを `--chain-from` を付けてこの branch に書き、次の確認ページに「基盤も直すか」の問い (`page:upstream:<課題>`) として一緒に載せ、同じ branch のまま基盤の差分で直す (自動選択が基盤の差分を選んだ後に、改めて確認ページを出さない) → 確認ページ (`page:decide:approve`。足した ADR (表だけの訂正なら直した表の項目と根拠) を載せる。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
 5. 2 回に分けて commit する (生成物の basis が、入力の ADR を入れた commit を指すように):
    1. `git add -A -- docs/adr docs/nfr` → `decide: feedback (adr)` (足した ADR と索引、直した非機能グレード表)
-   2. 開発ルールとアーキテストを 3 と同じコマンドで作り直す (basis が 1 の commit になる) → 反映した課題を `git rm` → genDocsReadme → `node <skills>/d2-common/scripts/implPaths.js add-upstream` (docs・.distillery・依存の向きの検査の生成物を `git add -A` する。生成物は選んだ道具のものだけが在る) → `decide: feedback` で commit (trailer `Feedback-Consumed:`)。main マージ済みの UC の run は退避しない (下の「STALE の UC の扱い」)
-   3. 4 で基盤向けの指摘を残したなら、ここでは確定せず、同じ branch のまま「基盤の差分」の 2〜4 を回す (基盤の差分の 4 の確定が、この branch のただ 1 回の確定になる)。残していなければ「上流の差分の branch」の 3 で main へ確定する
+   2. 開発ルールとアーキテストを 3 と同じコマンドで作り直す (basis が 1 の commit になる) → 実行設定の差を調べる (下の「実行設定の差」) → 反映した課題を `git rm` → genDocsReadme → `node <skills>/d2-common/scripts/implPaths.js add-upstream` (docs・.distillery・依存の向きの検査の生成物を `git add -A` する。生成物は選んだ道具のものだけが在る) → `decide: feedback` で commit (trailer `Feedback-Consumed:`)。main マージ済みの UC の run は退避しない (下の「STALE の UC の扱い」)
+   3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず、同じ branch のまま「基盤の差分」の 2〜4 を回す (基盤の差分の 4 の確定が、この branch のただ 1 回の確定になる)。どちらも無ければ「上流の差分の branch」の 3 で main へ確定する
 6. 上流で止めた機能の feature は消さない。自動選択をもう一度呼ぶと、止めた課題がすべて main から消えた機能を `resume` で選ぶ (下の「写し直し」)
+
+実行設定の差 (5 の 2):
+
+決定の差分が作り直すのは、開発ルールと依存の向きの検査の設定だけである。
+決定が、実行設定に出る欄 (コマンド・テスト用の DB・CI の準備・取り込みの方式など) を変えると、実行設定と、それを元にした一括チェック・CI の定義・hook が古いまま残る。
+これを機械で見つける (進行役が気づくことに頼らない)。
+
+1. `node <skills>/d2-foundation/scripts/configDrift.js --cwd . --file-issue --chain-from <この差分で直している 1 件目の課題ファイル>` (JSON 1 行。今の実行設定は書き換えない。基盤の段の前で実行設定がまだ無ければ回さない)
+2. `changed: false` なら何もしない
+3. `changed: true` なら、基盤への課題ファイル (`issue`。変わった欄の一覧が本文に入る) ができている。5 の 2 の commit に入れ、5 の 3 のとおり同じ branch のまま「基盤の差分」の 2〜4 で直す。
+   直し方は、進行役が実行設定と一括チェックを作り直し (③ の 5 の 1 のスクリプト)、続けて基盤の担当を派遣する (担当が作った CI の定義・hook の導入・道具の設定を、変わった欄に合わせる)
+4. この課題は、確認ページで承認した決定の機械的な帰結である。「人に返すとき」の表の上流への課題として人に聞かない (auto でも止まらない)。`<D> add --root . --page page:upstream:<課題> --question "決定の直しで変わった実行設定を基盤に反映するか" --answer "反映する" --by rule` で記録する
 
 ### 基盤の差分 (`upstream.foundation`)
 
 1. 前提は決定の差分と同じ
-2. 課題の推奨の直し方に合う直し方を選ぶ: 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) は進行役がスクリプトを回し直す (`<skills>/d2-foundation/references/scripts.md`)、骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) は sub `d2-foundation` (派遣表「③ 基盤」。派遣文に、直す課題と `受理の検査の --base: <派遣の前の HEAD>` を添える)、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
+2. 課題の推奨の直し方に合う直し方を選ぶ (実行設定の差の課題は、スクリプトの回し直しと基盤の担当の派遣の両方を行う): 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) は進行役がスクリプトを回し直す (`<skills>/d2-foundation/references/scripts.md`)、骨格・テストの土台・qlty の設定・CI の定義・契約テスト (担当が作るもの) は sub `d2-foundation` (派遣表「③ 基盤」。派遣文に、直す課題と `受理の検査の --base: <派遣の前の HEAD>` を添える)、契約の骨格は sub `d2-contract mode=skeleton` (UC がある契約は `<skills>/d2-common/references/review-points.md`「反証して直す派遣の引数」の基盤・契約の行)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」と同じ。画面部品が 1 つも無いときだけ ③ と同じ全生成)。どの派遣も再実行して安全。
    契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
    基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す

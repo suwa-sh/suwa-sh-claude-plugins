@@ -457,6 +457,12 @@ stores:
     path: ".distillery/decisions.jsonl"
     origin: produced
     terminal: true
+  - id: review-pages
+    name: 確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)
+    group: records
+    path: ".distillery/logs/reviews/**"
+    origin: produced
+    terminal: true
   - id: reviews-run
     name: 縦・横レビューの依頼文と結果 (機能の中)
     group: records
@@ -560,17 +566,17 @@ processes:
       - "`.gitignore` (管理ブロックの外にだけ行を足す)"
       - "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)"
       - "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)"
-      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
     reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui]
     writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
     allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
-    scripts: [checkFoundation.js, genDocsReadme.js]
+    scripts: [checkFoundation.js, genDocsReadme.js, breakCopy.js]
     notes:
       - "見本のシナリオだけ"
       - "管理ブロックの外にだけ行を足す"
       - "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない"
       - "自分で確かめる checkFoundation.js が書く。slug は foundation-sample"
-      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore)"
+      - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
   # ================= ④ UC =================
   - id: implement.precheck
     name: 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)
@@ -643,13 +649,13 @@ processes:
     write_set:
       - "`<tier-dir>/**`"
       - "`<owner-dir>/migrations/**` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
-      - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     reads: [rules, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations]
     allowed_writes: [tier-src, migrations, assumptions]
     notes:
       - "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない"
-      - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
   - id: implement.integrate
     name: 結合
     skill: d2-implement
@@ -824,8 +830,8 @@ processes:
     kind: orchestrator
     actor: d2-run
     run_table_row: "④ の段階の進行・確認ページ"
-    reads: [config, use-cases, run-events, reports, asbuilt-report, findings, assumptions, issues, issues-asbuilt, uc-index, asbuilt-system, feature, acceptance, run-archive]
-    writes: [run-events, use-cases, asbuilt-report, issues-asbuilt, feedback-docs, worktrees, issues-consumed, run-archive]
+    reads: [config, use-cases, run-events, reports, asbuilt-report, findings, assumptions, issues, issues-asbuilt, uc-index, asbuilt-system, feature, acceptance, run-archive, review-pages]
+    writes: [run-events, use-cases, asbuilt-report, issues-asbuilt, feedback-docs, worktrees, issues-consumed, run-archive, review-pages]
   - id: run.uc.check-scenario
     name: シナリオの静的確認
     parent: run.uc
@@ -963,13 +969,13 @@ processes:
     allowed_writes: [adr-dir, nfr, decide-result]
     scripts: [validateAdr.js, genAdrIndex.js, validateNfrGrade.js, generateNfrGradeMd.js]
   - id: run.decide-diff
-    name: 決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・課題ファイルの削除)
+    name: 決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)
     stage: decide
     kind: orchestrator
     actor: d2-run
-    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js]
+    scripts: [validateAdr.js, genAdrIndex.js, genRules.js, genArchTests.js, runGates.js, feedbackBatch.js, runState.js, configDrift.js, checkAdrDiff.js]
     run_table_row: "② の決定の差分の取り込み"
-    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config]
+    reads: [decide-result, adr, rule-templates, feedback-docs, config, qlty-config, tier-src, depcruise-config, contracts-catalog]
     writes: [adr, rules, depcruise-config, reports, feedback-docs]
   # ================= ③ 基盤の差分 (0.2.0。派遣は ③ の行 (契約の骨格・画面部品・基盤) を回し直す。ここは d2-run の直接作業だけ) =================
   - id: run.foundation-diff
@@ -989,7 +995,7 @@ processes:
     actor: d2-run
     scripts: [nextAction.js]
     run_table_row: "起動時の nextAction.js"
-    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status]
+    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages]
     writes: []
   # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
   - id: run.deliver-pr
@@ -1079,8 +1085,8 @@ processes:
     actor: d2-run
     scripts: [decisionLog.js]
     run_table_row: "どの段でも decisionLog.js"
-    reads: [handoff-run, handoff-upstream, decisions-run, decisions-upstream, run-archive]
-    writes: [decisions-run, decisions-upstream]
+    reads: [handoff-run, handoff-upstream, decisions-run, decisions-upstream, run-archive, review-pages]
+    writes: [decisions-run, decisions-upstream, review-pages]
   - id: run.review-upstream
     name: 縦・横レビュー (上流の段: 要求・決定・基盤)
     stage: records

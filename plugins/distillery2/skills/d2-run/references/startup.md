@@ -32,14 +32,14 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 2〜5 の細
 ④・上流の差分の開始時に行う。
 ④ の再開時は branch 一致を確認する (feature)。
 
-`git status --porcelain` のうち、次のものだけを対象にする。
+判定は `node <skills>/d2-common/scripts/implPaths.js dirty --cwd .` で行う (JSON 1 行。`clean` が `true` なら clean)。
+手順書の「clean」「作業ツリーに何も無い」は、どれもこの判定を指す (`git status` の出力が空であることではない)。
 
-- **追跡済みの変更**
-- **未追跡でも `docs/` `packages/` `contracts/` `features/` `.distillery/` とティアのフォルダ (`node <skills>/d2-common/scripts/implPaths.js list` が出すフォルダ) の配下のファイル**
+| 欄 | 中身 | 扱い |
+|---|---|---|
+| `targets` | **追跡済みの変更**と、**未追跡でも `docs/` `packages/` `contracts/` `features/` `.distillery/` とティアのフォルダ (`implPaths.js list` が出すフォルダ) の配下のファイル** (git 管理外の作業の置き場 `.distillery/logs/` と `.distillery/worktrees/` は除く) | 1 つでもあれば clean でない。勝手に stash / commit せず整理を依頼して停止する |
+| `ignored` | それ以外の未追跡ファイル (ハーネスの `run-stage.sh` などの実行スクリプト。ルート直下でも、上のフォルダ以外の下でも) | clean 判定に含めず、**報告に一覧として載せて無視**する (ハーネスのファイルで clean 条件を満たせなくなるため) |
 
-これらがあれば勝手に stash / commit せず整理を依頼して停止する。
-
-それ以外のルート直下の未追跡ファイル (ハーネスの `run-stage.sh` などの実行スクリプト) は clean 判定に含めず、**報告に一覧として載せて無視**する (ハーネスのファイルで clean 条件を満たせなくなるため)。
 `.git/info/exclude` への書き込みは前提にしない (権限で拒否されうる)。
 
 ### 再開のときの例外

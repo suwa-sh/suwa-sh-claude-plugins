@@ -22,6 +22,8 @@ const ALLOWED_TYPES = new Set(['string', 'integer', 'bigint', 'decimal', 'boolea
 // 生成 SQL の識別子として安全な名前だけ許す。ハイフン等を含む名前は引用が要り、DDL に素で埋めると壊れる。
 // 表と列の名前は、入口で SQL 識別子規則に制限しておく (Finding 2)。
 const safeName = v => typeof v === 'string' && /^[a-z][a-z0-9_]*$/.test(v);
+const TABLE_KEYS = new Set(['name', 'description', 'columns', 'primary_key', 'indexes', 'foreign_keys']);
+const INDEX_KEYS = new Set(['name', 'unique', 'columns', 'where', 'description']);
 const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 const arr = (v, label) => { assert(Array.isArray(v), `${label}: expected array`); return v; };
 const unique = (v, label) => assert(new Set(v).size === v.length, `${label}: duplicate`);
@@ -78,10 +80,20 @@ function validateTables(tables) {
     }
     columnsExist(table.primary_key, table, `${name} primary key`);
     for (const k of table.primary_key) assert(!table.columns.find(c => c.name === k).nullable, `${name}.${k}: nullable primary key`);
+    // 表に書けるキーを決めておく。独自のキー (x-... など) は、まとめ・切り出し・契約テストのどれにも届かないので誤りにする
+    for (const key of Object.keys(table)) {
+      assert(TABLE_KEYS.has(key), `${name}: unknown table key "${key}" (書けるのは ${[...TABLE_KEYS].join(' / ')}。条件付きの一意索引は indexes に unique: true と where で書く)`);
+    }
+    if (table.indexes !== undefined) arr(table.indexes, `${name} indexes`);
     unique((table.indexes || []).map(i => i.name), `${name} index`);
     for (const idx of table.indexes || []) {
       assert(safeName(idx.name) && typeof idx.unique === 'boolean', `${name}: invalid index ${idx.name}`);
+      for (const key of Object.keys(idx)) assert(INDEX_KEYS.has(key), `${name} index ${idx.name}: unknown key "${key}" (書けるのは ${[...INDEX_KEYS].join(' / ')})`);
       columnsExist(idx.columns, table, `${name} index ${idx.name}`);
+      // 条件付きの索引 (部分索引)。where は、その表の列だけを使う SQL の条件を 1 行で書く
+      if (idx.where !== undefined) {
+        assert(typeof idx.where === 'string' && idx.where.trim() && !/[;\n\r]/.test(idx.where), `${name} index ${idx.name}: where must be a one-line SQL condition without ";"`);
+      }
     }
   }
   for (const [name, table] of tables) {
@@ -92,7 +104,7 @@ function validateTables(tables) {
       columnsExist(fk.references.columns, target, `${name} FK target ${target.name}`);
       assert(fk.columns.length === fk.references.columns.length, `${name}: FK arity mismatch`);
       const isUnique = JSON.stringify(target.primary_key) === JSON.stringify(fk.references.columns)
-        || (target.indexes || []).some(i => i.unique && JSON.stringify(i.columns) === JSON.stringify(fk.references.columns));
+        || (target.indexes || []).some(i => i.unique && i.where === undefined && JSON.stringify(i.columns) === JSON.stringify(fk.references.columns));
       assert(isUnique, `${name}: FK target is not an unconditional unique key`);
       fk.columns.forEach((c, i) => assert(
         table.columns.find(x => x.name === c).type === target.columns.find(x => x.name === fk.references.columns[i]).type,

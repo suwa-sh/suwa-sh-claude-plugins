@@ -13,7 +13,6 @@ distillery2 の進行役である。
 要求から main マージまでを、段階ごとの担当 (サブエージェント) に派遣して進める。
 自分は、派遣、受理の検査、ゲートの実行、git の操作、人への確認だけを行う。
 
-通常は、このスキルだけを呼べばよい。
 main へは PR で取り込む (実行設定の `delivery: pr`。既定。GitHub flow)。
 GitHub に置かないリポは `delivery: local` にして、手元で取り込む。
 issue は使わない (課題はファイルにする)。
@@ -36,8 +35,7 @@ issue は使わない (課題はファイルにする)。
 
 mode の細目は [references/routing.md](references/routing.md) にある。
 
-`merge=hold` を config に置かない理由: config は追跡ファイルで、③ と決定の差分で再生成される。
-書き換えると作業ツリーが汚れ、再生成で値が戻る。
+`merge=hold` は config に置かない (config は ③ と決定の差分で再生成され、値が戻る)。
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
 定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にある。
@@ -69,7 +67,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | action | すること |
 |---|---|
 | `pr` | 取り込み待ちの PR を進める。`step` ごとの手順は [references/pr-delivery.md](references/pr-delivery.md)「取り込み待ちの PR」(同じ段を作り直さない) |
-| `requirements` / `decide` / `foundation` | ① / ② / ③ |
+| `requirements` / `decide` / `foundation` | ① / ② / ③ (`uncommitted: true` は、その段の途中。routing.md「確認ページの置き場と、止まった後の再開」) |
 | `cleanup` | `features` ごとに、その feature を checkout していれば clean を確かめて `git switch main`。`legacy: true` なら `git update-ref refs/distillery2/legacy/<slug>/<ts> feature/<slug>` で退避してから `git branch -D`、それ以外は `git branch -d`。`upstream` の branch は `git branch -d` |
 | `continue-feature` | その UC の ④ を続ける (起動シーケンス 4〜5) |
 | `resume` / `finish-resume` | 写し直し (routing.md「写し直し」)。終わったらその UC の ④ を続ける |
@@ -78,6 +76,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | `push` | `git push origin main` → `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref も残す。拒否されたら止まって報告する。force push はしない。`delivery: local` のときだけ返る) |
 | `legacy` / `migrate` / `batch` | main-merge.md「旧形式の run」/ 下の「移行」/ routing.md「途中で止まった還流」 |
 | `limit-chain` | 人に返す (`page:limit:chain:<chain>`。推奨は止めて見直す。続けるなら答えを「続ける」で記録する) |
+| `plugin-blocked` | 人に返す (routing.md「プラグインの不具合」の 6) |
 | `requirements-diff` / `decide-diff` / `foundation-diff` | stage-requirements.md「要求の差分」/ routing.md「上流の差分」 |
 | `reopen` | `node runState.js reopen <リポのルート> <uc> --from <from> --issue <docs/feedback/<id>.md> ...` を `impl(<uc>): reopen` で commit して、その UC の ④ (exit 3 は人に返す) |
 | `uc` | その UC の ④ (`reopened: true` は stage-requirements.md「やり直し」) |
@@ -85,7 +84,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 `delivery: pr` のときは、表と手順書の「main の上で commit する」「main へ確定する」「push する」を、pr-delivery.md の PR の手順に読み替える (main へ直接 push しない)。
 
-判定の順 (取り込み待ちの PR → 進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
+判定の順 (取り込み待ちの PR → 進行中の機能 → 途中の写し直し・上流の直し → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → プラグインの課題 → 開き直し → 次の機能) はスクリプトの冒頭が正。
 
 移行 (`migrate`): run ごとに `FB file-issues <run>` → `genDocsReadme.js` → `git add -A -- docs .distillery/runs/<slug>` → `impl(<slug>): issues to feedback` で main に commit する (remote `origin` があれば push)。
 `FB` = `node <skills>/d2-common/scripts/feedbackBatch.js --cwd <リポのルート>` である。
@@ -108,7 +107,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | git は自分だけ | **git 操作は自分だけが行う** (単一コミッタ)。サブエージェントには git 禁止を必ず伝える ([references/git-delivery.md](references/git-delivery.md)) |
 | attribution を付ける | 自分が作るすべての commit に attribution 行を trailer で付ける (git-delivery.md「commit の attribution」) |
 | 実行状態はファイルに持つ | 実行状態は `.distillery/runs/<slug>/` の events + done ([references/run-state.md](references/run-state.md))。操作は `<skills>/d2-common/scripts/lib/runState.js` を通す。status ファイルは持たない |
-| 人への確認は確認ページで | 人に確認するときは **必ず `human-html-review`** で確認ページを作り、showme の URL とローカルパスを示す |
+| 人への確認は確認ページで | 人に確認するときは **必ず `human-html-review`** で確認ページを作り、showme の URL とローカルパスを示す。置き場は `.distillery/logs/reviews/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける (routing.md「確認ページの置き場と、止まった後の再開」) |
 | 引き継ぎファイルを処理する | 担当を受理するたびに引き継ぎファイル (人に聞くこと・前のステップの課題) を処理する (routing.md「引き継ぎファイルの処理」)。報告の本文に書かれただけの問いや課題は扱わない |
 | レビューを回す | 成果物ごとに 7 か所で、別系統のモデルの縦・横レビューを回す (routing.md「縦・横レビュー」) |
 | 上流を再生成しない | 上流 (要求・ADR・契約) の再生成はしない。ズレは `<skills>/d2-common/scripts/lib/basis.js check` で見つけ、戻し先付きの課題にして routing.md の振り分けで直す |
@@ -184,4 +183,3 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境 (headless の許可、npm、補助スクリプト) で踏んだ問題と回避策 |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を読むとき | `.distillery/config.yaml` |
 
-使うスクリプト: `<skills>/d2-common/scripts/runGates.js`、`prTrailers.js`、`deliverPr.js`、`tokenReport.js`、`handoff.js`、`decisionLog.js`、`reviewStep.js`、`lib/runState.js`、`lib/basis.js`

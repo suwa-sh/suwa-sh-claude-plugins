@@ -186,6 +186,6 @@
 | 事象 | 出た版 |
 |---|---|
 | 画面の見本の担当が、要求に無い画面 (利用者一覧) を `screens.yaml` に出した | 0.1.10 |
-| メール送信の UC に `tiers_hint` の frontend が付く (`genUseCases.js` の `inferTiers` が RDRA の画面の有無で判定する) | 0.1.13 |
+| 画面を持つ製品で、メール送信の UC に `tiers_hint` の frontend が付く (`genUseCases.js` の `inferTiers` が RDRA の画面の行の有無で判定する。画面を持たない製品では 0.5.0 から付かない) | 0.1.13 |
 | 生成物の `x-test-headers` を既存の operation に足すと、他の UC の契約テストも変わる | 0.1.19 ごろ |
 | `classifyContractChanges.js` の copy の記録で、変わっていないコピー元も分類される | 0.1.19 |

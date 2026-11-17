@@ -344,7 +344,8 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     const resumes = events.filter((e) => e.type === 'resumed_after_upstream').length;
     if (resumes >= runState.MAX_RESUMES && !overrideLimit) throw new Fail(`写し直しが上限 (${runState.MAX_RESUMES} 回) に達した (${resumes} 回)。人に返す`, 3, { limit_reached: true });
     const issues = runState.blockedIssues(paused);
-    const left = issues.filter((i) => existsAt(root, 'main', `docs/feedback/${i.id}.md`));
+    // 回避済みのプラグイン宛の課題 (main に残る) は、止めた課題に数えない
+    const left = issues.filter((i) => runState.issueStillBlocks(showAt(root, 'main', `docs/feedback/${i.id}.md`)));
     if (left.length) throw new Fail(`止めた課題がまだ main に残っている (上流の差分で反映か取り下げをしてから): ${left.map((i) => i.id).join(', ')}`);
     const base = runState.effectiveBaseHead(events);
     if (!base) throw new Fail(`feature/${slug} の run に branch_started の base_head が無い`);

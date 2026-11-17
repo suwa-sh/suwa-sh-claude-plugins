@@ -235,3 +235,23 @@ test('実サンプル (library-loan) の ADR・RDRA・contracts から C4 図を
   const b = build(o);
   assert.equal(a, b);
 });
+
+test('システムを操作しないアクター (BUC.tsv で UC のある行に出てこない) には、矢印を描かず注記を添える。立場 (受益者) では決めない', () => {
+  const dir = buildRepo();
+  // 利用者 (受益者) は UC のある行に出る = 自分で操作する。司書は UC の無い行 (人どうしの仕事) にしか出ない
+  W(dir, 'docs/requirements/rdra/BUC.tsv', [
+    '業務\tBUC\t先\tアクティビティ\t次\tUC\t関連モデル1\t関連オブジェクト1\t関連モデル2\t関連オブジェクト2\t説明\t立場',
+    '貸出業務\t本を探す\t\t本を検索する\t\t本を検索する\t画面\t検索画面\tアクター\t利用者\t\t受益者',
+    '貸出業務\t本を探す\t\t棚を案内する\t\t\t\t\tアクター\t司書\t\t提供者',
+  ].join('\n') + '\n');
+  const md = build(opts(dir));
+  assert.match(md, /actor_1\(\["利用者<br\/>\(社外\)"\]\):::actor/);
+  assert.match(md, /actor_1 -->\|利用する\| sys/);
+  assert.match(md, /actor_2\(\["司書<br\/>\(システムを操作しない\)"\]\):::actor/);
+  assert.doesNotMatch(md, /actor_2 -->/);
+  // BUC.tsv が無ければ分からないので、これまでどおり全員に矢印を描く
+  fs.rmSync(path.join(dir, 'docs/requirements/rdra/BUC.tsv'));
+  const md2 = build(opts(dir));
+  assert.match(md2, /actor_2 -->\|利用する\| sys/);
+  assert.doesNotMatch(md2, /システムを操作しない/);
+});

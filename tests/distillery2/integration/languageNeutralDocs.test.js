@@ -115,7 +115,13 @@ test('機能の担当の手順: 契約テストは担当が書く (scaffold が�
   assert.match(tier, /この機能が使うもの \(`contracts\/uc-index\.yaml` のこの機能の欄\) の契約テストの\*\*保留を外し、通す\*\*。/);
   assert.match(tier, /照合の中身を、実装に合わせて弱めない。保留のままの要素は、機能の受理 \(契約のゲート\) で落ちる。/);
   assert.match(tier, /\*\*足すだけで、既にある移行ファイルは書き換えない・消さない\*\* \(進行役が、全ティアの受理の後に確かめる\)/);
-  assert.match(tier, /テスト用の DB は、実行設定の `test_db` のコマンドで用意する/);
+  // テスト用の DB は、担当が自分で起こさず、ゲートのスクリプトの試し回しに用意させる (環境変数を前に置く書き方が headless の許可で止まる)
+  assert.match(tier, /`node <skills>\/d2-common\/scripts\/runGates\.js --uc <slug> --tiers <tier> --only contract --trial`/);
+  assert.match(tier, /空の DB を用意する → 移行を流す → 契約テスト → 止める、を順に回し、同じ接続先の環境変数を渡す \(実行設定の `test_db`\)/);
+  assert.match(tier, /`test_db` のコマンドを自分で 1 つずつ回さない/);
+  // 検査は書き換えない。自分のファイルを整えるのは、開発ルールの整形のコマンドでよい (開発ルールとの食い違いをなくす)
+  assert.match(tier, /自分が書いた・変えたファイルを整えるときは、開発ルールの整形のコマンドを、ファイルを名指しして回す/);
+  assert.doesNotMatch(tier, /書き換えを伴う formatter は使わない/);
   assert.doesNotMatch(tier, /契約テスト \(`<tier-dir>\/test\/contract\/`\) は生成物/);
   // 進行役: 移行ファイルの検査は tier の受理 (全ティアの受理の後、契約のゲートの前)。契約のゲートは既定の厳しさ
   const uc = read('skills/d2-run/references/stage-uc.md');

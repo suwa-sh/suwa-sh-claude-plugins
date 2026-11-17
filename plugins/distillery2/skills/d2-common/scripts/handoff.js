@@ -128,6 +128,8 @@ function checkReport(data, reportText) {
   const ids = (data.decisions || []).map((d) => d.id);
   const lines = reportText.split('\n');
   const h = lines.findIndex((l) => /^#{1,6}\s.*決めたこと/.test(l));
+  // 見出しが無い報告 (英語の見出しで返った報告など) は受理しない。進行役が見出しを書き換えて保存することになる
+  if (h < 0) errors.push('報告に「決めたこと」の見出しが無い (報告は日本語で書き、見出しは「生成・更新したファイル」「結果の要点」「決めたこと」の名前のまま使う。決めたことが無ければ、見出しの下に「なし」と書く)');
   const body = h < 0 ? [] : lines.slice(h + 1, (() => { const k = lines.slice(h + 1).findIndex((l) => /^#{1,6}\s/.test(l)); return k < 0 ? lines.length : h + 1 + k; })());
   const listed = [];
   for (const l of body) {

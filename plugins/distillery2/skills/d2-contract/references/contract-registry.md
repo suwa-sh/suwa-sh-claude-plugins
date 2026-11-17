@@ -48,6 +48,40 @@
 - **契約テスト** (担当が書く): 渡された接続先の DB (ゲートが、空の DB を用意して移行を流したもの) を、まとめと突き合わせる。照合する項目は [contract-tests.md](../../d2-common/references/contract-tests.md) の「表の契約テスト」。
 - **移行ファイル**: 担当が、決定の記録が決めた置き場 (実行設定の `test_db.migrations`) に足す。契約から作り直さない。
 
+### 表の書き方
+
+入口 (`db/rdb-schema.yaml`) は `schema_version: distillery2.rdb-split/v1`・`datastore: rdb`・`version`・`domains` を持つ。
+`domains` は 1 つ以上で、各項目は `id` と `file: domains/<id>.yaml` である。入口に `tables` は書かない。
+表は全体で 1 つ以上要る (骨格の時点で、RDRA の情報モデルの表を書く)。0 だと `compileRdbSchema.js` が `domains cannot be empty` か `no tables` で落ちる。
+
+`db/domains/<id>.yaml` は `subdomain_id: <id>` と `tables` を持つ。表に書けるキーは次だけである。ほかのキー (独自の `x-...` を含む) は誤りになる。
+
+| キー | 中身 |
+|---|---|
+| `name` | 表の名前 (英小文字で始まり、英小文字・数字・`_`) |
+| `description` | 表の説明 (必須) |
+| `columns` | 列の一覧。列は `name`・`type` (`string` / `integer` / `bigint` / `decimal` / `boolean` / `date` / `datetime` / `text` / `uuid`)・`nullable`・`description` を持つ。値を限る列は `enum` を足す |
+| `primary_key` | 主キーの列の一覧 (NULL 可の列は不可) |
+| `indexes` | 索引の一覧。索引は `name`・`unique` (`true` / `false`)・`columns` を持つ。`where` と `description` を足せる |
+| `foreign_keys` | 外部キーの一覧。`columns` と `references` (`table`・`columns`)。`on_delete` を足せる。参照先は、主キーか条件なしの一意索引に限る |
+
+条件付きの一意索引 (ある条件の行の中でだけ一意にする) は、`indexes` に `unique: true` と `where` で書く。
+
+```yaml
+indexes:
+  - name: loans_open_book_id_key
+    unique: true
+    columns:
+      - book_id
+    where: "returned_at IS NULL"
+    description: "同じ蔵書の未返却の貸出は 1 つまで"
+```
+
+- `where` は、その表の列だけを使う SQL の条件を 1 行で書く (`;` と改行は誤りになる)
+- 条件付きの一意索引は、外部キーの参照先にできない
+- 移行ファイルでは、制約ではなく条件付きの一意索引として作る (`CREATE UNIQUE INDEX ... WHERE ...`)
+- 契約テストは、索引の存在 (名前・列・一意・条件) と、条件に当たる 2 件目の行が弾かれることを確かめる
+
 ## type: cli-command
 
 コマンドライン型のティアが提供するコマンドの契約である。

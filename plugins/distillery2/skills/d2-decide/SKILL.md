@@ -138,6 +138,8 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 | 題 (`title`) | **題 (`title`) は決めたこと 1 つを 60 字までで言い切る**。別の ADR の番号から始めない (`validateAdr.js` が止める) |
 | `rules[]` | 該当する ADR は `rules[]` を最低 1 つ持つ。段階③の入力になる。カタログの「派生するルール例」を土台にする |
 | 言語 / FW が未定のとき | 「未定」と明記した ADR を書く。ベンダーニュートラルにし、特定サービス名を使わない |
+| 根拠にしないもの | このプラグインの中のひな形と、前の版の言語ごとの組 (`templates/`・`<skills>/d2-common/profiles/`) を読まない・写さない・決定の根拠にしない。骨格とテストの土台は、基盤の担当が決定の記録に従って作る |
+| 後の段が頼る細目 | [required-decisions.md](references/required-decisions.md) の「後の段が頼る細目」を、該当する領域の ADR の `rules[]` に先に書く (書かないと、担当が決めて、後から決定の直しが連なる) |
 | 検査のコマンド | 言語ごとの既定は無い。どのティアも、機械チェックの ADR に全観点のコマンド・テストのファイルの glob・テスト用の DB・CI の準備を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
 
 題は、開発ルールの要点の表と `docs/README.md` にそのまま出る。

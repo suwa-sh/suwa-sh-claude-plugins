@@ -48,10 +48,16 @@ function issue(root, id, fm = 'target_step: decide') { w(root, `docs/feedback/${
 
 test('1 最初の段: 要求 → 決定 → 基盤', () => {
   const root = repo({ initial: false });
-  assert.equal(NA.decide(root).action, 'requirements');
+  assert.deepEqual(NA.decide(root), { action: 'requirements' });
+  // 要求を書いたが commit の前 (確認ページで止まった後の起動): まだ要求。次の段へ進まない
   w(root, 'docs/requirements/use-cases.yaml', UCS());
-  assert.equal(NA.decide(root).action, 'decide');
+  assert.deepEqual(NA.decide(root), { action: 'requirements', uncommitted: true });
+  commitAll(root, 'req: initial requirements');
+  assert.deepEqual(NA.decide(root), { action: 'decide' });
+  // 決定を書いたが commit の前: まだ決定
   w(root, 'docs/adr/0001-x.md', '# x\n');
+  assert.deepEqual(NA.decide(root), { action: 'decide', uncommitted: true });
+  commitAll(root, 'decide: nfr and adr');
   assert.equal(NA.decide(root).action, 'foundation');
   // 基盤が config を書いたが commit の前に止まった: まだ基盤
   w(root, '.distillery/config.yaml', 'tiers: []\n');
@@ -291,18 +297,77 @@ test('9 上流の課題は 要求 → 決定 → 基盤 の順。上流で止め
   assert.deepEqual(NA.decide(root).issues, ['f1']);
 });
 
-test('10 開き直しは次の機能より先。11 次の機能は上流で止めた機能を飛ばす', () => {
+test('11 開き直しは次の機能より先。12 次の機能は上流で止めた機能を飛ばす', () => {
   const root = repo();
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
   rs.markDone(rs.openRun(root, 'view-rooms'), 'deliver');
   issue(root, 'c1', 'target_step: contract\nfrom_uc: view-rooms');
   commitAll(root, 'x');
   feature(root, 'book-room', { blocked: ['waiting'] });
-  issue(root, 'waiting', 'target_step: plugin\nkind: plugin');
-  commitAll(root, 'waiting stays (plugin)');
+  issue(root, 'waiting', 'target_step: contract\nfrom_uc: book-room');
+  commitAll(root, 'waiting stays (carried)');
   assert.equal(NA.decide(root).action, 'reopen');
   fs.rmSync(path.join(root, 'docs/feedback/c1.md'));
   assert.deepEqual({ ...NA.decide(root), notes: undefined }, { action: 'uc', slug: 'cancel-booking', notes: undefined });
+});
+
+test('10 回避していないプラグイン宛の課題が残るときは、開き直しも次の機能も始めず人に返す。回避済みに変えると進む', () => {
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
+  rs.markDone(rs.openRun(root, 'view-rooms'), 'deliver');
+  issue(root, 'c1', 'target_step: contract\nfrom_uc: view-rooms');
+  issue(root, 'p1', 'kind: plugin\ntitle: 道具の不具合');
+  commitAll(root, 'issues');
+  const r = NA.decide(root);
+  assert.equal(r.action, 'plugin-blocked');
+  assert.deepEqual(r.issues, ['p1']);
+  assert.deepEqual(r.notes.plugin, ['p1']);
+  // 名指しは人の指示なので進める (人が「このまま進める」と答えたときの道)
+  assert.equal(NA.decide(root, { uc: 'book-room' }).action, 'uc');
+  // 上流の課題は、プラグイン宛の課題より先に直す (止めない)
+  issue(root, 'd1', 'target_step: decide');
+  assert.equal(NA.decide(root).action, 'decide-diff');
+  fs.rmSync(path.join(root, 'docs/feedback/d1.md'));
+  // 回避済みに変えると、開き直し → 次の機能へ進む
+  issue(root, 'p1', 'kind: plugin\nworkaround: true\ntitle: 道具の不具合');
+  commitAll(root, 'workaround');
+  assert.equal(NA.decide(root).action, 'reopen');
+  fs.rmSync(path.join(root, 'docs/feedback/c1.md'));
+  assert.equal(NA.decide(root).action, 'uc');
+});
+
+test('プラグイン宛の課題で止めた機能は、課題を回避済みに変えると写し直し待ちになる (課題ファイルは main に残る)', () => {
+  const root = repo();
+  feature(root, 'book-room', { blocked: ['p1'] });
+  issue(root, 'p1', 'kind: plugin');
+  commitAll(root, 'plugin issue');
+  assert.equal(NA.decide(root).action, 'plugin-blocked');
+  assert.deepEqual(NA.features(root).find((f) => f.slug === 'book-room').waiting_on, ['p1']);
+  issue(root, 'p1', 'kind: plugin\nworkaround: true');
+  commitAll(root, 'workaround');
+  assert.deepEqual(NA.decide(root), { action: 'resume', slug: 'book-room' });
+  assert.equal(rs.issueStillBlocks(null), false);
+  assert.equal(rs.issueStillBlocks('---\nkind: rule\nworkaround: true\n---\n'), true, 'プラグイン宛でない課題は、消えるまで止める');
+  assert.equal(rs.issueStillBlocks('本文だけ'), true);
+});
+
+test('答え待ちの確認ページの控えがあれば、どの action にも pending_page を添える (担当を派遣し直さず、答えを記録してから続ける)', () => {
+  const DL = require(path.join(PLUGIN, 'd2-common/scripts/decisionLog'));
+  const root = repo({ initial: false });
+  w(root, 'docs/requirements/use-cases.yaml', UCS());
+  w(root, '.distillery/logs/reviews/requirements-20261118T000000Z.html', '<html></html>');
+  DL.pageOpen({ root, stage: 'requirements', file: path.join(root, '.distillery/logs/reviews/requirements-20261118T000000Z.html'), asks: ['page:requirements:approve'] });
+  const r = NA.decide(root);
+  assert.equal(r.action, 'requirements');
+  assert.equal(r.uncommitted, true);
+  assert.equal(r.pending_page.stage, 'requirements');
+  assert.equal(r.pending_page.file, '.distillery/logs/reviews/requirements-20261118T000000Z.html');
+  assert.deepEqual(r.pending_page.asks, ['page:requirements:approve']);
+  // 答えを記録して閉じると、添えなくなる
+  DL.add({ root, page: 'page:requirements:approve', question: 'この要求で進めてよいか', answer: '承認', by: 'human' });
+  DL.pageClose({ root });
+  assert.equal(NA.decide(root).pending_page, undefined);
+  assert.equal(g(root, 'status', '--porcelain', '--', '.distillery/logs'), '', '控えと確認ページは git 管理外');
 });
 
 test('名指し: 進行中・途中・写し直し待ちが名指しと別にあれば拒む。名指し自身なら続ける。反映待ちの機能は課題を示して拒む', () => {

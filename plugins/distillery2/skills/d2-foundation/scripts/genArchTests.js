@@ -49,18 +49,54 @@ function parseArgs(argv) {
   return o;
 }
 
-/** glob を dependency-cruiser 用の正規表現文字列へ変換する。 */
-function globToRe(glob) {
-  let re = '^';
+/** 波括弧の並び `{a,b}` の閉じ括弧の位置 (入れ子を数える)。対になる閉じ括弧が無ければ -1 */
+function braceEnd(glob, start) {
+  let depth = 0;
+  for (let i = start; i < glob.length; i++) {
+    if (glob[i] === '{') depth++;
+    else if (glob[i] === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** 波括弧の中身を、いちばん外側の `,` で分ける */
+function braceParts(body) {
+  const parts = [];
+  let depth = 0, cur = '';
+  for (const c of body) {
+    if (c === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    cur += c;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+/** glob の本体を正規表現の断片にする (先頭の ^ は付けない)。`{a,b}` は (?:a|b) に展開する */
+function globBody(glob) {
+  let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === '*') {
       if (glob[i + 1] === '*') { re += '.*'; i++; if (glob[i + 1] === '/') i++; }
       else re += '[^/]*';
+    } else if (c === '{') {
+      // 波括弧の並び。`,` が無いもの・閉じていないものは、文字として扱う
+      const end = braceEnd(glob, i);
+      const parts = end < 0 ? [] : braceParts(glob.slice(i + 1, end));
+      if (parts.length < 2) { re += '\\{'; continue; }
+      re += `(?:${parts.map(globBody).join('|')})`;
+      i = end;
     } else if ('.+?^${}()|[]\\'.includes(c)) re += '\\' + c;
     else re += c;
   }
   return re;
+}
+
+/** glob を dependency-cruiser 用の正規表現文字列へ変換する。 */
+function globToRe(glob) {
+  return `^${globBody(glob)}`;
 }
 
 /** 採用済み ADR から arch_test を集める。ADR 内での連番で名前を付ける。 */

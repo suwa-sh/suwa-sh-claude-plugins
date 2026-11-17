@@ -11,6 +11,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 
 新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
 再開は `node runState.js status <run>` で次の段階を決める。
+自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
 run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried` にこの UC があれば routing.md のとおり `carried_issues` を記録して戻し先の段の派遣文に添える。
 
@@ -79,7 +80,7 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 `missing` が無く ok なら、次の順に進める。
 
 1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す
-2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録)
+2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
 3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
 5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs features .distillery/runs/<slug> && git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
@@ -249,11 +250,18 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 
 ## attempt を上げるとき
 
-attempt++ は `runState.js rewind <run> implementation` で行う (`tier` 以降の done の退避と attempt-<n+1> の作成をまとめて行い、戻った回数を数える)。
+attempt++ は `runState.js rewind` が行う (done の退避と attempt-<n+1> の作成をまとめて行い、戻った回数を数える)。
+
+| 巻き戻し先 | attempt |
+|---|---|
+| `implementation` | 必ず上げる (`tier` 以降の done を退避する) |
+| `contract` / `scenario` | tier を終えた後 (tier の done がある) なら上げる。tier をもう一度回すので、前回の前提の記録と検証結果を上書きしないためである。tier の前なら上げない |
+
+上がったかどうかは、`rewind` の結果の `attempt` と `runState.js status <run>` の `attempt` で見る (自分で数えない)。
 
 | 順 | すること |
 |---|---|
-| 1 | 前 attempt の findings パスを tier の派遣に渡す |
+| 1 | 前 attempt に検証結果 (`<run>/attempt-<n-1>/findings.<tier>.yaml`) があれば、そのパスを tier の派遣に渡す (契約・シナリオへ巻き戻して attempt が上がったときも同じ。巻き戻しの間の段 (contract・scaffold) の派遣には、巻き戻しの課題の下書きを渡す) |
 | 2 | 戻さないティアの assumptions は `node runState.js carry-assumptions <run> --tiers <戻さないティア>` で新 attempt に複製する (carry-forward。複製したファイルの `attempt` フィールドを新しい番号に書き換える。hash の対象外なので値は変わらない) |
 | 3 | 複製後に全ティアで `validateAssumptions.js record <assumptions> --uc <slug> --tier <tier> --attempt <n+1>` を再実行して ok を確認してから verify に進む |
 
