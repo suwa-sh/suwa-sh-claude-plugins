@@ -399,11 +399,11 @@ test('CI: 定義を YAML として読み、PR で動く job の手順 (steps[].r
     assert.match(out.by.ci.reason, /一括チェックを絞らずに呼んでいない/, label);
     assert.deepEqual(out.by.ci.details.workflows.map((w) => w.calls), [0], label);
   }
-  // 複数行の手順の中で呼ぶ・PR のときだけ動く条件を付ける、は通る
+  // 一括チェックだけを実行する手順 (名前・env・1 行だけのブロックは付けてよい) は通る
   const called = [
-    CI_OK.replace(CALL, '      - name: 一括チェック\n        run: |\n          npm ci\n          node scripts/check.mjs --mode ci\n'),
-    CI_OK.replace('    runs-on: ubuntu-latest\n', "    runs-on: ubuntu-latest\n    if: github.event_name == 'pull_request'\n"),
-    CI_OK.replace(CALL, '      - if: always()\n        run: node scripts/check.mjs --mode ci\n'),
+    CI_OK.replace(CALL, '      - name: 一括チェック\n        run: node scripts/check.mjs --mode ci\n        env:\n          DATABASE_URL: postgresql://127.0.0.1:54329/t\n'),
+    CI_OK.replace(CALL, '      - run: |\n          node scripts/check.mjs --mode ci\n'),
+    CI_OK.replace(CALL, '      - run: DATABASE_URL=postgresql://127.0.0.1:54329/t node ./scripts/check.mjs --mode=ci\n'),
   ];
   for (const text of called) {
     put(r.root, '.github/workflows/ci.yml', text);
@@ -411,8 +411,8 @@ test('CI: 定義を YAML として読み、PR で動く job の手順 (steps[].r
     assert.equal(out.by.ci.status, 'pass', `${text}\n${out.by.ci.reason}`);
     assert.deepEqual(out.by.ci.details.workflows, [{ file: '.github/workflows/ci.yml', pull_request: true, calls: 1, narrowed: 0 }]);
   }
-  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1 });
-  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0 });
+  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1, jobs: ['a'] });
+  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0, jobs: [] });
 });
 
 test('.gitignore の管理ブロック: 管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルがあれば落とす (外部レビュー 指摘 10)', () => {
@@ -434,23 +434,42 @@ test('.gitignore の管理ブロック: 管理外にする置き場 (実行の�
   assert.equal(r.run(['--only', 'gitignore']).by.gitignore.status, 'pass');
 });
 
-test('CI: 一括チェックの呼び出しに数えるのは、コマンドの先頭にあるものだけ。echo の引数に出てくるだけの行は数えない (外部レビュー 2 回目 指摘 3)', () => {
+test('CI: 一括チェックの呼び出しに数えるのは、それだけを実行する、条件の無い手順だけ (外部レビュー 2 回目 指摘 3・3 回目 指摘 4)', () => {
   const W = require(path.join(SKILLS, 'd2-common/scripts/lib/ciWorkflows.js'));
-  const count = (run) => W.checkCalls({ jobs: { a: { steps: [{ run }] } } });
-  for (const run of ['echo node scripts/check.mjs --mode ci', 'echo "node scripts/check.mjs --mode ci"', 'printf "%s" node scripts/check.mjs --mode ci', 'cat scripts/check.mjs --mode ci', 'if false; then node scripts/check.mjs --mode ci; fi', 'true || node scripts/check.mjs --mode ci', 'node scripts/check.mjs --mode hook', 'node other/scripts/check.mjs --mode ci']) {
-    assert.deepEqual(count(run), { calls: 0, narrowed: 0 }, run);
+  const count = (run, step = {}, job = {}) => { const c = W.checkCalls({ jobs: { a: { ...job, steps: [{ run, ...step }] } } }); return [c.calls, c.narrowed]; };
+  // ほかのコマンドと一緒に書いた・条件でつないだ・実行されない書き方は、どれも数えない (シェルを解析しないで済む形だけを認める)
+  for (const run of ['echo node scripts/check.mjs --mode ci', 'echo "node scripts/check.mjs --mode ci"', 'cat scripts/check.mjs --mode ci',
+    'false && node scripts/check.mjs --mode ci\ntrue', 'false && node scripts/check.mjs --mode ci', 'true || node scripts/check.mjs --mode ci', 'if false; then node scripts/check.mjs --mode ci; fi',
+    'npm ci && node scripts/check.mjs --mode ci', 'npm ci; node scripts/check.mjs --mode ci', 'npm ci\nnode scripts/check.mjs --mode ci\n', 'node scripts/check.mjs --mode ci || true', 'node scripts/check.mjs --mode ci | tee log',
+    'node scripts/check.mjs --mode ci > /dev/null', 'node scripts/check.mjs --mode ci &', 'node scripts/check.mjs \\\n  --mode ci', 'node scripts/check.mjs --mode ci # 一括チェック', 'exit 0\nnode scripts/check.mjs --mode ci',
+    'npx node scripts/check.mjs --mode ci', 'env CI=true node scripts/check.mjs --mode ci', 'node scripts/check.mjs --mode hook', 'node other/scripts/check.mjs --mode ci', '# node scripts/check.mjs --mode ci']) {
+    assert.deepEqual(count(run), [0, 0], run);
   }
-  for (const run of ['node scripts/check.mjs --mode ci', '  node ./scripts/check.mjs --mode ci', 'DATABASE_URL=postgresql://x/y node scripts/check.mjs --mode ci', 'npx node scripts/check.mjs --mode ci', 'env CI=true node --no-warnings scripts/check.mjs --mode=ci', 'npm ci && node scripts/check.mjs --mode ci', 'npm ci; node scripts/check.mjs --mode ci', 'npm ci\nnode scripts/check.mjs --mode ci\n']) {
-    assert.deepEqual(count(run), { calls: 1, narrowed: 0 }, run);
+  for (const run of ['node scripts/check.mjs --mode ci', '\n  node ./scripts/check.mjs --mode ci\n\n', 'DATABASE_URL=postgresql://x/y node scripts/check.mjs --mode ci', 'node scripts/check.mjs --mode=ci']) {
+    assert.deepEqual(count(run), [1, 0], run);
   }
-  assert.deepEqual(count('node scripts/check.mjs --mode ci --only test'), { calls: 1, narrowed: 1 });
-  assert.deepEqual(count('node scripts/check.mjs --mode ci --no-codegen'), { calls: 1, narrowed: 1 });
+  assert.deepEqual(count('node scripts/check.mjs --mode ci --only test'), [1, 1]);
+  assert.deepEqual(count('node scripts/check.mjs --mode ci --no-codegen'), [1, 1]);
+  // 手順と job の条件: 式は評価しない。付いていれば数えない (PR のときに動く式でも)
+  const CALL_RUN = 'node scripts/check.mjs --mode ci';
+  for (const step of [{ if: 'always()' }, { if: "github.event_name == 'pull_request'" }, { if: false }, { 'continue-on-error': true }, { 'continue-on-error': false }, { shell: 'bash -c "exit 0" {0}' }, { shell: 'bash' }]) {
+    assert.deepEqual(count(CALL_RUN, step), [0, 0], JSON.stringify(step));
+  }
+  for (const job of [{ if: "github.event.pull_request.base.ref == 'release'" }, { if: "github.event_name == 'pull_request'" }, { 'continue-on-error': true }]) {
+    assert.deepEqual(count(CALL_RUN, {}, job), [0, 0], JSON.stringify(job));
+  }
+  assert.deepEqual(count(CALL_RUN, { name: '一括チェック', env: { DATABASE_URL: 'x' }, 'working-directory': '.' }, { name: 'check', 'runs-on': 'ubuntu-latest' }), [1, 0]);
+  // 絞らない呼び出しを持つ job の表示名 (CI の結果の name と照合する)
+  assert.deepEqual(W.checkCalls({ jobs: { label: { steps: [{ run: 'echo x' }] }, check: { name: '一括チェック', steps: [{ run: CALL_RUN }] }, lint: { steps: [{ run: `${CALL_RUN} --only lint` }] }, all: { steps: [{ run: CALL_RUN }] } } }).jobs, ['一括チェック', 'all']);
+  assert.ok(W.isJobCheck('check', 'check') && W.isJobCheck('check (20, ubuntu)', 'check') && !W.isJobCheck('check-all', 'check') && !W.isJobCheck('other / check', 'check'));
   // 受理の検査でも落ちる
   const r = makeRepo();
-  put(r.root, '.github/workflows/ci.yml', CI_OK.replace('      - run: node scripts/check.mjs --mode ci\n', '      - run: echo node scripts/check.mjs --mode ci\n'));
-  const out = r.run(['--only', 'ci']);
-  assert.equal(out.code, 1);
-  assert.match(out.by.ci.reason, /一括チェックを絞らずに呼んでいない/);
+  for (const run of ['echo node scripts/check.mjs --mode ci', '|\n          false && node scripts/check.mjs --mode ci\n          true']) {
+    put(r.root, '.github/workflows/ci.yml', CI_OK.replace('      - run: node scripts/check.mjs --mode ci\n', `      - run: ${run}\n`));
+    const out = r.run(['--only', 'ci']);
+    assert.equal(out.code, 1, run);
+    assert.match(out.by.ci.reason, /一括チェックを絞らずに呼んでいない \(一括チェックは、それだけを実行する手順に書く/);
+  }
   // 受理の検査の読み手は、PR の取り込みと同じもの
   assert.equal(C.checkCalls, W.checkCalls);
 });

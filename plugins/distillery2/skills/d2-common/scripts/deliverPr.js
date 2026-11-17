@@ -28,12 +28,13 @@
  *   behind       土台が今の origin/main の先頭でない → 載せ直す (取り込まない)
  *   ci_failed    今の先頭の commit の CI が落ちた → 止まって報告する
  *   ci_pending   今の先頭の commit の CI が終わっていない (まだ 1 件も無いときも) → wait
- *   ci_skipped   一括チェックを呼ぶ CI の結果はあるが、通ったもの (pass) が 1 件も無い (飛ばされた) → 止まって報告する (取り込まない。ほかの CI が通っていても)
- *   ci_passed    一括チェックを呼ぶ CI が今の先頭の commit で 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
+ *   ci_skipped   一括チェックを呼ぶ job の結果はあるが、通ったもの (pass) が 1 件も無い (飛ばされた) → 止まって報告する (取り込まない。ほかの CI や、同じ定義の別の job が通っていても)
+ *   ci_passed    一括チェックを呼ぶ job が今の先頭の commit で 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
  *   no_check_ci  今の先頭の commit に、一括チェックを呼ぶ CI の定義が無い (何が通れば取り込めるかが決まらない) → 止まって報告する (取り込まない)
- * 「一括チェックを呼ぶ CI」は、PR の先頭の commit の .github/workflows/ のうち、PR で起動し、job の手順が node scripts/check.mjs --mode ci を
- * 絞らずに呼ぶ定義 (lib/ciWorkflows.js。基盤の受理の検査と同じ読み方)。定義の名前 (name。無ければファイルのパス) と、CI の結果の workflow の欄を照合する。
- * その CI の結果がまだ 1 件も出ていない間は ci_pending (checks.required_total が 0)。
+ * 「一括チェックを呼ぶ job」は、PR の先頭の commit の .github/workflows/ のうち、PR で起動する定義の、一括チェックだけを実行する手順
+ * (run が node scripts/check.mjs --mode ci の 1 行だけで、手順にも job にも条件が無い。lib/ciWorkflows.js。基盤の受理の検査と同じ読み方) を持つ job。
+ * CI の結果の workflow の欄を定義の名前 (name。無ければファイルのパス) と、name の欄を job の表示名 (job の name。無ければ job の ID。
+ * matrix の job は「<表示名> (」で始まるものも同じ job) と照合する。その job の結果がまだ 1 件も出ていない間は ci_pending (checks.required_total が 0)。
  *   no_local_branch  PR は開いているが手元に作業ブランチが無い → 止まって報告する
  *   wrong_base   PR の取り込み先が main でない (PR を作った後に変えられた) → 止まって報告する (取り込まない。ほかの状態より先に見る)
  * CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じことを、結果を読む前と後の 2 回確かめて照合する (古い ID の成功を認めない)。
@@ -156,18 +157,22 @@ function readChecks(root, number, head) {
   const failed = of('fail', 'cancel');
   const pending = rows.filter((x) => !['pass', 'skipping', 'fail', 'cancel'].includes(String(x.bucket)));
   const passed = of('pass');
-  // 一括チェックを呼ぶ CI (PR の先頭の commit の定義から読む)。通った扱いにするのは、この CI に通ったもの (pass) が 1 件以上あるときだけ。
+  // 一括チェックを呼ぶ job (PR の先頭の commit の定義から読む)。通った扱いにするのは、この job に通ったもの (pass) が 1 件以上あるときだけ。
+  // 同じ定義の別の job (ラベル付けなど) の成功では通さない。
   // ほかの軽い CI だけが通り、一括チェックが飛ばされた PR を取り込まない
-  const names = [...new Set((CI.readWorkflowsAt(root, head) || []).filter((w) => w.full).map((w) => w.name))];
-  const required = rows.filter((x) => names.includes(String(x.workflow)));
+  const defs = (CI.readWorkflowsAt(root, head) || []).filter((w) => w.full);
+  const names = [...new Set(defs.map((w) => w.name))];
+  const jobs = defs.flatMap((w) => w.jobs.map((job) => ({ workflow: w.name, job })));
+  const label = jobs.map((j) => `${j.workflow} / ${j.job}`).join(', ');
+  const required = rows.filter((x) => jobs.some((j) => j.workflow === String(x.workflow) && CI.isJobCheck(x.name, j.job)));
   const requiredPassed = required.filter((x) => String(x.bucket) === 'pass');
-  const checks = { total: rows.length, passed: passed.length, skipped: of('skipping').length, failed: failed.length, pending: pending.length, required_workflows: names, required_total: required.length, required_passed: requiredPassed.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
-  if (!names.length) return { state: 'no_check_ci', checks: { ...checks, note: `今の先頭の commit (${head}) の .github/workflows/ に、PR で起動して一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ定義が無い。基盤の担当に差し戻す` } };
+  const checks = { total: rows.length, passed: passed.length, skipped: of('skipping').length, failed: failed.length, pending: pending.length, required_workflows: names, required_jobs: jobs, required_total: required.length, required_passed: requiredPassed.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
+  if (!names.length) return { state: 'no_check_ci', checks: { ...checks, note: `今の先頭の commit (${head}) の .github/workflows/ に、PR で起動して一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ定義が無い (一括チェックだけを実行する、条件の無い手順が要る)。基盤の担当に差し戻す` } };
   if (failed.length) return { state: 'ci_failed', checks };
   if (pending.length || rows.length === 0) return { state: 'ci_pending', checks };
   // ほかの CI の結果だけが先に出て、一括チェックを呼ぶ CI の結果がまだ 1 件も無い: 結果待ち (起動の順で、少し遅れて出ることがある)
-  if (!required.length) return { state: 'ci_pending', checks: { ...checks, note: `一括チェックを呼ぶ CI (${names.join(', ')}) の結果が、まだ 1 件も無い` } };
-  if (!requiredPassed.length) return { state: 'ci_skipped', checks: { ...checks, note: `一括チェックを呼ぶ CI (${names.join(', ')}) に、通ったものが 1 件も無い (飛ばされた)` } };
+  if (!required.length) return { state: 'ci_pending', checks: { ...checks, note: `一括チェックを呼ぶ job (${label}) の結果が、まだ 1 件も無い` } };
+  if (!requiredPassed.length) return { state: 'ci_skipped', checks: { ...checks, note: `一括チェックを呼ぶ job (${label}) に、通ったものが 1 件も無い (飛ばされた)` } };
   return { state: 'ci_passed', checks };
 }
 

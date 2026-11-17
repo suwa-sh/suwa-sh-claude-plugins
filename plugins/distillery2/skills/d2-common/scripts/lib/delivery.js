@@ -7,6 +7,8 @@
  *
  * PR の控え: 作業ブランチごとに 1 ファイル (.distillery/logs/pr/<ブランチ名の / を __ にしたもの>.json。git の管理外)。
  * deliverPr.js が書き、nextAction.js はここを通して読むだけ (gh を呼ばない)。
+ * ファイル名は一意でない (main-work/a/b と main-work/a__b が同じ名前になる)。同じファイルに別のブランチの控えがあれば、
+ * 上書きも「控えなし」の扱いもせずに、誤りで止まる (先に開いた PR を、取り込み待ちの判定から黙って消さない)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,11 +39,21 @@ const recordsDir = (root) => path.join(root, '.distillery', 'logs', 'pr');
 const recordPath = (root, branch) => path.join(recordsDir(root), `${String(branch).replace(/\//g, '__')}.json`);
 const statusPath = (root) => path.join(root, '.distillery', 'logs', 'pr-status.json');
 
+/** 控えのファイルが、別のブランチのものなら誤りにする (ファイル名が重なる 2 つのブランチ) */
+function requireSameBranch(rec, branch, p) {
+  if (rec && rec.branch !== undefined && rec.branch !== branch) {
+    throw new Error(`PR の控えのファイル名が、別のブランチ (${rec.branch}) の控えと重なっている: ${p}。${branch} の控えは、同じファイルに置けない。先の PR (#${rec.number}) を取り込むか閉じて控えを消してから、やり直す (ブランチ名の / と __ が同じ名前になる)`);
+  }
+}
+
 function readRecord(root, branch) {
   const p = recordPath(root, branch);
   if (!fs.existsSync(p)) return null;
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
+  let rec;
+  try { rec = JSON.parse(fs.readFileSync(p, 'utf8')); }
   catch (e) { throw new Error(`PR の控えが読めない (${e.message})。人が PR の状態と照らして直すか消す: ${p}`); }
+  requireSameBranch(rec, branch, p);
+  return rec;
 }
 
 /** 控えた PR (開いた順)。控えが無ければ空 */
@@ -60,6 +72,8 @@ function readRecords(root) {
 /** 控えを書く。一時ファイルに書いてから rename する (書く途中で止まっても、前の控えか新しい控えのどちらかが残る) */
 function writeRecord(root, rec) {
   const p = recordPath(root, rec.branch);
+  // 同じファイルに別のブランチの控えがあれば、上書きしない (readRecord が誤りにする)
+  readRecord(root, rec.branch);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n');
@@ -67,6 +81,10 @@ function writeRecord(root, rec) {
   return p;
 }
 
-function removeRecord(root, branch) { fs.rmSync(recordPath(root, branch), { force: true }); }
+/** 控えを消す。同じファイルが別のブランチの控えなら、消さずに誤りにする */
+function removeRecord(root, branch) {
+  readRecord(root, branch);
+  fs.rmSync(recordPath(root, branch), { force: true });
+}
 
 module.exports = { MODES, DEFAULT_MODE, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord };

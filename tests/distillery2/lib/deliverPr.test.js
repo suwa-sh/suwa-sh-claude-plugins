@@ -553,7 +553,7 @@ test('一括チェックを呼ぶ CI が今の先頭の commit で通ってい�
   r.setGh((s) => { s.checks[head] = [{ name: 'label', bucket: 'pass', workflow: 'labeler' }]; });
   const early = st();
   assert.deepEqual({ state: early.state, required_total: early.checks.required_total }, { state: 'ci_pending', required_total: 0 });
-  assert.match(early.checks.note, /一括チェックを呼ぶ CI \(ci\) の結果が、まだ 1 件も無い/);
+  assert.match(early.checks.note, /一括チェックを呼ぶ job \(ci \/ check\) の結果が、まだ 1 件も無い/);
   // 一括チェックの CI が通れば、取り込める (ほかの CI が飛ばされていてもよい)
   r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass', workflow: 'ci' }, { name: 'label', bucket: 'skipping', workflow: 'labeler' }]; });
   assert.equal(st().state, 'ci_passed');
@@ -601,4 +601,64 @@ test('一括チェックを呼ぶ CI の定義は、PR の先頭の commit か�
   add.run('open', add.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
   checks(add, fh, 'pass');
   assert.equal(add.run('status', add.root).json.prs[0].state, 'ci_passed');
+});
+
+test('一括チェックを呼ぶ job そのものが通っていなければ取り込まない: 同じ定義の別の job の成功では通さない (外部レビュー 3 回目 指摘 1)', () => {
+  // 一括チェックの job (表示名: 一括チェック) と、ラベル付けの job が同じ定義にある
+  const r = makeRepo({ ci: false });
+  w(r.root, '.github/workflows/ci.yml', 'name: ci\non: pull_request\njobs:\n  label:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo label\n  check:\n    name: 一括チェック\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n      - run: node scripts/check.mjs --mode ci\n');
+  commitAll(r.root, 'ci');
+  g(r.root, 'push', '-q', 'origin', 'main');
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  const st = () => r.run('status', r.root).json.prs[0];
+  // 一括チェックの job は飛ばされ、同じ定義の label だけが通った
+  r.setGh((s) => { s.checks[head] = [{ name: '一括チェック', bucket: 'skipping', workflow: 'ci' }, { name: 'label', bucket: 'pass', workflow: 'ci' }]; });
+  const skipped = st();
+  assert.equal(skipped.state, 'ci_skipped');
+  assert.deepEqual({ required_jobs: skipped.checks.required_jobs, required_total: skipped.checks.required_total, required_passed: skipped.checks.required_passed }, { required_jobs: [{ workflow: 'ci', job: '一括チェック' }], required_total: 1, required_passed: 0 });
+  assert.match(skipped.checks.note, /一括チェックを呼ぶ job \(ci \/ 一括チェック\) に、通ったものが 1 件も無い/);
+  const m = r.run('merge', r.root, '--branch', 'upstream/i1');
+  assert.deepEqual({ code: m.code, reason: m.json.reason }, { code: 5, reason: 'ci_skipped' });
+  assert.ok(!r.gh().calls.some((c) => c[1] === 'merge'));
+  // job の ID (check) と同じ名前の結果でも、表示名 (name) が別なら照合しない。別の定義の同じ名前の job も照合しない
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'pass', workflow: 'ci' }, { name: '一括チェック', bucket: 'pass', workflow: 'other' }]; });
+  assert.deepEqual({ state: st().state, required_total: st().checks.required_total }, { state: 'ci_pending', required_total: 0 });
+  // matrix の job は「<表示名> (<値>)」で出る。同じ job と見る
+  r.setGh((s) => { s.checks[head] = [{ name: '一括チェック (20)', bucket: 'pass', workflow: 'ci' }, { name: 'label', bucket: 'skipping', workflow: 'ci' }]; });
+  assert.equal(st().state, 'ci_passed');
+  r.setGh((s) => { s.checks[head] = [{ name: '一括チェック', bucket: 'pass', workflow: 'ci' }, { name: 'label', bucket: 'pass', workflow: 'ci' }]; });
+  assert.equal(st().state, 'ci_passed');
+  // 条件の付いた job の呼び出しは、一括チェックを呼ぶ job に数えない (飛ばされても CI は通るため): 定義なしで止まる
+  const cond = makeRepo({ ci: false });
+  w(cond.root, '.github/workflows/ci.yml', "name: ci\non: pull_request\njobs:\n  label:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo label\n  check:\n    if: github.event.pull_request.base.ref == 'release'\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/check.mjs --mode ci\n");
+  commitAll(cond.root, 'ci');
+  g(cond.root, 'push', '-q', 'origin', 'main');
+  const ch = branch(cond.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  cond.run('open', cond.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  cond.setGh((s) => { s.checks[ch] = [{ name: 'check', bucket: 'skipping', workflow: 'ci' }, { name: 'label', bucket: 'pass', workflow: 'ci' }]; });
+  assert.equal(cond.run('status', cond.root).json.prs[0].state, 'no_check_ci');
+});
+
+test('控えのファイル名が重なる 2 つのブランチ: 後から開く PR は、先の控えを上書きせずに誤りで止まる (外部レビュー 3 回目 指摘 2)', () => {
+  assert.equal(D.recordPath('/repo', 'main-work/a__b'), D.recordPath('/repo', 'main-work/a/b'), 'ファイル名の決め方は変えていない (重なる)');
+  const r = makeRepo();
+  branch(r.root, 'main-work/a/b', 'docs/x.md', 'impl(x): reopen');
+  branch(r.root, 'main-work/a__b', 'docs/y.md', 'impl(y): reopen');
+  const first = r.run('open', r.root, '--branch', 'main-work/a/b', '--from-commit', 'main-work/a/b');
+  assert.equal(first.code, 0, JSON.stringify(first.json));
+  const second = r.run('open', r.root, '--branch', 'main-work/a__b', '--from-commit', 'main-work/a__b');
+  assert.equal(second.code, 1, JSON.stringify(second.json));
+  assert.match(second.json.error, /PR の控えのファイル名が、別のブランチ \(main-work\/a\/b\) の控えと重なっている/);
+  assert.deepEqual(D.readRecords(r.root).map((x) => [x.branch, x.number]), [['main-work/a/b', 1]], '先の PR の控えが残る (取り込み待ちの判定から消えない)');
+  assert.equal(g(r.bare, 'for-each-ref', '--format=%(refname)', 'refs/heads/main-work/a__b'), '', '控えを書けないブランチは push しない');
+  // 読む・書く・消すのどれも、別のブランチの控えを自分のものとして扱わない
+  assert.throws(() => D.readRecord(r.root, 'main-work/a__b'), /控えと重なっている/);
+  assert.throws(() => D.writeRecord(r.root, { branch: 'main-work/a__b', number: 9 }), /控えと重なっている/);
+  assert.throws(() => D.removeRecord(r.root, 'main-work/a__b'), /控えと重なっている/);
+  for (const cmd of ['wait', 'merge', 'forget']) assert.equal(r.run(cmd, r.root, '--branch', 'main-work/a__b').code, 1, cmd);
+  assert.equal(D.readRecord(r.root, 'main-work/a/b').number, 1);
+  // 先の PR を片付ければ、後のブランチで開ける
+  r.run('forget', r.root, '--branch', 'main-work/a/b');
+  assert.equal(r.run('open', r.root, '--branch', 'main-work/a__b', '--from-commit', 'main-work/a__b').code, 0);
 });
