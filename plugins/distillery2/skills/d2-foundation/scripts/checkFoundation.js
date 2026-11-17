@@ -20,13 +20,15 @@
  *
  * 項目 (安い順。どれかが落ちても、残りを回す):
  *   scope               担当の変更が、distillery2 が作るファイル (決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook・依存の向きの検査) に及んでいない
- *   gitignore           .gitignore の distillery2 の管理ブロックが最新 (実行の記録の置き場が git の管理外)
+ *   gitignore           .gitignore の distillery2 の管理ブロック (始まりの行から終わりの印まで) が最新で、
+ *                       管理ブロックが管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルが無い
  *   commands            実行設定に、ゲートが回すコマンドがそろっている (単体・契約・シナリオ・受入・秘密情報。テストは {report} に書く)
  *   unit_test_files     ティアごとに、単体テストの glob に当たるファイルが 1 つ以上ある
  *   contract_test_files 契約を提供するティアごとに、契約テストの glob に当たるファイルが 1 つ以上ある
  *   migration_files     DB の契約に表があるなら、移行ファイルの glob に当たるファイルが 1 つ以上ある
  *   hook                commit のときの hook が入っている (core.hooksPath が .githooks で、.githooks/commit-msg がある)
- *   ci                  CI の定義が PR で起動し、一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ。実行設定の準備の手順の uses を持つ。
+ *   ci                  CI の定義が PR で起動し、その job の手順 (steps[].run) が一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ
+ *                       (定義を YAML として読む。env の値やコメントに文字列があるだけでは認めない)。実行設定の準備の手順の uses を持つ。
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
  *                       契約は全要素に、保留でもテストがあること。表の契約テストは通っていること。見本のシナリオが 1 本以上回ること)
@@ -139,9 +141,18 @@ function checkScope(ctx) {
   return pass(details);
 }
 
+/** 管理ブロックが git の管理外にする規則に当たるのに、git が追跡しているファイル (.gitignore は、追跡済みのファイルには効かない) */
+function trackedButIgnored(root) {
+  const r = git(root, ['ls-files', '-c', '-i', '-z', ...gitignore.IGNORE_PATTERNS.flatMap((p) => ['-x', p])]);
+  if (r.status !== 0) throw new Error(`git ls-files が失敗: ${String(r.stderr).trim()}`);
+  return r.stdout.split('\0').filter(Boolean).map(norm);
+}
+
 function checkGitignore(ctx) {
   const r = gitignore.run({ cwd: ctx.root, check: true });
-  if (r.changed) return fail('.gitignore に distillery2 の管理ブロックが無いか、行が変えられている (node <skills>/d2-foundation/scripts/genGitignore.js --cwd . で直す。担当は管理ブロックの外にだけ行を足す)');
+  if (r.changed) return fail('.gitignore に distillery2 の管理ブロックが無いか、行が変えられている (node <skills>/d2-foundation/scripts/genGitignore.js --cwd . で直す。担当は管理ブロックの外 (終わりの印の下) にだけ行を足す)');
+  const tracked = trackedButIgnored(ctx.root);
+  if (tracked.length) return fail(`管理ブロックが git の管理外にする置き場に、git が追跡しているファイルがある (.gitignore は追跡済みのファイルには効かないので、実行の記録が commit に入る。git rm --cached で追跡を外す): ${tracked.slice(0, 20).join(', ')}${tracked.length > 20 ? ` (他 ${tracked.length - 20} 件)` : ''}`, { tracked });
   return pass();
 }
 
@@ -236,19 +247,58 @@ function checkHook(ctx) {
   return pass(details);
 }
 
-/** CI の定義 (.github/workflows/*.yml) ごとの、起動条件と一括チェックの呼び出し */
+const CHECK_CALL_RE = /scripts\/check\.mjs\s+--mode\s+ci\b/;
+const CHECK_NARROW_RE = /--only\b|--no-codegen\b/;
+const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+/**
+ * job か手順の if が、PR では動かないと読める形か。式は評価しない。はっきり読める形だけを見る:
+ * false / github.event_name != 'pull_request' / pull_request 以外の出来事とだけ比べる (== 'push' など。|| でつないだ式は見ない)
+ */
+function skipsPullRequest(cond) {
+  if (cond === false) return true;
+  if (typeof cond !== 'string') return false;
+  const c = cond.replace(/^\s*\$\{\{|\}\}\s*$/g, '').trim();
+  if (c === 'false') return true;
+  if (/github\.event_name\s*!=\s*['"]pull_request['"]/.test(c)) return true;
+  return !c.includes('||') && /github\.event_name\s*==\s*['"]/.test(c) && !/github\.event_name\s*==\s*['"]pull_request/.test(c);
+}
+
+/**
+ * CI の定義 (YAML として読んだもの) の job の手順 (jobs.<id>.steps[].run) のうち、一括チェックを呼ぶ行。
+ * 文字列がどこかにあるだけ (env の値・name・コメント) では数えない。PR で動かない job と手順 (if)、
+ * 落ちても CI を落とさない job と手順 (continue-on-error: true) も数えない。
+ * 戻り値: { calls, narrowed } (narrowed は、--only や --no-codegen で絞った呼び出し)
+ */
+function checkCalls(doc) {
+  let calls = 0, narrowed = 0;
+  const jobs = isObject(doc) && isObject(doc.jobs) ? Object.values(doc.jobs) : [];
+  const counts = (x) => isObject(x) && !skipsPullRequest(x.if) && x['continue-on-error'] !== true && x['continue-on-error'] !== 'true';
+  for (const job of jobs) {
+    if (!counts(job) || !Array.isArray(job.steps)) continue;
+    for (const step of job.steps) {
+      if (!counts(step) || typeof step.run !== 'string') continue;
+      // 手順の中のコメントの行は数えない
+      for (const line of step.run.split('\n').filter((l) => !/^\s*#/.test(l) && CHECK_CALL_RE.test(l))) {
+        calls++;
+        if (CHECK_NARROW_RE.test(line)) narrowed++;
+      }
+    }
+  }
+  return { calls, narrowed };
+}
+
+/** CI の定義 (.github/workflows/*.yml) ごとの、起動条件と一括チェックの呼び出し。YAML として読めない定義は、呼び出し 0 件で parse_error を付ける */
 function readWorkflows(root) {
   const dir = path.join(root, '.github', 'workflows');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort().map((name) => {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
-    let on = null;
-    try { on = (parseYaml(text) || {}).on; } catch { on = null; }
+    let doc = null, parseError = null;
+    try { doc = parseYaml(text) || {}; } catch (e) { parseError = e.message; }
+    const on = isObject(doc) ? doc.on : null;
     const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on.map(String) : on && typeof on === 'object' ? Object.keys(on) : [];
-    // コメントの行は数えない
-    const calls = text.split('\n').filter((l) => !/^\s*#/.test(l) && /scripts\/check\.mjs\s+--mode\s+ci\b/.test(l));
-    const narrowed = calls.filter((l) => /--only\b|--no-codegen\b/.test(l));
-    return { file: `.github/workflows/${name}`, text, pull_request: events.includes('pull_request'), calls: calls.length, narrowed: narrowed.length };
+    return { file: `.github/workflows/${name}`, text, pull_request: events.includes('pull_request'), ...checkCalls(doc), ...(parseError ? { parse_error: parseError } : {}) };
   });
 }
 
@@ -263,7 +313,9 @@ function checkCi(ctx) {
   const onPr = workflows.filter((w) => w.pull_request);
   if (workflows.length && !onPr.length) problems.push('PR で起動する CI の定義が無い (起動条件に pull_request が要る)');
   const full = onPr.filter((w) => w.calls - w.narrowed >= 1);
-  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (node scripts/check.mjs --mode ci を、--only や --no-codegen を付けずに 1 回呼ぶ)');
+  if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (PR で動く job の手順の run で、node scripts/check.mjs --mode ci を、--only や --no-codegen を付けずに 1 回呼ぶ。env の値やコメントに書いただけ・if で PR を外した・continue-on-error を付けた手順は数えない)');
+  const unreadable = workflows.filter((w) => w.parse_error);
+  if (unreadable.length) problems.push(`CI の定義を YAML として読めない: ${unreadable.map((w) => `${w.file} (${w.parse_error})`).join(', ')}`);
   // 実行設定の準備の手順のうち、uses (公開されている手順) は、CI の定義に同じものがあること。run の手順の中身は、目と最初の PR の CI で確かめる
   const setup = ctx.config.ci && Array.isArray(ctx.config.ci.setup) ? ctx.config.ci.setup : [];
   const uses = setup.map((s) => s && s.uses).filter(Boolean).map(String);
@@ -366,4 +418,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, providerIds, run, main, UsageError };
+module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, checkCalls, skipsPullRequest, trackedButIgnored, providerIds, run, main, UsageError };

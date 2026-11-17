@@ -6,6 +6,7 @@
 |---|---|
 | スキーマ | front matter の形 |
 | id | 一意である |
+| ファイル名 | `NNNN-<slug>.md` (番号は 4 桁) である。決まりに合わない `.md` で、front matter に `id` があるものは誤りにする (基盤の生成は、`index.md` 以外の `.md` を front matter の `id` で読むので、検査の対象とそろえる)。索引 (`index.md`) と、front matter の無い文書 (構成図など) は数えない |
 | 参照整合性 | supersedes / superseded_by が双方向である |
 | status | 遷移が正しい |
 | `rules[].scope` | 書式が正しい |

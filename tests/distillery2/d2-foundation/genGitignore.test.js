@@ -46,3 +46,40 @@ test('genGitignore: 担当が書いた行は変えず、管理ブロックが無
   assert.equal(G.replaceManaged('dist/\n'), null, '管理ブロックが無ければ null');
   assert.equal(run(c, ['--nope']).status, 2);
 });
+
+test('genGitignore: 管理ブロックは終わりの印で閉じ、印の内側だけを置き換える。印のすぐ下に利用者が足した .distillery/ や .qlty/ の行は消さない (外部レビュー 指摘 9)', () => {
+  assert.equal(G.MANAGED[G.MANAGED.length - 1], G.END, '管理ブロックの最後の行が終わりの印');
+  assert.ok(!G.END.includes(G.ANCHOR), '終わりの印を、始まりの行と取り違えない');
+  const c = tmp();
+  run(c);
+  // 管理ブロックのすぐ下 (空行を挟まない) に、利用者が除外の規則を足した
+  fs.appendFileSync(path.join(c, '.gitignore'), '.distillery/private.env\n.qlty/my-notes\nnode_modules\n');
+  assert.equal(run(c, ['--check']).status, 0, '印の外に足した行は、管理ブロックの変更に数えない');
+  run(c);
+  assert.equal(read(c), [...G.MANAGED, '.distillery/private.env', '.qlty/my-notes', 'node_modules', ''].join('\n'));
+  // 管理ブロックの中を変えたら (行を消す・足す)、印の内側だけを最新に戻す。印の外は変えない
+  fs.writeFileSync(path.join(c, '.gitignore'), ['dist/', ...G.MANAGED.filter((l) => l !== '.distillery/logs/'), '.distillery/private.env', ''].join('\n'));
+  assert.equal(run(c, ['--check']).status, 1);
+  run(c);
+  assert.equal(read(c), ['dist/', ...G.MANAGED, '.distillery/private.env', ''].join('\n'));
+  assert.equal(G.withManaged(read(c)), read(c), '何度回しても同じ');
+});
+
+test('genGitignore: 終わりの印が無い古い形の管理ブロックは、distillery2 が書いた行だけを置き換え、利用者が足した行を印の下に残す (外部レビュー 指摘 9)', () => {
+  const body = G.MANAGED.slice(0, -1);
+  // 0.4.0 までの形 (印が無い) のすぐ下に、利用者の行がある
+  const old = ['dist/', '', ...body, '.distillery/private.env', '.qlty/my-notes', '', 'coverage/', ''].join('\n');
+  assert.equal(G.withManaged(old), ['dist/', '', ...G.MANAGED, '.distillery/private.env', '.qlty/my-notes', '', 'coverage/', ''].join('\n'));
+  // 古い版が書いた行 (今は生成しない行) は消す。その間に挟まった利用者の行は残す
+  const older = ['# distillery2 実行状態', '.distillery/runs/*/reports/', '.distillery/secrets/', '.distillery/runs/*/traces/', '.distillery/runs/*/attempt-*/', '# 還流の worktree と、worktree に張る node_modules の symlink', '.distillery/worktrees/', 'node_modules', ''].join('\n');
+  const next = G.withManaged(older);
+  assert.equal(next, [...G.MANAGED, '.distillery/secrets/', ''].join('\n'));
+  assert.equal(G.withManaged(next), next, '直した後は、印のある形として読む');
+  // CLI でも同じ
+  const c = tmp();
+  fs.writeFileSync(path.join(c, '.gitignore'), old);
+  assert.equal(run(c, ['--check']).status, 1, '印が無い形は古い扱い');
+  run(c);
+  assert.ok(read(c).split('\n').includes('.distillery/private.env'));
+  assert.equal(run(c, ['--check']).status, 0);
+});

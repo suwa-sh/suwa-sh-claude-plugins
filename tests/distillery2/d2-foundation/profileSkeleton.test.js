@@ -70,7 +70,7 @@ test('TypeScript の出力は 0.4.0 と 1 バイトも変わらない (骨格・
   w(root, 'contracts/contracts.json', fs.readFileSync(path.join(__dirname, 'fixtures/contracts.json'), 'utf8'));
   for (const r of Object.values(generate(root))) assert.equal(r.code, 0, r.err);
   const actual = snapshot(root);
-  // 0.5.0 で意図して変えた所: .gitignore の管理ブロックから、実行の記録 (traces/) の行を外した。
+  // 0.5.0 で意図して変えた所: .gitignore の管理ブロックから、実行の記録 (traces/) の行を外し、最後に終わりの印の行を足した。
   // 検査のコマンドは fixture の ADR に明示で書いた (言語ごとの既定をやめた)。コマンドは同じで、設定には delivery・レポートの形・
   // テストのファイルの glob が必ず出る。一括チェックは、契約テストと移行ファイルを生成物として比べず、生成のコマンドとテスト用の DB を扱う
   // 意図して出力を変えたときだけ: D2_UPDATE_GOLDEN=1 で golden を書き直す
