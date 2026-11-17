@@ -16,6 +16,11 @@
  * - 採用済み ADR の rules[].arch_test を forbidden ルールにする。名前は adr-<id>-<n>。
  *   effect: forbid → forbidden、effect: allow → allowed[] (許可リスト)。
  * - 既定ルール: no-circular (error)、no-orphans (warn)。
+ * - プロジェクトごとに違うもの (tsconfig の場所、検査から外すビルドの出力のフォルダ) は、設定に書かない。
+ *   要る構成は、checks.repo.arch を {cmd} で書き、dependency-cruiser の引数で渡す
+ *   (例 `npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.json --exclude "(^|/)dist/" --output-type err {tier_dirs}`)。
+ *   0.4.0 までは `tsConfig: ./tsconfig.base.json` と `dist/` の除外を決め打ちで書いていた。tsConfig が指すファイルが無いと、
+ *   dependency-cruiser は `TS5083: Cannot read file` で exit 1 になる (18.8.0 で実測)。
  * - 出力は決定論。生成ファイルは有効な JS (node -e "require(...)" が通る)。
  * - パスは dependency-cruiser の正規表現。glob (`**`, `*`) を正規表現へ変換する。
  * - --check: 書かずに、生成物が無いか古ければ exit 1 (basis の行も比べる。生成物を commit する前に回す)。
@@ -107,9 +112,7 @@ ${forbiddenSrc}
   ],${allowedBlock}
   options: {
     doNotFollow: { path: 'node_modules' },
-    // ビルドの出力 (tsc -p . の dist/) を検査しない。ソースの違反と二重に数えない (0.3.0 の実地確認)
-    exclude: { path: '(^|/)dist/' },
-    tsConfig: { fileName: './tsconfig.base.json' },
+    // 型だけの import も依存に数える (TypeScript のファイルがあるときだけ効く)
     tsPreCompilationDeps: true,
   },
 };

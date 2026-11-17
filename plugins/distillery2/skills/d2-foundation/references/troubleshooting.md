@@ -108,6 +108,12 @@
 - 原因: dependency-cruiser は、対応する TypeScript の版の範囲を持つ。範囲の外の版では、TypeScript のファイルを読まない
 - 回避: TypeScript を、入れた dependency-cruiser が対応する版にする (実測では 6 系)。版を上げるときは、`supportedTranspilers` の typescript の範囲に入ることを確かめる。写しで違反を 1 つ作り、検査が落ちることも確かめる
 
+### 依存の向きの検査が、ビルドの出力を二重に数える・別名の import を解決しない
+
+- 症状: 違反が、ソースとビルドの出力 (`dist/` など) の両方で出る。または、tsconfig の別名 (`paths`) で書いた import の先が、依存に数えられない
+- 原因: distillery2 が作る `.dependency-cruiser.cjs` は、規則だけを持つ。tsconfig の場所と、検査から外すフォルダは持たない (プロジェクトごとに違う)。設定に、無いファイルを指す `tsConfig` を書くと、dependency-cruiser は `TS5083: Cannot read file` で exit 1 になる (18.8.0 で実測)
+- 回避: 決定の記録の `checks.repo.arch` を `{cmd}` にし、`--ts-config <tsconfig>` と `--exclude "<正規表現>"` を引数で渡す。決定の記録が名前 (`dependency-cruiser`) のままなら、引き継ぎファイルに書く (戻し先 `decide`)
+
 ### 型の検査が、テストのフォルダや空のフォルダで落ちる
 
 - 症状: `tsc --noEmit -p .` が TS6059 (ファイルが `rootDir` の外) で落ちる。または、対象のファイルが無いと言って落ちる

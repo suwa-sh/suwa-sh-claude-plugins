@@ -59,7 +59,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | 値 | 意味 |
 |---|---|
 | `{cmd: "<コマンド>"}` | そのコマンドを回す。ビルド・テスト・生成・整形は、この形で書く |
-| どの言語でも使える道具の名前 | `qlty` (lint) / `secrets` (リポ全体の security) / `sast` (ティアの security。qlty をティアのフォルダに当てる) / `cucumber-js` (機能のシナリオと受入) / `dependency-cruiser`・`text` (依存の向き) |
+| どの言語でも使える道具の名前 | `qlty` (lint) / `secrets` (リポ全体の security) / `sast` (ティアの security。qlty をティアのフォルダに当てる) / `cucumber-js` (機能のシナリオと受入) / `dependency-cruiser` (依存の向き) |
 | `none` | その観点を回さない (リポ全体の security は `none` にできない) |
 
 コマンドの中で置き換わる印:
@@ -84,7 +84,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティア) は `none` にできない |
 | `acceptance_browser` | テスト方針の `capabilities.browser` が true なら必須 |
 
-- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)
+- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)。名前の `dependency-cruiser` は、tsconfig の場所と、検査から外すフォルダ (ビルドの出力など) を渡さない。要る構成は `{cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config <tsconfig> --exclude \"(^|/)dist/\" --output-type err {tier_dirs}"}` と書く (設定の `.dependency-cruiser.cjs` は、コマンドがその名前を含めば基盤が作る)
 - 例のコマンドは書き方を示すもので、道具の引数は公式の文書で確かめて書く
 
 ## テスト用の DB `checks.test_db`

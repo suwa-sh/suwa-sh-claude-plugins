@@ -8,6 +8,8 @@
  * 依存の向きの検査の道具は決定の記録が選ぶ (dependency-cruiser / 決定の記録のコマンド / なし)。
  * グラフを取れるのは、基盤が設定を作る道具 (dependency-cruiser) だけ。その生成物が在れば回す:
  *   .dependency-cruiser.cjs      → npx depcruise --output-type json <ティアのフォルダ> packages
+ * 実行設定の検査のコマンド (commands.arch_test) が dependency-cruiser に `--ts-config` と `--exclude` を渡していれば、同じ値を渡す
+ * (tsconfig の場所と、検査から外すフォルダは、決定の記録のコマンドが決める。検査と同じ範囲のグラフにする)。
  * dependency-cruiser の JSON の形 ({modules: [{source, dependencies: [{resolved}]}], summary}) を
  * --out に書く (extractAsBuilt.js --depcruise に渡す)。決定の記録のコマンド ({cmd}) で検査する構成は、グラフを書かない。
  * 道具が違反で exit 1 を返しても、JSON が読めればグラフとして使う (違反は summary.violations に入る)。
@@ -18,6 +20,39 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { loadTiers, tierTopDirs } = require('../../d2-common/scripts/lib/tierPaths');
+const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
+
+/** コマンドの文字列を、引用符を外して語に分ける (シェルの展開はしない) */
+function words(cmd) {
+  const out = [];
+  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while ((m = re.exec(String(cmd)))) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2] !== undefined ? m[2] : m[3]);
+  return out;
+}
+
+/**
+ * 検査のコマンドのうち、dependency-cruiser に渡している `--ts-config` と `--exclude` (値つき。`--x v` と `--x=v`) を取り出す。
+ * dependency-cruiser を呼んでいないコマンドからは取らない
+ */
+function passThroughArgs(archTest) {
+  const cmd = String(archTest || '');
+  if (!/\bdepcruise\b|\bdependency-cruiser\b/.test(cmd)) return [];
+  const w = words(cmd);
+  const out = [];
+  for (let i = 0; i < w.length; i++) {
+    for (const opt of ['--ts-config', '--exclude']) {
+      if (w[i] === opt && w[i + 1] !== undefined && !w[i + 1].startsWith('-')) out.push(opt, w[i + 1]);
+      else if (w[i].startsWith(`${opt}=`)) out.push(opt, w[i].slice(opt.length + 1).replace(/^(['"])(.*)\1$/, '$2'));
+    }
+  }
+  return out;
+}
+
+/** 実行設定の検査のコマンド (commands.arch_test)。設定が無い・読めないなら null */
+function archTestCommand(cwd) {
+  try { return ((parseYaml(fs.readFileSync(path.join(cwd, '.distillery', 'config.yaml'), 'utf8')) || {}).commands || {}).arch_test || null; } catch { return null; }
+}
 
 function safeJson(text) { try { return JSON.parse(text); } catch { return null; } }
 
@@ -26,7 +61,7 @@ function plan(cwd) {
   const tools = [];
   if (fs.existsSync(path.join(cwd, '.dependency-cruiser.cjs'))) {
     const dirs = [...tierTopDirs(loadTiers(cwd)), 'packages'].filter((d, i, a) => a.indexOf(d) === i && fs.existsSync(path.join(cwd, d)));
-    if (dirs.length) tools.push({ name: 'dependency-cruiser', cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.cjs', '--output-type', 'json', ...dirs] });
+    if (dirs.length) tools.push({ name: 'dependency-cruiser', cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.cjs', ...passThroughArgs(archTestCommand(cwd)), '--output-type', 'json', ...dirs] });
   }
   return tools;
 }
@@ -75,4 +110,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { plan, merge, main };
+module.exports = { plan, merge, passThroughArgs, main };

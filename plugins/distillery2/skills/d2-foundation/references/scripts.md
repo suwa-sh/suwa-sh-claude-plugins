@@ -40,7 +40,8 @@
 
 | `checks.repo.arch` | 作る生成物 | 検査のコマンド (`commands.arch_test`) |
 |---|---|---|
-| `dependency-cruiser` | `.dependency-cruiser.cjs` | JS/TS の import を見る。道具そのものは、基盤の担当が導入する |
+| `dependency-cruiser` | `.dependency-cruiser.cjs` | JS/TS の import を見る。道具そのものは、基盤の担当が導入する。tsconfig の場所と、検査から外すフォルダは渡さない |
+| `{cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config <tsconfig> --exclude \"<外すフォルダの正規表現>\" --output-type err {tier_dirs}"}` | `.dependency-cruiser.cjs` (コマンドが生成物の名前を含むので作る) | tsconfig の別名 (paths) を使う構成・ビルドの出力がティアの中に残る構成・共有のフォルダも見る構成は、この形で引数を渡す |
 | `[dependency-cruiser, {cmd: "..."}]` | `.dependency-cruiser.cjs` | 並べた分を回し、どれかが落ちれば落ちる |
 | `{cmd: "..."}` | 作らない | 決定の記録に書いたコマンド (道具と設定は、基盤の担当が置く) |
 | `none` | 作らない | 回さない。開発ルールの「依存の向き」の表は、レビューで確かめる決まりになる |

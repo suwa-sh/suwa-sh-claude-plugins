@@ -177,3 +177,16 @@ test('text を選んだ決定の記録は、ADR の検査で誤りになる。�
   assert.equal(runGen(root).status, 0);
   assert.ok(!exists(root, 'scripts/arch-text-check.mjs') && !exists(root, '.dependency-cruiser.cjs'));
 });
+
+test('dependency-cruiser の設定は規則だけを持つ。tsconfig の場所と、検査から外すフォルダは決め打ちで書かない ({cmd} の引数で渡す)', () => {
+  const src = gen.render(gen.collectArchTests(loadAdrs(FIXTURE_ADR)), 'basis: ');
+  assert.doesNotMatch(src, /tsConfig|tsconfig|dist\/|exclude:/, 'プロジェクトごとに違うものを書かない');
+  const file = path.join(tmp(), 'c.cjs');
+  fs.writeFileSync(file, src);
+  assert.deepEqual(require(file).options, { doNotFollow: { path: 'node_modules' }, tsPreCompilationDeps: true });
+  // 引数で渡すコマンドでも、設定は作る (コマンドが生成物の名前を含む)
+  const root = tmp();
+  writeAdrs(root, { arch: '{ cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.json --exclude \\"(^|/)dist/\\" --output-type err {tier_dirs}" }' });
+  assert.equal(runGen(root).status, 0);
+  assert.ok(exists(root, '.dependency-cruiser.cjs'));
+});

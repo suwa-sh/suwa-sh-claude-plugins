@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-asbuilt/scripts/archGraph.js');
-const { plan, merge } = require(script);
+const { plan, merge, passThroughArgs } = require(script);
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'd2-archgraph-')); }
 const run = (cwd, ...args) => spawnSync(process.execPath, [script, '--cwd', cwd, ...args], { encoding: 'utf8' });
@@ -39,4 +39,20 @@ test('0.5.0 archGraph: 2 つの道具のグラフをつなげる (同じ source 
   assert.deepEqual(m.modules.map((x) => x.source), ['apps/api/src/a.ts', 'facade/src/a.sh']);
   assert.deepEqual(m.modules[0].dependencies.map((d) => d.resolved), ['apps/api/src/b.ts', 'apps/api/src/c.ts']);
   assert.equal(m.summary.violations.length, 1);
+});
+
+test('0.5.0 archGraph: 検査のコマンドが dependency-cruiser に渡している --ts-config と --exclude を、グラフを取るときにも渡す (検査と同じ範囲にする)', () => {
+  assert.deepEqual(passThroughArgs('npx depcruise --config .dependency-cruiser.cjs --output-type err apps'), []);
+  assert.deepEqual(passThroughArgs('npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.base.json --exclude "(^|/)dist/" --output-type err apps'), ['--ts-config', 'tsconfig.base.json', '--exclude', '(^|/)dist/']);
+  assert.deepEqual(passThroughArgs("npx depcruise --exclude='(^|/)(dist|build)/' --ts-config=cfg/ts.json apps"), ['--exclude', '(^|/)(dist|build)/', '--ts-config', 'cfg/ts.json']);
+  assert.deepEqual(passThroughArgs('bash scripts/arch-check.sh --exclude dist'), [], 'dependency-cruiser を呼ばないコマンドからは取らない');
+  assert.deepEqual(passThroughArgs(null), []);
+  // 実行設定から読む
+  const cwd = tmp();
+  fs.mkdirSync(path.join(cwd, 'apps'));
+  fs.mkdirSync(path.join(cwd, '.distillery'));
+  fs.writeFileSync(path.join(cwd, '.dependency-cruiser.cjs'), 'module.exports = {};\n');
+  assert.deepEqual(plan(cwd)[0].args, ['depcruise', '--config', '.dependency-cruiser.cjs', '--output-type', 'json', 'apps'], '設定が無ければ足さない');
+  fs.writeFileSync(path.join(cwd, '.distillery/config.yaml'), 'commands:\n  arch_test: "npx depcruise --config .dependency-cruiser.cjs --ts-config tsconfig.json --exclude \'(^|/)dist/\' --output-type err apps"\n');
+  assert.deepEqual(plan(cwd)[0].args, ['depcruise', '--config', '.dependency-cruiser.cjs', '--ts-config', 'tsconfig.json', '--exclude', '(^|/)dist/', '--output-type', 'json', 'apps']);
 });
