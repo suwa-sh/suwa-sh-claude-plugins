@@ -531,3 +531,33 @@ test('0.5.0 lock: プラグインの commit を決められなければ、何も
   const chk = spawnSync(process.execPath, [script, '--cwd', target, '--check'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: target } });
   assert.equal(chk.status, 0, chk.stdout + chk.stderr);
 });
+
+test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある) のタグが欠けていたら落とす。見本のタグが残っていても通さない。取り込み中の機能・開き直した機能では落ちない', () => {
+  const root = repo();
+  reconfigure(root, (cfg) => { cfg.commands.uc_bdd = `node -e "require('fs').appendFileSync('check.log','uc '+process.argv[1]+'\\n')" {slug}`; });
+  const done = (slug) => w(root, `.distillery/runs/${slug}/stages/deliver.done.yaml`, 'stage: deliver\n');
+  w(root, 'features/sample/smoke.feature', '@uc:foundation-sample\nFeature: 見本\n');
+  // 取り込み済みの機能が 1 つ (book-room)。取り込み中の機能 (cancel-room) は、完了の記録とシナリオが同じ作業ブランチにある
+  done('book-room');
+  done('cancel-room');
+  w(root, 'features/rooms/cancel-room.feature', '@uc:cancel-room\nFeature: 取り消す\n');
+  // 記録の途中の run (完了の記録が無い) と、開き直した機能 (run を退避したので完了の記録が無い) は数えない
+  w(root, '.distillery/runs/extend-room/stages/tier.done.yaml', 'stage: tier\n');
+  w(root, '.distillery/archive/runs/reopened-room/20261118T000000Z/stages/deliver.done.yaml', 'stage: deliver\n');
+  const ok = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.deepEqual(log(root).filter((l) => l.startsWith('uc ')), ['uc book-room', 'uc cancel-room', 'uc foundation-sample']);
+  // 取り込み済みの機能のシナリオを消す (見本と、ほかの機能は残る)
+  fs.rmSync(path.join(root, 'features/rooms/book-room.feature'));
+  const bad = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /FAIL \[test\] scenarios delivered — 取り込み済みの機能のシナリオが無い: book-room \(完了の記録 [^\n]*features\/<業務>\/<slug>\.feature/);
+  // タグだけを消しても同じ
+  w(root, 'features/rooms/book-room.feature', 'Feature: 予約する\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 1);
+  // hook と、ほかの観点だけの --only は対象外
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'build']).status, 0);
+  // タグを戻せば通る
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+});

@@ -13,6 +13,8 @@
  *          機能の一覧は、機能のシナリオの置き場 (設定の testing.scenarios.uc) にあるファイルの、タグ @uc:<slug> から取る
  *          (基盤の見本のシナリオも同じ置き場にあるので回る)。タグが 1 つも無ければ落とす
  *          (基盤は見本のシナリオを必ず置くので、基盤ができた後にタグが 0 なのは、シナリオのファイルかタグが消えたとき。黙って通すと、シナリオを 1 本も回さない CI が通る)。
+ *          取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていても落とす
+ *          (見本のタグが残っていると「タグが 0」にならない)。
  *          設定にコマンドが無い観点は回さない (既定のコマンドは持たない)
  *   hook : コミットするファイルに関わるものだけ (変えたティアの format・lint・build・単体テスト、文書類の format・lint、生成物の鮮度、秘密情報)
  * generate が見るもの (0.5.0):
@@ -220,6 +222,13 @@ const forFiles = (cmd, files) => \`\${cmd.replace(/\\s--all\\b/, '')} \${files.m
 // 機能の一覧: 機能のシナリオの置き場にあるファイルの、タグ @uc:<slug> (Feature のタグと Scenario のタグ。タグの行は @ で始まる。doc string の中は読まない)。
 // 基盤の見本のシナリオも同じ置き場にあるので入る。受入のシナリオの置き場だけにあるタグ (まだ実装していない機能) は入らない
 const DOC_FENCES = ['"'.repeat(3), String.fromCharCode(96).repeat(3)];
+// 取り込み済みの機能の slug: 完了の記録 (.distillery/runs/<slug>/stages/deliver.done.yaml。main マージ済みの正) があるもの
+function deliveredSlugs() {
+  const base = path.join('.distillery', 'runs');
+  let names;
+  try { names = fs.readdirSync(base); } catch { return []; }
+  return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
+}
 function featureSlugs() {
   const f = PLAN.scenarios.features;
   const include = new RegExp(f.include);
@@ -343,6 +352,15 @@ if (mode === 'ci') {
       if (!slugs.length && !invalid.length) {
         const note = \`機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) に、タグ @uc:<slug> を持つシナリオのファイルが 1 つも無い。シナリオと受入を 1 本も回せない (基盤の見本のシナリオ @uc:foundation-sample か、機能のシナリオのファイルとタグが消えていないかを確かめる)\`;
         results.push({ aspect: 'test', name: 'scenarios', status: 'fail', note });
+        console.log(\`[test] scenarios: FAIL (\${note})\`);
+      }
+      // 取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていたら落とす。
+      // 見本のタグが残っていると、機能のシナリオを消しても「タグが 0」にならず、その機能のシナリオと受入を回さないまま通る。
+      // 取り込み中の機能は、完了の記録と同じ作業ブランチにシナリオがある。開き直した機能は、run を退避するので完了の記録が無い
+      const missing = deliveredSlugs().filter((s) => !slugs.includes(s));
+      if (missing.length) {
+        const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> が無い。シナリオのファイルかタグが消えていないかを確かめる)\`;
+        results.push({ aspect: 'test', name: 'scenarios delivered', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
       }
       for (const [name, c] of runs) {
