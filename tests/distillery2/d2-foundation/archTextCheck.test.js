@@ -27,8 +27,11 @@ function w(root, rel, text) {
   fs.writeFileSync(p, text);
 }
 
-/** ティア構成・レイヤの規則・(あれば) 機械チェックの ADR を書く */
-function writeAdrs(root, { tiers = [BASH_TIER], arch, layerRules } = {}) {
+/**
+ * ティア構成・レイヤの規則・(あれば) 機械チェックの ADR を書く。
+ * 依存の向きの検査の道具は、機械チェックの ADR に書いたものだけ (言語ごとの既定は無い)。arch を省くと text、null で機械チェックの ADR を書かない
+ */
+function writeAdrs(root, { tiers = [BASH_TIER], arch = 'text', layerRules } = {}) {
   w(root, 'docs/adr/0001-tiers.md', `---
 id: "0001"
 title: ティア構成
@@ -60,7 +63,8 @@ ${layerRules || `  - scope: tier:cli
     arch_test: { from: "tool/src/usecase/**", to: "tool/src/presentation/**", effect: forbid, level: layer }`}
 ---
 `);
-  if (arch !== undefined) {
+  fs.rmSync(path.join(root, 'docs/adr/0003-checks.md'), { force: true });
+  if (arch !== null) {
     w(root, 'docs/adr/0003-checks.md', `---
 id: "0003"
 title: 機械チェック
@@ -108,7 +112,7 @@ function runCheck(root, extra = []) {
 }
 const exists = (root, rel) => fs.existsSync(path.join(root, rel));
 
-test('文字ベースの検査器: bash のティアは既定で text になり、規則どおりのツリーは exit 0 (読み込み文はすべて解決し、テストのフォルダとコメントは読まない)', () => {
+test('文字ベースの検査器: text を選ぶと検査器を作り、規則どおりのツリーは exit 0 (読み込み文はすべて解決し、テストのフォルダとコメントは読まない)', () => {
   const root = setup();
   assert.ok(exists(root, 'scripts/arch-text-check.mjs'));
   assert.ok(!exists(root, '.dependency-cruiser.cjs'), 'text だけのときは dependency-cruiser の設定を作らない');
@@ -233,8 +237,8 @@ test('genArchTests: arch の値で作る生成物が決まる (text / none / 配
   writeAdrs(root, { arch: 'text', layerRules: '  - scope: tier:cli\n    text: "domain は usecase に依存しない"\n    arch_test: { from: "tool/src/domain/**", to: "tool/src/usecase/**", effect: forbid, level: layer }' });
   assert.equal(runGen(root, ['--check']).status, 1);
   assert.equal(fs.readFileSync(path.join(root, 'scripts/arch-text-check.mjs'), 'utf8'), before, '--check は書かない');
-  // 言語が混ざるリポは配列で両方 (書かなければ、組の既定を合わせて両方)
-  for (const arch of ['[dependency-cruiser, text]', undefined]) {
+  // 言語が混ざるリポは配列で両方
+  for (const arch of ['[dependency-cruiser, text]']) {
     const mixed = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-arch-text-'));
     writeAdrs(mixed, { tiers: [TS_TIER, BASH_TIER], arch });
     assert.equal(runGen(mixed).status, 0);
@@ -243,6 +247,11 @@ test('genArchTests: arch の値で作る生成物が決まる (text / none / 配
     assert.match(plan, /"id": "cli"/);
     assert.doesNotMatch(plan, /"id": "backend-api"/, '文字ベースが読むのは、言語の組に arch.text があるティアだけ');
   }
+  // 書かなければ (機械チェックの ADR に arch が無い)、none と同じでどちらも作らない (言語ごとの既定は無い)
+  const unset = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-arch-text-'));
+  writeAdrs(unset, { tiers: [TS_TIER, BASH_TIER], arch: null });
+  assert.equal(runGen(unset).status, 0);
+  assert.ok(!exists(unset, '.dependency-cruiser.cjs') && !exists(unset, 'scripts/arch-text-check.mjs'));
   // none はどちらも作らず、残っていた生成物を消す。人が書いたファイルは消さない
   writeAdrs(root, { arch: 'none' });
   w(root, '.dependency-cruiser.cjs', 'module.exports = {}; // 手書き\n');
@@ -252,29 +261,30 @@ test('genArchTests: arch の値で作る生成物が決まる (text / none / 配
   assert.equal(runGen(root, ['--check']).status, 0);
 });
 
-test('checks.js: 依存の向きの検査のコマンド。bash の既定は text、言語が混ざれば両方を回し、配列でも書ける', () => {
+test('checks.js: 依存の向きの検査のコマンド。書いた道具だけを回し、配列なら両方を回す。書かなければ回さない', () => {
+  const { checksOf, PLAIN_REPO, BASH_TIER: SH } = require('../checksFixture');
   const sh = [{ id: 'cli', dir: 'tool', lang: 'bash' }];
   const ts = [{ id: 'backend-api', dir: 'apps/backend-api', lang: 'typescript' }];
-  assert.equal(checks.repoCheckCommands(null, sh).arch_test, 'node scripts/arch-text-check.mjs');
+  const of = (arch) => checksOf({ repo: arch === undefined ? PLAIN_REPO : { ...PLAIN_REPO, arch }, tiers: { '*': SH } });
+  assert.equal(checks.repoCheckCommands(of('text'), sh).arch_test, 'node scripts/arch-text-check.mjs');
   const both = '(r=0; npx depcruise --config .dependency-cruiser.cjs --output-type err apps tool packages || r=1; node scripts/arch-text-check.mjs || r=1; exit $r)';
-  assert.equal(checks.repoCheckCommands(null, [...ts, ...sh]).arch_test, both);
-  assert.equal(checks.repoCheckCommands({ repo: { arch: ['dependency-cruiser', 'text'] } }, [...ts, ...sh]).arch_test, both);
-  assert.equal(checks.repoCheckCommands({ repo: { arch: 'text' } }, [...ts, ...sh]).arch_test, 'node scripts/arch-text-check.mjs');
-  assert.equal(checks.repoCheckCommands({ repo: { arch: 'none' } }, sh).arch_test, undefined);
-  assert.deepEqual(checks.validateChecks({ repo: { arch: ['dependency-cruiser', 'text'] } }, [...ts, ...sh]), []);
-  assert.match(checks.validateChecks({ repo: { arch: ['text', 'depcruise'] } }, sh).join('\n'), /repo\.arch に知らない道具: "depcruise" \(既知: dependency-cruiser, text/);
+  assert.equal(checks.repoCheckCommands(of(['dependency-cruiser', 'text']), [...ts, ...sh]).arch_test, both);
+  assert.equal(checks.repoCheckCommands(of('none'), sh).arch_test, undefined);
+  assert.equal(checks.repoCheckCommands(of(undefined), sh).arch_test, undefined, '書かなければ回さない (bash でも text にならない)');
+  assert.deepEqual(checks.validateChecks(of(['dependency-cruiser', 'text']), [...ts, ...sh]), []);
+  assert.match(checks.validateChecks(of(['text', 'depcruise']), sh).join('\n'), /repo\.arch に知らない道具: "depcruise" \(名前で書ける道具: dependency-cruiser, text/);
 });
 
 test('text を選んだとき、ティアの言語の組に文字ベースの設定 (arch.text) が無ければ誤り (ADR の検査と生成時)', () => {
+  const { checksOf, PLAIN_REPO, BASH_TIER: SH } = require('../checksFixture');
   const tierAdr = (tiers) => ({ file: '0001-tiers.md', fm: { id: '0001', status: 'accepted', scope: ['system'], tiers } });
-  const checksAdr = (arch) => ({ file: '0003-checks.md', fm: { id: '0003', status: 'accepted', scope: ['system'], checks: { repo: { arch } } } });
+  const checksAdr = (arch) => ({ file: '0003-checks.md', fm: { id: '0003', status: 'accepted', scope: ['system'], checks: checksOf({ repo: { ...PLAIN_REPO, arch }, tiers: { '*': SH } }) } });
   const sh = { id: 'cli', dir: 'tool', kind: 'cli', lang: 'bash' };
   const ts = { id: 'backend-api', dir: 'apps/backend-api', kind: 'backend', lang: 'typescript' };
   const msgs = (adrs) => checksErrors(adrs).map((e) => `${e.file}: ${e.message}`).join('\n');
-  assert.equal(msgs([tierAdr([sh])]), '', 'bash は既定で text。組に設定がある');
   assert.equal(msgs([tierAdr([sh]), checksAdr('text')]), '');
   assert.equal(msgs([tierAdr([ts, sh]), checksAdr(['dependency-cruiser', 'text'])]), '');
-  assert.equal(msgs([tierAdr([ts, sh])]), '', '既定は両方');
+  assert.equal(msgs([tierAdr([ts, sh]), checksAdr('none')]), '', '検査しないと決めるのは誤りではない');
   assert.match(msgs([tierAdr([ts]), checksAdr('text')]), /0003-checks\.md: checks\.repo\.arch: text \(文字ベースの検査\) を選んだが、その設定 .* を持つ言語のティアが無い: backend-api \(言語 "typescript"\)/);
   assert.match(msgs([tierAdr([ts, sh]), checksAdr('text')]), /text だけでは、言語の組に arch\.text が無いティアの依存の向きを検査できない: backend-api \(言語 "typescript"\)/);
   assert.equal(msgs([tierAdr([ts]), checksAdr('dependency-cruiser')]), '');

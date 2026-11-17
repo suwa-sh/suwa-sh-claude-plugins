@@ -39,12 +39,18 @@ function snapshot(root, skip = ['docs', 'contracts']) {
   return { dirs, files };
 }
 
-/** ティア構成の ADR (と、渡せば機械チェックの ADR) を置いたリポ */
-function repo(tiers, checks = null) {
+const { checksForTiers } = require('../checksFixture');
+
+/**
+ * ティア構成の ADR と機械チェックの ADR を置いたリポ。
+ * 検査のコマンドは決定の記録に全部書く (言語ごとの既定は無い) ので、TypeScript と bash のティアの分はテストの入力 (checksFixture.js) で補い、
+ * checks に渡した分で上書きする。checks に null を渡すと、機械チェックの ADR を置かない
+ */
+function repo(tiers, checks = {}) {
   const root = tmp();
   const line = (t) => `  - ${JSON.stringify(t)}`;
   w(root, 'docs/adr/0001-tiers.md', ['---', 'id: "0001"', 'title: ティア構成', 'status: accepted', 'scope: [system]', 'tiers:', ...tiers.map(line), `datastore_owner: ${tiers[0].id}`, '---', '', '# ティア構成', ''].join('\n'));
-  if (checks) w(root, 'docs/adr/0002-checks.md', ['---', 'id: "0002"', 'title: 機械チェック', 'status: accepted', 'scope: [system]', `checks: ${JSON.stringify(checks)}`, '---', '', '# 機械チェック', ''].join('\n'));
+  if (checks) w(root, 'docs/adr/0002-checks.md', ['---', 'id: "0002"', 'title: 機械チェック', 'status: accepted', 'scope: [system]', `checks: ${JSON.stringify(checksForTiers(tiers, checks))}`, '---', '', '# 機械チェック', ''].join('\n'));
   return root;
 }
 /** 骨格 → 設定 → CI → 一括チェック → qlty (予備の検査器) の順に回す */
@@ -56,7 +62,7 @@ function generate(root) {
 }
 const pluginsOf = (toml) => [...toml.matchAll(/^\[\[plugin\]\]\nname = "([^"]+)"/gm)].map((m) => m[1]);
 const BASH = (id, dir = id) => ({ id, dir, kind: 'cli', lang: 'bash' });
-const GO_CHECKS = { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test ./{dir}/...', files: ['**/*_test.go'] }, contract: 'none', security: ['sast'] };
+const GO_CHECKS = { format: { cmd: 'gofmt -l {dir}' }, lint: { cmd: 'go vet ./{dir}/...' }, build: { cmd: 'go build ./{dir}/...' }, test: { cmd: 'go test -json ./{dir}/... >{report}', report: 'junit-xml', files: ['**/*_test.go'] }, contract: 'none', security: ['sast'] };
 
 test('TypeScript の出力は 0.4.0 と 1 バイトも変わらない (骨格・設定・CI・一括チェック・qlty の予備の検査器。作業の前の出力を控えた golden と比べる)', () => {
   const root = tmp();
@@ -64,7 +70,9 @@ test('TypeScript の出力は 0.4.0 と 1 バイトも変わらない (骨格・
   w(root, 'contracts/contracts.json', fs.readFileSync(path.join(__dirname, 'fixtures/contracts.json'), 'utf8'));
   for (const r of Object.values(generate(root))) assert.equal(r.code, 0, r.err);
   const actual = snapshot(root);
-  // 0.5.0 で意図して変えた所: .gitignore の管理ブロックから、実行の記録 (traces/) の行を外した
+  // 0.5.0 で意図して変えた所: .gitignore の管理ブロックから、実行の記録 (traces/) の行を外した。
+  // 検査のコマンドは fixture の ADR に明示で書いた (言語ごとの既定をやめた)。コマンドは同じで、設定には delivery・レポートの形・
+  // テストのファイルの glob が必ず出る。一括チェックは、契約テストと移行ファイルを生成物として比べず、生成のコマンドとテスト用の DB を扱う
   // 意図して出力を変えたときだけ: D2_UPDATE_GOLDEN=1 で golden を書き直す
   if (process.env.D2_UPDATE_GOLDEN === '1') fs.writeFileSync(GOLDEN, JSON.stringify(actual, null, 2) + '\n');
   const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
@@ -201,7 +209,7 @@ test('組が無い言語のティア: フォルダだけ作る。CI の準備は
   ]);
   assert.ok(!/TODO|FIXME|人が埋める/.test(read(root, '.github/workflows/ci.yml')));
   // 組が無い言語のコマンドには、テスト 0 件の引数を足さない
-  assert.equal(buildPlan(config).tiers[0].unit, 'go test ./services/svc/...');
+  assert.equal(buildPlan(config).tiers[0].unit, 'go test -json ./services/svc/...', 'CI では、レポートを書き出す部分 (>{report}) だけを落とす');
   assert.deepEqual(pluginsOf(read(root, '.qlty/qlty.toml')), ['shellcheck', 'shfmt', 'actionlint', 'zizmor', 'trufflehog', 'osv-scanner']);
 
   // checks.ci.setup が無い設定では CI を書かずに止める (空の並びなら準備なしで作る)

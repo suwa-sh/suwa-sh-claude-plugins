@@ -35,15 +35,13 @@ test('0.5.0 tierPaths: 設定のファイルからティアを読む。設定が
   assert.deepEqual(TP.loadTiers(root), [{ id: 'tier-facade', dir: 'facade' }, { id: 'worker', dir: 'apps/worker' }]);
 });
 
-test('0.5.0 生成物の表: ティアのフォルダが直下でも、契約テストと移行ファイルを生成物と見分ける。設定なしの表は 0.4.0 までと同じ', () => {
-  const table = generatorsFor(ROOT_TIERS);
-  assert.ok(isOutput('ops/migrations/0001_schema.sql', table));
-  assert.ok(isOutput('facade/test/contract/validate-config.test.mjs', table));
-  assert.ok(!isOutput('facade/test/domain/job_map.bats', table));
-  assert.ok(!isOutput('apps/backend-api/test/contract/x.test.ts', table), '設定に無いフォルダは生成物にしない');
-  assert.ok(isOutput('apps/backend-api/test/contract/x.test.ts', GENERATORS));
-  assert.ok(isOutput('apps/backend-api/migrations/0001_schema.sql', GENERATORS));
-  assert.ok(isOutput('contracts/generated/openapi.bundle.yaml', table));
+test('0.5.0 生成物の表: ティアのフォルダの下 (契約テスト・移行ファイル) は、どの置き場でも生成物に数えない (担当が書くファイル)。契約のまとめは生成物', () => {
+  for (const table of [generatorsFor(ROOT_TIERS), GENERATORS]) {
+    for (const p of ['ops/migrations/0001_schema.sql', 'facade/test/contract/validate-config.test.mjs', 'facade/test/domain/job_map.bats',
+      'apps/backend-api/test/contract/x.test.ts', 'apps/backend-api/migrations/0001_schema.sql', 'packages/contracts/api/client.ts']) assert.ok(!isOutput(p, table), p);
+    assert.ok(isOutput('contracts/generated/openapi.bundle.yaml', table));
+    assert.ok(isOutput('contracts/generated/slices/book-room/contract-slice.json', table));
+  }
 });
 
 test('0.5.0 写し直し: パスの段の判定が、直下のティアでも同じ', () => {

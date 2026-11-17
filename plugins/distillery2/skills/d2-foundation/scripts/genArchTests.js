@@ -5,7 +5,7 @@
  *
  *   node genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs [--text-out scripts/arch-text-check.mjs] [--cwd <repo>] [--check]
  *
- * どれを作るかは、機械チェックの ADR の checks.repo.arch (書いていなければティアの言語の組の既定) で決まる (0.5.0):
+ * どれを作るかは、機械チェックの ADR の checks.repo.arch で決まる (書いていなければ none。言語ごとの既定は無い。0.5.0):
  *   dependency-cruiser → .dependency-cruiser.cjs (JS/TS の import。0.4.0 までと同じ出力)
  *   text               → scripts/arch-text-check.mjs (文字ベース。言語の組の arch.text があるティアを読む。依存なしの Node スクリプト)
  *   配列               → 並べた道具の分をすべて作る / none → どれも作らない
@@ -122,7 +122,7 @@ ${forbiddenSrc}
 
 /**
  * 依存の向きの検査に選んだ道具から、作る生成物を決める。
- * checks は機械チェックの ADR の checks (無ければ null)、tiers はティア構成の ADR の tiers[] (無ければ TypeScript の既定)。
+ * checks は機械チェックの ADR の checks (無ければ null)、tiers はティア構成の ADR の tiers[]。
  * files は生成物のファイル名 ({cmd} がその名前を含めば、その生成物を作る)
  */
 function archPlan(checks, tiers, files = { depcruise: '.dependency-cruiser.cjs', text: 'arch-text-check.mjs' }) {

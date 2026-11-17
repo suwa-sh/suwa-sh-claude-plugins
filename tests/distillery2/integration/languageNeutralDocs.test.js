@@ -165,10 +165,12 @@ test('bash の組の手引きの読み込みの書き方は、組の定義 (依�
   assert.match(fs.readFileSync(path.join(SKILLS, 'd2-foundation/scripts/archTextCheck.template.mjs'), 'utf8'), /解決できない読み込み文も exit 1/);
 });
 
-test('決定の段の文書は、同梱の組が無い言語のティアで決定の記録に書くこと (全観点・単体テストの glob・CI の準備・テストの方式) を示し、直下のティアの例を持つ', () => {
+test('決定の段の文書は、どの言語のティアでも決定の記録に書くこと (全観点・テストのファイルの glob・テスト用の DB・CI の準備) を示し、言語ごとの既定を選ばせない。直下のティアの例を持つ', () => {
   const tiers = read('skills/d2-decide/references/decision-candidates/tiers.md');
   assert.match(tiers, /^## 言語と道具 \(ティアごと\)$/m);
-  assert.match(tiers, /同梱の組は `typescript` \(別の書き方: `ts` \/ `javascript` \/ `node`\) と `bash` \(`sh` \/ `shell`\) である/);
+  assert.match(tiers, /言語ごとに既定の道具は付かない/);
+  assert.match(tiers, /^どの言語のティアでも、決定の記録に書くこと/m);
+  assert.doesNotMatch(tiers, /同梱の組|言語の組/, '言語ごとの組を選ぶ記述は外した (0.5.0)');
   for (const cell of ['機械チェックの ADR の `checks.tiers.<id>`', '同じ `test` の `report` と `files`', '機械チェックの ADR の `checks.ci.setup`', '機械チェックの ADR の `checks.repo.arch`', 'テスト方針の ADR の `testing`']) {
     assert.ok(tiers.includes(`| ${cell} |`), cell);
   }
@@ -180,16 +182,43 @@ test('決定の段の文書は、同梱の組が無い言語のティアで決�
     for (const a of aliases) assert.ok(prof.aliases.includes(a), `${name} の aliases に ${a}`);
   }
   const checks = read('skills/d2-decide/references/decision-candidates/machine-checks.md');
-  assert.match(checks, /^## 同梱の組が無い言語のティア$/m);
+  assert.match(checks, /^## コマンドの書き方$/m);
+  assert.match(checks, /^## 整形・lint・セキュリティ \(qlty\)$/m);
+  assert.match(checks, /^## テスト用の DB `checks\.test_db`$/m);
+  assert.match(checks, /^## CI の準備の手順 `checks\.ci\.setup`$/m);
+  assert.match(checks, /言語ごとの既定は無い。検査のコマンドは、どの言語のティアでも、この ADR に全部書く/);
+  assert.match(checks, /\*\*整形器は `qlty init` では有効にならない。\*\*/);
+  assert.match(checks, /--filter <整形器> --fail-level fmt \{files\}/);
+  assert.doesNotMatch(checks, /言語の組|同梱の組|biome|`vitest`|dependency-audit/, '言語ごとの組と、その道具の名前の選択肢は外した (0.5.0)');
   assert.match(checks, /files: \["\*\*\/\*_test\.go"\] +# 単体テストのファイルの glob \(ティアのフォルダからの相対\)。必須/);
-  assert.match(checks, /`\{dir\}` はティアのフォルダ、`\{name\}` はその末尾の名前、`\{report\}` はレポートの出力先/);
+  for (const row of ['| `{dir}` | ティアのフォルダ (リポのルートからの相対パス) |', '| `{name}` | ティアのフォルダの末尾の名前 |', '| `{report}` | レポートの出力先 |', '| `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) |']) assert.ok(checks.includes(row), row);
   assert.doesNotMatch(checks, /`\{dir\}` が `apps\/` の下の名前/);
   assert.match(read('skills/d2-decide/references/decision-candidates/app-layers.md'), /from: "facade\/src\/domain\/\*\*"/);
-  assert.match(read('skills/d2-decide/references/required-decisions.md'), /同梱の言語の組 \(typescript \/ bash\) が無い言語は、機械チェックとテスト方針の ADR に書くことが増える/);
-  assert.match(read('skills/d2-decide/SKILL.md'), /^\| 言語に同梱の組が無いとき \|/m);
+  const req = read('skills/d2-decide/references/required-decisions.md');
+  assert.match(req, /言語ごとの既定の道具は無い。検査のコマンドは、どの言語のティアも機械チェックの ADR に書く/);
+  // ブランチ戦略と配備は選ばせない (固定の方針)。取り込みの方式だけ delivery で選べる
+  assert.match(req, /^## 決めない領域 \(固定の方針\)$/m);
+  assert.match(req, /\| ブランチ戦略 \| \*\*GitHub flow\*\*。/);
+  assert.match(req, /\| 配備 \(CD\) \| \*\*対象外\*\* \(別のリポが持つ\)。/);
+  assert.match(req, /\| `pr` \(既定。書かなければこれ\) \|/);
+  assert.match(read('skills/d2-decide/SKILL.md'), /^\| 検査のコマンド \| 言語ごとの既定は無い。/m);
+  // テスト方針とデータの決定: 契約テストは担当が書く決まり、移行は道具を選んで追記だけ (契約から移行ファイルを生成する記述は無い)
+  const ts = read('skills/d2-decide/references/decision-candidates/testing-stack.md');
+  assert.match(ts, /^## 契約テストの決まり$/m);
+  assert.match(ts, /\*\*テスト名に契約の要素の ID を入れる\*\*/);
+  assert.match(ts, /列の名前・型・NULL 可否・主キー・列挙値・既定値・契約に書いた制約/);
+  assert.match(ts, /^## 未実装の入口のふるまい$/m);
+  assert.match(ts, /^## 決定の記録に書くことと、担当に任せること$/m);
+  assert.doesNotMatch(ts, /契約から機械生成|契約テストは契約から生成/);
+  const data = read('skills/d2-decide/references/decision-candidates/data.md');
+  assert.match(data, /移行の道具を、言語と DB に合わせて選ぶ/);
+  assert.match(data, /\| 適用済みは書き換えない \|/);
+  assert.match(data, /契約から移行ファイルを作り直す生成は無い/);
+  assert.doesNotMatch(data, /d2-contract が DB 契約から生成する/);
   // 基盤が読むキーの説明は、依存の向きの検査の道具を dependency-cruiser に決め打ちしない
   const inputs = read('skills/d2-common/references/adr-inputs.md');
-  assert.match(inputs, /\| `text` \(bash の組の既定\) \| `scripts\/arch-text-check\.mjs` \|/);
+  assert.match(inputs, /\| `text` \| `scripts\/arch-text-check\.mjs` \|/);
+  assert.match(inputs, /^## 機械チェックの ADR \(accepted で scope に `system` を含み、`checks` を持つ 1 本\)$/m);
   assert.doesNotMatch(inputs, /生成される dependency-cruiser ルールには影響しない/);
 });
 
@@ -197,11 +226,17 @@ test('既知の落とし穴: 契約テストが 0 件で落ちるときの見方
   const t = read('skills/d2-run/references/troubleshooting.md');
   assert.doesNotMatch(t, /計装|トレース|D2_TRACE/, '実行の記録が 0 行になる、という落とし穴は無くなった');
   assert.match(t, /^## 契約テストが 0 件で落ちる \(`contract tests ran 0 tests` \/ `required job\(s\) skipped`\)$/m);
-  assert.match(t, /結果の `unsupported` \(契約の id・種類・組・何が足りないかの `message`\)/);
+  assert.match(t, /契約テストが書かれていない \(契約テストは担当が書く。/);
+  assert.match(t, /^## 契約ゲートが「通った契約テストが無い契約の要素」で落ちる$/m);
+  assert.match(t, /^## シナリオのゲートが「タグに当たるシナリオが 0 本」で落ちる$/m);
+  assert.match(t, /^## qlty の整形の検査が、整形器の読めないファイルを指摘なしで通す \(既知の不具合。直していない\)$/m);
+  assert.match(t, /files=\("\$dir"\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]_\*\.sql\)/, '再現の条件');
   // ゲートが出す文言と合う
   const gates = read('skills/d2-common/scripts/runGates.js');
   assert.match(gates, /contract tests ran 0 tests/);
   assert.match(gates, /required job\(s\) skipped/);
+  assert.match(gates, /通った契約テストが無い/);
+  assert.match(gates, /タグに当たるシナリオが 0 本/);
   assert.match(read('skills/d2-common/references/troubleshooting.md'), /runGates の出力の保存先、契約テストが 0 件で落ちるときの見方/);
   assert.match(read('skills/d2-implement/references/gates.md'), /必須の契約テストが 0 件で落ちたとき[^\n]*`<skills>\/d2-common\/references\/troubleshooting\.md` の索引から辿る/);
 });

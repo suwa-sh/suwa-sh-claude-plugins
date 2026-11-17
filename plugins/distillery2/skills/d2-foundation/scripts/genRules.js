@@ -197,7 +197,7 @@ function renumberLists(lines) {
   });
 }
 
-/** 「依存の向き」の表の前置きの文。検査の道具は、機械チェックの決定 (checks.repo.arch) と組の既定から決まる */
+/** 「依存の向き」の表の前置きの文。検査の道具は、機械チェックの決定 (checks.repo.arch) で決まる (書いていなければ、機械では検査しない) */
 function archNote(adrs, tiers) {
   let selected;
   try { selected = repoArchSelection(collectChecks(adrs), tiers && tiers.length ? tiers : null); } catch { return ARCH_NOTE_DEFAULT; }

@@ -33,7 +33,8 @@ const MARKERS = /<!-- \/?(?:profile|profiles|profiles-when-mixed|fragment)[: ]/;
 
 test('TypeScript の組だけのリポの開発ルールは、0.4.0 までの出力と 1 バイトも違わない (basis の行を除いて golden と比べる)', () => {
   const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/rules-typescript.golden.json'), 'utf8'));
-  // golden は、0.4.0 の生成器 (この変更の前の commit) に同じ ADR を渡して作った。0.5.0 で、実行の記録 (計装) を前提にした worker の 1 行だけを外した
+  // golden は、0.4.0 の生成器 (この変更の前の commit) に同じ ADR を渡して作った。0.5.0 で、実行の記録 (計装) を前提にした worker の 1 行を外し、
+  // 共通のひな形に「取り込みと配備」(GitHub flow・配備は範囲外) を足し、契約から作るコード・契約テストの節の題・移行ファイルの文を、担当が書く形に合わせた
   const root = tmp();
   fs.cpSync(path.join(__dirname, 'fixtures/adr'), path.join(root, 'docs/adr'), { recursive: true });
   execFileSync(process.execPath, [script, '--cwd', root, '--adr', 'docs/adr', '--out', 'docs/rules'], { encoding: 'utf8' });
@@ -43,7 +44,7 @@ test('TypeScript の組だけのリポの開発ルールは、0.4.0 までの出
 });
 
 test('bash のティアだけのリポの開発ルールに、TypeScript の道具の話が出ない。bash の道具 (bats・shfmt・shellcheck・文字ベースの検査) で書かれる', () => {
-  const out = generate([{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'ops', dir: 'ops', kind: 'cli', lang: 'sh' }], { archRule: { kind: 'cli', dir: 'facade' } });
+  const out = generate([{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'ops', dir: 'ops', kind: 'cli', lang: 'sh' }], { archRule: { kind: 'cli', dir: 'facade' }, checks: { repo: { arch: 'text' } } });
   assert.deepEqual(Object.keys(out), ['common.md', 'index.md', 'testing.md', 'tier-cli.md']);
   assert.doesNotMatch(all(out), TS_WORDS);
   assert.doesNotMatch(all(out), MARKERS, '印が出力に残らない');
@@ -54,8 +55,13 @@ test('bash のティアだけのリポの開発ルールに、TypeScript の道�
   // テスト: 単体テストの置き場と命名は bats。契約テストと DB は言語を問わない書き方
   assert.match(out['testing.md'], /\| ④ \| 単体 \| [^|]+ \| `<ティアのフォルダ>\/test\/<レイヤ>\/\*\.bats` \(bats。実装 `src\/` とは別のフォルダ\) \| unit \|/);
   assert.match(out['testing.md'], /bats では `@test "貸出登録_在庫が0の場合_貸出不可エラーを返すこと" \{ … \}` と書く。/);
-  assert.match(out['testing.md'], /\| ③ \| 契約 \| 契約 \(OpenAPI \/ AsyncAPI \/ RDB \/ コマンド\) から \*\*機械生成\*\* \| `<提供するティアのフォルダ>\/test\/contract\/` \| contract \|/);
-  assert.match(out['testing.md'], /起こし方は、テスト方針の決定の `testing\.db`/);
+  assert.match(out['testing.md'], /\| ③ \| 契約 \| 契約 \(OpenAPI \/ AsyncAPI \/ RDB \/ コマンド\) の要素ごとに書く \(テストの名前に要素の ID を入れる\) \| 決定の記録が決めた置き場 [^|]*\| contract \|/);
+  assert.match(out['testing.md'], /DB の契約テストは、渡された接続先 .* の DB を契約と照合するだけにする。自分で DB を起こさない・移行を流さない/);
+  assert.match(out['testing.md'], /テスト用の DB のコマンド \(`\.distillery\/config\.yaml` の `test_db`: 空の DB を用意する・移行を流す\)/);
+  assert.doesNotMatch(all(out), /機械生成|契約テストは生成物/, '契約テストは担当が書く (0.5.0)');
+  // 共通: ブランチ戦略と配備は、どの構成でも同じ方針 (選ばせない)
+  assert.match(out['common.md'], /\*\*ブランチは GitHub flow\*\*: 機能ごとに作業ブランチを切り、PR を作り、CI .* が通ってから main に取り込む/);
+  assert.match(out['common.md'], /\*\*配備 \(CD\) はこのリポの範囲外\*\*: 配備の定義と実行は別のリポが持つ/);
   assert.doesNotMatch(out['testing.md'], /のティアの単体テスト/, '組が 1 つのときは、言語ごとの節を足さない');
   // ティア: 依存の向きの検査は文字ベース (表の前置きも)
   assert.match(out['tier-cli.md'], /アーキテスト \(文字ベースの検査 `scripts\/arch-text-check\.mjs`\) が正/);

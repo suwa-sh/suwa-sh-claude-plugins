@@ -5,7 +5,7 @@
  *
  * 契約の種類ごとの扱い (正本の読み方・まとめ・機能ごとの切り出し・機能との対応表のキー・関与ティア・契約テスト・契約からのコード) を
  * 1 件ずつ持つ。各スクリプト (compileContracts / compileRdbSchema / validateUcIndex / genContractTests / genRdbDdl) と、
- * d2-common の runState.js (関与ティア)・generators.js (生成物のパターン) は、この表を回す。
+ * d2-common の runState.js (関与ティア)・runGates.js (契約の要素と契約テストの照合) は、この表を回す。
  * 種類を足すときは、kinds/<名前>.js を書いて KINDS に 1 件足す (スクリプトに種類の名前を書き足さない)。
  *
  * 1 件の形 (書き方の説明は references/contract-registry.md):
@@ -61,8 +61,12 @@ const sliceFiles = () => [...new Set(KINDS.map(k => k.slice && k.slice.file).fil
 const uniqueRes = res => { const seen = new Set(); return res.filter(re => (seen.has(re.source) ? false : (seen.add(re.source), true))); };
 
 /**
- * 契約の生成物のパターン (作り直せる生成物の表 d2-common/scripts/lib/generators.js が使う)。
+ * 同梱の生成器 (genContractTests.js / genRdbDdl.js) が書くファイルのパターン。
  * ティアのフォルダの下 (契約テスト・migration) と、packages/contracts/<id>/ の下 (スタブ・契約からのコード。同梱の組の分をすべて)。
+ * 0.5.0 から、これらは担当が書くファイルで、「distillery2 が作り直せる生成物」ではない: 作り直せる生成物の表
+ * (d2-common/scripts/lib/generators.js) と、足場の段の検査 (checkScaffoldChanges.js) は、このパターンを使わない
+ * (使うと、写し直しが担当の書いた契約テストと移行ファイルを main の側で置き換え、一括チェックが「古い生成物」として落とす)。
+ * いまは表の断片の確かめ (テスト) だけが使う。同梱の生成器を消すときに一緒に消す
  */
 function outputPatterns(tiers = null) {
   const res = [];
@@ -74,4 +78,32 @@ function outputPatterns(tiers = null) {
   return uniqueRes(res);
 }
 
-module.exports = { KINDS, TYPES, UC_INDEX_KEYS, kindOf, providerTiers, kindsCompiledBy, kindsGeneratedBy, sliceFiles, outputPatterns };
+/**
+ * 契約のまとめ (contracts/generated/<種類>.bundle.yaml) にある要素の一覧 ([{type, key, id}])。
+ * まとめが無い種類・読めない種類は飛ばす。types を渡すと、その種類だけ (例: ['rdb-schema'] で表の一覧)
+ */
+function bundleElements(contractsDir, types = null) {
+  const out = [];
+  for (const kind of KINDS) {
+    if (types && !types.includes(kind.type)) continue;
+    let bundle = null;
+    try { bundle = kind.readBundle(contractsDir); } catch { bundle = null; }
+    if (!bundle) continue;
+    for (const id of kind.elementIds(bundle)) out.push({ type: kind.type, key: kind.ucIndexKey, id });
+  }
+  return out;
+}
+
+/**
+ * 機能が使う契約の要素 (contracts/uc-index.yaml の、その機能の欄。[{type, key, id}])。
+ * 対応表が無い・読めないなら null、対応表にその機能が無ければ空の並び
+ */
+function ucElements(contractsDir, slug) {
+  let ucIndex;
+  try { ucIndex = require('./contractsDir').readUcIndex(contractsDir); } catch { return null; }
+  const uc = ucIndex.ucs.find(u => u.slug === slug);
+  if (!uc) return [];
+  return KINDS.flatMap(kind => (uc[kind.ucIndexKey] || []).map(id => ({ type: kind.type, key: kind.ucIndexKey, id })));
+}
+
+module.exports = { KINDS, TYPES, UC_INDEX_KEYS, kindOf, providerTiers, kindsCompiledBy, kindsGeneratedBy, sliceFiles, outputPatterns, bundleElements, ucElements };

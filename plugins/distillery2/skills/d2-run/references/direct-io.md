@@ -23,7 +23,7 @@
 | 起動時の genDocsReadme.js (移行) | `.distillery/config.yaml`、`docs/requirements/rdra/**`、`docs/requirements/requirements.yaml`、`docs/requirements/use-cases.yaml`、`features/<業務>/<slug>.feature`、`features/acceptance/**`、`contracts/contracts.json`、`contracts/uc-index.yaml`、`docs/design/**`、`docs/as-built/_system/**`、`docs/as-built/<業務>/<UC>/**`、`docs/adr/*.md`、`docs/nfr/**`、`docs/rules/**`、`docs/feedback/*.md` | `docs/README.md`、`docs/feedback/README.md` (課題の一覧。0 件なら消す) |
 | 起動時の feedbackBatch.js status・merge・abandon (移行) | `.distillery/logs/feedback/<b>/**` (0.1.x の還流のバッチの状態。`<b>` はバッチの名前)、`.distillery/worktrees/feedback` (バッチの worktree)、`docs/feedback/*.md` (abandon は、バッチの課題ファイルがすべて main にあることを確かめてから消す) | `.distillery/logs/feedback/<b>/**`、`.distillery/worktrees/feedback` (merge は取り込み済みのバッチの後始末、abandon は取り込む前のバッチを捨てる。どちらも消す) |
 | ④ の checkScenario.js | `.distillery/config.yaml` (シナリオの置き場 `testing.scenarios`)、`features/<業務>/<slug>.feature`、`features/acceptance/**`、`docs/requirements/use-cases.yaml`、`docs/requirements/requirements.yaml` | — |
-| ④ の checkScaffoldChanges.js | `.distillery/config.yaml` (ティアのフォルダ・単体テストの glob・シナリオの置き場)、`<skills>/d2-common/profiles/<組>/**` (言語の組の定義の、単体テストの glob)、`<tier-dir>/**` (scaffold の受理: `git diff` で変更・削除された既存のファイルの一覧) | — |
+| ④ の checkScaffoldChanges.js | `.distillery/config.yaml` (ティアのフォルダ・単体テストと契約テストの glob・移行ファイルの glob・シナリオの置き場)、`<skills>/d2-common/profiles/<組>/**` (言語の組の定義の、単体テストの glob)、`<tier-dir>/**` (scaffold の受理: `git diff` で変更・削除された既存のファイルの一覧) | — |
 | ④ の compileContracts.js --check | `contracts/**` | — |
 | ④ の compileRdbSchema.js --check | `contracts/**` | — |
 | ④ の validateUcIndex.js | `contracts/uc-index.yaml`、`contracts/**` | — |

@@ -107,3 +107,91 @@ test('0.5.0 runGates: --expect-red は TAP と JUnit のレポートでも「テ
   assert.equal(r.status, 'fail');
   assert.match(r.note, /no report written/);
 });
+
+// ---- 0.5.0: TAP の入れ子 (まとまりの中のテスト) ----
+
+// node:test (Node 22) の --test-reporter=tap の出力の形。診断の YAML には "ok" で始まる行も混ぜてある
+const NESTED_TAP = [
+  'TAP version 13',
+  '# Subtest: stock_movements',
+  '    # Subtest: stock_movements: 列 quantity は integer',
+  '    ok 1 - stock_movements: 列 quantity は integer',
+  '      ---',
+  '      duration_ms: 0.5',
+  '      ok: true',
+  '      ...',
+  '    # Subtest: stock_movements: 主キー',
+  '    not ok 2 - stock_movements: 主キー # TODO',
+  '      ---',
+  "      error: 'not ok 9 - これは診断の中の文で、結果の行ではない'",
+  '      ...',
+  '    # Subtest: stock_movements: 既定値',
+  '    ok 3 - stock_movements: 既定値 # SKIP あとで',
+  '    1..3',
+  'ok 1 - stock_movements',
+  '  ---',
+  '  type: suite',
+  '  ...',
+  '# Subtest: stock-receive',
+  '    # Subtest: 例 ok',
+  '    not ok 1 - 例 ok # TODO',
+  '    # Subtest: 例 入力の誤り',
+  '    ok 2 - 例 入力の誤り # TODO',
+  '    1..2',
+  'ok 2 - stock-receive # TODO 実装の後で外す',
+  '# Subtest: orders',
+  '    # Subtest: orders: 落ちる',
+  '    not ok 1 - orders: 落ちる',
+  '    # Subtest: 深いまとまり',
+  '        # Subtest: orders: 深い所で通る',
+  '        ok 1 - orders: 深い所で通る',
+  '        1..1',
+  '    ok 2 - 深いまとまり',
+  '    1..2',
+  'not ok 3 - orders',
+  '# Subtest: まとまりの前処理が落ちた',
+  '    # Subtest: 中は通った',
+  '    ok 1 - 中は通った',
+  '    1..1',
+  'not ok 4 - まとまりの前処理が落ちた',
+  '# Subtest: まとまりの外の 1 件',
+  'ok 5 - まとまりの外の 1 件',
+  '1..5',
+  '',
+].join('\n');
+
+test('0.5.0 testReport: TAP の入れ子のテストを葉まで拾い、名前を外側から > でつなぐ (まとまりの名前にだけ要素の ID があっても照合できる)', () => {
+  const s = summarize(NESTED_TAP, 'tap');
+  assert.deepEqual(s.tests, [
+    { name: 'stock_movements > stock_movements: 列 quantity は integer', status: 'passed' },
+    { name: 'stock_movements > stock_movements: 主キー', status: 'skipped' },
+    { name: 'stock_movements > stock_movements: 既定値', status: 'skipped' },
+    { name: 'stock-receive > 例 ok', status: 'skipped' },
+    { name: 'stock-receive > 例 入力の誤り', status: 'skipped' },
+    { name: 'orders > orders: 落ちる', status: 'failed' },
+    { name: 'orders > 深いまとまり > orders: 深い所で通る', status: 'passed' },
+    { name: 'まとまりの前処理が落ちた > 中は通った', status: 'passed' },
+    { name: 'まとまりの前処理が落ちた', status: 'failed' },
+    { name: 'まとまりの外の 1 件', status: 'passed' },
+  ]);
+  assert.deepEqual({ total: s.total, failed: s.failed, skipped: s.skipped }, { total: 10, failed: 2, skipped: 4 });
+  assert.deepEqual(s.failedNames, ['orders > orders: 落ちる', 'まとまりの前処理が落ちた'], '中に落ちたテストが無いのに落ちたまとまりは、まとまりを落ちたテストに数える');
+});
+
+test('0.5.0 testReport: 外側のまとまりの保留は中のテストに及ぶ。中のテストにだけ保留が付いているとき、外側を「通った」テストに数えない', () => {
+  // 外側に # TODO: 中の 2 件 (片方は ok) はどちらも保留
+  const outer = summarize(['# Subtest: stock-receive', '    ok 1 - 例 1', '    not ok 2 - 例 2', '    1..2', 'ok 1 - stock-receive # TODO', '1..1', ''].join('\n'), 'tap');
+  assert.deepEqual(outer.tests.map((t) => t.status), ['skipped', 'skipped']);
+  assert.equal(outer.failed, 0);
+  // 中にだけ # TODO: 外側の行は ok だが、通ったテストは 0 件 (0.4.0 までは外側の 1 件を「通った」と数えていた)
+  const inner = summarize(['# Subtest: stock-receive', '    not ok 1 - 例 1 # TODO', '    ok 2 - 例 2 # SKIP', '    1..2', 'ok 1 - stock-receive', '1..1', ''].join('\n'), 'tap');
+  assert.deepEqual(inner.tests, [{ name: 'stock-receive > 例 1', status: 'skipped' }, { name: 'stock-receive > 例 2', status: 'skipped' }]);
+  assert.equal(inner.tests.filter((t) => t.status === 'passed').length, 0);
+  // 入れ子の無い TAP (bats) は今までどおり
+  const flat = summarize('1..3\nok 1 a\nnot ok 2 b\nok 3 c # skip later\n', 'tap');
+  assert.deepEqual(flat.tests, [{ name: 'a', status: 'passed' }, { name: 'b', status: 'failed' }, { name: 'c', status: 'skipped' }]);
+  // vitest の JSON の形に直しても、入れ子の名前と保留が残る
+  const back = summarizeJson(toVitestJson(summarize(NESTED_TAP, 'tap')));
+  assert.deepEqual(back.tests.find((t) => t.name === 'stock-receive > 例 ok'), { name: 'stock-receive > 例 ok', status: 'skipped' });
+  assert.equal(back.failed, 2);
+});

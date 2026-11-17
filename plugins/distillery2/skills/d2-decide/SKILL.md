@@ -138,7 +138,7 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 | 題 (`title`) | **題 (`title`) は決めたこと 1 つを 60 字までで言い切る**。別の ADR の番号から始めない (`validateAdr.js` が止める) |
 | `rules[]` | 該当する ADR は `rules[]` を最低 1 つ持つ。段階③の入力になる。カタログの「派生するルール例」を土台にする |
 | 言語 / FW が未定のとき | 「未定」と明記した ADR を書く。ベンダーニュートラルにし、特定サービス名を使わない |
-| 言語に同梱の組が無いとき | 同梱の言語の組は typescript と bash。ほかの言語のティアは、機械チェックの ADR に全観点のコマンド・単体テストのファイルの glob・CI の準備を、テスト方針の ADR に `testing` を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
+| 検査のコマンド | 言語ごとの既定は無い。どのティアも、機械チェックの ADR に全観点のコマンド・テストのファイルの glob・テスト用の DB・CI の準備を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
 
 題は、開発ルールの要点の表と `docs/README.md` にそのまま出る。
 前の決定を置き換える ADR も、新しい決定だけを題にする ([writing.md](../d2-common/references/writing.md))。
@@ -149,8 +149,9 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 |---|---|
 | ティア構成 (scope に system を含む 1 本だけ) | `arch_test.level: tier`。front matter に `tiers[]` と `datastore_owner` |
 | レイヤ構成 | `arch_test.level: layer` |
-| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser`。既定と違う方式にするときは `testing` (step の言語・ドライバ・テスト用の DB。[testing-stack.md](references/decision-candidates/testing-stack.md)) |
-| 機械チェック (scope に system。1 本だけ) | front matter に `checks`。形は [decision-candidates/machine-checks.md](references/decision-candidates/machine-checks.md)。段階③が、一括チェックとコマンドを生成する入力にする |
+| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser`。`testing` (step の言語・シナリオの置き場。[testing-stack.md](references/decision-candidates/testing-stack.md)) |
+| 機械チェック (scope に system。1 本だけ) | front matter に `checks`。形は [decision-candidates/machine-checks.md](references/decision-candidates/machine-checks.md)。段階③が実行設定と一括チェックを作る入力にする |
+| 取り込みの方式を変えるとき | `delivery: local` (既定は `pr`。[required-decisions.md](references/required-decisions.md)) |
 | UI (scope に ui を含む。presentation ティアがあるとき) | `ui.brand` |
 
 **ティア構成の ADR は `arch_test.level: tier` を、レイヤ構成の ADR は `arch_test.level: layer` を持つ**。

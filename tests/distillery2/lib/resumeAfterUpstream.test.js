@@ -99,10 +99,10 @@ test('merge-tree の -z の出力: 衝突の記録のパスをすべて拾い、
   assert.deepEqual(m.groups.map((x) => x.paths), [['addadd.txt'], ['ren2.txt', 'ren.txt']]);
 });
 
-test('作り直せる生成物の表: 契約の分割ファイルは入らず、生成物 (bundle・slice・契約テスト・ルール・アーキテスト・README) は入る', () => {
+test('作り直せる生成物の表: 契約の分割ファイルは入らず、distillery2 が作る生成物 (bundle・slice・ルール・アーキテスト・README) は入る。契約テスト・移行ファイル・契約からのコードは入らない', () => {
   const t = R.REGENERABLE;
   for (const p of ['contracts/openapi/paths/rooms.yaml', 'contracts/contracts.json', 'contracts/uc-index.yaml', 'contracts/db/domains/room.yaml', 'apps/backend/src/x.ts', 'docs/adr/0001-x.md']) assert.equal(R.isRegenerable(p, t), false, p);
-  for (const p of ['contracts/generated/openapi.bundle.yaml', 'contracts/generated/slices/book-room/contract-slice.json', 'apps/backend/test/contract/createBooking.test.ts', 'docs/rules/common.md', '.dependency-cruiser.cjs', 'docs/README.md', 'docs/adr/index.md']) assert.equal(R.isRegenerable(p, t), true, p);
+  for (const p of ['contracts/generated/openapi.bundle.yaml', 'contracts/generated/slices/book-room/contract-slice.json', 'docs/rules/common.md', '.dependency-cruiser.cjs', 'docs/README.md', 'docs/adr/index.md']) assert.equal(R.isRegenerable(p, t), true, p);
   assert.equal(R.stageOfPath('features/rooms/book-room.feature'), 'scenario');
   assert.equal(R.stageOfPath('contracts/openapi/paths/rooms.yaml'), 'contract');
   assert.equal(R.stageOfPath('apps/backend/src/a.ts'), 'tier');
@@ -111,12 +111,24 @@ test('作り直せる生成物の表: 契約の分割ファイルは入らず、
   assert.equal(R.stageOfPath('features/support/world.ts'), 'integrate');
   assert.equal(R.stageOfPath('packages/contracts/api/client.ts'), 'contract', '契約の codegen は契約の段');
   assert.equal(R.stageOfPath('apps/backend/test/contract/createBooking.test.ts'), 'contract');
-  // genContractTests が書く API の型・クライアントと、genRdbDdl が書く migration・row 型も生成物 (欠けると写し直しで消える。0.3.0 の実地確認)
-  for (const p of ['packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts', 'packages/contracts/db/tables.ts', 'apps/backend/migrations/0001_schema.sql', 'apps/backend/test/contract/db-schema.test.ts']) assert.equal(R.isRegenerable(p, t), true, p);
-  assert.equal(R.isRegenerable('apps/backend/migrations/0002_seed_rooms.sql', t), false, '手で書いた migration は生成物でない');
+  // 0.5.0: 契約テスト・移行ファイル・契約からのコードは担当が書くファイル。作り直せる生成物に数えると、写し直しが main の側で置き換えて担当の作業が消える
+  for (const p of ['packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts', 'packages/contracts/db/tables.ts',
+    'apps/backend/migrations/0001_schema.sql', 'apps/backend/migrations/0002_seed_rooms.sql', 'apps/backend/test/contract/db-schema.test.ts', 'apps/backend/test/contract/createBooking.test.ts']) assert.equal(R.isRegenerable(p, t), false, p);
   const gen = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/generators').GENERATORS.find((e) => e.id === 'contracts');
-  assert.ok(gen.gen.some((c) => c[0].endsWith('genRdbDdl.js') && c.includes('--skip-if-unused')));
-  assert.ok(gen.check.some((c) => c[0].endsWith('genRdbDdl.js') && c.includes('--check') && c.includes('--skip-if-unused')));
+  assert.ok(![...gen.gen, ...gen.check].some((c) => /genRdbDdl\.js|genContractTests\.js/.test(c[0])), '契約テストと移行ファイルの生成器は回さない');
+});
+
+test('0.5.0: 機能が書いた契約テスト・移行ファイル・契約からのコードは、写し直しの後もそのまま残る (本物の生成物の表で回す。main の側で置き換えない)', () => {
+  const mine = { 'apps/backend/test/contract/createBooking.test.mjs': '// 機能の担当が書いた契約テスト\n', 'apps/backend/migrations/0002_bookings.sql': 'create table bookings (id uuid primary key);\n', 'packages/contracts/api/client.ts': '// 生成のコマンドの出力\n' };
+  const { root } = makeRepo({
+    featureEdit: (r) => { for (const [rel, text] of Object.entries(mine)) w(r, rel, text); },
+    mainEdit: (r) => { w(r, 'apps/backend/test/contract/listRooms.test.mjs', '// main に入った別の機能の契約テスト\n'); },
+  });
+  const out = R.resume(root, SLUG);
+  assert.deepEqual(out.conflicts, []);
+  for (const [rel, text] of Object.entries(mine)) assert.equal(rd(root, rel), text, rel);
+  assert.equal(rd(root, 'apps/backend/test/contract/listRooms.test.mjs'), '// main に入った別の機能の契約テスト\n');
+  assert.ok(!out.regenerated.includes('contracts'), '契約のカタログが無いので、契約の生成物は作り直さない');
 });
 
 test('両方が別のファイルを変えた: 両方残る。衝突 0、続きは決定の課題なので tier。契約のレビューは残り、tier 以降の done が退避される', () => {

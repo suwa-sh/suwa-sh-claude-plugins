@@ -39,14 +39,14 @@ rules:
 ## F2 (genArchTests) が読むキー
 
 - `rules[].arch_test.{from, to, effect}`。forbid → 禁止の規則、allow → 許可の規則。名前は `adr-<id>-<n>`。
-- 機械チェックの ADR の `checks.repo.arch` (書かなければティアの言語の組の既定) で、作る生成物が決まる。選ばなかった道具の生成物は消す。
+- 機械チェックの ADR の `checks.repo.arch` で、作る生成物が決まる (言語ごとの既定は無い。書かなければ `none`)。選ばなかった道具の生成物は消す。
 
   | `checks.repo.arch` | 生成物 | 読むもの |
   |---|---|---|
-  | `dependency-cruiser` (typescript の組の既定) | `.dependency-cruiser.cjs` | JS / TS の import |
-  | `text` (bash の組の既定) | `scripts/arch-text-check.mjs` | 読み込み文と、関数の定義とほかのファイルでの同じ名前の参照。読み方は言語の組の `arch.text` |
+  | `dependency-cruiser` | `.dependency-cruiser.cjs` | JS / TS の import |
+  | `text` | `scripts/arch-text-check.mjs` | 読み込み文と、関数の定義とほかのファイルでの同じ名前の参照。読み方の設定 (`arch.text`) がある言語のティアだけ |
   | 両方の並び (言語が混ざるリポ) | 両方 | それぞれの言語のティア |
-  | `none` か `{cmd}` | 作らない | — |
+  | `none` か `{cmd}` か、書かない | 作らない | — |
 
 - **`arch_test.level` (`tier` | `layer`) は読まない**。level は d2-decide の `validateAdr` が
   「ティア構成 ADR は level: tier を、app scope があれば level: layer を最低 1 つ持つ」を検査するための
@@ -70,12 +70,38 @@ datastore_owner: backend-api
   基盤が取り違える入力は検証段階で弾かれる前提。
 - F1: `tiers[].kind` の集合で tier ルールファイルを絞る。
 - F5: `tiers[]` から config の `tiers[]` とティアの骨格 (フォルダは `dir`。中身は言語の組が決める。組が無い言語はフォルダだけ)、`datastore_owner` を作る。
-- F5: 機械チェックの ADR の `checks` から、ティアとリポ全体のコマンド、レポートの形 (`reports`)、CI の準備 (`ci.setup`)、単体テストのファイルの glob (`tiers[].unit_tests`。`test` の `files` を書いたティアだけ) を作る。
+- F5: 機械チェックの ADR の `checks` から、ティアとリポ全体のコマンド (生成のコマンド `commands.generate` を含む)、レポートの形 (`reports`)、
+  単体テストと契約テストのファイルの glob (`tiers[].unit_tests`・`tiers[].contract_tests`)、テスト用の DB (`test_db`)、CI の準備 (`ci.setup`) を作る。
+  言語ごとの既定は無い。機械チェックの ADR が無い・観点の書き忘れがあると、genConfig は設定を書かずに誤りで止まる (下の「機械チェックの ADR」)。
+- F5: ADR の `delivery` (取り込みの方式。`pr` | `local`) を、config の `delivery` にする (どの ADR にも無ければ `pr`)。
 - F5: ADR の `ui` (`framework` / `rendering` / `styling` / `brand.name`。`collectUi` が accepted のうち scope に ui を含む最初の 1 本、無ければ ui を持つ最初の 1 本を読む。d2-design と同じ) が
   React の SPA・Tailwind (省略時・`ui` が無いときは react / spa / tailwind。d2-design の既定と同じ) なら、genSkeleton が frontend ティアに画面の土台を置く (0.3.0。`index.html`・`vite.config.ts`・`src/main.tsx`・`src/App.tsx`・`src/routes.tsx`・`src/styles.css`、build を vite に)。
   スタイルの入口は Tailwind を直接読み、画面部品を取り込んだら (F6) importUi が書く `packages/ui/entry.css` を読む形に替わる。それ以外の組み合わせでは置かず、
   「最初の画面の機能が ADR に従って作る」と報告する
 - F7: `tiers[].packages` / `dev_packages` (npm のパッケージ名の配列。版は付けない) を `installTierPackages.js` が各ティアの package.json に `npm install -w` で入れる (0.3.0)。対象は npm を使う組 (TypeScript) のティアだけで、ほかのティアに書くと誤りで止まる。
+
+## 機械チェックの ADR (accepted で scope に `system` を含み、`checks` を持つ 1 本)
+
+```yaml
+scope: [system]
+checks:
+  repo:   {generate: none, format: {cmd: "qlty check ... --filter shfmt --fail-level fmt {files}"}, lint: qlty, security: [secrets], uc_bdd: cucumber-js, acceptance_api: cucumber-js}
+  tiers:
+    tool: {format: none, lint: none, build: {cmd: "..."}, test: {cmd: "... >{report}", report: tap, files: ["test/unit/**/*.bats"]}, contract: {cmd: "... >{report}", report: tap, files: ["test/contract/**"]}, security: none}
+  test_db: {prepare: {cmd: "..."}, migrate: {cmd: "..."}, stop: {cmd: "..."}, env: {DATABASE_URL: "..."}, migrations: ["tool/migrations/**"]}   # 使わなければ none
+  ci: {setup: []}
+```
+
+| キー | 読む側 | 使い方 |
+|---|---|---|
+| `checks.repo.<観点>` | F5 (genConfig) | config の `commands` (`generate` / `format` / `quality` (lint) / `secrets` (security) / `arch_test` (arch) / `uc_bdd` / `acceptance_api` / `acceptance_browser`) と `reports` |
+| `checks.tiers.<id か *>.<観点>` | F5 (genConfig) | config の `tiers[].commands` (`format_check` / `lint` / `build` / `unit` (test) / `contract` / `security`)・`tiers[].reports`・`tiers[].unit_tests`・`tiers[].contract_tests` |
+| `checks.test_db` | F5 (genConfig) | config の `test_db`。DB の契約に表があるのに `none` なら誤りで止まる |
+| `checks.ci.setup` | F5 (genConfig) | config の `ci.setup` |
+| `checks.repo.arch` | F1・F2 | 依存の向きの検査の生成物と、開発ルールの前置きの文 |
+
+- 選択規則: `collectChecks` は「`status: accepted` で `checks` を持つ ADR」を 1 本選ぶ (`validateAdr` が、ちょうど 1 本であることと、中身を検査する)。
+- 欄の形と検査は `<skills>/d2-foundation/scripts/checks.js`、書き方は d2-decide の `references/decision-candidates/machine-checks.md`。
 
 ## testing ADR (scope に `testing` を含む)
 
@@ -88,8 +114,9 @@ capabilities: { browser: false }
   `capabilities` を宣言する accepted ADR は 1 本までに制限する。
 - F5: `collectCapabilities` が accepted な testing ADR の `capabilities.browser` を読み、
   config の `capabilities.browser` にする (既定 false)。false ならブラウザ受入ジョブを組まない。
-- `testing: { steps, drivers[], db }` (テストの土台の方式。0.5.0) の書かなかった欄は、ティアの構成から既定が決まる
-  (`<skills>/d2-common/scripts/lib/testing.js`)。`validateAdr` は、知らない欄・知らない値・ひな形が無い組み合わせを誤りにする。
+- `testing: { steps, drivers[], db, scenarios }` (テストの土台の欄。0.5.0) の書かなかった欄は、ティアの構成から既定が決まる
+  (`<skills>/d2-common/scripts/lib/testing.js`)。`validateAdr` は、書いた `testing` の知らない欄・知らない値・同梱のひな形が無い組み合わせを誤りにする
+  (`testing` を書いていなければ、ひな形の有無は見ない。テストの土台は担当が作る)。
 - F3: `genTestSupport.js` が `collectTesting` で読み、step の言語・ドライバ・テスト用の DB に合わせてひな形を作り分ける
   (`tiers[]` の `kind`・`lang`・`profile` と `capabilities.browser` から既定を決める)。
 - F5: `genConfig.js` が config の `testing` にする (既定どおりで TypeScript・HTTP・pglite の形なら書かない)。

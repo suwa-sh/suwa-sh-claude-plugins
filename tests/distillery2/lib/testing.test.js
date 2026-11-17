@@ -99,16 +99,18 @@ test('validateAdr: testing はテスト方針の ADR 1 本だけが宣言でき�
   assert.ok(wrongScope.some((e) => e.file === '0005-app.md' && /scope に testing を含む ADR だけ/.test(e.message)), JSON.stringify(wrongScope));
   // 採用していない ADR の testing は見ない
   assert.deepEqual(testingStackErrors([bash, testingAdr(), { file: '0006.md', fm: { id: '0006', status: 'proposed', scope: ['testing'], testing: { steps: 'ruby' } } }]), []);
-  // 同梱の組が無い言語の backend は、testing を書かないと誤り。書けば通る
+  // 同梱のひな形が無い言語の backend でも、testing を書かなければ通る (テストの土台は担当が作る。0.5.0)。書いた値は、ひな形の表で確かめる
   const go = tiersAdr([{ id: 'svc', dir: 'svc', kind: 'backend', lang: 'go' }]);
-  assert.match(testingStackErrors([go, testingAdr()])[0].message, /http ドライバのひな形/);
+  assert.deepEqual(testingStackErrors([go, testingAdr()]), []);
+  assert.match(testingStackErrors([go, testingAdr({ testing: { drivers: ['http'] } })])[0].message, /http ドライバのひな形/);
   assert.deepEqual(testingStackErrors([go, testingAdr({ testing: { steps: 'javascript', drivers: ['command'], db: 'none' } })]), []);
 });
 
 test('validateAdr: front matter に書いた testing (ブロックの YAML) を読んで検査する', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adr-testing-'));
   const common = 'status: accepted\ndate: "2026-11-16"\nbasis: "requirements@abc"\nnfr_refs: []\n';
-  fs.writeFileSync(path.join(dir, '0001-tiers.md'), `---\nid: "0001"\ntitle: ティア構成\n${common}scope: [system]\ntiers:\n  - { id: facade, dir: facade, kind: cli, lang: bash }\ndatastore_owner: facade\nrules:\n  - scope: common\n    text: "ティアをまたぐ呼び出しは契約を通す。"\n    arch_test: { from: "facade/**", to: "ops/**", effect: forbid, level: tier }\n---\n`);
+  const { checksForTiers, checksLine } = require('../checksFixture');
+  fs.writeFileSync(path.join(dir, '0001-tiers.md'), `---\nid: "0001"\ntitle: ティア構成\n${common}scope: [system]\ntiers:\n  - { id: facade, dir: facade, kind: cli, lang: bash }\ndatastore_owner: facade\n${checksLine(checksForTiers([{ id: 'facade', lang: 'bash' }]))}\nrules:\n  - scope: common\n    text: "ティアをまたぐ呼び出しは契約を通す。"\n    arch_test: { from: "facade/**", to: "ops/**", effect: forbid, level: tier }\n---\n`);
   const testing = (body) => fs.writeFileSync(path.join(dir, '0002-testing.md'), `---\nid: "0002"\ntitle: テスト方針\n${common}scope: [testing]\ncapabilities: { browser: false }\ntesting:\n${body}rules:\n  - scope: testing\n    text: "機能のシナリオは features/ に書く。"\n---\n`);
   testing('  steps: javascript\n  drivers: [command]\n  db: postgres-temp\n');
   assert.deepEqual(validateAdrDir(dir).errors, []);
@@ -120,11 +122,12 @@ test('validateAdr: front matter に書いた testing (ブロックの YAML) を�
 });
 
 test('genConfig: TypeScript・HTTP・pglite の構成では testing を書かない。それ以外では解決した方式を書く', () => {
-  const build = (tiers, contracts, caps = {}, declared = null) => buildConfig({ tiers, datastore_owner: tiers[0].id }, contracts, caps, [], null, declared);
+  const { checksForTiers } = require('../checksFixture');
+  const build = (tiers, contracts, caps = {}, declared = null) => buildConfig({ tiers, datastore_owner: tiers[0].id }, contracts, caps, [], checksForTiers(tiers), declared);
   // 0.4.0 までの構成: 設定のキーが増えない (DB の契約が無くても、ブラウザがあっても)
   for (const cfg of [build([ts('api', 'backend'), ts('web', 'frontend')], DB), build([ts('api', 'backend')], API), build([ts('api', 'backend')], []), build([ts('api', 'backend')], DB, { browser: true })]) {
     assert.ok(!('testing' in cfg), JSON.stringify(cfg.testing));
-    assert.deepEqual(Object.keys(cfg), ['schema_version', 'docs_root', 'tiers', 'datastore_owner', 'contracts', 'commands', 'capabilities', 'models']);
+    assert.deepEqual(Object.keys(cfg), ['schema_version', 'docs_root', 'delivery', 'tiers', 'datastore_owner', 'contracts', 'commands', 'reports', 'ci', 'capabilities', 'models']);
   }
   // 読む側は testingOf で既定を補う
   assert.deepEqual(T.testingOf(build([ts('api', 'backend')], DB, { browser: true })), { steps: 'typescript', drivers: ['http', 'browser'], db: 'pglite' });
@@ -150,7 +153,8 @@ test('genConfig: 今の TypeScript の fixture の設定は 0.4.0 と同じ (tes
   const raw = fs.readFileSync(path.join(c, 'ts.yaml'), 'utf8');
   assert.doesNotMatch(raw, /^testing:/m);
   fs.mkdirSync(path.join(c, 'docs/adr'), { recursive: true });
-  fs.writeFileSync(path.join(c, 'docs/adr/0001-tiers.md'), '---\nid: "0001"\ntitle: ティア構成\nstatus: accepted\nscope: [system]\ntiers:\n  - { id: facade, dir: facade, kind: cli, lang: bash }\ndatastore_owner: facade\n---\n');
+  const { checksForTiers, checksLine } = require('../checksFixture');
+  fs.writeFileSync(path.join(c, 'docs/adr/0001-tiers.md'), `---\nid: "0001"\ntitle: ティア構成\nstatus: accepted\nscope: [system]\ntiers:\n  - { id: facade, dir: facade, kind: cli, lang: bash }\ndatastore_owner: facade\n${checksLine(checksForTiers([{ id: 'facade', lang: 'bash' }]))}\n---\n`);
   fs.writeFileSync(path.join(c, 'docs/adr/0002-testing.md'), '---\nid: "0002"\ntitle: テスト方針\nstatus: accepted\nscope: [testing]\ncapabilities: { browser: false }\ntesting:\n  db: postgres-temp\n---\n');
   const r = spawnSync(process.execPath, [GEN, '--cwd', c, '--adr', 'docs/adr', '--out', 'bash.yaml'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

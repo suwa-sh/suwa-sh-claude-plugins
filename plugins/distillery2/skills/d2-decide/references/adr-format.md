@@ -85,13 +85,15 @@ tiers:
   - id: backend-api            # ティアの id
     dir: apps/backend-api      # ティアのフォルダ (リポのルートからの相対。リポ直下の facade でもよい。書かなければ apps/<id>)
     kind: backend              # frontend | backend | worker | data-pipeline | cli | mcp-server
-    lang: typescript           # 言語。同梱の言語の組 (typescript / bash) と同じ名前なら、その組の道具と骨格が既定になる
-    # profile: typescript      # 任意。lang と違う名前の組を使うときだけ書く
+    lang: typescript           # 言語 (必須)。言語ごとの既定の道具は無い。検査のコマンドは機械チェックの ADR の checks に書く
     provides: [api, events]    # 提供する契約 id (contracts.json と一致させる。骨格前は空でよい)
     consumes: [db]
-    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。npm を使う組 (typescript) のティアだけに書ける。ほかの言語のティアは []
+    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)。npm を使うティアだけに書ける。ほかの言語のティアは []
     dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の F7 が npm install で入れる (版は npm が解決する)
-datastore_owner: backend-api   # migration を持つティア
+datastore_owner: backend-api   # 移行ファイルを持つティア
+
+# 取り込みの方式 (任意。scope に system を含む ADR の 1 本だけ。書かなければ pr)
+delivery: pr                   # pr = 機能ごとに PR を作り、CI が通ってから取り込む / local = 手元で main を早送りする
 
 # コンテキストの境界 (任意。通常はティア構成 ADR に書く) — genArchitectureDoc がコンテキストマップ図を描く
 contexts:
@@ -107,10 +109,9 @@ contexts:
 # テスト方針の ADR (scope に testing を含む) — 任意
 capabilities:
   browser: false               # @browser シナリオをブラウザドライバで実行するか (既定 false)
-testing:                       # テストの土台の方式 (0.5.0)。書かなかった欄は、ティアの構成から既定が決まる
+testing:                       # テストの土台の欄 (0.5.0)。書かなかった欄は既定になる
   steps: javascript            # step 定義と support の言語: typescript | javascript
-  drivers: [command]           # シナリオが対象を動かす口: http | command | browser
-  db: postgres-temp            # テスト用の DB の起こし方: pglite | postgres-temp | none
+  # drivers / db は、同梱のひな形 (TypeScript 向け) を使う構成のための欄。テストの土台を担当が作る構成では書かない (テスト用の DB は checks.test_db)
   scenarios:                   # シナリオと step 定義の置き場。書かなかった欄は既定 (features/<業務>/<slug>.feature など)
     uc: features/uc/<slug>.feature                          # 機能のシナリオのファイルのひな形 (<業務> と <slug> を置き換える)
     acceptance: ["features/atdd/**/*.feature"]              # 受入のシナリオの置き場 (glob の配列)
@@ -144,11 +145,28 @@ ui:
 
 ## 機械チェック `checks` (機械チェックの ADR。0.3.0)
 
-`scope` に `system` を含む accepted ADR 1 本だけが持つ。6 観点 (generate / format / lint / build / test / security) のうち、generate 以外の道具を
-リポ全体 (`repo`: 文書類・設定) とティアごと (`tiers`: `*` が全ティアの既定、ティア id で上書き) に書く。値は既知の道具の名前か `{cmd: "<コマンド>"}` か `none`。
-ティアの `test` は `{cmd, report, files}` と書ける (`report` はレポートの形、`files` は単体テストのファイルの glob)。CI の準備の手順は `ci.setup` に書く。
-同梱の言語の組が無い言語のティアは、全部の観点と `test` の `files` と `ci.setup` を書く (書かなければ validateAdr が誤りにする)。
-形と既知の道具は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。validateAdr が道具の名前とティア id を検査する。
+`scope` に `system` を含む accepted ADR のちょうど 1 本が持つ (無ければ validateAdr が誤りにする)。言語ごとの既定は無く、次の 4 つを全部書く。
+
+| 欄 | 書くこと |
+|---|---|
+| `repo` | リポ全体の観点: `generate` (生成のコマンド。無ければ `none`)・`format`・`lint`・`security`・`uc_bdd`・`acceptance_api` は必須。`arch` (依存の向き) と `acceptance_browser` は、書かなければ回さない |
+| `tiers` | ティアごとの 6 観点 (`format` / `lint` / `build` / `test` / `contract` / `security`)。`*` が全ティア、ティア id で観点ごとに上書きする。どのティアも 6 つすべてが決まっていること |
+| `test_db` | テスト用の DB: `prepare` (空の DB を用意する)・`migrate` (移行を流す)・`stop` (止める。無くてよい)・`env` (接続先の環境変数)・`migrations` (移行ファイルの glob)。DB を使わなければ `none` |
+| `ci` | `setup`: CI の準備の手順の並び。要らなければ `[]` |
+
+値は `{cmd: "<コマンド>"}` か、どの言語でも使える道具の名前 (`qlty` / `secrets` / `sast` / `cucumber-js` / `dependency-cruiser` / `text`) か `none`。
+テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) は `{cmd, report}` と書き、コマンドに `{report}` を入れる。ティアの `test` と `contract` には `files` (テストのファイルの glob) も書く。
+`pre_merge` (取り込む前のコマンド) は 0.5.0 で外した (PR の CI が同じ役割を果たす)。
+形と例は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。
+
+## 取り込みの方式 `delivery` (0.5.0)
+
+`pr` (既定) か `local`。`scope` に `system` を含む accepted ADR の 1 本だけが書ける。書いた値は実行設定 (`.distillery/config.yaml`) の `delivery` に出る。
+選び方は [required-decisions.md](required-decisions.md) の「決めない領域」。
+
+## 知らない欄
+
+front matter に、このファイルに無い欄を書くと validateAdr が誤りにする (書いたつもりの決定が、黙って無視されるのを防ぐ)。
 
 ## コンテキストの境界 `contexts[]` (任意)
 
@@ -184,11 +202,11 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
   (それ以外のキーはエラー)。`accepted` かつ `scope` に `testing` を含む ADR は `capabilities.browser` を**必須**とし、
   `capabilities` を宣言する `accepted` ADR は**1 本まで**。
 - `testing` (テストの土台の方式) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
-  欄は `steps` / `drivers` / `db` / `scenarios` で、知らない欄と知らない値は誤りになる。
+  欄は `steps` / `scenarios` (と、同梱のひな形を使う構成のための `drivers` / `db`) で、知らない欄と知らない値は誤りになる。
   `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
   ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
-  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の方式」にある。
-  ひな形が無い組み合わせ (例: `steps: javascript` と `http`) も誤りになる。`testing` を書かなくても、ティアの構成から決まる既定で検査する。
+  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。
+  `drivers` と `db` を書いたときは、同梱のひな形が無い組み合わせ (例: `steps: javascript` と `http`) も誤りになる。`testing` を書かなければ、この検査はしない。
   `drivers` を書くときは、`browser` の有無を `capabilities.browser` と合わせる。
 
 ## rules[] のカバレッジ (validateAdr が検査)

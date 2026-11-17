@@ -7,25 +7,28 @@
  *                     --out .distillery/config.yaml [--cwd <repo>]
  *
  * - 形は skills/d2-common/references/config-schema.md が正本 (0.1.31 で d2-common へ)。
- * - コマンドは、ティアの言語の組 (d2-common/profiles) の既定と、機械チェックの ADR の checks から作る (checks.js)。
+ * - コマンドは、機械チェックの ADR の checks から作る (checks.js)。言語ごとの既定は無い: ADR に書いていない観点があれば、
+ *   設定を書かずに誤りで止まる (終了コード 2)。
  * - ティアのフォルダは ADR の dir をそのまま使う (無ければ apps/<id>)。
  * - contracts.json が無ければ contracts: [] にして警告する。
  * - models.verifier 既定は `opus` (Agent/Task の model パラメータに渡せる有効値。`claude-opus-5` のような
  *   フル ID は model パラメータとして無効なので使わない)。implementer は null = セッション既定モデル。
  *   d2-run は verifier を「別サブエージェント + 同等以上のモデル」で走らせる (同じ ID に解決されてもよい。config-schema.md 参照)。
  * - capabilities.browser は testing ADR から (既定 false)。
+ * - delivery (取り込みの方式: pr | local) は、ADR の delivery から (どの ADR にも無ければ pr)。
+ * - test_db (テスト用の DB のコマンドと接続先) は、機械チェックの ADR の checks.test_db から。DB の契約に表があるのに none なら誤りで止まる。
  * - testing (テストの土台の方式: steps / drivers / db と、シナリオの置き場 scenarios) は testing ADR の testing と、ティア・契約から決まる既定から (d2-common/scripts/lib/testing.js)。
  *   scenarios は既定と違う欄だけを出す (d2-common/scripts/lib/scenarios.js)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadAdrs, collectTiers, collectCapabilities, collectTesting } = require('./adr');
-const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, tierUnitTests, repoCheckCommands, repoCheckReports } = require('./checks');
+const { loadAdrs, collectTiers, collectCapabilities, collectTesting, collectDelivery, DELIVERY_MODES, DEFAULT_DELIVERY } = require('./adr');
+const { collectChecks, collectCiSetup, tierCheckCommands, tierCheckReports, tierUnitTests, tierContractTests, repoCheckCommands, repoCheckReports, testDbSpec, ChecksError } = require('./checks');
 const { tierDir } = require('../../d2-common/scripts/lib/profiles');
 const { testingForConfig } = require('../../d2-common/scripts/lib/testing');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
-const { providerTiers } = require('../../d2-contract/scripts/lib/contractKinds');
+const { providerTiers, bundleElements } = require('../../d2-contract/scripts/lib/contractKinds');
 
 function parseArgs(argv) {
   const o = { adr: 'docs/adr', contracts: 'contracts/contracts.json', out: '.distillery/config.yaml', cwd: process.cwd(), force: false };
@@ -46,7 +49,7 @@ const HEADER_SCAN_LINES = 10;
 function isGenerated(text) { return /basis:/.test(text.split('\n').slice(0, HEADER_SCAN_LINES).join('\n')); }
 
 /**
- * ティアのコマンド。format_check / lint / build / unit / security は機械チェックの ADR (checks) から作る (無ければ既定。checks.js)。
+ * ティアのコマンド。format_check / lint / build / unit / security は機械チェックの ADR (checks) から作る (checks.js。書いていない観点は誤り)。
  * 契約テスト (contract) は契約を提供するティアだけ (提供しないティアは契約テストが無く、コマンドが「テストファイル無し」で落ちる)
  */
 function tierCommands(tier, provides = true, checks = null) {
@@ -55,15 +58,16 @@ function tierCommands(tier, provides = true, checks = null) {
   return c;
 }
 
-/** レポートの形。vitest と cucumber の JSON は runGates が自分で見分けるので、設定には書かない (0.4.0 までの設定と同じ出力にする) */
-const AUTO_DETECTED = ['vitest-json', 'cucumber-json'];
-function explicitReports(reports) {
-  const out = {};
-  for (const [k, v] of Object.entries(reports)) if (!AUTO_DETECTED.includes(v)) out[k] = v;
-  return out;
+/** DB の契約の表の数 (契約のまとめから。まとめが無ければ 0)。テスト用の DB が要るかの判定に使う */
+function dbTableCount(contractsDir) {
+  if (!contractsDir) return 0;
+  const { DB_CONTRACT_TYPES } = require('../../d2-common/scripts/lib/testing');
+  return bundleElements(contractsDir, DB_CONTRACT_TYPES).length;
 }
 
-function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null, declaredTesting = null, contractsDir = null) {
+function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, checks = null, declaredTesting = null, contractsDir = null, delivery = DEFAULT_DELIVERY) {
+  if (!checks) throw new ChecksError('機械チェックの ADR が無い (checks を宣言する accepted の ADR が 1 つ必要。言語ごとの既定は無い)');
+  if (!DELIVERY_MODES.includes(delivery)) throw new ChecksError(`delivery (取り込みの方式) は ${DELIVERY_MODES.join(' / ')} のどれか (${JSON.stringify(delivery)})`);
   // 契約の要素を提供するティア (契約の種類の表から引く。コマンドの契約は、コマンドごとの tier も提供するティア)
   const providers = new Map(contracts.map(c => [c, providerTiers(c, { contractsDir })]));
   const providesOf = id => contracts.filter(c => providers.get(c).includes(id)).map(c => c.id);
@@ -79,29 +83,39 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
       commands: tierCommands(t, isProvider, checks),
     };
     if (t.profile) entry.profile = t.profile;
-    const reports = explicitReports(tierCheckReports(checks, t));
+    // レポートの形は必ず書く (ゲートは、書いた形でレポートを読む。条件 C2)
+    const reports = tierCheckReports(checks, t);
     if (!isProvider) delete reports.contract;
     if (Object.keys(reports).length) entry.reports = reports;
-    // 単体テストのファイルの glob。組の既定どおりなら書かない (読む側は組の tier.unit_tests で補う。checkScaffoldChanges.js)
+    // 単体テスト・契約テストのファイルの glob (足場の段の受理 checkScaffoldChanges.js が、変えてよいファイルを見分けるのに使う。条件 C7)
     const unitTests = tierUnitTests(checks, t);
-    if (unitTests && unitTests.declared) entry.unit_tests = unitTests.globs;
+    if (unitTests) entry.unit_tests = unitTests.globs;
+    const contractTests = tierContractTests(checks, t);
+    if (contractTests && isProvider) entry.contract_tests = contractTests.globs;
     return entry;
   });
-  const repoReports = explicitReports(repoCheckReports(checks, tiers));
+  const repoReports = repoCheckReports(checks, tiers);
   const hasFrontend = tiers.some(t => t.kind === 'frontend');
+  // テスト用の DB (空の DB を用意する・移行を流す・止めるコマンドと、接続先の環境変数)。DB の契約に表があるのに決めていなければ誤り (条件 C8)
+  const testDb = testDbSpec(checks);
+  const tables = dbTableCount(contractsDir);
+  if (tables > 0 && !testDb) throw new ChecksError(`checks の test_db: DB の契約に表が ${tables} 件あるのに、テスト用の DB が none (空の DB を用意するコマンド・移行を流すコマンド・接続先の環境変数を、機械チェックの ADR の checks.test_db に書く)`);
   // テストの土台の方式。既定どおりで 0.4.0 までと同じ形 (TypeScript・HTTP・pglite) なら書かない (読む側は lib/testing.js の testingOf で既定を補う)
   const testing = testingForConfig(declaredTesting, { tiers, datastore_owner, browser: Boolean(caps.browser), contracts });
   return {
     schema_version: '2.0',
     docs_root: 'docs',
+    // 取り込みの方式 (pr = 機能ごとに PR を作り、CI が通ってから取り込む / local = 手元で main を早送りする)
+    delivery,
     tiers: tierList,
     datastore_owner: datastore_owner || (tierList.find(t => t.kind === 'backend') || tierList[0] || {}).id || null,
     contracts: contracts.map(c => ({ id: c.id, type: c.type, source: c.source, provider: c.provider, consumers: c.consumers || [] })),
-    // リポ全体のコマンド。依存の向きの検査 (arch_test)、文書類・設定の format / lint (qlty) / security (秘密情報)、機能のシナリオと受入、
-    // main へ取り込む前のコマンド (pre_merge)。どれも機械チェックの ADR から (checks.js)。qlty は --no-fix を外さない (--fix はリポ全体を整形して壊す)
+    // リポ全体のコマンド。生成 (generate)、依存の向きの検査 (arch_test)、整形 (format) / lint (quality) / security (secrets)、機能のシナリオと受入。
+    // どれも機械チェックの ADR から (checks.js)。qlty は --no-fix を外さない (--fix はリポ全体を整形して壊す)
     commands: orderRepoCommands(repoCheckCommands(checks, tiers)),
     ...(Object.keys(repoReports).length ? { reports: repoReports } : {}),
-    // CI の準備の手順 (機械チェックの ADR の checks.ci.setup)。genCi.js が、言語ごとの組の手順の後に並べる
+    ...(testDb ? { test_db: orderTestDb(testDb) } : {}),
+    // CI の準備の手順 (機械チェックの ADR の checks.ci.setup)
     ...(collectCiSetup(checks) ? { ci: { setup: collectCiSetup(checks) } } : {}),
     capabilities: {
       browser: Boolean(caps.browser),
@@ -114,11 +128,16 @@ function buildConfig({ tiers, datastore_owner }, contracts, caps, warnings, chec
   };
 }
 
-/** キーの順を 0.4.0 までの設定と同じにする (arch_test → format / quality / secrets → シナリオ → pre_merge) */
+/** キーの順を決める (generate → arch_test → format / quality / secrets → シナリオ) */
 function orderRepoCommands(c) {
   const out = {};
-  for (const k of ['arch_test', 'format', 'quality', 'secrets', 'uc_bdd', 'acceptance_api', 'acceptance_browser', 'pre_merge']) if (c[k] !== undefined) out[k] = c[k];
+  for (const k of ['generate', 'arch_test', 'format', 'quality', 'secrets', 'uc_bdd', 'acceptance_api', 'acceptance_browser']) if (c[k] !== undefined) out[k] = c[k];
   return out;
+}
+
+/** test_db の欄の順 (止めるコマンドは、あるときだけ) */
+function orderTestDb(t) {
+  return { prepare: t.prepare, migrate: t.migrate, ...(t.stop ? { stop: t.stop } : {}), env: t.env, migrations: t.migrations };
 }
 
 function run(o) {
@@ -135,7 +154,13 @@ function run(o) {
   } else {
     warnings.push(`contracts file not found: ${o.contracts} — contracts: []`);
   }
-  const config = buildConfig(tierInfo, contracts, caps, warnings, checks, collectTesting(adrs), path.dirname(contractsPath));
+  let config;
+  try {
+    config = buildConfig(tierInfo, contracts, caps, warnings, checks, collectTesting(adrs), path.dirname(contractsPath), collectDelivery(adrs));
+  } catch (e) {
+    if (!(e instanceof ChecksError)) throw e;
+    return { code: 2, error: e.message, warnings };
+  }
   const outPath = path.resolve(o.cwd, o.out);
   // 手書き設定を握り潰さない: 既存が生成ヘッダを持たなければ --force が無い限り上書きしない。
   if (fs.existsSync(outPath) && !o.force && !isGenerated(fs.readFileSync(outPath, 'utf8'))) {
@@ -153,6 +178,7 @@ function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const r = run(o);
   for (const w of r.warnings) console.warn(`WARN ${w}`);
+  if (r.error) { console.error(`genConfig: ${r.error}`); return r.code; }
   if (r.skipped) { console.error(`genConfig: skipped ${o.out} (hand-written; use --force)`); return r.code; }
   console.log(`genConfig: ${r.config.tiers.length} tiers, ${r.config.contracts.length} contracts → ${o.out}`);
   return r.code;

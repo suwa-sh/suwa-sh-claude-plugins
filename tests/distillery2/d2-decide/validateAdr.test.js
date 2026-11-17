@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { validateAdrDir, parseFrontMatter, tierStructureErrors, testingCapabilityErrors, ruleCoverageErrors, checksErrors } = require('../../../plugins/distillery2/skills/d2-decide/scripts/validateAdr');
+const { validateAdrDir, parseFrontMatter, tierStructureErrors, testingCapabilityErrors, ruleCoverageErrors, checksErrors, deliveryErrors } = require('../../../plugins/distillery2/skills/d2-decide/scripts/validateAdr');
 
 // tierStructureErrors / testingCapabilityErrors / ruleCoverageErrors はメモリ上の adrs
 // ([{file, fm}]) を受ける。fixture を増やさず個別ルールを直接検証する。
@@ -161,16 +161,53 @@ test('testing 以外の scope が capabilities を宣言するとエラー (指�
   assert.ok(errors.some(e => /capabilities は scope に testing を含む ADR だけ/.test(e.message)), JSON.stringify(errors));
 });
 
-test('0.3.0: 機械チェックの ADR: checks を宣言する accepted ADR は 1 つまで・scope に system・道具は既知か {cmd}・tiers のキーは * かティア構成のティア', () => {
+test('0.5.0: 機械チェックの ADR: checks を宣言する accepted ADR はちょうど 1 つ・scope に system・全部の観点が書いてある・tiers のキーは * かティア構成のティア', () => {
+  const { tsChecks, checksOf, TS_TIER } = require('../checksFixture');
   const tiersAdr = adr('0001-tiers.md', tiersFm());
-  const ok = adr('0010-checks.md', { status: 'accepted', scope: ['system'], checks: { repo: { lint: 'qlty' }, tiers: { '*': { build: 'tsc' } } } });
+  const ok = adr('0010-checks.md', { status: 'accepted', scope: ['system'], checks: tsChecks() });
   assert.deepEqual(checksErrors([tiersAdr, ok]), []);
-  const bad = adr('0011-checks.md', { status: 'accepted', scope: ['app'], checks: { tiers: { ghost: { build: 'make' } } } });
+  const bad = adr('0011-checks.md', { status: 'accepted', scope: ['app'], checks: checksOf({ tiers: { '*': TS_TIER, ghost: { build: 'make' } } }) });
   const msgs = checksErrors([tiersAdr, ok, bad]).map((e) => e.message).join('\n');
   assert.match(msgs, /1 つだけにする/);
   assert.match(msgs, /scope に system/);
   assert.match(msgs, /ティア構成の ADR に無いティア/);
   assert.match(msgs, /知らない道具/);
-  assert.deepEqual(checksErrors([tiersAdr, { ...bad, fm: { ...bad.fm, status: 'proposed' } }]), [], 'accepted でなければ見ない');
+  assert.deepEqual(checksErrors([tiersAdr, ok, { ...bad, fm: { ...bad.fm, status: 'proposed' } }]), [], 'accepted でなければ見ない');
+  // 機械チェックの ADR が無ければ誤り (言語ごとの既定は無い。TypeScript のティアだけでも同じ)
+  const none = checksErrors([tiersAdr]).map((e) => e.message);
+  assert.equal(none.length, 1);
+  assert.match(none[0], /機械チェックの ADR が無い/);
+  // 書き忘れた観点・テスト用の DB・CI の準備は、それぞれ誤りに出る
+  const partial = adr('0010-checks.md', { status: 'accepted', scope: ['system'], checks: { repo: { lint: 'qlty' }, tiers: { '*': { build: { cmd: 'tsc' } } } } });
+  const pm = checksErrors([tiersAdr, partial]).map((e) => e.message).join('\n');
+  assert.match(pm, /checks の repo: 観点 generate \/ format \/ security \/ uc_bdd \/ acceptance_api が決まっていない/);
+  assert.match(pm, /checks の tiers\.backend-api: 観点 format \/ lint \/ test \/ contract \/ security が決まっていない/);
+  assert.match(pm, /checks の test_db: テスト用の DB が決まっていない/);
+  assert.match(pm, /checks\.ci\.setup: CI の準備の手順/);
+  // ブラウザの受入を使う構成 (テスト方針の capabilities.browser) では、ブラウザの受入のコマンドが要る
+  const noBrowser = tsChecks();
+  delete noBrowser.repo.acceptance_browser;
+  const caps = adr('0003-testing.md', { status: 'accepted', scope: ['testing'], capabilities: { browser: true } });
+  assert.match(checksErrors([tiersAdr, caps, adr('0010-checks.md', { status: 'accepted', scope: ['system'], checks: noBrowser })]).map((e) => e.message).join('\n'), /acceptance_browser: capabilities\.browser が true/);
 });
 
+test('0.5.0: 取り込みの方式 (delivery) は pr か local。宣言する accepted ADR は 1 つまでで、scope に system を含む', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  assert.deepEqual(deliveryErrors([adr('0006-delivery.md', { status: 'accepted', scope: ['system'], delivery: 'local' })]), []);
+  assert.deepEqual(deliveryErrors([adr('0001-tiers.md', tiersFm())]), [], '書かなければ pr (誤りではない)');
+  const two = deliveryErrors([adr('a.md', { status: 'accepted', scope: ['system'], delivery: 'pr' }), adr('b.md', { status: 'accepted', scope: ['system'], delivery: 'local' })]);
+  assert.match(two.map((e) => e.message).join('\n'), /delivery \(取り込みの方式\) を宣言する accepted ADR は 1 つだけにする/);
+  assert.match(deliveryErrors([adr('a.md', { status: 'accepted', scope: ['app'], delivery: 'pr' })])[0].message, /scope に system を含む ADR だけ/);
+  assert.deepEqual(deliveryErrors([adr('a.md', { status: 'proposed', scope: ['app'], delivery: 'pr' })]), [], 'accepted でなければ見ない');
+  // 値の誤りと、知らない欄 (書いたつもりの決定が黙って無視されない) はスキーマで落ちる
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adr-delivery-'));
+  for (const f of fs.readdirSync(path.join(FIX, 'adr-pass'))) fs.copyFileSync(path.join(FIX, 'adr-pass', f), path.join(dir, f));
+  const write = (line) => fs.writeFileSync(path.join(dir, '0009-delivery.md'), ['---', 'id: "0009"', 'title: 取り込みの方式', 'status: accepted', 'date: 2026-11-17', 'basis: requirements@0000000', 'scope: [system]', line, 'rules:', '  - scope: common', '    text: "取り込みは決めた方式で行う"', '---', ''].join('\n'));
+  write('delivery: local');
+  assert.deepEqual(validateAdrDir(dir).errors, []);
+  write('delivery: squash');
+  assert.match(validateAdrDir(dir).errors.map((e) => e.message).join('\n'), /\$\.delivery: Value "squash" not in enum \[pr, local\]/);
+  write('delivery_mode: local');
+  assert.match(validateAdrDir(dir).errors.map((e) => e.message).join('\n'), /\$\.delivery_mode: Unexpected property: delivery_mode/);
+});

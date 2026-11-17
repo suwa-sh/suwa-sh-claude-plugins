@@ -338,3 +338,221 @@ test('0.3.0: ティアの security が落ちても static は advisory で通り
   assert.deepEqual(jobs.find((j) => j.name === 'security').advisory, { kind: 'security', exit: 1 });
 });
 
+
+// ---- 0.5.0: 任せる形のゲート (生成のコマンド・テスト用の DB・契約の要素の照合・シナリオ 0 本) ----
+
+const { nameHasId, matchContractElements } = require('../../../plugins/distillery2/skills/d2-common/scripts/runGates');
+const { stringifyYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
+
+function put(repo, rel, text) { const f = path.join(repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+const gatesOf = (repo, slug) => JSON.parse(fs.readFileSync(path.join(repo, '.distillery/runs', slug, 'reports/gates.json'), 'utf8'));
+const gateOf = (repo, slug, name) => gatesOf(repo, slug).gates.find((g) => g.name === name);
+const logOf = (repo) => (fs.existsSync(path.join(repo, 'gates.log')) ? fs.readFileSync(path.join(repo, 'gates.log'), 'utf8').trim().split('\n') : []);
+
+/**
+ * 任せる形のリポ: bash のコマンドライン型 1 ティア、コマンドの契約と DB の契約 (表 1 つ)、テスト用の DB の代役。
+ * 代役のコマンド (tools/probe.js) は、名前と接続先の環境変数を gates.log に書き、fail-<名前> があれば落ちる。
+ * 契約テストの代役 (tools/tap.js) は、contract.tap の中身を {report} に書く
+ */
+function delegatedRepo({ tables = ['stock_movements'], testDb = true, uc = { tables: ['stock_movements'], commands: ['stock-receive'] } } = {}) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-gates-delegated-'));
+  put(repo, 'tools/probe.js', "const fs=require('fs');const n=process.argv[2];fs.appendFileSync('gates.log',n+':'+(process.env.DATABASE_URL||'-')+'\\n');process.exit(fs.existsSync('fail-'+n)?1:0);\n");
+  put(repo, 'tools/tap.js', "const fs=require('fs');fs.appendFileSync('gates.log','contract:'+(process.env.DATABASE_URL||'-')+'\\n');fs.writeFileSync(process.argv[2],fs.readFileSync('contract.tap','utf8'));\n");
+  put(repo, 'tools/scenarios.js', "const fs=require('fs');fs.appendFileSync('gates.log',process.argv[2]+':'+(process.env.DATABASE_URL||'-')+'\\n');fs.writeFileSync(process.argv[3],fs.readFileSync(process.argv[2]+'.json','utf8'));\n");
+  const config = {
+    schema_version: '2.0',
+    tiers: [{ id: 'tool', dir: 'tool', kind: 'cli', lang: 'bash', provides: ['cli', 'db'], commands: { unit: 'node tools/probe.js unit', contract: 'node tools/tap.js {report}' }, reports: { contract: 'tap' } }],
+    contracts: [{ id: 'cli', type: 'cli-command', provider: 'tool', consumers: [] }, { id: 'db', type: 'rdb-schema', provider: 'tool', consumers: [] }],
+    commands: { uc_bdd: 'node tools/scenarios.js uc-bdd {report}', acceptance_api: 'node tools/scenarios.js acceptance {report}' },
+    reports: { uc_bdd: 'cucumber-json', acceptance_api: 'cucumber-json' },
+    ...(testDb ? { test_db: { prepare: 'node tools/probe.js db-prepare', migrate: 'node tools/probe.js db-migrate', stop: 'node tools/probe.js db-stop', env: { DATABASE_URL: 'postgresql://127.0.0.1:54329/t' }, migrations: ['tool/migrations/**'] } } : {}),
+    capabilities: { browser: false },
+  };
+  put(repo, '.distillery/config.yaml', stringifyYaml(config));
+  put(repo, 'contracts/contracts.json', '{}\n');
+  if (tables.length) put(repo, 'contracts/generated/rdb-schema.bundle.yaml', `tables:\n${tables.map((t) => `  - name: ${t}\n`).join('')}`);
+  put(repo, 'contracts/generated/cli-command.bundle.yaml', 'commands:\n  - name: stock-receive\n  - name: stock-issue\n');
+  const ucLines = Object.entries(uc).flatMap(([k, ids]) => [`    ${k}:`, ...ids.map((id) => `      - ${id}`)]);
+  put(repo, 'contracts/uc-index.yaml', ['schema_version: distillery2.uc-index/v1', 'ucs:', '  - slug: record-receipt', ...ucLines, ''].join('\n'));
+  // 表の契約テストは通り、コマンドの契約テストは中身を書いて保留 (外側のまとまりに # TODO。基盤の時点の形)
+  put(repo, 'contract.tap', ['TAP version 13', '# Subtest: stock_movements', '    ok 1 - stock_movements: 列 quantity は integer で NOT NULL', '    1..1', 'ok 1 - stock_movements',
+    '# Subtest: stock-receive', '    not ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive # TODO 実装の後で外す', '1..2', ''].join('\n'));
+  put(repo, 'uc-bdd.json', JSON.stringify([{ name: '入庫を記録する', elements: [{ name: '入庫を記録できる', steps: [{ result: { status: 'passed' } }] }] }]));
+  put(repo, 'acceptance.json', JSON.stringify([{ name: '入庫を記録する', elements: [{ name: '受入', steps: [{ result: { status: 'passed' } }] }] }]));
+  return repo;
+}
+const DB_URL = 'postgresql://127.0.0.1:54329/t';
+
+test('0.5.0: コマンドの {files} は、ゲートでは全体を表す . に置き換える (一括チェックの ci と同じ。0.4.0 までは置き換えずに qlty に渡って落ちた)', () => {
+  const cfg = { tiers: [], commands: { format: 'qlty check --no-fix --filter shfmt --fail-level fmt {files}', quality: 'qlty check --no-fix --no-formatters --fail-level medium {files}', secrets: 'echo S {files}' } };
+  const jobs = Object.fromEntries(planGate('static', cfg, { slug: 'x', reportsDir: '/r' }).jobs.map((j) => [j.name, j]));
+  assert.equal(jobs.format.cmd, 'qlty check --no-fix --filter shfmt --fail-level fmt .');
+  assert.equal(jobs.quality.cmd, 'qlty check --no-fix --no-formatters --fail-level medium .');
+  assert.equal(jobs.secrets.cmd, 'echo S .');
+});
+
+test('0.5.0 生成のコマンド: static の最初に 1 つだけで回し、作業ツリーに差分が出たら落とす (生成物が古い)。差分が出なければ通る', () => {
+  const repo = makeRepo(['schema_version: "2.0"', 'tiers: []', 'commands:', '  generate: node gen.js', '  quality: node -e "require(\'fs\').appendFileSync(\'order.log\',\'quality\\n\')"'].join('\n'));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 't');
+  put(repo, '.gitignore', '.distillery/runs/\norder.log\n');
+  put(repo, 'gen.js', "const fs=require('fs');fs.appendFileSync('order.log','codegen\\n');fs.mkdirSync('gen',{recursive:true});fs.writeFileSync('gen/code.txt','v1\\n');\n");
+  git('add', '-A'); git('commit', '-q', '-m', 'base');
+  const plan = planGate('static', { tiers: [], commands: { generate: 'node gen.js' } }, { slug: 'x', reportsDir: '/r' });
+  assert.deepEqual(plan.before.map((j) => [j.name, j.cmd, j.no_diff]), [['codegen', 'node gen.js', true]]);
+  // 生成物がコミットされていない: 差分が出て落ち、ほかの検査は回さない
+  const stale = run(repo, ['--uc', 'x', '--only', 'static']);
+  assert.equal(stale.code, 1, stale.out);
+  assert.match(stale.out, /codegen exit=0 — 生成のコマンドで作業ツリーに差分が出た \(生成物が古い。作り直した結果をコミットする\): gen\/code\.txt/);
+  const job = gateOf(repo, 'x', 'static').jobs.find((j) => j.name === 'codegen');
+  assert.deepEqual(job.changed_files, ['gen/code.txt']);
+  assert.deepEqual(fs.readFileSync(path.join(repo, 'order.log'), 'utf8').trim().split('\n'), ['codegen']);
+  // コミットすれば、回しても差分が出ないので通り、ほかの検査へ進む
+  git('add', '-A'); git('commit', '-q', '-m', 'generated');
+  fs.rmSync(path.join(repo, 'order.log'));
+  const fresh = run(repo, ['--uc', 'x', '--only', 'static']);
+  assert.equal(fresh.code, 0, fresh.out);
+  assert.deepEqual(fs.readFileSync(path.join(repo, 'order.log'), 'utf8').trim().split('\n'), ['codegen', 'quality'], '生成が先');
+  // 機能の途中の変更 (未コミット) があっても、生成のコマンドの前後で変わらなければ通る
+  put(repo, 'notes.txt', '作業中\n');
+  assert.equal(run(repo, ['--uc', 'x', '--only', 'static']).code, 0);
+  // 生成のコマンドが落ちれば落ちる
+  put(repo, 'gen.js', 'process.exit(4);\n');
+  assert.equal(run(repo, ['--uc', 'x', '--only', 'static']).code, 1);
+  // 一括チェックの generate (distillery2 の生成物の鮮度) は、生成のコマンドを二重に回さない
+  put(repo, 'scripts/check.mjs', '');
+  const withCheck = planGate('static', { tiers: [], commands: { generate: 'node gen.js' } }, { slug: 'x', reportsDir: '/r', cwd: repo });
+  assert.match(withCheck.jobs.find((j) => j.name === 'generate').cmd, /node scripts\/check\.mjs --mode ci --only generate --no-codegen$/);
+});
+
+test('0.5.0 テスト用の DB: DB の契約に表がある構成では、契約ゲートを 用意 → 移行 → 契約テスト → 停止 の順で回し、同じ接続先の環境変数を渡す (条件 C8)', () => {
+  const repo = delegatedRepo();
+  const r = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--contract-tests', 'present']);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(logOf(repo), [`db-prepare:${DB_URL}`, `db-migrate:${DB_URL}`, `contract:${DB_URL}`, `db-stop:${DB_URL}`]);
+  const gate = gateOf(repo, 'record-receipt', 'contract');
+  assert.deepEqual(gate.jobs.map((j) => [j.name, j.status]), [['test_db_prepare', 'pass'], ['test_db_migrate', 'pass'], ['contract', 'pass'], ['test_db_stop', 'pass']]);
+  assert.deepEqual(gate.jobs[2].env, ['DATABASE_URL'], '記録には変数の名前だけを残す (接続先の値は残さない)');
+  assert.ok(!JSON.stringify(gate).includes('54329'));
+  // 単体テストには接続先を渡さず、DB も用意しない
+  fs.rmSync(path.join(repo, 'gates.log'));
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'unit']).code, 0);
+  assert.deepEqual(logOf(repo), ['unit:-']);
+  // 移行が落ちたら、契約テストは回さずに落とす。停止は回す
+  fs.rmSync(path.join(repo, 'gates.log'));
+  put(repo, 'fail-db-migrate', '');
+  const bad = run(repo, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(bad.code, 1);
+  assert.deepEqual(logOf(repo), [`db-prepare:${DB_URL}`, `db-migrate:${DB_URL}`, `db-stop:${DB_URL}`]);
+  assert.match(bad.out, /test_db_migrate exit=1/);
+  fs.rmSync(path.join(repo, 'fail-db-migrate'));
+  // 停止が落ちても、テストの結果は変えない (記録に残す)
+  fs.rmSync(path.join(repo, 'gates.log'));
+  put(repo, 'fail-db-stop', '');
+  const stopFailed = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--contract-tests', 'present']);
+  assert.equal(stopFailed.code, 0, stopFailed.out);
+  assert.match(stopFailed.out, /test_db_stop: 落ちた \(exit 1。テスト用の DB の停止。止めずに報告\)/);
+});
+
+test('0.5.0 テスト用の DB: 表が無い間は用意と移行を回さない。表があるのに設定に test_db が無ければ、何も回さずに契約ゲートを落とす。シナリオのゲートも同じ手順', () => {
+  // DB の契約のまとめが無い (表が 0 件): 用意と移行は回さず、接続先だけ渡す
+  const noTables = delegatedRepo({ tables: [], uc: { commands: ['stock-receive'] } });
+  assert.equal(run(noTables, ['--uc', 'record-receipt', '--only', 'contract', '--contract-tests', 'present']).code, 0);
+  assert.deepEqual(logOf(noTables), [`contract:${DB_URL}`]);
+  // 表があるのに test_db が無い
+  const noDb = delegatedRepo({ testDb: false });
+  const r = run(noDb, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /FAIL contract .* — DB の契約に表が 1 件あるのに、設定に test_db .* が無い/);
+  assert.deepEqual(logOf(noDb), [], '契約テストを回さない');
+  // 機能のシナリオと受入のゲートも、用意 → 移行 → シナリオ → 停止 で、同じ接続先を渡す
+  const repo = delegatedRepo();
+  const s = run(repo, ['--uc', 'record-receipt', '--from', 'uc-bdd']);
+  assert.equal(s.code, 0, s.out);
+  assert.deepEqual(logOf(repo), [`db-prepare:${DB_URL}`, `db-migrate:${DB_URL}`, `uc-bdd:${DB_URL}`, `db-stop:${DB_URL}`, `db-prepare:${DB_URL}`, `db-migrate:${DB_URL}`, `acceptance:${DB_URL}`, `db-stop:${DB_URL}`]);
+});
+
+test('0.5.0 契約の要素の照合: 要素の ID を名前に持つテストを探す。ID の前後が英数字・_・- のものは別の ID として数えない', () => {
+  assert.ok(nameHasId('stock_movements > stock_movements: 列 quantity は integer', 'stock_movements'));
+  assert.ok(nameHasId('POST /loans (createLoan) 201', 'createLoan'));
+  assert.ok(nameHasId('greet.sh: 例 ok', 'greet.sh'));
+  assert.ok(!nameHasId('stock_movements: 列', 'stock'), 'stock は stock_movements に含まれるが、別の ID');
+  assert.ok(!nameHasId('stock-receive-all: 例', 'stock-receive'));
+  assert.ok(!nameHasId('createLoanDraft 201', 'createLoan'));
+  assert.ok(!nameHasId('greetXsh', 'greet.sh'), '. は任意の 1 文字として扱わない');
+  const els = [{ type: 'rdb-schema', id: 'stock_movements' }, { type: 'cli-command', id: 'stock-receive' }, { type: 'cli-command', id: 'stock-issue' }];
+  const tests = [{ name: 'stock_movements > 列', status: 'passed' }, { name: 'stock-receive > 例 ok', status: 'skipped' }, { name: 'stock-receive > 例 2', status: 'failed' }];
+  assert.deepEqual(matchContractElements(els, tests, 'passed'), { required: 3, missing: [{ type: 'cli-command', id: 'stock-receive' }, { type: 'cli-command', id: 'stock-issue' }], on_hold: [{ type: 'cli-command', id: 'stock-receive' }] });
+  assert.deepEqual(matchContractElements(els, tests, 'present').missing, [{ type: 'cli-command', id: 'stock-issue' }], '保留でもテストがあればよい');
+});
+
+test('0.5.0 契約の要素の照合: 機能の受理 (既定) は、機能が使う要素ごとに通った契約テストを求める。保留のままなら落ちる。基盤の受理は、全要素に保留でもテストがあることまで', () => {
+  const repo = delegatedRepo();
+  // 機能の受理: コマンドの契約テストが保留のまま (外し忘れ) → 落ちる
+  const held = run(repo, ['--uc', 'record-receipt', '--only', 'contract']);
+  assert.equal(held.code, 1, held.out);
+  assert.match(held.out, /FAIL contract .* — 通った契約テストが無い契約の要素: stock-receive \(契約テストの名前に要素の ID を入れる。保留 \(# TODO \/ # SKIP\) と飛ばしたテストは数えない\)/);
+  assert.deepEqual(gateOf(repo, 'record-receipt', 'contract').contract_elements, {
+    scope: 'uc', level: 'passed', checked: true, required: 2, missing: [{ type: 'cli-command', id: 'stock-receive' }], on_hold: [{ type: 'cli-command', id: 'stock-receive' }],
+  });
+  // 保留を外して通れば、機能の受理も通る
+  put(repo, 'contract.tap', ['# Subtest: stock_movements', '    ok 1 - stock_movements: 列', '    1..1', 'ok 1 - stock_movements', '# Subtest: stock-receive', '    ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive', '1..2', ''].join('\n'));
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'contract']).code, 0);
+  assert.deepEqual(gateOf(repo, 'record-receipt', 'contract').contract_elements.missing, []);
+  // 中のテストにだけ保留を付けても、外側のまとまりが「通った」ことにはならない (試行で見つかった穴)
+  put(repo, 'contract.tap', ['# Subtest: stock_movements', '    ok 1 - stock_movements: 列', '    1..1', 'ok 1 - stock_movements', '# Subtest: stock-receive', '    not ok 1 - 例 ok # TODO', '    1..1', 'ok 2 - stock-receive', '1..2', ''].join('\n'));
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'contract']).code, 1);
+  // 基盤の受理: 契約のまとめの全要素 (stock-issue も) に、保留でもテストがあること
+  const all = run(repo, ['--uc', 'bootstrap', '--only', 'contract', '--contract-elements', 'all', '--contract-tests', 'present']);
+  assert.equal(all.code, 1, all.out);
+  assert.match(all.out, /契約テストが無い契約の要素: stock-issue .*保留のテストは数える/);
+  const ce = gateOf(repo, 'bootstrap', 'contract').contract_elements;
+  assert.deepEqual([ce.scope, ce.level, ce.required], ['all', 'present', 3]);
+  assert.deepEqual(ce.missing, [{ type: 'cli-command', id: 'stock-issue' }]);
+  assert.deepEqual(ce.on_hold, [{ type: 'cli-command', id: 'stock-receive' }]);
+  put(repo, 'contract.tap', ['# Subtest: stock_movements', '    ok 1 - 列', '    1..1', 'ok 1 - stock_movements', '# Subtest: stock-receive', '    not ok 1 - 例', '    1..1', 'ok 2 - stock-receive # TODO', '# Subtest: stock-issue', '    not ok 1 - 例', '    1..1', 'ok 3 - stock-issue # TODO', '1..3', ''].join('\n'));
+  assert.equal(run(repo, ['--uc', 'bootstrap', '--only', 'contract', '--contract-elements', 'all', '--contract-tests', 'present']).code, 0);
+  // 対応表に無い機能は、照合する要素が無い。対応表が無ければ、照合できないことを記録に残す (落とさない)
+  assert.equal(run(repo, ['--uc', 'other-uc', '--only', 'contract']).code, 0);
+  assert.equal(gateOf(repo, 'other-uc', 'contract').contract_elements.required, 0);
+  fs.rmSync(path.join(repo, 'contracts/uc-index.yaml'));
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'contract']).code, 0);
+  assert.deepEqual(gateOf(repo, 'record-receipt', 'contract').contract_elements, { scope: 'uc', level: 'passed', checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' });
+  // 引数の誤り
+  assert.equal(run(repo, ['--uc', 'x', '--contract-elements', 'some']).code, 2);
+  assert.equal(run(repo, ['--uc', 'x', '--contract-tests', 'exists']).code, 2);
+});
+
+test('0.5.0 シナリオのゲート: タグに当たるシナリオが 0 本なら落とす (cucumber-js は 0 本でも exit 0 でレポートは [])。受入は api とブラウザの合計で数える', () => {
+  const repo = delegatedRepo({ tables: [] });
+  put(repo, 'uc-bdd.json', '[]');
+  const zero = run(repo, ['--uc', 'record-receipt', '--only', 'uc-bdd']);
+  assert.equal(zero.code, 1, zero.out);
+  assert.match(zero.out, /FAIL uc-bdd .* — タグに当たるシナリオが 0 本 \(機能の slug record-receipt のタグ @uc:record-receipt が付いたシナリオが無いか、タグの打ち間違い\)/);
+  put(repo, 'acceptance.json', '[]');
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'acceptance']).code, 1);
+  // レポートが書かれなければ、数えられないので落とす
+  put(repo, 'tools/scenarios.js', 'process.exit(0);\n');
+  const none = run(repo, ['--uc', 'record-receipt', '--only', 'uc-bdd']);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /シナリオのレポートが読めない \(uc_bdd: レポートが書かれていないか読めない\)/);
+  // ブラウザの受入がある構成: api が 0 本でも、ブラウザに 1 本あれば通る
+  const both = makeRepo(['schema_version: "2.0"', 'tiers: []', 'commands:',
+    '  acceptance_api: node -e "require(\'fs\').writeFileSync(process.argv[1], \'[]\')" {report}',
+    '  acceptance_browser: node -e "require(\'fs\').writeFileSync(process.argv[1], JSON.stringify([{name:\'f\',elements:[{name:\'s\',steps:[{result:{status:\'passed\'}}]}]}]))" {report}',
+    'capabilities:', '  browser: true'].join('\n'));
+  assert.equal(run(both, ['--uc', 'x', '--only', 'acceptance']).code, 0);
+});
+
+test('0.5.0 --expect-red: テスト用の DB の用意と移行は「通ったティア」に数えない。用意が落ちたら red と認めない', () => {
+  const repo = delegatedRepo();
+  put(repo, 'contract.tap', ['# Subtest: stock_movements', '    not ok 1 - stock_movements: 列', '    1..1', 'not ok 1 - stock_movements', '1..1', ''].join('\n'));
+  put(repo, 'tools/tap.js', "const fs=require('fs');fs.writeFileSync(process.argv[2],fs.readFileSync('contract.tap','utf8'));process.exit(1);\n");
+  const red = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--expect-red', 'contract']);
+  assert.equal(red.code, 0, red.out);
+  assert.match(red.out, /red baseline confirmed \(tool: 1 failing test\(s\)\)/);
+  put(repo, 'fail-db-prepare', '');
+  const broken = run(repo, ['--uc', 'record-receipt', '--only', 'contract', '--expect-red', 'contract']);
+  assert.equal(broken.code, 1);
+  assert.match(broken.out, /red baseline needs the setup to pass, but failed: test_db_prepare/);
+});

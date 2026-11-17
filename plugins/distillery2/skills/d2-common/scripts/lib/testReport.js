@@ -6,7 +6,8 @@
  *   vitest-json   vitest / jest の JSON (numTotalTests, testResults[].assertionResults[])
  *   cucumber-json cucumber の JSON (feature の配列。elements[].steps[].result.status)
  *   junit-xml     JUnit の XML (<testcase> と、その中の <failure> / <error> / <skipped>)
- *   tap           TAP (行頭の "ok" / "not ok"。"# SKIP" と "# TODO" は落ちた数に入れない)
+ *   tap           TAP ("ok" / "not ok" の行。入れ子のテストは葉を数え、名前を外側から ` > ` でつなぐ。
+ *                 "# SKIP" と "# TODO" は保留で、落ちた数にも通った数にも入れない。外側の保留は中のテストにも及ぶ)
  * 形の指定が無ければ中身から見分ける (0.4.0 までの設定は vitest と cucumber の JSON だけなので、指定が無くても読める)。
  *
  * 要約: { format, total, failed, skipped, failedNames[], tests[{name, status}] }。status は passed / failed / skipped。
@@ -81,23 +82,60 @@ function fromJunit(text) {
   return { format: 'junit-xml', total, failed: failedNames.length, skipped, failedNames, tests };
 }
 
+/**
+ * TAP の結果の行を、入れ子の木にする。入れ子のテスト (まとまりの中のテスト) は、外側の結果の行より前に、より深い字下げで出る
+ * (node:test の `# Subtest:`)。字下げの深い結果の行を、その後に出る浅い結果の行の子にする。
+ * 診断の YAML (`---` から `...` まで) の中の行は読まない (中の "ok: ..." を結果と取り違えない)
+ */
+function tapTree(lines) {
+  const pending = []; // まだ親が決まっていない節 ({indent, ok, name, directive, children})
+  let yamlIndent = null;
+  let seq = 0;
+  for (const l of lines) {
+    if (yamlIndent !== null) { if (new RegExp(`^ {${yamlIndent}}\\.\\.\\.\\s*$`).test(l)) yamlIndent = null; continue; }
+    const y = /^( *)---\s*$/.exec(l);
+    if (y) { yamlIndent = y[1].length; continue; }
+    const m = /^( *)(ok|not ok)\b\s*(\d+)?\s*-?\s*(.*)$/.exec(l);
+    if (!m) continue;
+    seq++;
+    const indent = m[1].length;
+    const directive = /#\s*(skip|todo)\b/i.test(m[4]);
+    const name = m[4].replace(/\s+#\s*(skip|todo)\b.*$/i, '').replace(/^#\s*(skip|todo)\b.*$/i, '').trim() || `(test ${m[3] || seq})`;
+    const children = [];
+    while (pending.length && pending[pending.length - 1].indent > indent) children.unshift(pending.pop());
+    pending.push({ indent, ok: m[2] === 'ok', name, directive, children });
+  }
+  return pending;
+}
+
+/**
+ * TAP。数えるのは葉 (中にテストを持たないテスト) で、名前は外側のまとまりから ` > ` でつなぐ
+ * (まとまりの名前にだけ契約の要素の ID があっても、中のテストの名前で照合できる)。
+ * - 外側のまとまりに付いた保留 (`# TODO` / `# SKIP`) は、中のテストにも及ぶ (中のテストはすべて保留)
+ * - 中のテストにだけ保留が付いているとき、外側を「通った」テストとして数えない (外側は数えず、中のテストを保留として数える)
+ * - まとまり自身が落ちたのに、中に落ちたテストが無いとき (前処理の失敗など) は、まとまりを落ちたテストとして数える
+ */
 function fromTap(text) {
   const lines = String(text).split(/\r?\n/);
-  if (!lines.some((l) => /^(ok|not ok)\b/.test(l) || /^1\.\.\d+/.test(l) || /^TAP version/.test(l))) return null;
-  const failedNames = [];
+  if (!lines.some((l) => /^\s*(ok|not ok)\b/.test(l) || /^1\.\.\d+/.test(l) || /^TAP version/.test(l))) return null;
   const tests = [];
-  let total = 0, skipped = 0;
-  for (const l of lines) {
-    const m = /^(ok|not ok)\b\s*(\d+)?\s*-?\s*(.*)$/.exec(l); // 入れ子 (字下げした行) は数えない
-    if (!m) continue;
-    total++;
-    const directive = /#\s*(skip|todo)\b/i.exec(m[3]);
-    const name = m[3].replace(/\s+#\s*(skip|todo)\b.*$/i, '').trim() || `(test ${m[2] || total})`;
-    if (directive) { skipped++; tests.push({ name, status: 'skipped' }); }
-    else if (m[1] === 'not ok') { failedNames.push(name); tests.push({ name, status: 'failed' }); }
-    else tests.push({ name, status: 'passed' });
-  }
-  return { format: 'tap', total, failed: failedNames.length, skipped, failedNames, tests };
+  /** 節を葉までたどって tests に足す。戻り値は、この節の下に落ちたテストがあったか */
+  const walk = (node, prefix, held) => {
+    const name = prefix ? `${prefix} > ${node.name}` : node.name;
+    const onHold = held || node.directive;
+    if (!node.children.length) {
+      const status = onHold ? 'skipped' : node.ok ? 'passed' : 'failed';
+      tests.push({ name, status });
+      return status === 'failed';
+    }
+    let anyFailed = false;
+    for (const c of node.children) anyFailed = walk(c, name, onHold) || anyFailed;
+    if (!node.ok && !onHold && !anyFailed) { tests.push({ name, status: 'failed' }); anyFailed = true; }
+    return anyFailed;
+  };
+  for (const root of tapTree(lines)) walk(root, '', false);
+  const failedNames = tests.filter((t) => t.status === 'failed').map((t) => t.name);
+  return { format: 'tap', total: tests.length, failed: failedNames.length, skipped: tests.filter((t) => t.status === 'skipped').length, failedNames, tests };
 }
 
 const PARSERS = {

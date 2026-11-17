@@ -91,7 +91,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/runGates.js` | ゲートの実行と記録 (`<run>/reports/gates.json`)。d2-run が回す |
 | `scripts/feedbackBatch.js` | 課題ファイルの作成 (`file-issues`)、振り分けの材料 (`scan`)、0.1.x の途中の還流の片付け。d2-run が回す |
 | `scripts/handoff.js` | 担当の引き継ぎファイルの検査、振り分け、課題の下書き |
-| `scripts/checkScaffoldChanges.js` | 足場の段の受理。既にあるファイルのうち、単体テスト・step 定義・契約の生成物以外が変わっていれば exit 1。`--globs` は、ティアごとのフォルダと単体テストの glob を出す |
+| `scripts/checkScaffoldChanges.js` | 足場の段の受理。既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていれば exit 1。`--globs` はティアごとのフォルダと単体テストの glob、`--migrations --base <rev>` は既存の移行ファイルの書き換え |
 | `scripts/implPaths.js` | 実装のフォルダ (ティアのフォルダ・packages・contracts・シナリオの置き場) を実行設定から引いて、git の操作に使う |
 | `scripts/decisionLog.js` | 決めたことの記録。推奨で決めたものも、人が答えたものも記録する |
 | `scripts/reviewStep.js` | 成果物の縦・横レビュー (別系統のモデル) |

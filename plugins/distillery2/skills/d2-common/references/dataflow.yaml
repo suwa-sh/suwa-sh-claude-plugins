@@ -1001,7 +1001,7 @@ processes:
     reads: [config, feature, acceptance, use-cases, req-usdm]
     writes: []
   - id: run.uc.check-scaffold
-    name: 足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約の生成物以外が変わっていないこと)
+    name: 足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)
     parent: run.uc
     stage: uc
     kind: script
