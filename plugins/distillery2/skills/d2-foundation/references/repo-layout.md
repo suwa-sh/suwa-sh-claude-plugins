@@ -54,12 +54,12 @@ npm workspaces のモノレポにする。組の定義とひな形は `<skills>/
   packages/
     contracts/                     # 契約からの codegen 出力 (型・クライアント・stub)
     ui/                            # design tokens + 部品 + stories (F6 が取り込む)。entry.css は画面の土台が読む CSS の入口
-    test-support/                  # tracer + pglite harness (F3)
-      src/{tracer.ts, pglite-harness.ts, index.ts}
+    test-support/                  # in-process の fetch + pglite harness + 固定の時計 (F3)
+      src/{in-process-fetch.ts, pglite-harness.ts, clock.ts, index.ts}
       README.md                    # 実装者が結線するもの (d2-implement mode=integrate が読む)
   features/support/
     world.ts                       # タグ @browser でドライバを選ぶ World
-    hooks.ts                       # Before で scenario_id + トレース文脈、After で teardown
+    hooks.ts                       # Before で scenario_id・DB・ドライバ、After で teardown
     drivers/{types.ts, api.ts, browser.ts}
   .dependency-cruiser.cjs          # F2
   cucumber.js  tsconfig.base.json  biome.json

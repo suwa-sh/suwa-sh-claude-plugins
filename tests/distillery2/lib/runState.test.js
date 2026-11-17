@@ -43,7 +43,7 @@ test('invalidateFrom: その段階と後ろの段階の done をまとめて退�
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-run-'));
   const dir = rs.openRun(root, 'register-return');
   for (const s of ['scenario', 'contract', 'scaffold', 'tier', 'contract-gate', 'integrate', 'verify', 'review', 'deliver']) rs.markDone(dir, s, {});
-  const moved = rs.invalidateFrom(dir, 'integrate', 'as-built に計装なしのティア');
+  const moved = rs.invalidateFrom(dir, 'integrate', 'as-built のやり直し');
   assert.deepEqual(moved.map(p => path.basename(p).replace(/^\d+_\d+_/, '')), ['integrate.done.yaml', 'verify.done.yaml', 'review.done.yaml', 'deliver.done.yaml'], 'done の無い asbuilt は飛ばす');
   const s = rs.status(dir);
   assert.equal(s.next_stage, 'integrate');

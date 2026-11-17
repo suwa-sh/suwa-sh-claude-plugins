@@ -12,13 +12,13 @@ v2 は成果物を 3 つに分ける。
 | 分類 | 何 | 作り方 |
 |---|---|---|
 | A 人が決める | 要求 (USDM / RDRA)・受入基準・UC のシナリオ・非機能要求グレード表・ADR | 事前に。人が承認する |
-| B 機械が検証する | 契約と契約テスト・開発ルール・依存方向の検査・デザイン部品・テスト基盤と計装 | 事前に骨格、以後は差分。文章にしない |
-| C コードから導く | UC ごとの as-built 文書 (結果 / 入口 / どう動くか (画面 → API → ユースケース → DB のシーケンス図とデータフロー図) / 何を守るか / 決めたこと / 課題)・追跡表・依存の実態 | 実装後に抽出する。手で書かない。図は UC BDD のトレースから描くので、UC が通る全ティア・全レイヤを計装する |
+| B 機械が検証する | 契約と契約テスト・開発ルール・依存方向の検査・デザイン部品・テスト基盤 | 事前に骨格、以後は差分。文章にしない |
+| C コードから導く | UC ごとの as-built 文書 (結果 / 入口 / 何を守るか / 決めたこと / 課題 / 証跡)・追跡表・依存の実態 | 実装後に抽出する。手で書かない。シナリオの実行は記録しない (計装しない)。入口からの呼び出しと読み書きは、main に取り込んだ後のコードを as-built-atlas (別の道具) で分析して見る |
 
 ## 流れ
 
 ```
-要望 → ① 要求 → ② 決定 (NFR 表 + ADR) → ③ 基盤 (rules / arch test / 契約骨格 / 計装 / 画面部品)
+要望 → ① 要求 → ② 決定 (NFR 表 + ADR) → ③ 基盤 (rules / arch test / 契約骨格 / テスト基盤 / 画面部品)
                                                  │
         ┌────────────────────────────────────────┘
         ▼  UC ごとに繰り返す
@@ -82,8 +82,8 @@ PR / issue は作らない。git とファイルだけで完結し、GitHub 以�
 
 | 言語 | 扱い |
 |---|---|
-| 同梱の組がある言語 (typescript・bash) | `tiers[].lang` に書くだけで、道具の既定・骨格・CI の準備・開発ルールの言語ごとの文・担当の手引き (`guide.md`)・実行の記録の取り方が決まる。決定の記録で上書きできる |
-| 同梱の組が無い言語 (Go・Python など) | 既定が無い。機械チェックの ADR に全部の観点のコマンド・単体テストのファイルの glob・CI の準備を、テスト方針の ADR にテストの方式を書く (書き忘れは検査が止める。別の言語の道具に落とさない)。担当の手引きが無いので、置き場と書き方は ADR の `rules[]` から作る開発ルールに書く。実行の記録 (as-built の図の元) と、契約からのコードの一部は用意されない。実行の記録が無いティアを通る機能は結合の段で止まるので、機能の通しには、その言語の組 (計装を含む) を足す必要がある |
+| 同梱の組がある言語 (typescript・bash) | `tiers[].lang` に書くだけで、道具の既定・骨格・CI の準備・開発ルールの言語ごとの文・担当の手引き (`guide.md`) が決まる。決定の記録で上書きできる |
+| 同梱の組が無い言語 (Go・Python など) | 既定が無い。機械チェックの ADR に全部の観点のコマンド・単体テストのファイルの glob・CI の準備を、テスト方針の ADR にテストの方式を書く (書き忘れは検査が止める。別の言語の道具に落とさない)。担当の手引きが無いので、置き場と書き方は ADR の `rules[]` から作る開発ルールに書く。契約からのコードの一部は用意されない |
 | 組を足す | `skills/d2-common/profiles/<名前>/` に定義 (`profile.json`)・開発ルールの断片 (`rules.md`)・手引き (`guide.md`) を置く。生成器には手を入れない |
 
 どの構成でも同じ置き場:
@@ -91,7 +91,7 @@ PR / issue は作らない。git とファイルだけで完結し、GitHub 以�
 ```
 <ティアのフォルダ>/    実装と単体テスト (置き場は言語の組と決定の記録)  test/contract/ (契約テスト。生成物)  migrations/ (DB の移行ファイルを持つティア)
 packages/contracts/    契約からの生成物 (型・クライアント・定数)
-packages/test-support/ テスト基盤 (計装、テスト用の DB、使い方の README)
+packages/test-support/ テスト基盤 (テスト用の DB、固定の時計、使い方の README)
 contracts/             契約の正本 (openapi/ asyncapi/ db/ cli/) と generated/
 features/              <業務>/<uc>.feature (UC シナリオ = 要求)、acceptance/、step_definitions/、support/ (置き場は決定の記録で変えられる)
 docs/                  requirements/ nfr/ adr/ rules/ design/ as-built/
@@ -103,7 +103,7 @@ docs/                  requirements/ nfr/ adr/ rules/ design/ as-built/
 | 構成 | ティアのフォルダ | 単体テスト | シナリオが対象を動かす口 |
 |---|---|---|---|
 | TypeScript のモノレポ (画面とバックエンド) | `apps/<tier>/` (npm workspaces)。画面部品は `packages/ui/` | `src/` に同居する `*.test.ts` (vitest) | テスト用の入口をプロセスの中で叩く (HTTP)。`@browser` は Playwright |
-| bash のコマンドライン型 | リポ直下の `<tier>/` (`src/<レイヤ>/*.sh`) | `test/<レイヤ>/*.bats` (bats) | コマンドを子プロセスで起動する。計装は外付けで、対象のコードを変えない |
+| bash のコマンドライン型 | リポ直下の `<tier>/` (`src/<レイヤ>/*.sh`) | `test/<レイヤ>/*.bats` (bats) | コマンドを子プロセスで起動する |
 
 履歴は Git。生成物は先頭に `basis: requirements@<sha> adr@<sha> contracts@<sha>` を持ち、UC の squash commit は trailer (`UC:`, `Basis-*:`, `Gates:`, `Assumptions:`) を持つ。
 
@@ -124,7 +124,7 @@ docs/                  requirements/ nfr/ adr/ rules/ design/ as-built/
 | 構成 | 確かめた範囲 |
 |---|---|
 | TypeScript の組 (画面とバックエンド) | 上の題材で、要望から main マージまで通した |
-| bash の組 (コマンドライン型) | 生成器・テストの土台・外付けの計装・依存の向きの検査を、テストと実プロジェクトの写しで確かめた。要望から 1 機能までの通しは確かめていない |
+| bash の組 (コマンドライン型) | 生成器・テストの土台・依存の向きの検査を、テストと実プロジェクトの写しで確かめた。要望から 1 機能までの通しは確かめていない |
 | 同梱の組が無い言語 | 設定と CI の生成までをテストで確かめた。機能の通しは確かめていない |
 
 実走で踏んだ環境依存の問題と回避策は、スキルごとの `references/troubleshooting.md` にためる: [d2-run](skills/d2-run/references/troubleshooting.md) (headless の許可) / [d2-foundation](skills/d2-foundation/references/troubleshooting.md) (npm 10 の失敗、qlty / biome) / [d2-contract](skills/d2-contract/references/troubleshooting.md) (契約テスト)。

@@ -11,7 +11,7 @@ v1 の 8 観点のうち、機械のゲート (静的検査・単体・契約・
 | 突き合わせ | 読むもの | 何を見るか |
 |---|---|---|
 | シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入基準タグ (`@acceptance:`) の付いたシナリオが UC の spec_ids の受入基準 (use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、その ID の受入基準だけ) を全部覆っているか |
-| シナリオ ↔ トレース | `traces/<scenario_id>.jsonl` | シナリオが想定する経路 (呼び出し・クエリ・発行) が実際に通っているか。Then が確かめていない副作用 (発行されるべきイベントが発行されていない、書かれるべきテーブルに書いていない) が無いか。外付けの計装のティア (組の手引きの「計装」) では、記録に出ない呼び出しがある。記録に無いことだけを根拠にせず、コードと突き合わせる |
+| シナリオ ↔ 経路と副作用 | `reports/uc-bdd.json` と `reports/acceptance-api.json` の step ごとの結果 (`elements[].steps[].result.status`)、シナリオ、step 定義、変更ファイルのコード | シナリオの実行は記録していない。経路は、テストの結果とコードの読み取りで確かめる。(1) シナリオのどの step が通ったかをレポートで見る (`undefined` / `pending` / `skipped` の step があれば、その先の経路は通っていない)。(2) 通った `もし` の step が動かす入口から、コードの呼び出しを辿り、シナリオが想定する処理 (呼び出し・DB への文・発行) に届くかを確かめる。(3) Then が確かめていない副作用が無いかを、同じ経路のコードで確かめる (発行されるべきイベントを発行していない、書かれるべきテーブルに書いていない、シナリオに無い書き込みや発行をしている)。根拠には、レポートのシナリオと step、コード位置 `path:line` を書く |
 | 要求 ↔ 実装 | 要求の該当行 (`docs/requirements/requirements.yaml` の spec_ids、RDRA の条件・状態)、変更ファイル一覧、コード | 業務ルールが担保される箇所を特定できるか。特定できないルールは blocker 候補。状態遷移が要求の状態表と一致するか |
 | 契約 ↔ 実装 | `contracts/generated/slices/<slug>/contract-slice.json`、`reports/contract.*.json` | 契約テストが pass か。契約からの生成物 (型・クライアント・定数) があるのに、使わずに直書きした型・呼び出し・表や列の名前が無いか (生成物の使い方は組の手引き) |
 | ルール ↔ 実装 | `docs/rules/{common,tier-<kind>,testing}.md`、`reports/static.*` | 機械で落とせないルール文 (用語・命名・エラー文言・仕様を曲げない) に反していないか |
@@ -111,7 +111,7 @@ findings:
     title: "貸出上限 5 冊の判定が無い"
     target: "apps/backend-api/src/usecase/registerLoan.ts"
     claim: "条件『貸出上限 5 冊』を担保する箇所が無い"
-    evidence: "docs/requirements/rdra/条件.tsv#貸出上限; traces/register-loan#上限超過.jsonl に判定の呼び出し無し"
+    evidence: "docs/requirements/rdra/条件.tsv#貸出上限; reports/uc-bdd.json の「上限超過」のシナリオは全 step が passed だが、registerLoan.ts の execute に上限の判定が無い"
 summary: {blocker: 1, major: 0, minor: 2}
 asks: []                         # 人に聞きたいこと。形は d2-common の引き継ぎファイルと同じ (無ければ [])
 upstream_issues:                 # 前のステップの問題 (要求・決定・基盤・シナリオ・契約の穴)。無ければ []

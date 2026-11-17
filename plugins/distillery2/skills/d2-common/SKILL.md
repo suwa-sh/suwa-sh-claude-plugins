@@ -45,7 +45,7 @@ distillery2 の各スキルが共通に参照する定義とスクリプトの�
 | `<組>` | ティアの言語の組の名前 | 実行設定の `tiers[].profile`、無ければ `tiers[].lang` と同じ名前の組 (別の書き方は組の `aliases`) |
 
 - シナリオと step 定義のパス (`features/...`) は、既定の置き場の表記で書く。実際の置き場は実行設定の `testing.scenarios` で決まる (読み替えの表は `<skills>/d2-implement/references/scenario.md` の「置き場とタグの決まり」)
-- 言語ごとの書き方 (単体テスト、読み込み、step からの呼び出し、計装) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` に分ける。同梱の組は typescript と bash である。
+- 言語ごとの書き方 (単体テスト、読み込み、step からの呼び出し) は、組の手引き `<skills>/d2-common/profiles/<組>/guide.md` に分ける。同梱の組は typescript と bash である。
   組が無い言語には手引きが無い。その言語のティアは、決定の記録と開発ルール (`docs/rules/`) に従う
 - ティアごとの `<tier-dir>` と `<unit-tests>` の値は、`node <skills>/d2-common/scripts/checkScaffoldChanges.js --globs` が 1 行ずつ出す
 
@@ -99,7 +99,7 @@ d2-run は、全スキルを派遣する入口なので例外である。
 | `scripts/prTrailers.js` | main マージの squash commit の本文 (trailer) |
 | `scripts/tokenReport.js` | headless 実行のトークン集計 (開発時の計測) |
 | `scripts/lib/` | 共通ライブラリ (`basis`・`canonicalJson`・`gherkin`・`resolveDep`・`runState`・`schemaValidate`・`yaml`。言語と構成を実行設定から引く `profiles`・`tierPaths`・`scenarios`・`testing`・`testReport`) |
-| `profiles/<組>/` | 言語の組。定義 (`profile.json`)、開発ルールの断片 (`rules.md`)、担当の手引き (`guide.md`)、外付けの計装 (`trace/`)、骨格のひな形 |
+| `profiles/<組>/` | 言語の組。定義 (`profile.json`)、開発ルールの断片 (`rules.md`)、担当の手引き (`guide.md`)、骨格のひな形 |
 
 各スキルのスクリプトは、共通ライブラリを `../../d2-common/scripts/lib/<x>` で require する。
 

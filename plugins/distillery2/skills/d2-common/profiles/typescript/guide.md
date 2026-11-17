@@ -67,7 +67,7 @@
 | 時計 | 現在時刻は、ティアが自分で置く時計の口 (`now(): Date` を持つ型) から取る。`new Date()` を usecase や domain に直接書かない。本番のコードから `@repo/test-support` を `import` しない (テストの `FixedClock` は、この形に合う) |
 | 時計を固定するテスト用データ | 説明に現在時刻が書いてあるテスト用データでは、省略された `clock` を、その時刻の固定の時計で埋める |
 | 後始末 | 同じファイルから `closeTestApps(): Promise<void>` も export する。`createTestApp` が自分で作ったもの (`db` を省略されたときの一時の DB) をすべて閉じ、渡された `db` は閉じない。RDB が無いティアでも、何もしない関数として export する |
-| 差し替え | usecase / repository / gateway は、注入で差し替えられるオブジェクトにする (結合の段が、計装の部品で包む) |
+| 差し替え | usecase / repository / gateway は、注入で差し替えられるオブジェクトにする (テストが、DB や外部の呼び出しを差し替える) |
 
 結線の契約の全文は、`packages/test-support/README.md` の「実装者が結線するもの」にある。
 
@@ -87,7 +87,7 @@ step 定義は TypeScript で書く (`features/step_definitions/<slug>.steps.ts`
 
 | 対象 | step からの呼び方 |
 |---|---|
-| 画面が関わる機能 | `もし` の step は、画面の入口関数を呼ぶ。その API の呼び出しに `this.api.asFetch({ tier, layer: 'api-client' })` を、生成されたクライアントの `options.fetch` として渡す |
+| 画面が関わる機能 | `もし` の step は、画面の入口関数を呼ぶ。その API の呼び出しに `this.api.asFetch()` を、生成されたクライアントの `options.fetch` として渡す |
 | 画面が無い機能 | `this.driver.request(method, path, body, headers)` で API を直接呼ぶ |
 | コマンドを提供するティア | `await this.command.run(argv, { tier })` (テスト方針の決定の `testing.drivers` に `command` があるとき) |
 | `@browser` のシナリオ | `features/support/drivers/browser.ts` の該当の操作 (`capabilities.browser` が true のとき) |
@@ -103,20 +103,3 @@ step 定義は TypeScript で書く (`features/step_definitions/<slug>.steps.ts`
 
 - シナリオごとに、移行ファイルを流した新しい DB ができる (`PgHarness.fresh()`)。初期データは毎回入り、前のシナリオの書込は残らない
 - 単体テストと repository のテストで速さが要るときだけ、トランザクションの rollback (`withRollback`) を使う
-
-## 計装 (実行の記録)
-
-TypeScript の計装は、対象のプロセスの中で、テスト基盤の部品 (`packages/test-support` の tracer) が書く。
-**結合の段が、テスト用の入口と step の側で、部品を計装の関数で包む。** ティアの実装そのものには計装を書かない。
-
-| 包むもの | 関数 | 付ける情報 |
-|---|---|---|
-| 画面の入口 | `tracedFn` | `{ tier, layer: 'screen' }` |
-| backend の usecase / repository / gateway | `traced` | `{ tier, layer }` |
-| DB のクライアント | `tracePg` | `{ tier, layer }` |
-| メッセージの発行 | `tracePublisher` | `{ tier, layer }` |
-| HTTP の入口 | `expressScenarioMiddleware` | `{ tier, layer: 'presentation' }` と、operationId の解決 |
-
-- 純粋関数だけの層 (domain) は包まなくてよい
-- `{ tier, layer }` は部品ごとに付ける。計装していない部品は、as-built の図に出ない
-- 包み方の全文は、`packages/test-support/README.md` の「実装者が結線するもの」にある

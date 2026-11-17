@@ -106,12 +106,12 @@ function baseRootPackage(testing = null) {
   };
 }
 
-// .gitignore の distillery2 管理ブロック。除外は reports/ と traces/ のみ。attempt-*/ は成果物として
+// .gitignore の distillery2 管理ブロック。run の中の除外は reports/ のみ。attempt-*/ は成果物として
 // commit するので除外しない (run-state.md と整合。旧版 0.1.0 は attempt-*/ を除外していた)。
 // GITIGNORE_ANCHOR を含む行を管理ブロックの先頭とみなし、直後に続く `.distillery/runs/` 行までを
 // migrate で置き換える (指摘 5)。
 const GITIGNORE_ANCHOR = 'distillery2 実行状態';
-const GITIGNORE_MANAGED = ['# distillery2 実行状態 (reports / traces / logs は生成物なので追跡しない)', '.distillery/runs/*/reports/', '.distillery/runs/*/traces/', '.distillery/logs/',
+const GITIGNORE_MANAGED = ['# distillery2 実行状態 (reports / logs は生成物なので追跡しない)', '.distillery/runs/*/reports/', '.distillery/logs/',
   // qlty はこれらを ~/.qlty/cache への symlink で作る。末尾スラッシュの形はディレクトリにしか一致せず symlink が commit に入る (0.3.0 の実地確認 3 起動目) ので付けない
   '# qlty の作業ディレクトリ (qlty init --dry-run は .qlty/.gitignore を書かない)', '.qlty/logs', '.qlty/out', '.qlty/results', '.qlty/plugin_cachedir', '.qlty/sources',
   // 上流で止めるときの一時の worktree は .distillery/worktrees/ に作る (0.1.26〜0.1.36 は還流の worktree も)。worktree には本体の node_modules を symlink する。

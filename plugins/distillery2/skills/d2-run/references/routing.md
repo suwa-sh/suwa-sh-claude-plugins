@@ -71,8 +71,8 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | scenario / contract / implementation | **その場で巻き戻す**: `<RS> rewind <run> <戻し先> --issue <下書き> [--issue <下書き> ...] --reason "<題名>"` (同じ戻し先の下書きはまとめて渡す)。implementation は attempt を上げて tier から。次の段からやり直す。戻し先がまだ done でない段なら巻き戻さずに `deferred: true` を返す (回数に数えない): その段の派遣文に下書き (`consumed_all`) の絶対パスを添える | 課題ファイルのまま残す。次の起動の自動選択が `reopen_targets` で開き直す |
 | requirements / decide / foundation | **機能を止める**: 下書きを「上流で止めるとき」の手順で課題ファイルにして main に入れ、`blocked_on_upstream {issues}` を記録して feature に commit する (feature は消さない。上流の差分の後に写し直す) | 課題ファイルのまま。自動選択が上流の差分を選ぶ |
 
-- 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)。as-built からの差し戻しは `return-to-integrate` (同じく数える)
-- **巻き戻しの commit**: 巻き戻したら (`rewind` と `return-to-integrate` の直後に)、その時点の feature の変更をすべて commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` (実装のフォルダと docs と機能の実行状態を `git add -A` する。ティアのフォルダは実行設定から引く) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば (結合の段の `genQlty.js --refresh` が足した分) それも入れる。
+- 契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す (回数を数えるため)
+- **巻き戻しの commit**: 巻き戻したら (`rewind` の直後に)、その時点の feature の変更をすべて commit する: `node <skills>/d2-common/scripts/implPaths.js add --slug <slug>` (実装のフォルダと docs と機能の実行状態を `git add -A` する。ティアのフォルダは実行設定から引く) → `impl(<slug>): rewind to <戻し先>`。`.qlty/qlty.toml` が変わっていれば (結合の段の `genQlty.js --refresh` が足した分) それも入れる。
   実装の途中のコードも入れる (戻った段の担当が、今のコードの続きから直す)。commit の後に起動シーケンス 5 の clean 判定の対象が空であることを確かめる
 - 巻き戻しも開き直しも写し直しも 3 回まで。超えたら `runState.js` / `resumeAfterUpstream.js` が exit 3 を返すので、人に返す (`page:limit:<slug>`)。人が続けると答えたら `--override-limit` を付けて回し直す
 

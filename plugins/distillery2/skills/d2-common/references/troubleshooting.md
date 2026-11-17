@@ -5,6 +5,6 @@
 
 | スキル | 内容 |
 |---|---|
-| [d2-run](../../d2-run/references/troubleshooting.md) | headless の許可 (変数展開・`cd`・リダイレクト)、`.cjs`、イベント記録のパイプ、`shasum`、runGates の出力の保存先、実行の記録 (トレース) が 0 行になる原因、契約テストが 0 件で落ちるときの見方 |
+| [d2-run](../../d2-run/references/troubleshooting.md) | headless の許可 (変数展開・`cd`・リダイレクト)、`.cjs`、イベント記録のパイプ、`shasum`、runGates の出力の保存先、契約テストが 0 件で落ちるときの見方 |
 | [d2-foundation](../../d2-foundation/references/troubleshooting.md) | npm 10 の `npm install`、qlty / biome の挙動 |
 | [d2-contract](../../d2-contract/references/troubleshooting.md) | redocly、契約の生成器 |

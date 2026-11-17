@@ -24,8 +24,6 @@ class D2World extends World {
     super(options);
     /** `<uc_slug>#<シナリオ名>` (hooks.js の Before が入れる) */
     this.scenarioId = '';
-    /** このシナリオの実行の記録の置き場 (絶対パス。hooks.js の Before が入れる) */
-    this.traceFile = '';
     // @d2:if command
     /** コマンドを起動するドライバ (hooks.js の Before が selectDriver で用意する) */
     this.command = null;
@@ -49,7 +47,6 @@ class D2World extends World {
   selectDriver(_tags) {
     // @d2:if command
     this.command = new CommandDriver();
-    this.command.scenario = { id: this.scenarioId, traceFile: this.traceFile };
     // @d2:end
     // @d2:if command&db:postgres-temp
     if (this.database) this.command.setEnv(this.database.env);

@@ -43,6 +43,5 @@
   "check": {
     "all_tiers_on": ["^packages/", "^package(-lock)?\\.json$", "^tsconfig\\.base\\.json$", "^biome\\.json$"]
   },
-  "qlty": { "plugins": ["biome", "radarlint-js"] },
-  "trace": { "mode": "in-process" }
+  "qlty": { "plugins": ["biome", "radarlint-js"] }
 }

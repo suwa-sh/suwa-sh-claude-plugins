@@ -45,18 +45,6 @@ function writeAdrs(root, { tiers, owner, browser = false, testing = null }) {
 const BASH_TIERS = [{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'ops', dir: 'tools/ops', kind: 'cli', lang: 'sh' }];
 const TS_TIERS = [{ id: 'backend-api', dir: 'apps/backend-api', kind: 'backend', lang: 'typescript' }];
 
-/** 外付けの計装を持つ言語の組 (同梱の bash の組に trace の欄と trace/ のフォルダを足した写し) */
-function profilesWithTrace() {
-  const dir = tmp('d2-profiles-');
-  const bash = JSON.parse(fs.readFileSync(path.join(SKILLS, 'd2-common/profiles/bash/profile.json'), 'utf8'));
-  bash.trace = { mode: 'external', env: { BASH_ENV: '{profile_dir}/trace/d2-trace.bash' } };
-  write(dir, 'bash/profile.json', JSON.stringify(bash));
-  // 計装の代わり: 起動された bash が、渡された環境変数を記録の出力先に 1 行書く
-  write(dir, 'bash/trace/d2-trace.bash', 'if [ -n "${D2_TRACE_FILE:-}" ]; then printf \'{"scenario":"%s","tiers":"%s","source":"%s"}\\n\' "$D2_TRACE_SCENARIO" "$D2_TRACE_TIERS" "$0" >>"$D2_TRACE_FILE"; fi\n');
-  fs.cpSync(path.join(SKILLS, 'd2-common/profiles/typescript'), path.join(dir, 'typescript'), { recursive: true });
-  return dir;
-}
-
 /** cucumber-js の入っている node_modules (D2_TEST_NODE_MODULES → このリポの node_modules)。無ければ null */
 function cucumberModules() {
   for (const dir of [process.env.D2_TEST_NODE_MODULES, path.join(REPO, 'node_modules')]) {
@@ -67,7 +55,7 @@ function cucumberModules() {
 function runCucumber(root, modules, args = []) {
   fs.symlinkSync(modules, path.join(root, 'node_modules'), 'dir');
   const bin = path.join(modules, '@cucumber/cucumber/bin/cucumber.js');
-  return spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, D2_TRACE_DIR: '' } });
+  return spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: 'utf8' });
 }
 
 // ---- 0.4.0 までの構成 ----
@@ -177,7 +165,7 @@ test('ひな形が無い組み合わせは誤りで止まる (知らない値・
   assert.match(r2.out, /testing\.db に知らない値: "mysql"/);
 });
 
-// ---- 既定と、外付けの計装 ----
+// ---- 既定 ----
 
 test('bash のティアだけの構成: 既定は JavaScript・コマンド・一時の PostgreSQL。TypeScript の部品 (tsx・pglite・test-app) を置かない', () => {
   const c = tmp();
@@ -188,43 +176,35 @@ test('bash のティアだけの構成: 既定は JavaScript・コマンド・�
   assert.deepEqual(walk(c).filter((f) => !f.startsWith('docs/')), [
     'cucumber.cjs', 'features/package.json', 'features/support/db/postgres-temp.cjs', 'features/support/drivers/command.cjs',
     'features/support/hooks.js', 'features/support/lib/runtime.cjs', 'features/support/world.js', 'packages/test-support/README.md',
-    // 外付けの計装 (bash の組の trace/) と、その環境変数の定義
-    'packages/test-support/profiles/bash/trace/d2-trace.bash', 'packages/test-support/profiles/trace.json',
   ]);
   const all = walk(c).filter((f) => !f.startsWith('docs/')).map((f) => fs.readFileSync(path.join(c, f), 'utf8')).join('\n');
   assert.doesNotMatch(all, /tsx-register|tsx\/esm|@electric-sql\/pglite|@repo\/test-support|test-app|supertest/);
+  // 実行の記録を取る部品 (計装の写し・記録用の環境変数) を置かない
+  assert.doesNotMatch(all, /D2_TRACE|BASH_ENV|traceFile|計装|トレース/);
   // 既存のファイルは上書きしない
   fs.writeFileSync(path.join(c, 'cucumber.cjs'), 'CUSTOM');
   const again = node(GEN, ['--cwd', c]);
-  assert.match(again.out, /created 0, skipped 10/);
+  assert.match(again.out, /created 0, skipped 8/);
   assert.equal(fs.readFileSync(path.join(c, 'cucumber.cjs'), 'utf8'), 'CUSTOM');
 });
 
-test('外付けの計装: 組の trace が external なら、組の trace/ を対象リポに写し、環境変数の定義を書く。欄が無い組では何もしない', () => {
-  const c = tmp();
-  writeAdrs(c, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  // 同梱の bash の組は trace が external なので、計装を写して定義を書く
-  node(GEN, ['--cwd', c]);
-  const bundled = JSON.parse(fs.readFileSync(path.join(SKILLS, 'd2-common/profiles/bash/profile.json'), 'utf8'));
-  assert.equal(fs.existsSync(path.join(c, 'packages/test-support/profiles/trace.json')), Boolean(bundled.trace && bundled.trace.mode === 'external'));
-
-  const d = tmp();
-  writeAdrs(d, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  const profiles = profilesWithTrace();
-  const r = node(GEN, ['--cwd', d, '--profiles', profiles]);
-  assert.equal(r.code, 0, r.out);
-  assert.ok(fs.existsSync(path.join(d, 'packages/test-support/profiles/bash/trace/d2-trace.bash')));
-  const manifest = JSON.parse(fs.readFileSync(path.join(d, 'packages/test-support/profiles/trace.json'), 'utf8'));
-  assert.deepEqual(manifest, { bash: { aliases: ['sh', 'shell', 'shellscript'], dir: 'packages/test-support/profiles/bash', env: { BASH_ENV: '{profile_dir}/trace/d2-trace.bash' } } });
-  assert.doesNotMatch(JSON.stringify(manifest), /plugins\/distillery2/, 'プラグインのパスを指さない');
-
-  // 組に trace/ のフォルダがまだ無くても、定義だけ書く
-  const e = tmp();
-  writeAdrs(e, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  fs.rmSync(path.join(profiles, 'bash/trace'), { recursive: true });
-  assert.equal(node(GEN, ['--cwd', e, '--profiles', profiles]).code, 0);
-  assert.ok(fs.existsSync(path.join(e, 'packages/test-support/profiles/trace.json')));
-  assert.ok(!fs.existsSync(path.join(e, 'packages/test-support/profiles/bash')));
+test('実行の記録を取る部品は、どの構成にも置かない (TypeScript の tracer・外付けの計装の写し・記録用の環境変数)', () => {
+  for (const [tiers, owner] of [[TS_TIERS, 'backend-api'], [BASH_TIERS, 'facade'], [[...TS_TIERS, ...BASH_TIERS], 'backend-api']]) {
+    const c = tmp();
+    writeAdrs(c, { tiers, owner });
+    assert.equal(node(GEN, ['--cwd', c]).code, 0);
+    const files = walk(c).filter((f) => !f.startsWith('docs/'));
+    assert.deepEqual(files.filter((f) => /tracer|trace|profiles\//.test(f)), []);
+    const all = files.map((f) => fs.readFileSync(path.join(c, f), 'utf8')).join('\n');
+    assert.doesNotMatch(all, /D2_TRACE|D2_TIER\b|BASH_ENV|x-scenario-|scenarioHeaders|enterScenario|traced\(|tracePg|expressScenarioMiddleware|計装の(結線|範囲)|トレース/);
+  }
+  // 同梱の言語の組は、実行の記録の取り方 (trace) を持たない
+  for (const name of fs.readdirSync(path.join(SKILLS, 'd2-common/profiles'))) {
+    const dir = path.join(SKILLS, 'd2-common/profiles', name);
+    if (!fs.existsSync(path.join(dir, 'profile.json'))) continue;
+    assert.equal('trace' in JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8')), false, name);
+    assert.equal(fs.existsSync(path.join(dir, 'trace')), false, name);
+  }
 });
 
 // ---- 実行時の部品 ----
@@ -246,13 +226,38 @@ test('runtime.cjs: genConfig が書いた設定からティアのフォルダと
   assert.deepEqual(runtime.readConfig(tmp()), { tiers: [], datastoreOwner: null });
 });
 
-test('runtime.cjs: シナリオの名前のファイル名は TypeScript の計装 (tracer.ts) と同じ決まり', () => {
-  const runtime = require(path.join(TEMPLATES, 'features-support-shared/lib/runtime.cjs'));
-  const src = fs.readFileSync(path.join(TEMPLATES, 'test-support/src/tracer.ts'), 'utf8');
+test('in-process の fetch: Request 入力の method / headers / body を読み、204 は本文なしの Response にする。シナリオのヘッダは足さない', async () => {
+  const src = fs.readFileSync(path.join(TEMPLATES, 'test-support/src/in-process-fetch.ts'), 'utf8');
   const dir = tmp();
-  fs.writeFileSync(path.join(dir, 'tracer.cjs'), ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
-  const tracer = require(path.join(dir, 'tracer.cjs'));
-  for (const id of ['register-loan#貸出を受け付ける', 'uc#a b/c', '#', 'x'.repeat(300)]) assert.equal(runtime.sanitizeScenarioId(id), tracer.sanitizeScenarioId(id), id);
+  fs.writeFileSync(path.join(dir, 'in-process-fetch.cjs'), ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
+  const { inProcessFetch } = require(path.join(dir, 'in-process-fetch.cjs'));
+  const seen = [];
+  const f = inProcessFetch(async (req) => { seen.push(req); return req.method === 'DELETE' ? { status: 204, body: undefined } : { status: 201, body: { ok: 1 }, headers: { 'x-a': 'b' } }; });
+  const res1 = await f(new Request('http://x/api/v1/loans?q=1', { method: 'POST', headers: { 'content-type': 'application/json', 'x-h': 'v' }, body: JSON.stringify({ a: 1 }) }));
+  assert.equal(res1.status, 201);
+  assert.deepEqual(await res1.json(), { ok: 1 });
+  assert.equal(res1.headers.get('x-a'), 'b');
+  const res2 = await f('http://x/api/v1/loans/1', { method: 'DELETE' });
+  assert.equal(res2.status, 204);
+  assert.equal(await res2.text(), '');
+  assert.equal(seen[0].method, 'POST');
+  assert.equal(seen[0].path, '/api/v1/loans?q=1');
+  assert.deepEqual(seen[0].body, { a: 1 });
+  assert.equal(seen[0].headers['x-h'], 'v');
+  assert.deepEqual(Object.keys(seen[0].headers).filter((k) => k.startsWith('x-scenario')), [], '記録のためのヘッダを足さない');
+  // init.body の null は本文なし、Blob は中身を読む
+  seen.length = 0;
+  const g = inProcessFetch(async (req) => { seen.push(req); return { status: 200, body: {} }; });
+  await g(new Request('http://x/a', { method: 'POST', body: '{"a":1}' }), { body: null });
+  await g('http://x/b', { method: 'POST', body: new Blob(['{"b":2}']) });
+  await g('http://x/c', { method: 'POST', body: 'plain text' });
+  assert.equal(seen[0].body, undefined);
+  assert.deepEqual(seen[1].body, { b: 2 });
+  assert.equal(seen[2].body, 'plain text');
+  // JSON でない文字列応答はそのまま返す
+  const h = inProcessFetch(async (req) => (req.path === '/t' ? { status: 200, body: 'hello', headers: { 'content-type': 'text/plain' } } : { status: 200, body: { a: 1 }, headers: { 'content-type': 'application/problem+json' } }));
+  assert.equal(await (await h('http://x/t')).text(), 'hello');
+  assert.deepEqual(await (await h('http://x/j')).json(), { a: 1 });
 });
 
 test('pglite のハーネス: 移行ファイルの置き場は設定のティアのフォルダ (無ければ apps/<ティア>)', () => {
@@ -274,7 +279,7 @@ test('pglite のハーネス: 移行ファイルの置き場は設定のティ�
 test('コマンドのドライバ: 終了コードと出力を返し、標準入力・環境変数・作業フォルダを渡し、sandbox を消す (ESM からも読める)', async () => {
   const c = tmp();
   writeAdrs(c, { tiers: BASH_TIERS, owner: 'facade', testing: '  db: none' });
-  node(GEN, ['--cwd', c, '--profiles', profilesWithTrace()]);
+  node(GEN, ['--cwd', c]);
   node(GEN_CONFIG, ['--cwd', c, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']);
   write(c, 'facade/bin/echo-all', '#!/usr/bin/env bash\necho "args:$*"\necho "stdin:$(cat)"\necho "pwd:$PWD"\necho "extra:${EXTRA:-}"\necho "oops" >&2\nexit 3\n', 0o755);
   const { CommandDriver } = require(path.join(c, 'features/support/drivers/command.cjs'));
@@ -289,33 +294,17 @@ test('コマンドのドライバ: 終了コードと出力を返し、標準入
   // ティアのフォルダに無い名前は PATH のコマンド
   assert.equal((await driver.run(['bash', '-c', 'echo ok'], { tier: 'facade' })).stdout, 'ok\n');
   await assert.rejects(driver.run(['no-such-command-d2']), /コマンドを起動できない: no-such-command-d2/);
-  // シナリオの外では、記録用の環境変数を付けない
-  assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_FILE:-none}"'])).stdout, 'none\n');
-  // 土台の環境に残った D2_TRACE_PARENT は渡さない (起動するコマンドの根の親になってしまう)。run の env で渡したときだけ付く
-  process.env.D2_TRACE_PARENT = '42';
-  try {
-    assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_PARENT:-none}"'])).stdout, 'none\n');
-    assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_PARENT:-none}"'], { env: { D2_TRACE_PARENT: '7' } })).stdout, '7\n');
-  } finally {
-    delete process.env.D2_TRACE_PARENT;
-  }
+  // 設定に無いティアは誤り。記録用の環境変数は付けない
+  assert.throws(() => driver.run(['bash', '-c', 'true'], { tier: 'nope' }), /ティア nope が \.distillery\/config\.yaml に無い/);
+  assert.throws(() => driver.run([driver.tierPath('facade', 'bin/echo-all')], { tier: 'nope' }), /ティア nope が/, '絶対パスで起動するときも確かめる');
+  assert.equal((await driver.run(['bash', '-c', 'echo "${D2_TRACE_FILE:-none}|${BASH_ENV:-none}"'], { tier: 'facade' })).stdout, 'none|none\n');
+  assert.equal('scenario' in driver, false, 'シナリオの文脈 (記録の置き場) を持たない');
+  // setEnv で足した環境変数より、run の env が勝つ
+  driver.setEnv({ EXTRA: 'from-setenv' });
+  assert.match((await driver.run(['bin/echo-all'], { tier: 'facade' })).stdout, /extra:from-setenv\n/);
+  assert.match((await driver.run(['bin/echo-all'], { tier: 'facade', env: { EXTRA: 'from-run' } })).stdout, /extra:from-run\n/);
   await driver.teardown();
   assert.ok(!fs.existsSync(sandbox), 'sandbox が消える');
-
-  // 記録用の環境変数: シナリオの文脈があるとき。計装のファイルは、ティアが分かるコマンドにだけ付く
-  const traced = new CommandDriver({ repoRoot: c });
-  traced.scenario = { id: 'uc-x#シナリオ', traceFile: path.join(c, 'trace.jsonl') };
-  const show = 'echo "$D2_TRACE_FILE|$D2_TRACE_SCENARIO|$D2_TRACE_TIERS|${BASH_ENV:-none}"';
-  write(c, 'tools/ops/run.sh', `#!/usr/bin/env bash\n${show}\n`, 0o755);
-  const want = `${path.join(c, 'trace.jsonl')}|uc-x#シナリオ|facade=${path.join(c, 'facade')},ops=${path.join(c, 'tools/ops')}`;
-  const bashEnv = path.join(c, 'packages/test-support/profiles/bash/trace/d2-trace.bash');
-  assert.equal((await traced.run(['run.sh'], { tier: 'ops' })).stdout, `${want}|${bashEnv}\n`, 'tier の指定 (言語の別の書き方 sh も bash の組)');
-  assert.equal((await traced.run(['bash', traced.tierPath('ops', 'run.sh')])).stdout, `${want}|${bashEnv}\n`, 'argv の絶対パスからティアを決める');
-  assert.equal((await traced.run(['bash', '-c', show])).stdout, `${want}|none\n`, 'ティアが分からないコマンドには計装を付けない');
-  // 計装 (ここでは代わりのスクリプト) が、記録の出力先に書ける
-  const line = JSON.parse(fs.readFileSync(path.join(c, 'trace.jsonl'), 'utf8').trim().split('\n')[0]);
-  assert.equal(line.scenario, 'uc-x#シナリオ');
-  await traced.teardown();
 
   // TypeScript の step (ESM) からも、名前付きで読める
   write(c, 'esm-check.mjs', "import { CommandDriver } from './features/support/drivers/command.cjs';\nconsole.log(typeof CommandDriver);\n");
@@ -332,7 +321,7 @@ Feature: あいさつ
     When コマンド "bin/greet" を引数 "name.txt" で実行する
     Then 終了コードは 0 である
     And 標準出力は "hello world" である
-    And 記録用の環境変数がコマンドに渡っている
+    And 記録用の環境変数はコマンドに渡っていない
 
   Scenario: ファイルが無いと失敗する
     When コマンド "bin/greet" を引数 "missing.txt" で実行する
@@ -356,7 +345,7 @@ Then('終了コードは {int} である', function (code) {
 Then('標準出力は {string} である', function (text) {
   assert.equal(this.command.last.stdout.trim(), text);
 });
-Then('記録用の環境変数がコマンドに渡っている', function () {
+Then('記録用の環境変数はコマンドに渡っていない', function () {
   const env = JSON.parse(fs.readFileSync(path.join(this.command.sandbox, 'env.json'), 'utf8'));
   fs.writeFileSync(path.join(process.cwd(), 'seen-env.json'), JSON.stringify({ ...env, scenarioId: this.scenarioId, sandbox: this.command.sandbox }));
 });
@@ -368,12 +357,12 @@ printf '{"file":"%s","scenario":"%s","tiers":"%s","bash_env":"%s"}' "\${D2_TRACE
 echo "hello $(cat "$1")"
 `;
 
-test('JavaScript の step + コマンドのドライバ + DB なしの土台を cucumber-js で回す: bash のコマンド (ティアはリポ直下) のシナリオが通り、sandbox が消え、記録用の環境変数が渡る', (t) => {
+test('JavaScript の step + コマンドのドライバ + DB なしの土台を cucumber-js で回す: bash のコマンド (ティアはリポ直下) のシナリオが通り、sandbox が消える。実行の記録は取らない', (t) => {
   const modules = cucumberModules();
   if (!modules) return t.skip('cucumber-js が無い (D2_TEST_NODE_MODULES に、@cucumber/cucumber の入った node_modules を渡すと回る)');
   const c = tmp();
   writeAdrs(c, { tiers: BASH_TIERS, owner: 'facade', testing: '  steps: javascript\n  drivers: [command]\n  db: none' });
-  assert.equal(node(GEN, ['--cwd', c, '--profiles', profilesWithTrace()]).code, 0);
+  assert.equal(node(GEN, ['--cwd', c]).code, 0);
   assert.equal(node(GEN_CONFIG, ['--cwd', c, '--adr', 'docs/adr', '--out', '.distillery/config.yaml']).code, 0);
   // リポルートが ESM でも、features/ の下は CommonJS として読める
   write(c, 'package.json', '{ "name": "d2-e2e", "private": true, "type": "module" }\n');
@@ -386,17 +375,9 @@ test('JavaScript の step + コマンドのドライバ + DB なしの土台を 
   assert.match(r.stdout, /2 scenarios \(2 passed\)/);
   const seen = JSON.parse(fs.readFileSync(path.join(c, 'seen-env.json'), 'utf8'));
   assert.equal(seen.scenarioId, 'greet#名前を渡すとあいさつを返す');
-  assert.equal(seen.scenario, 'greet#名前を渡すとあいさつを返す');
-  const traceDir = path.join(c, '.distillery/runs/greet/traces');
-  assert.equal(path.dirname(seen.file), traceDir, 'D2_TRACE_DIR が未設定なら .distillery/runs/<slug>/traces/');
-  assert.match(path.basename(seen.file), /^greet#[A-Za-z0-9._#-]*-[0-9a-f]{8}\.jsonl$/);
-  assert.equal(seen.tiers, `facade=${path.join(c, 'facade')},ops=${path.join(c, 'tools/ops')}`);
-  assert.equal(seen.bash_env, path.join(c, 'packages/test-support/profiles/bash/trace/d2-trace.bash'), '計装のファイルは対象リポに写したもの');
+  assert.deepEqual([seen.file, seen.scenario, seen.tiers, seen.bash_env], ['', '', '', ''], '記録用の環境変数を渡さない');
   assert.ok(!fs.existsSync(seen.sandbox), 'sandbox はシナリオの後に消える');
-  // 計装 (代わりのスクリプト) が書いた記録が、シナリオごとのファイルにある
-  const files = fs.readdirSync(traceDir);
-  assert.equal(files.length, 2, 'シナリオごとに 1 ファイル');
-  assert.match(fs.readFileSync(seen.file, 'utf8'), /"scenario":"greet#名前を渡すとあいさつを返す"/);
+  assert.ok(!fs.existsSync(path.join(c, '.distillery/runs')), '実行の記録の置き場 (traces/) を作らない');
   // dryrun プロファイル (step との結線の検査) も通る
   const dry = spawnSync(process.execPath, [path.join(modules, '@cucumber/cucumber/bin/cucumber.js'), '--dry-run', '-p', 'dryrun'], { cwd: c, encoding: 'utf8' });
   assert.equal(dry.status, 0, dry.stdout + dry.stderr);

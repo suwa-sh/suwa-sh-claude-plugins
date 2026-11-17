@@ -5,17 +5,16 @@
  * `export function createTestApp(deps: TestAppDeps): Express` を用意する (README の結線契約)。
  * deps は World が渡す: `db` (シナリオごとの pglite。RDB が無ければ undefined) と `clock` (固定の時計)。
  * createTestApp は app を返しても Promise<app> を返してもよい (契約テストは await して使う)。
- * ここでは supertest でそれを叩く。x-scenario-id / x-scenario-span はトレース結線のため付与する
- * (受け側の expressScenarioMiddleware が読み、画面 → API の入れ子を復元する)。
+ * ここでは supertest でそれを叩く。
  *
  * 契約の `x-test-headers` (文書直下と operation ごと。テスト用の認証ヘッダなど) は、genContractTests が
  * `packages/contracts/<id>/test-headers.json` に書き出したものを既定のヘッダとして付ける (`{uuid}` は送るたびに新しい UUID)。
- * 重ねる順は 契約 → トレース → 呼び出し元の headers (シナリオが明示したものが勝つ。ヘッダ名の大文字小文字は区別しない)。値を空文字にしたヘッダは送らない
+ * 重ねる順は 契約 → 呼び出し元の headers (シナリオが明示したものが勝つ。ヘッダ名の大文字小文字は区別しない)。値を空文字にしたヘッダは送らない
  * (例: 未認証の 401 を確かめるときは `{ Authorization: '' }`)。
  *
  * UC の入口が画面 (frontend ティア) のときは、step から画面ロジックを呼び、その API 呼び出しに
- * `asFetch(placement)` を渡す (生成クライアントの `options.fetch`)。これで
- * 「画面 → API クライアント → backend」がブラウザ無しでも 1 本のトレースに乗る。
+ * `asFetch()` を渡す (生成クライアントの `options.fetch`)。これで
+ * 「画面 → API クライアント → backend」を、ブラウザ無しで同じプロセスの中で通せる。
  *
  * 参照: supertest v7.3.0 (request(app).<method>(path))。
  */
@@ -29,7 +28,7 @@ type SuperTestRequest = ReturnType<ReturnType<typeof request>['get']>;
 import type { PGlite } from '@electric-sql/pglite';
 import type { Driver } from './types';
 import type { Clock } from '@repo/test-support/clock';
-import { inProcessFetch, scenarioHeaders, type Placement } from '@repo/test-support/tracer';
+import { inProcessFetch } from '@repo/test-support/in-process-fetch';
 // createTestApp は実装リポの backend ティアが提供する。パスはプロジェクトで調整する。
 import { createTestApp } from '../../../apps/backend-api/src/test-app';
 
@@ -113,11 +112,7 @@ export class ApiDriver implements Driver {
     let req = (
       request(await this.app) as unknown as Record<string, (p: string) => SuperTestRequest>
     )[method.toLowerCase()](path);
-    const all = mergeHeaders(
-      contractTestHeaders(this.testHeaders, method, path),
-      scenarioHeaders(),
-      headers,
-    );
+    const all = mergeHeaders(contractTestHeaders(this.testHeaders, method, path), headers);
     for (const [k, v] of Object.entries(all)) if (v !== '') req = req.set(k, v);
     if (body !== undefined) req = req.send(body as object);
     const res = await req;
@@ -126,15 +121,10 @@ export class ApiDriver implements Driver {
 
   /**
    * frontend ティアの生成クライアント (`packages/contracts/<id>/client.ts`) に渡す fetch。
-   * URL のパス部分を supertest に流し、http.out (placement のティア) → http.in (backend) の入れ子を作る。
-   * x-scenario-span は inProcessFetch が http.out の span の中で付ける (値は http.out の seq)。
-   * request は同じ span の中で呼ばれるので、request が重ねる scenarioHeaders() も同じ値になる。
+   * URL のパス部分を supertest に流す (契約のテスト用ヘッダも `request` が付ける)。
    */
-  asFetch(placement: Placement): typeof fetch {
-    return inProcessFetch(
-      (req) => this.request(req.method, req.path, req.body, req.headers),
-      placement,
-    );
+  asFetch(): typeof fetch {
+    return inProcessFetch((req) => this.request(req.method, req.path, req.body, req.headers));
   }
 
   async teardown() {

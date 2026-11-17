@@ -14,7 +14,9 @@ test('API ドライバ: createTestApp({ db, clock }) の戻り (app か Promise<
   assert.match(api, /this\.app = Promise\.resolve\(createTestApp\(deps\)\)/);
   assert.match(api, /request\(await this\.app\)/);
   assert.match(api, /test-headers\.json/);
-  assert.match(api, /mergeHeaders\(\s*contractTestHeaders\(this\.testHeaders, method, path\),\s*scenarioHeaders\(\),\s*headers,\s*\)/, '契約 → トレース → 呼び出し元の順');
+  assert.match(api, /mergeHeaders\(contractTestHeaders\(this\.testHeaders, method, path\), headers\)/, '契約 → 呼び出し元の順 (記録のためのヘッダは足さない)');
+  assert.doesNotMatch(api, /scenarioHeaders|x-scenario-|tracer/);
+  assert.match(api, /asFetch\(\): typeof fetch \{\s*return inProcessFetch\(\(req\) => this\.request\(req\.method, req\.path, req\.body, req\.headers\)\);/, '画面の API クライアントに渡す fetch は、同じ request を通る');
   assert.match(api, /out\[k\.toLowerCase\(\)\] = v/, 'ヘッダ名の大文字小文字をそろえて重ねる');
   assert.match(api, /replace\(\/\\\{uuid\\\}\/g, \(\) => randomUUID\(\)\)/, '{uuid} は送るたびに新しい UUID');
   assert.match(api, /op\.method === method\.toUpperCase\(\) && matchesPath\(op\.path, reqPath\)/, 'operation ごとのヘッダ');
