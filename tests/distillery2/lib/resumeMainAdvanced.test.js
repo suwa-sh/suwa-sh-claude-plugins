@@ -126,7 +126,10 @@ test('入口の前提: main が進んでいなければ回さない。上流で�
 
 test('途中で止まった載せ直しは、--reason を付けずに回しても同じ理由で続きから終わる (自動選択の finish-resume)', () => {
   const r = makeRepo();
+  // PR の控えがあり、付け替えた直後の先頭には完了の記録がまだ残っている。それでも PR の続きではなく、途中の載せ直しを先に終える
+  DLV.writeRecord(r.root, { branch: `feature/${SLUG}`, kind: 'feature', slug: SLUG, number: 7, head: r.delivered, opened_at: '2026-11-17T00:00:00Z' });
   assert.throws(() => R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE, stopAfter: 5 }), /\(テスト\) 5 の後で止めた/);
+  assert.ok(g(r.root, 'cat-file', '-e', `feature/${SLUG}:.distillery/runs/${SLUG}/stages/deliver.done.yaml`) === '');
   assert.deepEqual(NA.decide(r.root), { action: 'finish-resume', slug: SLUG });
   const cli = spawnSync(process.execPath, [SCRIPT, 'run', r.root, SLUG], { encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stdout);

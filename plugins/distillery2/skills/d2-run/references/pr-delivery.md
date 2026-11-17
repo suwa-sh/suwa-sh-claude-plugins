@@ -49,6 +49,7 @@ main への取り込み方は、実行設定 (`.distillery/config.yaml`) の最�
 | `needs_push` | 1 の `open` をもう一度 |
 | `merged` | 3 の `merge` (人が取り込んでいた。手元の片付けだけを行う) |
 | `closed` | 止まって報告する (troubleshooting.md「PR が閉じられた」) |
+| `no_local_branch` | 止まって報告する (PR は開いているが、手元に作業ブランチが無い) |
 
 `open` と `merge` が exit 5 のときは、`reason` を上の表の `state` と同じに扱う (`rebase_needed` は `behind` と同じ)。
 `open` の `reason: not_deliverable` は、機能の作業ブランチが「機能をまとめた commit + 完了の記録の commit」の 2 つの形でないことを示す (PR を開いた後に commit を足した、など)。push せずに止まるので、troubleshooting.md「PR の CI が落ちた」の「直すとき」の 2 から行う。
@@ -161,7 +162,7 @@ commit の後、`open` の前に止まったら、自動選択が `pr` (`step: o
 | `wait` | `<PR> wait <リポのルート> --branch <branch>` → 上の「3 つの操作」の `state` の表のとおり |
 | `merge` | `<PR> merge <リポのルート> --branch <branch>` → 自動選択をもう一度 |
 | `rebase` | 上の「main が進んだとき」(`kind` が `feature` なら機能の作業ブランチ、ほかは機能以外) |
-| `open` | `<PR> open <リポのルート> --branch <branch>` (push し直すか、PR を開く) → `wait` から |
+| `open` | `<PR> open <リポのルート> --branch <branch>` (push し直すか、PR を開く。`kind` が `feature` なら `--from-commit <branch>~1` を付けて、題名と本文を今の commit に合わせる) → `wait` から |
 | `failed` | 止まって報告する (`failing` を添える) |
 | `closed` / `stop` | 止まって報告する (`state` を添える) |
 

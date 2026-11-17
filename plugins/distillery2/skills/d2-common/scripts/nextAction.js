@@ -81,6 +81,8 @@ function pendingPrs(root) {
   return delivery.readRecords(root).filter((r) => {
     if (r.kind !== 'feature' || !r.slug) return true;
     if (!git(root, ['rev-parse', '--verify', '-q', `refs/heads/${r.branch}^{commit}`]).ok) return true;
+    // 載せ直しの途中 (処理の記録が残る): 付け替えた直後は、完了の記録を退避する前の tree が先頭にある。途中の写し直し (finish-resume) に任せる
+    if (fs.existsSync(path.join(root, '.distillery', 'logs', `resume-${r.slug}.json`))) return false;
     return existsAt(root, r.branch, `.distillery/runs/${r.slug}/stages/deliver.done.yaml`);
   });
 }
