@@ -28,8 +28,12 @@
  *   behind       土台が今の origin/main の先頭でない → 載せ直す (取り込まない)
  *   ci_failed    今の先頭の commit の CI が落ちた → 止まって報告する
  *   ci_pending   今の先頭の commit の CI が終わっていない (まだ 1 件も無いときも) → wait
- *   ci_skipped   今の先頭の commit の CI に、通ったもの (pass) が 1 件も無い (全部が飛ばされた) → 止まって報告する (取り込まない)
- *   ci_passed    今の先頭の commit の CI が 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
+ *   ci_skipped   一括チェックを呼ぶ CI の結果はあるが、通ったもの (pass) が 1 件も無い (飛ばされた) → 止まって報告する (取り込まない。ほかの CI が通っていても)
+ *   ci_passed    一括チェックを呼ぶ CI が今の先頭の commit で 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
+ *   no_check_ci  今の先頭の commit に、一括チェックを呼ぶ CI の定義が無い (何が通れば取り込めるかが決まらない) → 止まって報告する (取り込まない)
+ * 「一括チェックを呼ぶ CI」は、PR の先頭の commit の .github/workflows/ のうち、PR で起動し、job の手順が node scripts/check.mjs --mode ci を
+ * 絞らずに呼ぶ定義 (lib/ciWorkflows.js。基盤の受理の検査と同じ読み方)。定義の名前 (name。無ければファイルのパス) と、CI の結果の workflow の欄を照合する。
+ * その CI の結果がまだ 1 件も出ていない間は ci_pending (checks.required_total が 0)。
  *   no_local_branch  PR は開いているが手元に作業ブランチが無い → 止まって報告する
  *   wrong_base   PR の取り込み先が main でない (PR を作った後に変えられた) → 止まって報告する (取り込まない。ほかの状態より先に見る)
  * CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じことを、結果を読む前と後の 2 回確かめて照合する (古い ID の成功を認めない)。
@@ -41,7 +45,7 @@
  *
  * 終了コード: 0 成功 / 1 失敗 (理由は JSON の error) / 2 使い方の誤り (delivery が local のときの PR の操作も) /
  *            3 gh が使えない (入っていない・認証が無い) / 4 GitHub のリポでない (origin が無い・GitHub のリポとして読めない・merge commit が許されていない・origin に main が無い) /
- *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | ci_skipped | closed | no_local_branch | wrong_base |
+ *            5 今は開けない・取り込めない (JSON の reason: rebase_needed | needs_push | ci_pending | ci_failed | ci_skipped | no_check_ci | closed | no_local_branch | wrong_base |
  *              not_deliverable = 機能の作業ブランチが「機能をまとめた commit + 完了の記録の commit」の形でない)
  */
 'use strict';
@@ -50,7 +54,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const D = require('./lib/delivery');
-const { parseYaml } = require('./lib/yaml');
+const CI = require('./lib/ciWorkflows');
 
 const BASE = 'main';
 const ORIGIN_MAIN = `refs/remotes/origin/${BASE}`;
@@ -139,7 +143,7 @@ function findOpenPr(root, branch) {
 }
 
 /** CI の結果をまとめる。bucket は gh pr checks --json が state を pass / fail / pending / skipping / cancel に分けたもの */
-function readChecks(root, number) {
+function readChecks(root, number, head) {
   const r = ghRaw(root, ['pr', 'checks', String(number), '--json', 'name,bucket,state,workflow,link']);
   let rows = null;
   if (r.out.startsWith('[')) { try { rows = JSON.parse(r.out); } catch { rows = null; } }
@@ -152,15 +156,24 @@ function readChecks(root, number) {
   const failed = of('fail', 'cancel');
   const pending = rows.filter((x) => !['pass', 'skipping', 'fail', 'cancel'].includes(String(x.bucket)));
   const passed = of('pass');
-  const checks = { total: rows.length, passed: passed.length, skipped: of('skipping').length, failed: failed.length, pending: pending.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
-  // 通った扱いにするのは、通ったもの (pass) が 1 件以上あるときだけ。飛ばされたもの (skipping) だけの CI は、何も確かめていない
-  const state = failed.length ? 'ci_failed' : (pending.length || rows.length === 0) ? 'ci_pending' : passed.length ? 'ci_passed' : 'ci_skipped';
-  return { state, checks };
+  // 一括チェックを呼ぶ CI (PR の先頭の commit の定義から読む)。通った扱いにするのは、この CI に通ったもの (pass) が 1 件以上あるときだけ。
+  // ほかの軽い CI だけが通り、一括チェックが飛ばされた PR を取り込まない
+  const names = [...new Set((CI.readWorkflowsAt(root, head) || []).filter((w) => w.full).map((w) => w.name))];
+  const required = rows.filter((x) => names.includes(String(x.workflow)));
+  const requiredPassed = required.filter((x) => String(x.bucket) === 'pass');
+  const checks = { total: rows.length, passed: passed.length, skipped: of('skipping').length, failed: failed.length, pending: pending.length, required_workflows: names, required_total: required.length, required_passed: requiredPassed.length, failing: failed.map((x) => ({ name: x.name, workflow: x.workflow || null, link: x.link || null })) };
+  if (!names.length) return { state: 'no_check_ci', checks: { ...checks, note: `今の先頭の commit (${head}) の .github/workflows/ に、PR で起動して一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ定義が無い。基盤の担当に差し戻す` } };
+  if (failed.length) return { state: 'ci_failed', checks };
+  if (pending.length || rows.length === 0) return { state: 'ci_pending', checks };
+  // ほかの CI の結果だけが先に出て、一括チェックを呼ぶ CI の結果がまだ 1 件も無い: 結果待ち (起動の順で、少し遅れて出ることがある)
+  if (!required.length) return { state: 'ci_pending', checks: { ...checks, note: `一括チェックを呼ぶ CI (${names.join(', ')}) の結果が、まだ 1 件も無い` } };
+  if (!requiredPassed.length) return { state: 'ci_skipped', checks: { ...checks, note: `一括チェックを呼ぶ CI (${names.join(', ')}) に、通ったものが 1 件も無い (飛ばされた)` } };
+  return { state: 'ci_passed', checks };
 }
 
 /** head の commit の CI の結果。結果を読んだ後にもう一度 PR の先頭を確かめ、変わっていたら結果待ちにする (古い ID の結果を認めない) */
 function checksFor(root, number, head) {
-  const c = readChecks(root, number);
+  const c = readChecks(root, number, head);
   const after = viewPr(root, number);
   if (after.headRefOid !== head) return { state: 'ci_pending', checks: { ...c.checks, note: 'CI の結果を読む間に PR の先頭が変わった' } };
   return c;
@@ -190,15 +203,7 @@ function cmdMode(root) { return { ok: true, delivery: D.deliveryMode(root) }; }
  * CI の定義は基盤の担当が作る。ここは読むだけ (PR で起動する CI が無いと、機能以外の作業ブランチの PR に結果が付かず、待ち続ける)
  */
 function ciWorkflows(root) {
-  const dir = path.join(root, '.github', 'workflows');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort().map((name) => {
-    const text = fs.readFileSync(path.join(dir, name), 'utf8');
-    let on = null;
-    try { on = (parseYaml(text) || {}).on; } catch { on = null; }
-    const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on.map(String) : on && typeof on === 'object' ? Object.keys(on) : [];
-    return { file: `.github/workflows/${name}`, pull_request: events.includes('pull_request'), calls_check: /scripts\/check\.mjs\s+--mode\s+ci/.test(text) };
-  });
+  return CI.readWorkflows(root).map((w) => ({ file: w.file, pull_request: w.pull_request, calls_check: w.calls > 0 }));
 }
 
 function cmdCheck(root, o = {}) {

@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // 管理ブロック。run の中の除外は reports/ のみ。attempt-*/ は成果物として commit するので除外しない (run-state.md と整合)。
-// ANCHOR を含む行を管理ブロックの先頭、END の行を終わりの印とみなす (END は ANCHOR を含まない文にする)
+// 始まりの行 (STARTS のどれかと完全に一致する行) から、END の行 (終わりの印) までが管理ブロック。ANCHOR は始まりの行に共通の文言 (END には入れない)
 const ANCHOR = 'distillery2 実行状態';
 const END = '# distillery2 の管理ブロックの終わり (この行より上は genGitignore.js が置き換える。行を足すなら、この行より下に書く)';
 /** 終わりの印の行か (かっこの中の説明を直しても、印として読めるようにする) */
@@ -31,6 +31,11 @@ const BODY = ['# distillery2 実行状態 (reports / logs は生成物なので�
   // `node_modules/` (末尾スラッシュ) はディレクトリにしか一致せず symlink が未追跡に見えるので、スラッシュ無しも足す
   '# distillery2 の一時の worktree と、worktree に張る node_modules の symlink', '.distillery/worktrees/', 'node_modules'];
 const MANAGED = [...BODY, END];
+/**
+ * 管理ブロックの始まりの行: 今の版が書く行と、前の版が書いていた行 (0.1.0〜0.4.0)。この一覧と完全に一致する行だけを、始まりとして読む。
+ * 文言を含むだけの行 (利用者が書いた説明のコメントなど) を始まりと取り違えると、そこから終わりの印までの利用者の行を消してしまう
+ */
+const STARTS = new Set([BODY[0], '# distillery2 実行状態 (reports / traces / logs は生成物なので追跡しない)', '# distillery2 実行状態 (reports / traces は生成物なので追跡しない)', '# distillery2 実行状態']);
 /** 管理ブロックが git の管理外にする規則 (コメントと印を除いた行)。基盤の受理の検査が、追跡されているファイルが無いことを確かめる */
 const IGNORE_PATTERNS = BODY.filter((l) => !l.startsWith('#'));
 
@@ -49,7 +54,7 @@ const inBlock = (l) => l.startsWith('.distillery/') || l.startsWith('.qlty/') ||
 /** 本文の中の管理ブロックを最新に置き換えた本文。管理ブロックが無ければ null */
 function replaceManaged(text) {
   const lines = text.split('\n');
-  const start = lines.findIndex((l) => l.includes(ANCHOR));
+  const start = lines.findIndex((l) => STARTS.has(l));
   if (start < 0) return null;
   // 終わりの印がある形: 始まりの行から印の行までを置き換える (印の内側だけ)
   const mark = lines.findIndex((l, i) => i > start && isEnd(l));
@@ -101,4 +106,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { ANCHOR, END, MANAGED, IGNORE_PATTERNS, replaceManaged, withManaged, parseArgs, run };
+module.exports = { ANCHOR, END, STARTS, MANAGED, IGNORE_PATTERNS, replaceManaged, withManaged, parseArgs, run };
