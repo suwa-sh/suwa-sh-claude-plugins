@@ -44,8 +44,6 @@ export class D2World extends World {
   // @d2:if command
   /** コマンドを起動するドライバ (hooks.ts の Before が selectDriver で用意する) */
   command!: CommandDriver;
-  /** このシナリオの実行の記録の置き場 (絶対パス。hooks.ts の Before が入れる) */
-  traceFile = '';
   // @d2:end
   scenarioId = '';
   /** 固定の時計。既定はシナリオを始めた時刻で止まる */
@@ -100,7 +98,6 @@ export class D2World extends World {
     // @d2:end
     // @d2:if command
     this.command = new CommandDriver();
-    this.command.scenario = { id: this.scenarioId, traceFile: this.traceFile };
     // @d2:end
     // @d2:if command&db:postgres-temp
     if (this.database) this.command.setEnv(this.database.env);
@@ -108,7 +105,7 @@ export class D2World extends World {
   }
   // @d2:if http
 
-  /** api ドライバ (非 @browser) を取り出す。画面ロジックに `this.api.asFetch(placement)` を渡すときに使う。 */
+  /** api ドライバ (非 @browser) を取り出す。画面ロジックに `this.api.asFetch()` を渡すときに使う。 */
   get api(): ApiDriver {
     if (!(this.driver instanceof ApiDriver))
       throw new Error('この step は api ドライバ (非 @browser) でのみ実行できます');

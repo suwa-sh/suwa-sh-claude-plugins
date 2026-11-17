@@ -10,15 +10,14 @@ step 定義と support は CommonJS の JavaScript で書き、変換なしで�
 | `cucumber.cjs` | Cucumber の設定。`features/support/**/*.js` と `features/step_definitions/**/*.js` を読む |
 | `features/package.json` | `features/` の下の `.js` を CommonJS として読ませる (リポルートが `"type": "module"` でも動く) |
 | `features/support/world.js` | World。step 定義から `this` で使う |
-| `features/support/hooks.js` | Before / After。シナリオの名前・実行の記録の置き場・DB・ドライバを用意し、後片付けする |
-| `features/support/lib/runtime.cjs` | 共通の部品。実行設定のティアの読み取り、シナリオの名前、記録用の環境変数 |
+| `features/support/hooks.js` | Before / After。シナリオの名前・DB・ドライバを用意し、後片付けする |
+| `features/support/lib/runtime.cjs` | 共通の部品。実行設定のティアの読み取り、シナリオが属する機能の slug |
 <!-- @d2:if command -->
 | `features/support/drivers/command.cjs` | コマンドを起動するドライバ |
 <!-- @d2:end -->
 <!-- @d2:if db:postgres-temp -->
 | `features/support/db/postgres-temp.cjs` | テスト用の DB (一時の PostgreSQL) |
 <!-- @d2:end -->
-| `packages/test-support/profiles/` | 外付けの計装 (言語の組が持つときだけ)。`trace.json` が環境変数の定義、`<組>/trace/` が計装の本体 |
 
 step 定義は `features/step_definitions/` に置く。
 <!-- @d2:if command -->
@@ -63,28 +62,11 @@ Then('終了コードは {int} である', function (code) {
 <!-- @d2:if command&db:postgres-temp -->
 - コマンドを起動するドライバは、接続先の環境変数をコマンドに渡す
 <!-- @d2:end -->
-
-## 実行の記録 (トレース)
-
-この構成では、step のプロセスの中では記録しない。起動するコマンドの側の、外付けの計装が記録する。
-<!-- @d2:if command -->
-コマンドを起動するドライバが、シナリオの中で起動するコマンドに次の環境変数を付ける (パスはすべて絶対パス)。
-
-| 変数 | 中身 |
-|---|---|
-| `D2_TRACE_FILE` | 記録の出力先。`${D2_TRACE_DIR}/<シナリオの名前をファイル名にしたもの>.jsonl` |
-| `D2_TRACE_SCENARIO` | `<uc_slug>#<シナリオ名>` |
-| `D2_TRACE_TIERS` | `<ティア id>=<ティアのフォルダ>` をカンマ区切り |
-| 計装のファイル (例: `BASH_ENV`) | 起動するティアの言語の組が外付けの計装を持つときだけ。定義は `packages/test-support/profiles/trace.json` |
-
-計装が付くのは、ティアが分かるコマンドだけである。`tier` を渡すか、`tierPath` で作った絶対パスを `argv` に入れる。
-<!-- @d2:end -->
+<!-- @d2:if db:postgres-temp -->
 
 ## 環境変数
 
 | 変数 | 用途 |
 |---|---|
-| `D2_TRACE_DIR` | 実行の記録の出力先。未設定なら `.distillery/runs/<slug>/traces/`。d2-run がここを指す |
-<!-- @d2:if db:postgres-temp -->
 | `D2_DATASTORE_OWNER` | DB の移行ファイルを持つティア。未設定なら `.distillery/config.yaml` の `datastore_owner` |
 <!-- @d2:end -->

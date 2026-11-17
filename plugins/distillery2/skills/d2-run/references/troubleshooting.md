@@ -57,32 +57,6 @@
 - 症状: 作業の控え (diff や一覧) を `/tmp/<file>` に書こうとして「作業ディレクトリの外への書き込み」で止まる (0.1.32 の試し運転 P14)
 - 回避: 控えは `.distillery/logs/` (gitignore) に置く。`git show <ref>:<path>` で読めるものは保存しない
 
-## 実行の記録 (トレース) が 0 行になる・「計装なしのティア」が消えない
-
-- 症状: 結合の段か as-built の抽出が `計装なしのティア: <ティア>` か `正常系に部品 (call) が無いティア: <ティア>` を出す。`<run>/traces/` にそのシナリオのファイルが無いか、そのティアの行が無い
-- 確かめ方: `<run>/traces/*.jsonl` を開き、行の `meta.tier` にそのティアがあるかを見る。ファイルそのものが無ければ、どのプロセスも記録していない
-- 原因の候補 (ティアの言語の組の計装の方式で分かれる。上から確かめる):
-
-| 計装の方式 | 原因 | 確かめ方 | 回避 |
-|---|---|---|---|
-| 外付け (bash の組) | bash が 5 未満。計装は何もしない (macOS の `/bin/bash` は 3.2) | 対象のスクリプトの 1 行目と、`bash --version` | 1 行目を `#!/usr/bin/env bash` にし、PATH の先頭の bash を 5 以上にする (CI の準備にも入れる)。対象のコードの直しなので、そのティアの実装へ戻す |
-| 外付け | step が、ティアの分からない形でコマンドを起動している (計装のファイルの環境変数が付かない) | step 定義の `this.command.run(...)` に `tier` が無く、`argv` にティアのフォルダの下の絶対パスも無い | `{ tier: '<ティア id>' }` を渡すか、`this.command.tierPath(...)` で絶対パスにする (結合の段へ戻す) |
-| 外付け | 計装の写しが対象のリポに無い (`packages/test-support/profiles/trace.json` と `packages/test-support/profiles/<組>/trace/`) | そのファイルがあるか | 基盤の F3 (`genTestSupport.js`) を回し直す (戻し先 `foundation`) |
-| 外付け | 入口が本体を `source` し、読み込みの最中に main を呼ぶ作り (読み込みの最中の関数は既定で記録しない) | 記録に、入口のスクリプト自身の 1 行だけがある | その起動に `env: { D2_TRACE_LOAD: '1' }` を渡す |
-| 外付け | `sh` で起動している、bash 以外の言語の子プロセス、対象が自分で `DEBUG` / `RETURN` の trap を張っている | 入口の 1 行目と、対象の `trap` | bash のスクリプトとして起動する。対象でこの 2 つの trap を使わない |
-| 外付け | 時間の上限のシナリオのために `env: { BASH_ENV: undefined }` で計装を外したまま、正常系も回している | step 定義の `BASH_ENV` | 計装を外すのは、時間を確かめる起動だけにする |
-| プロセスの中 (typescript の組) | テスト用の入口か step で、部品を計装の関数で包んでいない。`{ tier, layer }` を付けていない | 記録に `http.in` だけがあり `call` が無い、`meta.tier` が無い | `packages/test-support/README.md` の「実装者が結線するもの」のとおりに包む (結合の段へ戻す) |
-| 組が無い言語 | 計装の書き手が無い (計装は言語の組が持つ) | ティアの `lang` に同梱の組が無い | 結合へ戻しても直らない。戻し先 `plugin` の課題にして人に返す (その言語の組に計装を足すまで、そのティアを通る機能は「計装の範囲」を満たせない) |
-
-- 外付けの計装を手で確かめるコマンド (リポのルートで。記録のファイルに 1 行以上出れば、計装は動いている):
-
-  ```
-  D2_TRACE_FILE=<リポのルートの絶対パス>/.distillery/logs/trace-check.jsonl D2_TRACE_SCENARIO='check#manual' D2_TRACE_TIERS=<ティア id>=<ティアのフォルダの絶対パス> BASH_ENV=<リポのルートの絶対パス>/packages/test-support/profiles/bash/trace/d2-trace.bash bash <ティアのフォルダ>/<入口のスクリプト>
-  ```
-
-  同じコマンドを bash 3.2 で回すと、記録のファイルは作られない (bash 5.3 と macOS の `/bin/bash` 3.2 で確かめた)
-- 計装が外れる場合の一覧は、言語の組の手引き (`<skills>/d2-common/profiles/bash/guide.md` の「計装」) と、計装のファイルの冒頭にある
-
 ## 契約テストが 0 件で落ちる (`contract tests ran 0 tests` / `required job(s) skipped`)
 
 - 症状: contract ゲートが、落ちたテストの名前を出さずに fail になる。job の `note` に `contract tests ran 0 tests` が出るか、ゲートが `required job(s) skipped` で落ちる

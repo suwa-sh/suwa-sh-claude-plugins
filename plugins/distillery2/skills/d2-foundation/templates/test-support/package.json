@@ -7,7 +7,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./tracer": "./src/tracer.ts",
+    "./in-process-fetch": "./src/in-process-fetch.ts",
     "./pglite-harness": "./src/pglite-harness.ts",
     "./clock": "./src/clock.ts"
   },

@@ -104,12 +104,7 @@ testing:
 | bash のコマンドライン型 | bats | cucumber-js (step は JavaScript) がコマンドを起動する | 書かない (既定が `javascript` / `[command]` / DB の契約があれば `postgres-temp`) |
 | TypeScript の backend と bash の運用コマンド | vitest と bats | cucumber-js (step は TypeScript) | 既定が `typescript` / `[http, command]` / `pglite` |
 
-## トレース
+## 実行の記録
 
-- cucumber の Before で scenario_id を組み立て、シナリオごとに実行の記録を残す。
-- 記録の方式は、ティアの言語の組が決める。TypeScript はプロセスの中の tracer、bash は起動されたコマンドの外付けの計装である (本番のコードは変えない)。
-- **派生するルール例**:
-  ```yaml
-  - scope: testing
-    text: "シナリオごとの実行トレースを残す。プロセスの中の計装はテスト用 composition root で結線し、外付けの計装はドライバが渡す環境変数で有効にする"
-  ```
+- シナリオの実行は記録しない (計装を決めない)。テストの土台に、記録を取る部品を入れない。
+- 入口からの呼び出しと読み書きは、main に取り込んだ後のコードを別の道具 (as-built-atlas) で分析して見る。

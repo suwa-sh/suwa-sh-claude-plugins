@@ -91,7 +91,7 @@ test('旧形式の名前無しブロック (文章) も検査して違反にす�
 test('0.1.36 S2: issueRows は要約ブロック「課題」の表のデータ行を数え (見出しと区切りを除く)、CLI の ok に出す。ブロックが無ければ null', () => {
   const { issueRows } = require(path.join(SCRIPTS, 'checkAsBuilt'));
   const issues = ['| 課題 | 背景 | 今の実装 | 対処 | 根拠 |', '|---|---|---|---|---|', '| 同時要求で 500 | 行ロックしない | 500 を返す | 直列にするか決める | a.ts:1 |', '| 文言の食い違い | 契約と違う | 登録されていません | 揃える | b.ts:2 |'].join('\n');
-  const md = [wrap('概要', table(['| 誰が | 職員 | x.ts:1 |'])), wrap('課題', issues)].join('\n\n');
+  const md = fullIndex({ 課題: issues });
   assert.equal(issueRows(md), 2);
   assert.equal(issueRows(wrap('概要', table(['| 誰が | 職員 | x.ts:1 |']))), null);
   const fs = require('node:fs');
@@ -99,11 +99,53 @@ test('0.1.36 S2: issueRows は要約ブロック「課題」の表のデータ�
   const { execFileSync } = require('node:child_process');
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'd2-check-')), 'index.md');
   fs.writeFileSync(f, md + '\n');
-  assert.match(execFileSync(process.execPath, [path.join(SCRIPTS, 'checkAsBuilt.js'), f], { encoding: 'utf8' }), /^ok: 要約ブロック 2 個、違反なし、課題の行 2$/m);
+  assert.match(execFileSync(process.execPath, [path.join(SCRIPTS, 'checkAsBuilt.js'), f], { encoding: 'utf8' }), /^ok: 節 8 個、要約ブロック 3 個、違反なし、課題の行 2$/m);
   // 課題が無い UC: 課題の列が なし の 1 行は書式の検査を通り、課題の行は 0 (要約役の報告の 0 件と合う)
-  const none = [wrap('概要', table(['| 誰が | 職員 | x.ts:1 |'])), wrap('課題', ['| 課題 | 背景 | 今の実装 | 対処 | 根拠 |', '|---|---|---|---|---|', '| なし | — | — | — | — |'].join('\n'))].join('\n\n');
+  const none = fullIndex({ 課題: ['| 課題 | 背景 | 今の実装 | 対処 | 根拠 |', '|---|---|---|---|---|', '| なし | — | — | — | — |'].join('\n') });
   assert.deepEqual(check(none).violations, []);
   assert.equal(issueRows(none), 0);
   fs.writeFileSync(f, none + '\n');
-  assert.match(execFileSync(process.execPath, [path.join(SCRIPTS, 'checkAsBuilt.js'), f], { encoding: 'utf8' }), /^ok: 要約ブロック 2 個、違反なし、課題の行 0$/m);
+  assert.match(execFileSync(process.execPath, [path.join(SCRIPTS, 'checkAsBuilt.js'), f], { encoding: 'utf8' }), /^ok: 節 8 個、要約ブロック 3 個、違反なし、課題の行 0$/m);
+});
+
+/** 節のそろった index.md (extractAsBuilt.js が書く並び。要約ブロックの中身だけ差し替えられる) */
+function fullIndex(blocks = {}) {
+  const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require(path.join(SCRIPTS, '../../d2-common/scripts/lib/atlasNotice'));
+  const row = table(['| 誰が | 職員 | x.ts:1 |']);
+  return [
+    '# 業務 / 機能', wrap('概要', blocks['概要'] || row),
+    '## 結果 (抽出)', '| 項目 | 結果 |', '## 入口 (抽出)', '| 種類 | 名前 |',
+    `## ${HOW_IT_WORKS_HEADING}`, ...ATLAS_NOTICE_LINES,
+    '## 何を守るか (要約)', wrap('整合性', blocks['整合性'] || row),
+    '## 決めたこと (転記)', '## 課題 (抽出 + 要約)', wrap('課題', blocks['課題'] || row),
+    '## 証跡 (抽出)', '## 付録 (抽出)',
+  ].join('\n\n');
+}
+
+test('節がそろっていること (実装の記録の段の完了条件): 節か要約ブロックが欠ける・「どう動くか」に案内が無い・図がある、を CLI が exit 1 で止める', () => {
+  const { checkSections, SECTIONS } = require(path.join(SCRIPTS, 'checkAsBuilt'));
+  const { ATLAS_NOTICE_LINES } = require(path.join(SCRIPTS, '../../d2-common/scripts/lib/atlasNotice'));
+  const ok = fullIndex();
+  assert.deepEqual(checkSections(ok), []);
+  assert.equal(SECTIONS.length, 8);
+  // 節が欠ける
+  assert.deepEqual(checkSections(ok.replace('## 証跡 (抽出)', '## 証拠')).map((v) => `${v.rule}: ${v.text}`), ['S1 節が無い: ## 証跡 (抽出)']);
+  // 要約ブロックが欠ける
+  assert.deepEqual(checkSections(ok.replace('<!-- 要約:begin 整合性 -->', '<!-- 要約:begin 整合 -->')).map((v) => `${v.rule}: ${v.text}`), ['S1 要約ブロックが無い: 整合性']);
+  // 案内の文が無い
+  assert.deepEqual(checkSections(ok.replace(ATLAS_NOTICE_LINES[1], '図は下のとおり。')).map((v) => v.rule), ['S2 案内の文が無い']);
+  // 「どう動くか」に図を足した (前の版の節を手で戻した)
+  const withDiagram = ok.replace(ATLAS_NOTICE_LINES[1], `${ATLAS_NOTICE_LINES[1]}\n\n\`\`\`mermaid\nsequenceDiagram\n\`\`\``);
+  assert.deepEqual(checkSections(withDiagram).map((v) => v.rule), ['S2 「どう動くか」に図を載せない']);
+  // ほかの節の図 (依存の図など) は見ない
+  assert.deepEqual(checkSections(ok.replace('## 付録 (抽出)', '## 付録 (抽出)\n\n```mermaid\ngraph LR\n```')), []);
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { spawnSync } = require('node:child_process');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'd2-check-')), 'index.md');
+  fs.writeFileSync(f, withDiagram + '\n');
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'checkAsBuilt.js'), f], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /S2 「どう動くか」に図を載せない/);
+  assert.match(r.stdout, /節の違反 1 件。抽出 \(extractAsBuilt\.js\) を回し直す/);
 });

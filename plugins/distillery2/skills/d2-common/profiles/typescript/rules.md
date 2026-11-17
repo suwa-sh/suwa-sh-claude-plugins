@@ -38,11 +38,5 @@
 <!-- fragment:tier-backend.arch -->
 - 層の数・名前と依存方向は ADR (アプリケーションの層の決定) が決め、アーキテストが強制する。このファイルの下の「依存の向き」「決定ごとのルール」とアーキテスト (`.dependency-cruiser.cjs`) が正 (層を固定で書かない)。
 
-<!-- fragment:tier-worker.trace -->
-- 副作用 (DB 書込・外部呼出) は tracer 経由の port にまとめ、シナリオトレースに載るようにする。
-
-<!-- fragment:tier-mcp-server.trace -->
-- 副作用を伴う tool は tracer 経由の port にまとめ、シナリオトレースに載るようにする。
-
 <!-- fragment:tier-cli.arch -->
 - 層の数・名前と依存方向は ADR (アプリケーションの層の決定) が決め、アーキテストが強制する。このファイルの下の「依存の向き」「決定ごとのルール」とアーキテスト (`.dependency-cruiser.cjs`) が正 (層を固定で書かない)。

@@ -339,8 +339,7 @@
     "write_set": [
       "`features/step_definitions/**`",
       "`features/support/**`",
-      "`<run>/reports/**`",
-      "`<run>/traces/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
+      "`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
     ],
     "notes": [
       "完了条件の runGates が書く。integrate は単独の段なので競合しない"
@@ -357,10 +356,6 @@
       {
         "id": "reports",
         "path": "<run>/reports/**"
-      },
-      {
-        "id": "traces",
-        "path": "<run>/traces/**"
       }
     ]
   },

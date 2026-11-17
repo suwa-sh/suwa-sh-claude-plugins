@@ -152,7 +152,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 1. **聞く**: 確認ページで UC ごとに「やり直す / 後で」。推奨は「やり直す」。「後で」の影響: 付いた仕様は実装されないまま残り、起動のたびに完了報告に載る (`uc=<slug>` の名指しでやり直せる)
 2. **退避**: 「やり直す」なら main の上で `node runState.js reopen <リポのルート> <slug> --from scenario --data-file <scan の uncovered_done のその UC の記録 (missing と acceptance_changed) の json>` を回す
-   (run を `.distillery/archive/runs/<slug>/<ts>/` へ移し、`reports/`・`traces/` は消し、`use-cases.yaml` の `status` を `planned` にする。進行中の UC は拒む)。
+   (run を `.distillery/archive/runs/<slug>/<ts>/` へ移し、`reports/` は消し、`use-cases.yaml` の `status` を `planned` にする。進行中の UC は拒む)。
 3. **回す**: 自動選択がやり直し中の UC を次の機能より先に選ぶ (名指しの起動ならそのまま続ける)。④ は main から新しい run で始まり、段ごとに次が変わる。派遣文に `reopened.json` の `missing` と `acceptance_changed` を添える (文面だけが変わった UC は `missing` が空で `acceptance_changed: true`)
 
 手順 2 の退避を回す場所:

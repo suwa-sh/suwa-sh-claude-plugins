@@ -16,6 +16,7 @@ test('bundle と UC slice を生成する', () => {
   assert.ok(fs.existsSync(path.join(gen, 'asyncapi.bundle.yaml')));
   const slice = JSON.parse(fs.readFileSync(path.join(gen, 'slices/loan-register/contract-slice.json'), 'utf8'));
   assert.deepEqual(Object.keys(slice.openapi.paths).sort(), ['/books/{id}', '/loans']);
+  assert.equal(slice.paths, undefined, 'paths は openapi.paths にある (トップレベルには無い。実装の記録の抽出が、操作のメソッドとパスをここから引く)');
   assert.deepEqual(Object.keys(slice.openapi.components.schemas).sort(), ['Book', 'CreateLoan', 'Loan', 'Problem']);
   // slice は UC が使わない returnLoan を含まない
   assert.ok(!Object.keys(slice.openapi.paths).includes('/loans/{id}'));

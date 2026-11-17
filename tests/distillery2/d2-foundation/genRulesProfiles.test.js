@@ -33,7 +33,7 @@ const MARKERS = /<!-- \/?(?:profile|profiles|profiles-when-mixed|fragment)[: ]/;
 
 test('TypeScript の組だけのリポの開発ルールは、0.4.0 までの出力と 1 バイトも違わない (basis の行を除いて golden と比べる)', () => {
   const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/rules-typescript.golden.json'), 'utf8'));
-  // golden は、0.4.0 の生成器 (この変更の前の commit) に同じ ADR を渡して作った
+  // golden は、0.4.0 の生成器 (この変更の前の commit) に同じ ADR を渡して作った。0.5.0 で、実行の記録 (計装) を前提にした worker の 1 行だけを外した
   const root = tmp();
   fs.cpSync(path.join(__dirname, 'fixtures/adr'), path.join(root, 'docs/adr'), { recursive: true });
   execFileSync(process.execPath, [script, '--cwd', root, '--adr', 'docs/adr', '--out', 'docs/rules'], { encoding: 'utf8' });
@@ -98,7 +98,7 @@ test('同梱の組が無い言語だけのリポ: 言語を問わない既定の
   assert.doesNotMatch(all(out), /bats|shfmt|shellcheck/);
   assert.doesNotMatch(all(out), MARKERS);
   assert.match(out['testing.md'], /ティアの言語ごとの置き場 \(機械チェックの決定の、単体テストのファイルの決まり\)/);
-  assert.match(out['tier-worker.md'], /1 か所の境界 \(port\) にまとめ、シナリオの実行の記録 \(トレース\) に載るようにする/);
+  assert.doesNotMatch(all(out), /トレース|実行の記録|計装/, '実行の記録 (計装) を前提にした決まりは出ない');
   assert.match(out['tier-worker.md'], /この構成は、依存の向きを機械で検査しない/);
 });
 

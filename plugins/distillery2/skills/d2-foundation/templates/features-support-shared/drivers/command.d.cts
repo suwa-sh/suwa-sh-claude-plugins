@@ -14,14 +14,12 @@ export interface RunOptions {
   env?: Record<string, string | undefined>;
   /** 作業フォルダ (既定は sandbox。相対パスは sandbox から) */
   cwd?: string;
-  /** コマンドのティア id (argv[0] の相対パスをティアのフォルダから引き、そのティアの計装を付ける) */
+  /** コマンドのティア id (argv[0] の相対パスをティアのフォルダから引く) */
   tier?: string;
 }
 
 export class CommandDriver {
   constructor(options?: { repoRoot?: string });
-  /** シナリオの文脈。hooks の Before が入れる */
-  scenario: { id: string; traceFile: string } | null;
   /** 直前の run の結果 */
   last: CommandResult | null;
   /** シナリオごとの一時フォルダ (絶対パス)。初めて読んだときに作る */

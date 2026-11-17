@@ -14,7 +14,6 @@ v1 の実行状態ディレクトリ (events ディレクトリ + latest + statu
       assumptions.<tier>.yaml       # 実装者が補った前提 (AssumptionRecord)
       findings.<tier>.yaml          # Verifier の指摘 (ティアごと)
     reports/                        # gates.json と各ゲートの JSON レポート。gates.prev.json (main マージ 1 の 2 で作り直す前の控え)・gates.failed-1.json (回し直す前の控え)
-    traces/<scenario_id>.jsonl      # UC BDD 実行時の計装トレース
     issues/<ts>_<slug>.md           # 仕様起因の課題 (front matter target_step と互換の kind)。scenario 段と handoff.js file-drafts が書く
     issues/consumed/<file>.md       # 機能の中で巻き戻して直した課題の下書き (runState.js rewind が移す。課題ファイルにしない。0.2.0)
     handoff/<段>[-<tier>]-<ts>.yaml # 担当の引き継ぎファイル (人に聞くこと・前のステップの課題・反証。0.2.0)
@@ -23,7 +22,7 @@ v1 の実行状態ディレクトリ (events ディレクトリ + latest + statu
     learnings/<ts>_<slug>.md
     invalidated/<ts>_<stage>.done.yaml   # 無効化した done の退避 (写し直しで退避したレビューの置き場は invalidated/<ts>_reviews_<場所>/)
     resume/<n>/<path>.diff          # n 回目の写し直しで統合できなかった機能側の差分 (resumeAfterUpstream.js。担当が反映するか取り下げる)
-  archive/runs/<uc_slug>/<ts>/      # 開き直した UC の前の run (追跡。runState.js reopen が移す。reports/・traces/ は消してから移す。reopened.json に開き直した段・引き継いだ段・きっかけの課題。0.1.35・0.2.0)
+  archive/runs/<uc_slug>/<ts>/      # 開き直した UC の前の run (追跡。runState.js reopen が移す。reports/ は消してから移す。reopened.json に開き直した段・引き継いだ段・きっかけの課題。0.1.35・0.2.0)
   handoff/<段>-<ts>.yaml            # 上流の段 (①②③・上流の差分) の引き継ぎファイル (追跡。0.2.0)
   decisions.jsonl                   # 上流の段の決めたことの記録 (追跡。0.2.0)
   reviews/<場所>/                   # 上流の段の縦・横レビュー (追跡。0.2.0)
@@ -37,8 +36,8 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 ## Git 追跡の方針 (`.gitignore` と整合)
 
 - **commit する (追跡)**: `events.jsonl` / `stages/*.done.yaml` / `attempt-<n>/**` (assumptions・findings) / `issues/**` / `learnings/**` / `invalidated/**`。これらは実行の記録なので履歴に残す。
-- **commit しない (gitignore)**: run の中では `reports/`(gates.json と各ゲートの JSON レポート) と `traces/`(計装トレース JSONL) のみ。いずれもテスト実行のたびに再生成できる生成物。run の外の `.distillery/logs/` と `.distillery/worktrees/` も追跡しない。
-- genSkeleton が書く `.gitignore` は `.distillery/runs/*/reports/`、`.distillery/runs/*/traces/`、`.distillery/logs/`、`.distillery/worktrees/` と、symlink の `node_modules` を無視する。`attempt-*/` は無視しない。
+- **commit しない (gitignore)**: run の中では `reports/`(gates.json と各ゲートの JSON レポート) のみ。テスト実行のたびに再生成できる生成物。run の外の `.distillery/logs/` と `.distillery/worktrees/` も追跡しない。
+- genSkeleton が書く `.gitignore` は `.distillery/runs/*/reports/`、`.distillery/logs/`、`.distillery/worktrees/` と、symlink の `node_modules` を無視する。`attempt-*/` は無視しない。
 - **`.distillery/logs/`**: headless 実行のプロンプト・起動スクリプト・完了報告ログなど、セッション単位の実行記録の置き場。UC に紐づかない記録はここに置き、リポ直下に独自ディレクトリ (`_run/` など) を作らない。git 管理外
 
 ## 段階 (stage) の順
@@ -86,7 +85,6 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 | resumed_after_upstream | 上流を直した後の main の上に写し直した。`{base_head, from_head, from_stage, paused_ref, issues, conflicts, diffs, regenerated, stale}` (`resumeAfterUpstream.js` が書く。これより後の `blocked_on_upstream` が無ければ止まっていない。0.3.0) |
 | reviews_set_aside | 写し直しで続きの段以降のレビューの置き場を `invalidated/` へ移した。`{reason, moved}` (0.3.0) |
 | blocked_on_requirement | (0.1.x の記録。0.2.0 からは blocked_on_upstream) 要求の反映待ちで停止した。`{stage: scenario \| review}`: `review` は人レビューで「要求を直す」を選んだとき、`scenario` はシナリオの検査で他 UC の振る舞いを含む受入基準が残り、要求の課題にしたとき (0.1.32 J1)。どちらも課題ファイルを main に入れ、feature の run に記録して commit する (自動選択が `git show` で読み、進行中とみなさない) |
-| returned_to_integrate | asbuilt の受理時に集計 (`reports/asbuilt.json`) の計装なし / 正常系に部品なしのティアが空でなく、integrate へ戻した。`{from: "asbuilt", instrumentation_gaps, instrumentation_happy_gaps, moved_findings}`。`runState.js return-to-integrate` が 同じ attempt の `findings.<tier>.yaml` を `invalidated/<ts>_attempt-<n>_findings.<tier>.yaml` へ移し、integrate 以降の done を退避してから記録する (attempt は上げない) |
 
 `runState.js status` は、起票済みの課題を `filed_issues`、課題ファイルにしていない `issues/*.md` を `unfiled_issues` (表示にも出す)、0.1.25 までの記録の未解消の保留を `pending_feedback` に出す
 (0.1.18 以前の記録にある「url が空の `feedback_filed` (`issue` にパス)」も保留として数える)。main マージは `unfiled_issues` が空でないと done にしない。

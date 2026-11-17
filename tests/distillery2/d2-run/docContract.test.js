@@ -78,7 +78,8 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
 });
 
 test('単独の段 (scaffold / integrate) は runGates の出力先を write-set に持つ', () => {
-  assert.match(wsRow('④ integrate'), /`<run>\/reports\/\*\*`、`<run>\/traces\/\*\*`/);
+  assert.match(wsRow('④ integrate'), /`<run>\/reports\/\*\*` \(完了条件の runGates が書く。/);
+  assert.doesNotMatch(wsRow('④ integrate'), /traces/, '実行の記録 (traces/) の置き場は無い');
   assert.match(wsRow('④ scaffold'), /`<run>\/reports\/\*\*`/);
 });
 
@@ -123,24 +124,20 @@ test('他 UC への波及: 初期候補を渡し、Verifier が import 元を辿
   assert.match(read('skills/d2-verify/SKILL.md'), /^\| 他 UC への波及 \(例外\) \|/m);
 });
 
-test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は集計ファイルで受理と差し戻しを判断する (0.1.22)', () => {
+test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は検査と集計ファイルで受理する。完了条件は残した節がそろっていること。結合の段へ戻す処理は無い', () => {
   const tmpl = row(read(TEMPLATE), /^\| ④ asbuilt /);
   assert.match(tmpl, /依存グラフの実態 → 抽出 → 要約 → 検査までこのスキルが行う/);
   assert.match(tmpl, /抽出の標準出力 1 行を報告に転記する/);
   const asbuilt = row(read(SKILL), /^\| \*\*asbuilt\*\* \|/);
   assert.match(asbuilt, /`<run>\/reports\/asbuilt\.json` があれば消し、/, '前回の集計で受理しない');
   assert.match(asbuilt, /`slug` が今回の UC、`attempt` が `runState\.js status` の attempt と一致/);
-  assert.match(asbuilt, /instrumentation_gaps/);
-  assert.match(asbuilt, /asbuilt を done にせず integrate へ戻して/, '差し戻しの判断は d2-run に残す');
+  assert.match(asbuilt, /as-built が生成済みで、残した節がそろっている \(`checkAsBuilt\.js` が ok\)/, '完了条件');
+  assert.match(asbuilt, /checkAsBuilt\.js docs\/as-built\/<業務>\/<UC>\/index\.md` が exit 0 \(節がそろっている、「どう動くか」が案内だけである、要約ブロックの書式が合う\)/);
+  assert.match(asbuilt, /実装の記録の段から結合の段へ戻す処理は無い。/);
+  assert.doesNotMatch(asbuilt, /instrumentation|return-to-integrate|returned_to_integrate|計装の結線/);
+  assert.doesNotMatch(read(RUN_STATE), /returned_to_integrate|traces\//);
+  assert.doesNotMatch(row(read(TEMPLATE), /^\| ④ integrate /), /returned_to_integrate|計装/);
   assert.doesNotMatch(asbuilt, /npx depcruise/, 'depcruise は d2-asbuilt が回す');
-  // integrate への戻し方 (0.1.22 の試し運転で手順に無いイベントを自作した。0.1.23)
-  assert.match(asbuilt, /`node runState\.js return-to-integrate <run> /, 'findings の退避・done の退避・記録を 1 操作で (途中で止まっても古い findings を残さない)');
-  assert.match(asbuilt, /`returned_to_integrate \{from, instrumentation_gaps, instrumentation_happy_gaps, moved_findings\}`/);
-  assert.match(asbuilt, /attempt は上げない/);
-  assert.match(asbuilt, /`<run>\/invalidated\/<ts>_attempt-<n>_findings\.<tier>\.yaml` へ移す/, '再検証の前の findings で受理しない');
-  assert.match(asbuilt, /moved_findings/);
-  assert.match(read(RUN_STATE), /^\| returned_to_integrate \|/m);
-  assert.match(row(read(TEMPLATE), /^\| ④ integrate /), /returned_to_integrate/);
   // 抽出は前回の要約を残すので、成果物だけでは今回の要約を区別できない。as-built は完了報告も要る
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
@@ -805,7 +802,7 @@ test('0.1.35 R18/R19: 承認に head を残し、main マージ 1 の 2 で人�
   assert.match(s, /`review_approved \{assumption_decisions\[\], assumption_evidence_sha256, gates_result, head\}` を記録する[\s\S]{0,200}\| `head` \| 承認した時点の `git rev-parse HEAD`/);
   const d = deliverSection();
   assert.match(d, /最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば \(`node <skills>\/d2-common\/scripts\/implPaths\.js changed --since <head>` の出力が空でない。ティアのフォルダは実行設定から引く\)/);
-  assert.match(d, /`node runState\.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates\.js --uc <slug> --tiers <tiers>` で全段 \(トレースも\) を作り直してから verify からやり直す/);
+  assert.match(d, /`node runState\.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates\.js --uc <slug> --tiers <tiers>` で全段を作り直してから verify からやり直す/);
   assert.match(d, /`head` が無い承認 \(0\.1\.34 まで\) は判定せず、完了報告に「判定できない」と書く/);
   assert.match(d, /古さは比べず、\*\*常に\*\*/);
   assert.match(row(s, /^\| \*\*integrate\*\* \|/), /そうでなくても contract の done の `contract_changes` に他の UC にも効く変更 \(`also_used_by` の付いた own、`other_uc`、`shared`\) があれば、その UC ごとに/);

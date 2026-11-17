@@ -54,7 +54,7 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
 | **review** | 人レビュー ([review.md](review.md)) | `review_approved` 記録済み |
-| **asbuilt** | 実装の記録を作らせ、検査し、レビューする | as-built が生成済み、集計の計装なし / 正常系に部品なしのティアが空 |
+| **asbuilt** | 実装の記録を作らせ、検査し、レビューする | as-built が生成済みで、残した節がそろっている (`checkAsBuilt.js` が ok) |
 | **deliver** | main マージ ([main-merge.md](main-merge.md)) | `stages/deliver.done.yaml` が main にあり、`runState.js status` の `unfiled_issues` が空 |
 
 verify と review の前提: `reports/gates.json` が `all_recorded: true` で全段 pass。部分実行の後は
@@ -142,9 +142,9 @@ attempt = `currentAttempt`。関与ティア (下記「関与ティアの決め�
 
 差し戻しの後 (attempt ≥ 2) の扱い:
 attempt ≥ 2 (差し戻しの後) も sub は**必ず派遣**する (ティアの入口や注入対象が変わっていれば結線の更新が要る)。
-sub が「結線の変更は不要」と判断し、integrate.md の完了条件 (runGates `--from uc-bdd`、受入の網羅、計装範囲の `extractAsBuilt --dry-run`) を満たしたと報告すれば、`features/` に差分が無くても done にしてよい。done に `wiring_changed: false` を書く。
+sub が「結線の変更は不要」と判断し、integrate.md の完了条件 (runGates `--from uc-bdd`、受入の網羅) を満たしたと報告すれば、`features/` に差分が無くても done にしてよい。done に `wiring_changed: false` を書く。
 
-**他 UC への回帰は d2-run が回す**: 受理して done を書き `impl(<slug>): integrate` で commit した後、`git diff --name-only <base_head>..HEAD -- features/support features/step_definitions` (commit 済みの変更だけを見るので、commit の前に回さない) に変更があれば、回帰の相手 (`node runState.js regression-targets . --except <slug>` の全件。`status: done` の UC と、開き直した UC。開き直した UC は status が `planned` に戻るが、コードは main に残る) ごとに、そうでなくても contract の done の `contract_changes` に他の UC にも効く変更 (`also_used_by` の付いた own、`other_uc`、`shared`) があれば、その UC ごとに、`runGates.js --uc <他 slug> --only uc-bdd` を 1 つずつ順に回し (並べて回さない。シナリオの実行が同じ作業ツリーの資源を使う) (他 UC の `<run>/traces/**` と `<run>/reports/**` は d2-run の runGates が書く。gitignore。as-built はその UC を次に回したときに作り直す)、落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す (integrate の write-set は自分の UC の reports / traces だけなので、実装者には回させない)
+**他 UC への回帰は d2-run が回す**: 受理して done を書き `impl(<slug>): integrate` で commit した後、`git diff --name-only <base_head>..HEAD -- features/support features/step_definitions` (commit 済みの変更だけを見るので、commit の前に回さない) に変更があれば、回帰の相手 (`node runState.js regression-targets . --except <slug>` の全件。`status: done` の UC と、開き直した UC。開き直した UC は status が `planned` に戻るが、コードは main に残る) ごとに、そうでなくても contract の done の `contract_changes` に他の UC にも効く変更 (`also_used_by` の付いた own、`other_uc`、`shared`) があれば、その UC ごとに、`runGates.js --uc <他 slug> --only uc-bdd` を 1 つずつ順に回し (並べて回さない。シナリオの実行が同じ作業ツリーの資源を使う) (他 UC の `<run>/reports/**` は d2-run の runGates が書く。gitignore。as-built はその UC を次に回したときに作り直す)、落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す (integrate の write-set は自分の UC の reports だけなので、実装者には回させない)
 
 上の `git diff` に渡す `features/support features/step_definitions` は既定の置き場で、設定に `testing.scenarios` があれば、その `steps`・`acceptance_steps`・`support` のフォルダを渡す。
 
@@ -192,11 +192,11 @@ sub が「結線の変更は不要」と判断し、integrate.md の完了条件
 4. 受理したら as-built のレビュー (`--point asbuilt`) を回し、`node <skills>/d2-common/scripts/genDocsReadme.js` (docs/README.md の UC 一覧に実装の記録を載せる。リンク切れなら exit 1)。commit
 
 手順 1 の理由: 再開・差し戻しの後に前回の集計や下書きで受理しないため。
-asbuilt を含む差し戻しの `invalidate --from` と `return-to-integrate` も同じく移す。
+asbuilt を含む差し戻しの `invalidate --from` も同じく移す。
 
 受理時の検査 (読むだけ):
 
-- `node <skills>/d2-asbuilt/scripts/checkAsBuilt.js docs/as-built/<業務>/<UC>/index.md` が exit 0
+- `node <skills>/d2-asbuilt/scripts/checkAsBuilt.js docs/as-built/<業務>/<UC>/index.md` が exit 0 (節がそろっている、「どう動くか」が案内だけである、要約ブロックの書式が合う)
 - `<run>/reports/asbuilt.json` があり、`slug` が今回の UC、`attempt` が `runState.js status` の attempt と一致する
 - 要約役の完了報告 (要約した 3 ブロックと引用したコード位置、課題の下書きの一覧) が届いている
 - 一覧の下書きのファイルが `<run>/issues/` にあり、「下書きにした課題」と「下書きにしなかった行」の件数の合計が `checkAsBuilt.js` の出力の「課題の行」と同じ
@@ -208,24 +208,9 @@ asbuilt を含む差し戻しの `invalidate --from` と `return-to-integrate` �
 
 depcruise が失敗/未実行でも extractAsBuilt は config から「決定からの図」を描く (空にならない)
 
-#### 計装の結線漏れ (integrate へ戻す)
-
-集計の `instrumentation_gaps` (計装なしのティア) か `instrumentation_happy_gaps` (正常系に部品 (call) が無いティア) が空でなければ integrate の結線漏れ: asbuilt を done にせず integrate へ戻して結線を足す (図に出ないティア・部品は as-built の価値を落とす。要約役の報告文ではなく集計ファイルで判断する)。
-
-戻し方: `node runState.js return-to-integrate <run> '{"instrumentation_gaps":[...],"instrumentation_happy_gaps":[...]}'` を 1 回だけ実行し、commit する。
-
-このコマンドがすること:
-
-- 同じ attempt の Verifier の結果 `findings.<tier>.yaml` を `<run>/invalidated/<ts>_attempt-<n>_findings.<tier>.yaml` へ移す
-- integrate 以降の done (verify・review を含む) をまとめて退避する
-- `returned_to_integrate {from, instrumentation_gaps, instrumentation_happy_gaps, moved_findings}` を記録する
-
-findings を先に移すので、途中で止まっても再検証の前の結果は残らない。
-再開したら同じ判断からもう一度実行してよい。
-
-attempt は上げない (計装の結線は integrate の担当で、ティアのコードは変えない)。
-integrate の派遣文に集計の 2 つの一覧を添える。
-verify と review もやり直す (結線を変えるとゲートの結果と承認の根拠が変わる)。
+入口からの呼び出しと読み書きは、実装の記録に載せない (シナリオの実行を記録しない)。
+main に取り込んだ後のコードを as-built-atlas で分析して見るもので、この流れには入れない。
+実装の記録の段から結合の段へ戻す処理は無い。
 
 ### deliver の手順
 

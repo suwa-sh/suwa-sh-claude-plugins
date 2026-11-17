@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { changedFilesFromGit } = require('../../../plugins/distillery2/skills/d2-asbuilt/scripts/buildTraceIndex');
+const { changedFilesFromGit } = require('../../../plugins/distillery2/skills/d2-asbuilt/scripts/changedFiles');
 
 function git(cwd, args) {
   return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();

@@ -38,7 +38,7 @@ DB の部品を置かないのは、ADR に `db: none` と書いたときだけ�
 
 | 値 | step からの使い方 | ひな形がある step の言語 |
 |---|---|---|
-| `http` | `this.driver.request(method, path, body, headers)`、`this.api.asFetch(placement)`。テスト用の composition root (`createTestApp`) をプロセスの中で叩く | `typescript` |
+| `http` | `this.driver.request(method, path, body, headers)`、`this.api.asFetch()`。テスト用の composition root (`createTestApp`) をプロセスの中で叩く | `typescript` |
 | `command` | `await this.command.run(argv, { stdin, env, cwd, tier })` が `{ exit, stdout, stderr }` を返す。作業フォルダはシナリオごとの一時フォルダ (sandbox) で、シナリオの後に消える | `typescript` / `javascript` |
 | `browser` | `@browser` のシナリオで `this.driver` がブラウザのドライバになる (現版はスタブ) | `typescript` |
 
@@ -61,7 +61,7 @@ ADR に `testing` を書かなくても、既定で決まった組み合わせ�
 
 | 条件 | ひな形 (`templates/`) | 置き場 |
 |---|---|---|
-| `steps: typescript` | `test-support/` (tracer・pglite のハーネス・固定の時計・README) | `packages/test-support/` |
+| `steps: typescript` | `test-support/` (in-process の fetch・pglite のハーネス・固定の時計・README) | `packages/test-support/` |
 | `steps: typescript` | `features-support/` (`world.ts`・`hooks.ts`・`drivers/`) | `features/support/` |
 | `steps: typescript` | `cucumber.js`、`tsx-register.js` | リポのルート |
 | `steps: javascript` | `test-support-js/` (README) | `packages/test-support/` |
@@ -73,31 +73,10 @@ ADR に `testing` を書かなくても、既定で決まった組み合わせ�
 
 - `world` と `hooks` は、設定にあるドライバと DB だけを読み込む。`http` が無い構成では、`test-app` も supertest も import しない
 - ひな形の中の `// @d2:if <条件>` から `// @d2:end` までの行は、条件が合うときだけ残る。条件は `http`・`db:pglite`・`steps:javascript` などで、`|` (または)・`&` (かつ)・`!` (否定) を使える
-- `steps: typescript`・`http` (と `browser`)・`db: pglite` の構成の出力は、0.4.0 と同じである (`pglite-harness.ts` の移行ファイルの置き場だけ、設定のティアのフォルダから引くように変えた)
+- `steps: typescript`・`http` (と `browser`)・`db: pglite` の構成の出力は、次の 2 点を除いて 0.4.0 と同じである: `pglite-harness.ts` の移行ファイルの置き場を設定のティアのフォルダから引く。実行の記録を取る部品 (`tracer.ts` とその結線) を外した
 - `steps: typescript` では、`db` の値に関係なく `pglite-harness.ts` と pglite への依存が `packages/test-support/` に入る (`drivers/api.ts` が pglite の型を参照するため)
 - ティアのフォルダと DB の移行ファイルを持つティアは、実行時に `.distillery/config.yaml` (`tiers[].dir`・`datastore_owner`) から引く。`apps/` を直書きしない
 
-## 実行の記録 (トレース)
-
-記録の方式は、ティアの言語の組 (`<skills>/d2-common/profiles/<組>/profile.json`) の `trace` で決まる。
-
-| `trace.mode` | 記録する場所 | 土台がすること |
-|---|---|---|
-| `in-process` | step と同じプロセスの中 (`packages/test-support/src/tracer.ts`) | hooks がシナリオの文脈を張る。実装が tracer を結線する |
-| `external` | 起動されたコマンドの側 (外付けの計装。本番のコードは変えない) | F3 が組の `trace/` を `packages/test-support/profiles/<組>/trace/` に写し、`packages/test-support/profiles/trace.json` に環境変数の定義を書く。コマンドのドライバが、起動するコマンドに記録用の環境変数を付ける |
-
-コマンドのドライバが付ける環境変数は次のとおりである。パスはすべて絶対パスである (コマンドの作業フォルダが sandbox のため)。
-
-| 変数 | 中身 |
-|---|---|
-| `D2_TRACE_FILE` | 記録の出力先。`${D2_TRACE_DIR}/<sanitizeScenarioId(scenario)>.jsonl`。`D2_TRACE_DIR` が未設定なら `.distillery/runs/<slug>/traces/`。置き場と名前の決まりは in-process と同じ |
-| `D2_TRACE_SCENARIO` | `<uc_slug>#<シナリオ名>` |
-| `D2_TRACE_TIERS` | `<ティア id>=<ティアのフォルダ>` をカンマ区切り (設定の全ティア) |
-| 計装のファイル | 組の `trace.env` の変数 (例: `BASH_ENV`)。値の `{profile_dir}` は、対象リポに写した `packages/test-support/profiles/<組>` に置き換える。プラグインのパスは指さない (CI にはプラグインが無い) |
-
-- 計装のファイルの変数は、起動するコマンドのティアの組が `external` のときだけ付く。ティアは、`run` の `tier` か、`argv` の中でティアのフォルダの下を指す最初の絶対パスから決まる
-- 組に `trace` の欄が無ければ、F3 は何も写さない。欄があって `trace/` のフォルダが無ければ、環境変数の定義だけを書く
-- AsyncAPI の、プロセスをまたぐ記録は未対応である
 
 ## 種類を足すとき
 
@@ -162,8 +141,8 @@ TypeScript の step から `command.cjs` と `postgres-temp.cjs` を読む形 (t
   トランザクションの rollback (`withRollback`) を使う。pglite は単一プロセスの埋め込み DB なのでテストは直列。
 - **DB の隔離** (一時の PostgreSQL): インスタンスは実行ごとに 1 つ、DB はシナリオごとに 1 つ。`initdb` をシナリオごとに回すより速く、
   移行ファイルを流すのは 1 回で済む (ひな形の DB から `CREATE DATABASE ... TEMPLATE` で写す)。
-- **トレースは、言語の組が決める**。in-process (TypeScript の tracer。supertest 経由) か、external (起動するコマンドの外付けの計装) である。
-  プロセスをまたぐ AsyncAPI のトレースは未対応。
+- **シナリオの実行は記録しない**。テストの土台は、実行の記録 (トレース) を取る部品を持たない。
+  入口からの呼び出しと読み書きは、main に取り込んだ後のコードを as-built-atlas で分析して見る (distillery2 の流れには入らない)。
 - **step の言語と対象の言語は別に決める**。bash のコマンドのシナリオを JavaScript の step で書ける (cucumber-js が回す)。
 - **ブラウザは opt-in**。`capabilities.browser: false` の間は BrowserDriver はスタブ。別ディレクトリの e2e spec は作らない。
 

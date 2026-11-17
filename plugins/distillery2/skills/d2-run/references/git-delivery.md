@@ -1,7 +1,7 @@
 # Git の手順 (UC ごとの branch / squash / main への取り込み / 上流の差分 / 開き直し)
 
 v1 (dist-impl-run「UCのsquash・push・PR作成」) を次の点で簡素化した:
-lease と review HTML の追跡除外を廃止 (`.distillery/runs/*/reports|traces` は .gitignore)、trailer で系譜を残す。
+lease と review HTML の追跡除外を廃止 (`.distillery/runs/*/reports` は .gitignore)、trailer で系譜を残す。
 0.1.26 から **PR / issue を作らない** (git とファイルだけで完結する。GitHub 以外のホストや remote の無いリポでも同じ手順):
 UC は squash して main へ ff merge し、課題は `docs/feedback/` のファイルにする。課題は戻し先 (`target_step`) で振り分け、上流の差分 (要求・決定・基盤) か開き直した UC の main マージが反映して消す (0.2.0。0.1.27〜0.1.36 の還流は廃止)。
 **git 操作はオーケストレータ (d2-run) だけが行う** (単一コミッタ)。サブエージェントには git 禁止を必ず伝える。
@@ -40,7 +40,7 @@ d2-run が作る**すべての commit** (簿記の commit `impl(<slug>): <stage>
 
 段階の done を書いたら、その段階の write-set を `impl(<slug>): <stage>` で commit する
 (例 `impl(register-loan): scaffold`)。`.distillery/runs/<slug>/` の events / done / attempt は含める。
-reports / traces は .gitignore 済みで含めない。シナリオ承認は `req(<slug>): scenarios` で commit する。
+reports は .gitignore 済みで含めない。シナリオ承認は `req(<slug>): scenarios` で commit する。
 main マージの done は main の上で commit する (`impl(<slug>): delivered`)。UC の課題は main マージの squash の前に feature の上で課題ファイルにして commit する (`impl(<slug>): issues to feedback`)。
 上流の差分の commit (`req: feedback`・`decide: feedback`・`foundation: feedback`) は一時の branch `upstream/<課題の名前>` で作って main へ ff する (下の「要求の差分」)。開き直しの commit (`impl(<slug>): reopen`) は main の上で作る (下の「開き直しと上流で止めるとき」)。
 

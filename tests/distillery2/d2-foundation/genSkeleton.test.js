@@ -72,7 +72,8 @@ test('genSkeleton: creates app/package dirs and root files', () => {
   assert.ok(pkg.scripts['test:backend-api'].includes('-w apps/backend-api'));
   assert.ok(fs.existsSync(path.join(c, 'tsconfig.base.json')));
   const gitignore = fs.readFileSync(path.join(c, '.gitignore'), 'utf8');
-  assert.ok(gitignore.includes('.distillery/runs/*/reports/') && gitignore.includes('traces/'));
+  assert.ok(gitignore.includes('.distillery/runs/*/reports/'));
+  assert.ok(!gitignore.includes('traces'), '実行の記録 (traces/) の置き場は無い');
   // attempt-*/ は commit 対象なので除外しない (run-state.md と整合)
   assert.ok(!gitignore.includes('attempt-'), 'attempt-*/ は gitignore しない');
   for (const q of ['.qlty/logs', '.qlty/out', '.qlty/results', '.qlty/plugin_cachedir']) assert.ok(gitignore.split('\n').includes(q), `qlty の作業ディレクトリ ${q} を gitignore`);
@@ -164,10 +165,11 @@ test('genSkeleton --migrate: 0.1.0 生成物を移行する (Finding 5)', () => 
   const r = run('genSkeleton.js', c, ['--adr', adrDir, '--migrate']);
   assert.equal(r.code, 0, r.out);
 
-  // .gitignore: attempt-*/ を除去し reports/traces は残す
+  // .gitignore: attempt-*/ と、いまは作らない traces/ を除去し、reports は残す
   const gi = fs.readFileSync(path.join(c, '.gitignore'), 'utf8');
   assert.ok(!gi.includes('attempt-'), 'attempt-*/ を除去する');
-  assert.ok(gi.includes('.distillery/runs/*/reports/') && gi.includes('traces/'), 'reports/traces は残す');
+  assert.ok(gi.includes('.distillery/runs/*/reports/'), 'reports は残す');
+  assert.ok(!gi.includes('traces'), '管理ブロックの traces/ の行を除去する');
   // 0.1.26: 還流の worktree と symlink の node_modules の行が足され、もう一度 migrate しても変わらない
   assert.match(gi, /^\.distillery\/worktrees\/$/m);
   assert.match(gi, /^node_modules$/m);
@@ -273,7 +275,8 @@ test('genSkeleton: does not overwrite an existing package.json', () => {
 test('genTestSupport: copies templates without overwriting', () => {
   const c = tmp();
   run('genTestSupport.js', c, []);
-  assert.ok(fs.existsSync(path.join(c, 'packages/test-support/src/tracer.ts')));
+  assert.ok(!fs.existsSync(path.join(c, 'packages/test-support/src/tracer.ts')), '実行の記録を取る部品は置かない');
+  assert.ok(fs.existsSync(path.join(c, 'packages/test-support/src/in-process-fetch.ts')));
   assert.ok(fs.existsSync(path.join(c, 'packages/test-support/src/pglite-harness.ts')));
   assert.ok(fs.existsSync(path.join(c, 'features/support/world.ts')));
   assert.ok(fs.existsSync(path.join(c, 'features/support/drivers/api.ts')));

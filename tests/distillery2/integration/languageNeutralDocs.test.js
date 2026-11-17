@@ -74,7 +74,7 @@ test('置き換えの書き方は d2-common の「パスの書き方」の 1 か
 
 test('同梱の言語の組は、定義 (profile.json の単体テストの glob)・開発ルールの断片 (rules.md)・担当の手引き (guide.md) を持つ。手引きは同じ節を持つ', () => {
   assert.deepEqual(profileNames, ['bash', 'typescript']);
-  const REQUIRED = ['フォルダとレイヤ', '検査のコマンド', '単体テスト', '契約からの生成物', 'シナリオの step からの呼び出し方', 'テスト用の DB', '計装 (実行の記録)'];
+  const REQUIRED = ['フォルダとレイヤ', '検査のコマンド', '単体テスト', '契約からの生成物', 'シナリオの step からの呼び出し方', 'テスト用の DB'];
   for (const name of profileNames) {
     const prof = JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8'));
     assert.ok(Array.isArray(prof.tier.unit_tests) && prof.tier.unit_tests.length, `${name}: tier.unit_tests`);
@@ -100,7 +100,7 @@ test('担当の固定指示は、組の手引きを読むものに持ち、組�
     assert.match(sec, /組が無い言語/, `${rel}: 組が無い言語の扱い`);
   }
   const skill = read('skills/d2-implement/SKILL.md');
-  assert.match(skill, /言語ごとの書き方 \(単体テストの置き場と書き方、レイヤと読み込み、step からの呼び出し、計装、契約からの生成物\) は、組の手引き `<skills>\/d2-common\/profiles\/<組>\/guide\.md` にある。/);
+  assert.match(skill, /言語ごとの書き方 \(単体テストの置き場と書き方、レイヤと読み込み、step からの呼び出し、契約からの生成物\) は、組の手引き `<skills>\/d2-common\/profiles\/<組>\/guide\.md` にある。/);
   assert.match(skill, /組が無い言語には手引きが無い。そのティアは、決定の記録から作った開発ルール \(`docs\/rules\/`\) と、実行設定のコマンドに従う。/);
   assert.match(read('skills/d2-verify/SKILL.md'), /^\| 組の手引き \| `<skills>\/d2-common\/profiles\/<組>\/guide\.md` \(自ティアの言語の組\)/m);
   // 進行役は、派遣文に手引きの絶対パスと置き換えの値を添える
@@ -109,44 +109,45 @@ test('担当の固定指示は、組の手引きを読むものに持ち、組�
   assert.match(tmpl, /`node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js --globs` の出力のうち、そのティアの 1 行/);
 });
 
-test('結合の手順書は、計装の方式 (プロセスの中 / 外付け / 組が無い言語) ごとにすることを分け、外付けでは対象のコードに何も足さない', () => {
+test('計装を前提にした記述が、手順書・手引き・組の定義に無い (シナリオの実行は記録しない)', () => {
   const t = read('skills/d2-implement/references/integrate.md');
-  assert.match(t, /^\| プロセスの中 \(`in-process`。typescript の組\) \| テスト用の入口と step の側で、レイヤの境界の部品を計装の部品で包む \|$/m);
-  assert.match(t, /^\| 外付け \(`external`。bash の組\) \| 何も足さない。/m);
-  assert.match(t, /^\| 組が無い言語 \| 計装の書き手が無い/m);
-  // 組の定義の計装の方式と合う
-  const mode = (name) => JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8')).trace.mode;
-  assert.equal(mode('typescript'), 'in-process');
-  assert.equal(mode('bash'), 'external');
+  assert.match(t, /^シナリオの実行は記録しない。記録を取るための部品 \(計装\) を、step にもテストの土台にも足さない。$/m);
+  assert.match(t, /^\*\*step から対象を動かす書き方は、言語の組で違う。\*\* 組の手引きの「シナリオの step からの呼び出し方」を正とする。$/m);
+  assert.doesNotMatch(t, /計装の(方式|範囲|結線)|trace\.mode|traces\/|--dry-run|トレース/, '結合の段の完了条件に、記録に出ることを求めない');
+  // 完了条件は、静的・シナリオ・受入のゲートと、受入基準の網羅だけ
+  const done = t.slice(t.indexOf('## 完了条件'));
+  assert.deepEqual([...done.matchAll(/^- (?:\*\*)?(`node <skills>\/[^`]+`|受入|報告|共有)/gm)].length, 5);
+  // 組の定義・手引き・開発ルールの断片に、実行の記録の取り方が無い
+  for (const name of fs.readdirSync(PROFILES).filter((n) => fs.existsSync(path.join(PROFILES, n, 'profile.json')))) {
+    assert.equal('trace' in JSON.parse(fs.readFileSync(path.join(PROFILES, name, 'profile.json'), 'utf8')), false, `${name}/profile.json`);
+    assert.equal(fs.existsSync(path.join(PROFILES, name, 'trace')), false, `${name}/trace/`);
+    for (const f of ['guide.md', 'rules.md']) assert.doesNotMatch(fs.readFileSync(path.join(PROFILES, name, f), 'utf8'), /計装|トレース|tracer|D2_TRACE|BASH_ENV/, `${name}/${f}`);
+  }
+  // 手順書と担当の定義のどこにも、記録の置き場・結合の段へ戻す操作・記録から描く図が残っていない
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  const GONE = /<run>\/traces|runs\/[^\s`]*\/traces|D2_TRACE|return-to-integrate|returned_to_integrate|instrumentation_|sequence\.md` (へ|に)|tracer\.ts` \| シナリオ単位の計装/;
+  const hits = [];
+  for (const f of [...walk(path.join(PLUGIN, 'skills')), ...walk(path.join(PLUGIN, 'agents'))].filter((x) => /\.(md|yaml|json|js|cjs|mjs|ts|tpl)$/.test(x))) {
+    fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (GONE.test(l)) hits.push(`${path.relative(PLUGIN, f)}:${i + 1}`); });
+  }
+  // 残してよいのは、前の版の欄を落とす処理 (extractAsBuilt.js の DROPPED_UC_KEYS) だけ
+  assert.deepEqual(hits.filter((h) => !/^skills\/d2-asbuilt\/scripts\/extractAsBuilt\.js:/.test(h)), []);
 });
 
-test('bash の組の手引きの「計装が外れる場合」は、計装のファイルの冒頭の説明と食い違わない (bash 5・BASH_ENV・D2_TRACE_LOAD・psql・trap)', () => {
-  const guide = fs.readFileSync(path.join(PROFILES, 'bash/guide.md'), 'utf8');
-  const tracer = fs.readFileSync(path.join(PROFILES, 'bash/trace/d2-trace.bash'), 'utf8').split('\n').filter((l) => l.startsWith('#')).join('\n');
-  const prof = JSON.parse(fs.readFileSync(path.join(PROFILES, 'bash/profile.json'), 'utf8'));
-  // 対象のコードに何も足さない
-  assert.match(guide, /\*\*対象のコードには何も足さない。\*\*/);
-  assert.match(tracer, /対象のコードを 1 行も変えずに/);
-  // bash 5 未満では記録されない
-  assert.equal(prof.trace.min_version, 'bash 5');
-  assert.match(tracer, /bash 5 未満 \(EPOCHREALTIME が無い\) では何もしない。macOS の \/bin\/bash は 3\.2/);
-  assert.match(guide, /\| bash が 5 未満 \(macOS の `\/bin\/bash` は 3\.2\) \| 記録が 0 行になり、抽出が「計装なしのティア」と報告する \|/);
-  // 計装を付ける変数と、外し方
-  assert.deepEqual(Object.keys(prof.trace.env), ['BASH_ENV']);
-  assert.match(guide, /その起動だけ `env: \{ BASH_ENV: undefined \}` を渡して計装を外す/);
-  assert.match(tracer, /時間の上限を確かめるテストは、計装を付けずに回す/);
-  // 読み込みの最中に main を呼ぶ作り
-  assert.match(tracer, /D2_TRACE_LOAD=1 {2,}読み込み \(source\) の最中に呼ばれた関数も記録する。既定は記録しない/);
-  assert.match(guide, /その起動に `env: \{ D2_TRACE_LOAD: '1' \}` を渡す/);
-  // psql の包み
-  assert.match(tracer, /psql を `command psql` や絶対パスで呼ぶ場合、標準入力やヒアドキュメントで渡した SQL/);
-  assert.match(guide, /\| `command psql` や絶対パスで psql を呼ぶ、SQL を標準入力やヒアドキュメントで渡す \| DB への文が記録されない/);
-  // 対象の trap
-  assert.match(tracer, /対象が自分で DEBUG \/ RETURN の trap を張ると/);
-  assert.match(guide, /\| 対象が自分で `DEBUG` \/ `RETURN` の trap を張る \| それ以降の関数が記録されない \|/);
-  // 環境変数を undefined にすると消える、という土台の決まりがある (手引きの外し方の根拠)
-  const driver = read('skills/d2-foundation/templates/features-support-shared/drivers/command.cjs');
-  assert.match(driver, /足す環境変数 \(値を undefined にした変数は消す\)/);
+test('検証役は、経路と副作用を、シナリオのレポート (どの step が通ったか) とコードの読み取りで確かめる (実行の記録を読まない)', () => {
+  const v = read('skills/d2-verify/references/viewpoints.md');
+  const rowText = v.split('\n').find((l) => l.startsWith('| シナリオ ↔ 経路と副作用 |'));
+  assert.ok(rowText, 'viewpoints.md に「シナリオ ↔ 経路と副作用」の行がある');
+  assert.match(rowText, /`reports\/uc-bdd\.json` と `reports\/acceptance-api\.json` の step ごとの結果/);
+  assert.match(rowText, /シナリオのどの step が通ったかをレポートで見る/);
+  assert.match(rowText, /通った `もし` の step が動かす入口から、コードの呼び出しを辿り/);
+  assert.match(rowText, /Then が確かめていない副作用が無いかを、同じ経路のコードで確かめる/);
+  assert.match(rowText, /根拠には、レポートのシナリオと step、コード位置 `path:line` を書く/);
+  assert.doesNotMatch(v, /トレース|traces\//);
+  const skill = read('skills/d2-verify/SKILL.md');
+  assert.doesNotMatch(skill, /トレース|traces\//);
+  assert.match(skill, /手順 2 の根拠には、レポートの該当箇所 \(シナリオと step\)、コード位置 `path:line`、要求の行のどれかを書く。/);
+  assert.doesNotMatch(read('agents/d2-verifier.md'), /トレース/);
 });
 
 test('bash の組の手引きの読み込みの書き方は、組の定義 (依存の向きの検査の読み方) と合う', () => {
@@ -192,17 +193,16 @@ test('決定の段の文書は、同梱の組が無い言語のティアで決�
   assert.doesNotMatch(inputs, /生成される dependency-cruiser ルールには影響しない/);
 });
 
-test('既知の落とし穴: 記録が 0 行になる原因の候補と、契約テストが 0 件で落ちるときの見方が、進行役のトラブルシューティングにある (索引からも辿れる)', () => {
+test('既知の落とし穴: 契約テストが 0 件で落ちるときの見方が、進行役のトラブルシューティングにある (索引からも辿れる)', () => {
   const t = read('skills/d2-run/references/troubleshooting.md');
-  assert.match(t, /^## 実行の記録 \(トレース\) が 0 行になる・「計装なしのティア」が消えない$/m);
-  assert.match(t, /\| 外付け \(bash の組\) \| bash が 5 未満。/);
+  assert.doesNotMatch(t, /計装|トレース|D2_TRACE/, '実行の記録が 0 行になる、という落とし穴は無くなった');
   assert.match(t, /^## 契約テストが 0 件で落ちる \(`contract tests ran 0 tests` \/ `required job\(s\) skipped`\)$/m);
   assert.match(t, /結果の `unsupported` \(契約の id・種類・組・何が足りないかの `message`\)/);
   // ゲートが出す文言と合う
   const gates = read('skills/d2-common/scripts/runGates.js');
   assert.match(gates, /contract tests ran 0 tests/);
   assert.match(gates, /required job\(s\) skipped/);
-  assert.match(read('skills/d2-common/references/troubleshooting.md'), /実行の記録 \(トレース\) が 0 行になる原因、契約テストが 0 件で落ちるときの見方/);
+  assert.match(read('skills/d2-common/references/troubleshooting.md'), /runGates の出力の保存先、契約テストが 0 件で落ちるときの見方/);
   assert.match(read('skills/d2-implement/references/gates.md'), /必須の契約テストが 0 件で落ちたとき[^\n]*`<skills>\/d2-common\/references\/troubleshooting\.md` の索引から辿る/);
 });
 

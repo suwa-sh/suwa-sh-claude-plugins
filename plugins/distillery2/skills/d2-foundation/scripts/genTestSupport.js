@@ -22,20 +22,15 @@
  * ひな形の中の `// @d2:if <条件>` から `// @d2:end` までの行は、条件が合うときだけ残す (目印の行は出力しない)。
  * ひな形の名前の末尾の `.tpl` は外して置く (`hooks.js.tpl` → `hooks.js`)。
  *
- * 外付けの計装: ティアの言語の組 (d2-common/profiles/<組>/profile.json) の trace が `{mode: external, env}` なら、
- * 組の `trace/` を `packages/test-support/profiles/<組>/trace/` に写し (組のフォルダと同じ並び)、`packages/test-support/profiles/trace.json` に
- * 環境変数の定義を書く (コマンドを起動するドライバが実行時に読む。プラグインのパスは指さない)。
- *
  * 既存ファイルは上書きしない (skip として報告)。ディレクトリ構造はそのまま複製する。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, collectTiers, collectCapabilities, collectTesting } = require('./adr');
-const { PROFILES_DIR, loadProfiles, profileOf } = require('../../d2-common/scripts/lib/profiles');
+const { PROFILES_DIR } = require('../../d2-common/scripts/lib/profiles');
 const { STEP_LANGS, DRIVERS, DB_MODES, resolveTesting, validateTesting } = require('../../d2-common/scripts/lib/testing');
 
 const DEFAULT_TEMPLATES = path.join(__dirname, '..', 'templates');
-const TRACE_PROFILES_DIR = 'packages/test-support/profiles';
 
 /** 展開するひな形 (from はひな形のフォルダかファイル、to は対象リポの置き場、when は条件。無ければ常に) */
 const SETS = [
@@ -136,48 +131,6 @@ function placeTree(srcDir, dstDir, reportBase, tplRel, t, created, skipped) {
   }
 }
 
-/** フォルダをそのまま写す (既存は skip) */
-function copyTree(srcDir, dstDir, reportBase, created, skipped) {
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const src = path.join(srcDir, entry.name);
-    const dst = path.join(dstDir, entry.name);
-    const rel = path.posix.join(reportBase, entry.name);
-    if (entry.isDirectory()) copyTree(src, dst, rel, created, skipped);
-    else if (fs.existsSync(dst)) skipped.push(rel);
-    else { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); created.push(rel); }
-  }
-}
-
-/**
- * 外付けの計装を対象リポへ写す。組の trace が {mode: external} のティアがあるときだけ。
- * 組に trace/ のフォルダがまだ無くても、環境変数の定義 (trace.json) は書く。定義は足すだけで、既にある組は変えない。
- */
-function placeTrace(o, tiers, created, skipped) {
-  const profiles = loadProfiles(o.profiles);
-  const external = {};
-  for (const tier of tiers) {
-    const p = profileOf(tier, profiles);
-    if (p && p.trace && p.trace.mode === 'external') external[p.name] = p;
-  }
-  const names = Object.keys(external).sort();
-  if (!names.length) return;
-  const manifestRel = `${TRACE_PROFILES_DIR}/trace.json`;
-  const manifestPath = path.resolve(o.cwd, manifestRel);
-  const manifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
-  let added = false;
-  for (const name of names) {
-    const src = path.join(o.profiles, name, 'trace');
-    if (fs.existsSync(src)) copyTree(src, path.resolve(o.cwd, TRACE_PROFILES_DIR, name, 'trace'), `${TRACE_PROFILES_DIR}/${name}/trace`, created, skipped);
-    if (manifest[name]) continue;
-    manifest[name] = { aliases: external[name].aliases || [], dir: `${TRACE_PROFILES_DIR}/${name}`, env: external[name].trace.env || {} };
-    added = true;
-  }
-  if (!added) { skipped.push(manifestRel); return; }
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  created.push(manifestRel);
-}
-
 function run(o) {
   const created = [], skipped = [];
   const adrs = loadAdrs(path.resolve(o.cwd, o.adr || 'docs/adr'));
@@ -196,7 +149,6 @@ function run(o) {
     if (fs.statSync(src).isDirectory()) placeTree(src, path.resolve(o.cwd, set.to), set.to, set.from, testing, created, skipped);
     else placeFile(src, path.resolve(o.cwd, set.to), set.to, testing, created, skipped);
   }
-  placeTrace(o, tiers, created, skipped);
   return { code: 0, created, skipped, testing, errors: [] };
 }
 

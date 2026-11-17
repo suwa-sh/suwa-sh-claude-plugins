@@ -66,7 +66,6 @@ function makeRepo() {
     const dir = rs.openRun(root, slug);
     rs.markDone(dir, 'deliver', { squash: 'x' });
     w(`.distillery/runs/${slug}/reports/gates.json`, '{}');
-    w(`.distillery/runs/${slug}/traces/a.jsonl`, '{}');
   }
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'], { cwd: root });
@@ -113,7 +112,7 @@ test('0.1.35 R3: feature が無い main マージ済みの UC は error 付き�
   assert.equal(ret.error, 'feature が無い');
 });
 
-test('0.1.35 R3: reopen は run を archive へ移し (reports / traces は消す)、status を planned にし、reopened に出る。進行中の UC は拒む', () => {
+test('0.1.35 R3: reopen は run を archive へ移し (reports は消す)、status を planned にし、reopened に出る。進行中の UC は拒む', () => {
   const root = makeRepo();
   execFileSync('git', ['branch', 'feature/register-return'], { cwd: root });
   assert.throws(() => rs.reopen(root, 'register-return'), /feature\/register-return がある/);
@@ -126,7 +125,6 @@ test('0.1.35 R3: reopen は run を archive へ移し (reports / traces は消�
   assert.ok(fs.existsSync(path.join(dest, 'events.jsonl')));
   assert.ok(fs.existsSync(path.join(dest, 'stages', 'deliver.done.yaml')));
   assert.equal(fs.existsSync(path.join(dest, 'reports')), false);
-  assert.equal(fs.existsSync(path.join(dest, 'traces')), false);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dest, 'reopened.json'), 'utf8')).missing, [{ spec: 'SPEC-003-03', n: 1 }]);
   assert.deepEqual(rs.reopenedSlugs(root), ['register-loan']);
   const s = scan(root);

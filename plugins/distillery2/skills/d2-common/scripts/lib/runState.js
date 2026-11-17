@@ -7,7 +7,7 @@
  *   stages/<stage>.done.yaml   完了判定の正。存在 = 完了
  *   attempt-<n>/               ティア実装と検証の試行ごとの成果 (assumptions / findings)
  *   invalidated/<ts>_<stage>.done.yaml   無効化した done の退避
- *   reports/ traces/ issues/ learnings/  各スクリプトの出力先
+ *   reports/ issues/ learnings/  各スクリプトの出力先
  *
  * 再開は「done が無い stage から」。status は events と done から都度計算し、ファイルに持たない。
  *
@@ -27,7 +27,6 @@
  *   node runState.js mark-legacy-delivered <runDir>   (0.1.25 までに PR で main マージ済みの run に deliver の done を作る。人が確認ページで main マージ済みと答えたときだけ)
  *   node runState.js invalidate <runDir> <stage> <reason>
  *   node runState.js invalidate <runDir> <stage> <reason> --from   (その段階と後ろの段階をまとめて退避)
- *   node runState.js return-to-integrate <runDir> '{"instrumentation_gaps":[...],"instrumentation_happy_gaps":[...]}'   (as-built から integrate へ戻す)
  *   node runState.js uc-status <root> <slug> <status>   (use-cases.yaml の status の 1 行だけ書き換える。main マージの done など。0.1.35 R21)
  *   node runState.js reopen <root> <slug> [--data-file <scan の uncovered_done のその UC の記録の json>]   (main マージ済みの UC をやり直す: run を .distillery/archive/runs/<slug>/<ts>/ へ移し、status を planned に。0.1.35 R3)
  *   node runState.js reopened <root>   (やり直し中の UC の slug の一覧)
@@ -62,7 +61,7 @@ function runDirOf(root, slug) { return path.join(root, '.distillery', 'runs', sl
 
 function openRun(root, slug, meta = {}) {
   const dir = runDirOf(root, slug);
-  for (const sub of ['stages', 'reports', 'traces', 'issues', 'learnings']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+  for (const sub of ['stages', 'reports', 'issues', 'learnings']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   if (!fs.existsSync(path.join(dir, 'events.jsonl'))) appendEvent(dir, 'run_opened', { slug, ...meta });
   return dir;
 }
@@ -281,39 +280,7 @@ function uniqueDest(dest) {
   for (let i = 2; ; i++) { const d = `${base}_${i}${ext}`; if (!fs.existsSync(d)) return d; }
 }
 
-/**
- * as-built の受理で計装が足りないとき、integrate へ戻す (1 操作。途中で止まっても再開できる順に行う)。
- *  1. 今の attempt の Verifier の結果 (findings.<tier>.yaml) を invalidated/<ts>_attempt-<n>_findings.<tier>.yaml へ移す
- *     (先に移すので、どこで止まっても再検証の前の結果が残らない。attempt は上げない)
- *  2. integrate 以降の done をまとめて退避する (invalidateFrom)
- *  3. returned_to_integrate {from, instrumentation_gaps, instrumentation_happy_gaps, moved_findings} を記録する
- */
-function returnToIntegrate(runDir, detail = {}) {
-  const count = rewindCount(runDir);
-  if (count >= MAX_REWINDS && !detail.override_limit) throw new LimitError(`巻き戻しが上限 (${MAX_REWINDS} 回) に達した (${count} 回)。人に返す`);
-  const n = currentAttempt(runDir);
-  const dir = path.join(runDir, `attempt-${n}`);
-  const moved = [];
-  if (fs.existsSync(dir)) {
-    for (const f of fs.readdirSync(dir).filter(x => /^findings\..+\.yaml$/.test(x)).sort()) {
-      const dest = uniqueDest(path.join(runDir, 'invalidated', `${ts()}_attempt-${n}_${f}`));
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.renameSync(path.join(dir, f), dest);
-      moved.push(path.relative(runDir, dest));
-    }
-  }
-  const reason = `as-built に計装の足りないティア: ${[...(detail.instrumentation_gaps || []), ...(detail.instrumentation_happy_gaps || [])].join(', ') || '(なし)'}`;
-  const invalidated = invalidateFrom(runDir, 'integrate', reason).map(p => path.relative(runDir, p));
-  appendEvent(runDir, 'returned_to_integrate', {
-    from: detail.from || 'asbuilt',
-    instrumentation_gaps: detail.instrumentation_gaps || [],
-    instrumentation_happy_gaps: detail.instrumentation_happy_gaps || [],
-    moved_findings: moved,
-  });
-  return { moved_findings: moved, invalidated };
-}
-
-/** 戻り道の回数の上限 (0.2.0)。巻き戻し (rewound) と as-built からの差し戻し (returned_to_integrate) を数える。開き直しは UC ごとの退避の数 */
+/** 戻り道の回数の上限 (0.2.0)。巻き戻し (rewound) を数える。開き直しは UC ごとの退避の数 */
 const MAX_REWINDS = 3;
 const MAX_REOPENS = 3;
 /** 上流で止めた機能の写し直しの上限 (0.3.0。resumeAfterUpstream.js が数える) */
@@ -322,7 +289,7 @@ const REWIND_TO = { scenario: 'scenario', contract: 'contract', implementation: 
 
 class LimitError extends Error { constructor(msg) { super(msg); this.code = 3; } }
 
-function rewindCount(runDir) { return readEvents(runDir).filter(e => e.type === 'rewound' || e.type === 'returned_to_integrate').length; }
+function rewindCount(runDir) { return readEvents(runDir).filter(e => e.type === 'rewound').length; }
 
 /**
  * 機能の中で前のステップへ巻き戻す (0.2.0)。前のステップの課題 (target_step) が scenario / contract / implementation のとき、進行中の run で行う。
@@ -613,6 +580,7 @@ const BOOKKEEPING = [/^docs\/README\.md$/, /^docs\/requirements\/use-cases\.yaml
  * 検証役と実装のレビューに渡す変更ファイルの一覧を .distillery/logs/verify-<slug>-attempt-<n>.txt に書く。
  * 変更ファイル = base_head から今の作業ツリーまでの差分 (commit 済み・未 commit・未追跡)。commit 済みの差分だけから作ると、commit 前の直しが漏れた (会議室の予約の実地確認)。
  * 共有の候補 = 変更ファイルと、追跡表 (docs/as-built/_system/traceability-index.json) の他 UC の files の共通部分。
+ * 追跡表の files は、その UC の変更ファイル (git の差分から作る。シナリオの実行の記録には依らない)。
  * 変更前との差分を同じ場所の .diff に書く (検証役は git を使えないので、変更前のコードと比べる材料にする)
  */
 function verifyList(runDir) {
@@ -654,7 +622,7 @@ function verifyList(runDir) {
 /**
  * main マージ済みの UC をやり直す (0.1.35 R3)。要求の差分で新しい受入基準が付き、シナリオが網羅しなくなった UC を、main から新しい run で回し直せるようにする。
  *  1. 進行中 (feature/<slug> がある) か run が無ければ拒む
- *  2. run の reports/ と traces/ を消す (.gitignore の `.distillery/runs/<slug>/reports/` の形は退避先に効かず、git add -A で main に入るため。作り直せる生成物)
+ *  2. run の reports/ を消す (.gitignore の `.distillery/runs/<slug>/reports/` の形は退避先に効かず、git add -A で main に入るため。作り直せる生成物)
  *  3. run を .distillery/archive/runs/<slug>/<ts>/ へ移し (runs/ の外。run の列挙に乗せない)、reopened.json を書く
  *  4. use-cases.yaml の status を planned にする
  * detail は scan の uncovered_done のその UC の記録 ({missing, acceptance_changed})。配列なら missing とみなす。
@@ -675,7 +643,7 @@ function reopen(root, slug, detail = {}, { from = 'scenario', issues = [], overr
   setUcStatus(root, slug, 'planned', { dryRun: true }); // 書き換えられることを run を移す前に確かめる (移した後に落ちると手で戻すことになる)
   const dest = path.join(root, '.distillery', 'archive', 'runs', slug, ts());
   if (fs.existsSync(dest)) throw new Error(`退避先が既にある: ${dest}`);
-  for (const sub of ['reports', 'traces']) fs.rmSync(path.join(runDir, sub), { recursive: true, force: true });
+  fs.rmSync(path.join(runDir, 'reports'), { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.renameSync(runDir, dest);
   const inherited = from === 'scenario' ? { stages: [], reason: null } : inherit(root, slug, dest, from);
@@ -719,7 +687,7 @@ function status(runDir) {
   const legacy = isLegacyOrder(runDir);
   const next = legacy ? null : (STAGES.find(s => stages[s] === 'pending') || null);
   const last = events[events.length - 1] || null;
-  const rewinds = events.filter(e => e.type === 'rewound' || e.type === 'returned_to_integrate').length;
+  const rewinds = events.filter(e => e.type === 'rewound').length;
   const paused = pausedEvent(events);
   // 巻き戻さずに先送りした課題 (rewind_deferred) のうち、その段がまだ done でないもの。その段の派遣文に添える
   const deferred = events.filter(e => e.type === 'rewind_deferred' && !isDone(runDir, e.stage)).map(e => ({ stage: e.stage, to: e.to, issues: e.issues || [] }));
@@ -790,7 +758,6 @@ function main(argv) {
     case 'carry-assumptions': console.log(JSON.stringify(carryAssumptions(path.resolve(args[0]), tiersArg, { from, to: toArg }))); return 0;
     case 'verify-list': console.log(JSON.stringify(verifyList(path.resolve(args[0])))); return 0;
     case 'set-aside-asbuilt-drafts': console.log(JSON.stringify({ moved: setAsideAsbuiltDrafts(path.resolve(args[0])) })); return 0;
-    case 'return-to-integrate': console.log(JSON.stringify(returnToIntegrate(path.resolve(args[0]), args[1] ? JSON.parse(args[1]) : {}))); return 0;
     case 'status': {
       const s = status(path.resolve(args[0]));
       if (json) console.log(JSON.stringify(s, null, 2));
@@ -808,7 +775,7 @@ function main(argv) {
       }
       return 0;
     }
-    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|return-to-integrate|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|reopen|reopened ...'); return 2;
+    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|reopen|reopened ...'); return 2;
   }
 }
 
@@ -817,4 +784,4 @@ if (require.main === module) {
   catch (e) { if (e instanceof LimitError) { console.log(JSON.stringify({ limit_reached: true, error: e.message })); process.exit(3); } throw e; }
 }
 
-module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, returnToIntegrate, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
+module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
