@@ -7,41 +7,42 @@
  *   - resumeAfterUpstream.js (写し直し): 統合で衝突した生成物は main の側を採り、機能が変えていた生成物を作り直す (outputs と gen)
  *   - genCheck.js が作る一括チェック scripts/check.mjs の generate: 鮮度を確かめる (check)。hook モードは入力 (inputs) か出力がコミットに入る項目だけ
  * 契約の分割ファイル (contracts/openapi/** など) は正本なので outputs に入れない。
+ *
+ * 表に入れるのは、distillery2 が作るものだけ (0.5.0): 契約のまとめと機能ごとの切り出し、開発ルール、依存の向きの検査の設定、決定の索引、
+ * 一括チェック自身、入口の文書。契約テスト・移行ファイル・契約からのコードは、担当が書くファイルなので入れない
+ * (入れると、一括チェックが担当の書いたファイルを「古い生成物」として落とし、写し直しが main の側で置き換えて担当の作業が消える)。
+ * 契約からのコードの鮮度は、決定の記録の生成のコマンド (実行設定の commands.generate) を回して差分が出ないことで確かめる (一括チェックとゲート)。
  * コマンドの '<skills>' はスキル群のディレクトリに置き換える。cwd はリポのルート。順に回す (README は最後)
  *
  * ティアのフォルダは実行設定で決まるので (0.5.0)、表は generatorsFor(tiers) で作る (tiers は lib/tierPaths.js の loadTiers / tiersOf)。
  * シナリオの置き場も実行設定で決まるので、2 つ目の引数に置き場 (lib/scenarios.js の scenariosOf / loadScenarios) を渡す (null なら features/)。
  * GENERATORS は設定が無いときの表 (ティアのフォルダは apps/<名前>/)
  */
-const { outputPatterns } = require('../../../d2-contract/scripts/lib/contractKinds');
 const { scenarioRoots } = require('./scenarios');
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** シナリオの置き場のフォルダに当たる正規表現 (既定は /^features\//) */
 const scenarioInputs = (layout) => scenarioRoots(layout).map((d) => new RegExp(`^${escapeRe(d).replace(/\//g, '\\/')}\\/`));
 
-/** tiers ([{id, dir}] か null) とシナリオの置き場 (layout。null なら既定) に合わせた生成物の表 */
-function generatorsFor(tiers = null, layout = null) {
+/**
+ * シナリオの置き場 (layout。null なら既定) に合わせた生成物の表。
+ * 1 つ目の引数 (ティア) は使わない (0.4.0 までは、ティアのフォルダの下の契約テストと移行ファイルを生成物として数えていた。呼び出しの形は残す)
+ */
+function generatorsFor(_tiers = null, layout = null) {
   return [
   {
     id: 'contracts',
-    // genContractTests は API の型・クライアント (genApiClient) も書く。genRdbDdl は DB の migration (0001_schema.sql)・DB 契約テスト・row 型を書く
-    // (どちらかが欠けると、写し直しが機能の作った生成物を main の側 (無い) で消して作り直さない。0.3.0 の実地確認で実測)
-    // 契約テスト・migration・スタブ・契約からのコードのパターンは、契約の種類の表と言語ごとの組から作る (d2-contract/scripts/lib/contractKinds.js。0.5.0)
-    outputs: [/^contracts\/generated\//, ...outputPatterns(tiers)],
-    inputs: [/^contracts\/(?!generated\/)/, /^\.distillery\/config\.yaml$/],
+    // 契約のまとめ (generated/*.bundle.yaml) と、機能ごとの切り出し (generated/slices/)。入力は契約の正本だけ
+    outputs: [/^contracts\/generated\//],
+    inputs: [/^contracts\/(?!generated\/)/],
     needs: 'contracts/contracts.json',
     gen: [
       ['<skills>/d2-contract/scripts/compileContracts.js', 'contracts'],
       ['<skills>/d2-contract/scripts/compileRdbSchema.js', 'contracts'],
-      ['<skills>/d2-contract/scripts/genContractTests.js', 'contracts', '--config', '.distillery/config.yaml', '--out-root', '.'],
-      ['<skills>/d2-contract/scripts/genRdbDdl.js', 'contracts', '--config', '.distillery/config.yaml', '--out-root', '.', '--skip-if-unused'],
     ],
     check: [
       ['<skills>/d2-contract/scripts/compileContracts.js', 'contracts', '--check'],
       ['<skills>/d2-contract/scripts/compileRdbSchema.js', 'contracts', '--check'],
-      ['<skills>/d2-contract/scripts/genContractTests.js', 'contracts', '--config', '.distillery/config.yaml', '--out-root', '.', '--check'],
-      ['<skills>/d2-contract/scripts/genRdbDdl.js', 'contracts', '--config', '.distillery/config.yaml', '--out-root', '.', '--check', '--skip-if-unused'],
     ],
   },
   {

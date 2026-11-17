@@ -6,9 +6,23 @@
  *
  * Usage:
  *   node runGates.js --uc <slug> [--upto <gate>] [--from <gate>] [--only <gate>] [--expect-red <gate>] [--tiers a,b]
+ *                    [--contract-elements uc|all] [--contract-tests passed|present]
  *                    [--config .distillery/config.yaml] [--cwd <repo>] [--json]
  *
  * - --tiers: ティア単位のジョブ (static / unit / contract) を UC に関与するティアだけに絞る
+ * - --contract-elements / --contract-tests: 契約ゲートの「契約の要素と契約テストの照合」の範囲と厳しさ (0.5.0)。
+ *   要素 (operation・メッセージ・表・コマンド) ごとに、要素の ID を名前に持つ契約テストが要る。
+ *     uc (既定)      その機能が使う要素 (contracts/uc-index.yaml の <slug> の欄)
+ *     all            契約のまとめ (contracts/generated/) にある全要素 (基盤の受理)
+ *     passed (既定)  通ったテストが 1 件以上 (保留 `# TODO` / `# SKIP`・飛ばしたテストは数えない。機能の受理)
+ *     present        保留でもテストが 1 件以上ある (基盤の受理。コマンドの契約テストは中身を書いて保留にし、機能の担当が外す)
+ *   足りない要素は、ゲートの記録の contract_elements.missing に出て、契約ゲートが落ちる
+ * - テスト用の DB (設定の test_db。0.5.0): DB の契約に表がある構成では、契約・機能のシナリオ・受入のゲートの前に、
+ *   空の DB を用意する (test_db.prepare) → 移行を流す (test_db.migrate) を順に回し、ゲートの後で止める (test_db.stop)。
+ *   用意・移行・テストのコマンドに、同じ接続先の環境変数 (test_db.env) を渡す
+ * - 機能のシナリオと受入のゲートは、タグに当たるシナリオが 0 本なら落とす (cucumber-js は 0 本でも exit 0。タグの打ち間違いを通さない)
+ * - 生成のコマンド (設定の commands.generate): static の最初に回し、作業ツリーに差分が出たら落とす (契約から作るコードが古い)
+ * - コマンドの {files} は、ゲートでは全体を表す `.` に置き換える (一括チェック scripts/check.mjs の ci と同じ)
  * - --expect-red は、実行した全ティアが「テストの assertion で落ちた」ときだけ成功 (通ったティアがあれば失敗)
  *
  * - コマンドは .distillery/config.yaml から取る (skills/d2-common/references/config-schema.md)
@@ -27,15 +41,22 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
 const { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
 
 const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
+const ELEMENT_SCOPES = ['uc', 'all'];
+const ELEMENT_LEVELS = ['passed', 'present'];
+/** DB の契約とみなす契約の種類 (lib/testing.js の DB_CONTRACT_TYPES と同じ) */
+const DB_CONTRACT_TYPES = ['rdb-schema'];
+/** テスト用の DB を使うゲート */
+const DB_GATES = ['contract', 'uc-bdd', 'acceptance'];
 
 function parseArgs(argv) {
-  const o = { cwd: process.cwd(), config: '.distillery/config.yaml', expectRed: null, json: false };
+  const o = { cwd: process.cwd(), config: '.distillery/config.yaml', expectRed: null, json: false, contractElements: 'uc', contractTests: 'passed' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -48,11 +69,15 @@ function parseArgs(argv) {
       o.tiers = next().split(',').map(s => s.trim()).filter(Boolean);
       if (!o.tiers.length) throw new Error('--tiers is empty (変数展開で空になっていないか)');
     }
+    else if (a === '--contract-elements') o.contractElements = next();
+    else if (a === '--contract-tests') o.contractTests = next();
     else if (a === '--config') o.config = next();
     else if (a === '--cwd') o.cwd = path.resolve(next());
     else if (a === '--json') o.json = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
+  if (!ELEMENT_SCOPES.includes(o.contractElements)) throw new Error(`--contract-elements は ${ELEMENT_SCOPES.join(' / ')}: ${o.contractElements}`);
+  if (!ELEMENT_LEVELS.includes(o.contractTests)) throw new Error(`--contract-tests は ${ELEMENT_LEVELS.join(' / ')}: ${o.contractTests}`);
   for (const k of ['upto', 'from', 'only', 'expectRed']) if (o[k] && !GATES.includes(o[k])) throw new Error(`Unknown gate: ${o[k]}`);
   const selected = selectGates(o);
   if (!selected.length) throw new Error(`empty gate range: --from ${o.from} --upto ${o.upto}`);
@@ -67,10 +92,10 @@ function selectGates(o) {
   return GATES.slice(from, upto + 1);
 }
 
-function runCommand(cmd, cwd) {
+function runCommand(cmd, cwd, env = null) {
   return new Promise(resolve => {
     const started = Date.now();
-    const child = spawn(cmd, { cwd, shell: true, env: { ...process.env, CI: 'true' } });
+    const child = spawn(cmd, { cwd, shell: true, env: { ...process.env, CI: 'true', ...(env || {}) } });
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
@@ -119,6 +144,42 @@ async function dependencyAdvisoryOnly(cmd, cwd) {
   return advisoryFromSarif(safeJson(r.stdout));
 }
 
+/** 契約のフォルダ (リポの contracts/)。無ければ null */
+function contractsDirOf(ctx) {
+  if (!ctx || !ctx.cwd) return null;
+  const dir = path.join(ctx.cwd, 'contracts');
+  return fs.existsSync(dir) ? dir : null;
+}
+
+/** 契約の種類の表 (d2-contract/scripts/lib/contractKinds.js)。契約を読むときだけ読み込む */
+const contractKinds = () => require('../../d2-contract/scripts/lib/contractKinds');
+
+/**
+ * テスト用の DB の手順 (0.5.0。条件 C8)。DB の契約に表がある構成で、DB を使うゲート (契約・機能のシナリオ・受入) のときだけ。
+ * 戻り値: { env, before: [用意, 移行], after: [停止], error }。
+ *   env は、設定に test_db があればいつも渡す (表がまだ無くても、接続先の変数は同じ)
+ *   error は、表があるのに設定に test_db が無いとき (検査できないので、ゲートを落とす)
+ */
+function testDbPlan(gate, config, ctx) {
+  const db = config.test_db && typeof config.test_db === 'object' ? config.test_db : null;
+  const env = db && db.env && typeof db.env === 'object' ? Object.fromEntries(Object.entries(db.env).map(([k, v]) => [k, String(v)])) : null;
+  const none = { env, before: [], after: [], error: null };
+  if (!DB_GATES.includes(gate)) return { ...none, env: null };
+  const dir = contractsDirOf(ctx);
+  const tables = dir ? contractKinds().bundleElements(dir, DB_CONTRACT_TYPES) : [];
+  if (!tables.length) return none;
+  if (!db || !db.prepare || !db.migrate || !env) {
+    return { ...none, error: `DB の契約に表が ${tables.length} 件あるのに、設定に test_db (空の DB を用意する・移行を流すコマンドと、接続先の環境変数) が無い。機械チェックの ADR の checks.test_db に書き、実行設定を作り直す` };
+  }
+  const job = (name, cmd, extra = {}) => ({ name, setup: true, cmd, env, ...extra });
+  return {
+    env, error: null,
+    before: [job('test_db_prepare', db.prepare), job('test_db_migrate', db.migrate)],
+    // 止めるコマンドが落ちても、テストの結果は変えない (記録に残して報告する)
+    after: db.stop ? [job('test_db_stop', db.stop, { advisory_on_fail: 'test_db_stop' })] : [],
+  };
+}
+
 function planGate(gate, config, ctx) {
   const jobs = [];
   // --tiers で UC に関与するティアだけに絞る (指定が無ければ全ティア)
@@ -127,7 +188,16 @@ function planGate(gate, config, ctx) {
   const rep = (name, tier, ext = 'json') => path.join(ctx.reportsDir, tier ? `${name}.${tier}.${ext}` : `${name}.${ext}`);
   // コマンドが書く先。JSON でない形は元のレポートを別の拡張子に書かせ、実行の後で `<名前>.json` に直す
   const rawRep = (name, tier, format) => (isNativeJson(format) ? rep(name, tier) : rep(name, tier, reportExt(format)));
-  const sub = (cmd, tier, name, format = null) => cmd.replace(/\{slug\}/g, ctx.slug).replace(/\{report\}/g, rawRep(name, tier, format));
+  // {files} は、ゲートでは全体を表す `.` (一括チェック scripts/check.mjs の ci と同じ決まり。hook はコミットするファイルを入れる)
+  const sub = (cmd, tier, name, format = null) => cmd.replace(/\{slug\}/g, ctx.slug).replace(/\{report\}/g, rawRep(name, tier, format)).replace(/\{files\}/g, '.');
+  const db = testDbPlan(gate, config, ctx);
+  const withDb = (plan) => {
+    // テスト用の DB の用意と移行は、回すテストがあるときだけ
+    const runs = plan.jobs.some(j => !j.skipped);
+    for (const j of plan.jobs) if (!j.skipped && db.env) j.env = db.env;
+    if (db.error && runs) return { ...plan, error: db.error };
+    return runs ? { ...plan, before: db.before, after: db.after } : plan;
+  };
   const repoFormat = (key) => (config.reports || {})[key] || null;
   const withFormat = (job, format, name, tier) => (format && job.report ? { ...job, report_format: format, ...(isNativeJson(format) ? {} : { raw_report: rawRep(name, tier, format) }) } : job);
   // required: そのティアで必ず実行されるべきジョブ。コマンド未定義で skipped になったらゲートは fail (黙って通さない)
@@ -147,13 +217,16 @@ function planGate(gate, config, ctx) {
       // リポ全体の format と秘密情報の検出。generate (生成物の鮮度) は一括チェック scripts/check.mjs があるときだけ。d2-run は段ごとに作り直してから commit するので advisory
       if (cmds.format) jobs.push({ name: 'format', cmd: sub(cmds.format, null, 'format') });
       if (cmds.secrets) jobs.push({ name: 'secrets', cmd: sub(cmds.secrets, null, 'secrets') });
-      if (ctx.cwd && fs.existsSync(path.join(ctx.cwd, 'scripts', 'check.mjs'))) jobs.push({ name: 'generate', cmd: `D2_SKILLS=${JSON.stringify(path.resolve(__dirname, '..', '..'))} node scripts/check.mjs --mode ci --only generate`, advisory_on_fail: 'generate' });
+      // 一括チェックの generate は distillery2 が作る生成物の鮮度だけを見る (--no-codegen)。決定の記録の生成のコマンドは、下の codegen が先に 1 回だけ回す
+      if (ctx.cwd && fs.existsSync(path.join(ctx.cwd, 'scripts', 'check.mjs'))) jobs.push({ name: 'generate', cmd: `D2_SKILLS=${JSON.stringify(path.resolve(__dirname, '..', '..'))} node scripts/check.mjs --mode ci --only generate --no-codegen`, advisory_on_fail: 'generate' });
       jobs.push(cmds.arch_test ? { name: 'arch_test', cmd: sub(cmds.arch_test, null, 'arch_test') } : { name: 'arch_test', skipped: true });
       // quality (qlty: lint + SAST) はリポ全体で 1 回。config に無ければ skipped
       jobs.push(cmds.quality ? { name: 'quality', cmd: sub(cmds.quality, null, 'quality') } : { name: 'quality', skipped: true });
-      return { parallel: true, jobs };
+      // 生成のコマンド (契約からのコードなど) は、ほかの検査より先に 1 つだけで回す (並べて回すと、書いている途中のファイルをビルドが読む)。
+      // 回した後に作業ツリーに差分が出たら落とす (生成物が古い)
+      return { parallel: true, jobs, before: cmds.generate ? [{ name: 'codegen', setup: true, cmd: sub(cmds.generate, null, 'codegen'), no_diff: true }] : [] };
     case 'unit': for (const t of tiers) jobs.push(tierJob(t, 'unit', null, true)); return { parallel: true, jobs };
-    case 'contract':
+    case 'contract': {
       // 契約テストは提供側にしか生成されない。消費側で回すとテスト 0 件で vitest が exit 1 になる (0.1.10 実走 ④-1) ので提供側だけ
       for (const t of tiers) {
         const provider = providers.has(t.id) || (t.provides || []).length > 0;
@@ -162,16 +235,99 @@ function planGate(gate, config, ctx) {
       // config 全体に提供側が 1 つも無い (契約を持たない構成) なら検査対象が無いので pass (skipped だと main マージの --strict が止まる)。
       // --tiers で消費側だけに絞ったときは skipped のまま (提供側の検査が済んだことにはならない)
       const noProviderAtAll = (config.tiers || []).every(t => !(providers.has(t.id) || (t.provides || []).length > 0));
-      return { parallel: true, jobs, passIfNothingRan: noProviderAtAll && jobs.every(j => j.skipped), note: noProviderAtAll ? 'no provider tiers (nothing to check)' : undefined };
+      return withDb({ parallel: true, jobs, passIfNothingRan: noProviderAtAll && jobs.every(j => j.skipped), note: noProviderAtAll ? 'no provider tiers (nothing to check)' : undefined });
+    }
     case 'uc-bdd':
-      jobs.push(cmds.uc_bdd ? withFormat({ name: 'uc_bdd', cmd: sub(cmds.uc_bdd, null, 'uc-bdd', repoFormat('uc_bdd')), report: rep('uc-bdd') }, repoFormat('uc_bdd'), 'uc-bdd', null) : { name: 'uc_bdd', skipped: true });
-      return { parallel: false, jobs };
+      jobs.push(cmds.uc_bdd ? withFormat({ name: 'uc_bdd', cmd: sub(cmds.uc_bdd, null, 'uc-bdd', repoFormat('uc_bdd')), report: cmds.uc_bdd.includes('{report}') ? rep('uc-bdd') : null }, repoFormat('uc_bdd'), 'uc-bdd', null) : { name: 'uc_bdd', skipped: true });
+      return withDb({ parallel: false, jobs, scenarios: true });
     case 'acceptance':
-      jobs.push(cmds.acceptance_api ? withFormat({ name: 'acceptance_api', cmd: sub(cmds.acceptance_api, null, 'acceptance-api', repoFormat('acceptance_api')), report: rep('acceptance-api') }, repoFormat('acceptance_api'), 'acceptance-api', null) : { name: 'acceptance_api', skipped: true });
-      if (config.capabilities && config.capabilities.browser) jobs.push(cmds.acceptance_browser ? withFormat({ name: 'acceptance_browser', cmd: sub(cmds.acceptance_browser, null, 'acceptance-browser', repoFormat('acceptance_browser')), report: rep('acceptance-browser') }, repoFormat('acceptance_browser'), 'acceptance-browser', null) : { name: 'acceptance_browser', skipped: true });
-      return { parallel: false, jobs };
+      jobs.push(cmds.acceptance_api ? withFormat({ name: 'acceptance_api', cmd: sub(cmds.acceptance_api, null, 'acceptance-api', repoFormat('acceptance_api')), report: cmds.acceptance_api.includes('{report}') ? rep('acceptance-api') : null }, repoFormat('acceptance_api'), 'acceptance-api', null) : { name: 'acceptance_api', skipped: true });
+      if (config.capabilities && config.capabilities.browser) jobs.push(cmds.acceptance_browser ? withFormat({ name: 'acceptance_browser', cmd: sub(cmds.acceptance_browser, null, 'acceptance-browser', repoFormat('acceptance_browser')), report: cmds.acceptance_browser.includes('{report}') ? rep('acceptance-browser') : null }, repoFormat('acceptance_browser'), 'acceptance-browser', null) : { name: 'acceptance_browser', skipped: true });
+      return withDb({ parallel: false, jobs, scenarios: true });
     default: throw new Error(`Unknown gate ${gate}`);
   }
+}
+
+/** 作業ツリー全体の tree の ID (無視するファイルを除く。追跡していないファイルも含む)。git のリポでなければ null */
+function worktreeTree(cwd) {
+  const git = (args, env = null) => spawnSync('git', args, { cwd, encoding: 'utf8', env: env ? { ...process.env, ...env } : process.env });
+  const indexPath = git(['rev-parse', '--git-path', 'index']);
+  if (indexPath.status !== 0) return null;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-gates-index-'));
+  try {
+    const idx = path.join(tmp, 'index');
+    const real = path.resolve(cwd, indexPath.stdout.trim());
+    if (fs.existsSync(real)) fs.copyFileSync(real, idx);
+    const env = { GIT_INDEX_FILE: idx };
+    if (git(['add', '-A'], env).status !== 0) return null;
+    const tree = git(['write-tree'], env);
+    return tree.status === 0 ? tree.stdout.trim() : null;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+/** 2 つの tree の間で変わったファイル */
+function changedBetween(cwd, a, b) {
+  const r = spawnSync('git', ['-c', 'core.quotepath=off', 'diff-tree', '-r', '--name-only', a, b], { cwd, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+}
+
+const ID_CHARS = 'A-Za-z0-9_-';
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** テスト名が、契約の要素の ID を含むか (ID の前後が英数字・_・- でないこと。stock と stock_movements を取り違えない) */
+function nameHasId(name, id) {
+  return new RegExp(`(^|[^${ID_CHARS}])${escapeRe(id)}($|[^${ID_CHARS}])`).test(String(name));
+}
+
+/**
+ * 契約の要素と契約テストの照合 (0.5.0。条件 C9 と、機能ごとの段の条件)。
+ * elements: [{type, key, id}]、tests: [{name, status}] (回した契約テストのレポートを合わせたもの)、level: passed | present
+ * 戻り値: { required, missing: [{type, id}], on_hold: [{type, id}] }
+ *   missing は、level を満たすテストが無い要素 (passed = 通ったテストが無い / present = テストが 1 件も無い)
+ *   on_hold は、テストはあるが通ったものが無い要素 (保留・飛ばした・落ちた。present のときの報告用)
+ */
+function matchContractElements(elements, tests, level) {
+  const missing = [];
+  const onHold = [];
+  for (const e of elements) {
+    const hits = tests.filter(t => nameHasId(t.name, e.id));
+    const passed = hits.some(t => t.status === 'passed');
+    if (!passed && hits.length) onHold.push({ type: e.type, id: e.id });
+    if (level === 'passed' ? !passed : !hits.length) missing.push({ type: e.type, id: e.id });
+  }
+  return { required: elements.length, missing, on_hold: onHold };
+}
+
+/** 契約ゲートの後の照合。照合できないとき (契約が無い・対応表が無い・契約テストを回していない) は checked: false と理由を返す */
+function checkContractElements(results, ctx) {
+  const scope = ctx.contractElements || 'uc';
+  const level = ctx.contractTests || 'passed';
+  const base = { scope, level };
+  const dir = contractsDirOf(ctx);
+  if (!dir) return { ...base, checked: false, reason: 'contracts/ が無い' };
+  const elements = scope === 'all' ? contractKinds().bundleElements(dir) : contractKinds().ucElements(dir, ctx.slug);
+  if (elements === null) return { ...base, checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' };
+  if (!elements.length) return { ...base, checked: true, required: 0, missing: [], on_hold: [] };
+  const ran = results.filter(r => r.name === 'contract' && r.status !== 'skipped');
+  if (!ran.length) return { ...base, checked: false, reason: '契約テストを回していない (提供するティアが対象に無い)' };
+  const tests = [];
+  for (const r of ran) {
+    const s = r.report && fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
+    if (s) tests.push(...(s.tests || []));
+  }
+  return { ...base, checked: true, ...matchContractElements(elements, tests, level) };
+}
+
+/** シナリオのゲートで回ったシナリオの数 (レポートから)。レポートを書かないコマンドがあれば null (数えられない) */
+function scenarioCount(results) {
+  const ran = results.filter(r => !r.setup && r.status !== 'skipped');
+  if (!ran.length || ran.some(r => !r.report)) return null;
+  let total = 0;
+  for (const r of ran) {
+    const s = fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
+    if (!s) return { total: 0, unreadable: `${r.name}: レポートが書かれていないか読めない` };
+    total += s.total;
+  }
+  return { total };
 }
 
 async function runGate(gate, config, ctx) {
@@ -183,8 +339,20 @@ async function runGate(gate, config, ctx) {
     // 前回のレポートが残っていると、今回書かれなかったときに古い結果を読んでしまう。実行前に消す
     if (job.report && fs.existsSync(job.report)) fs.unlinkSync(job.report);
     if (job.raw_report && fs.existsSync(job.raw_report)) fs.unlinkSync(job.raw_report);
-    const r = await runCommand(job.cmd, ctx.cwd);
+    // 生成のコマンドは、回す前と後の作業ツリーを比べる (差分が出たら、コミットされている生成物が古い)
+    const treeBefore = job.no_diff ? worktreeTree(ctx.cwd) : null;
+    const r = await runCommand(job.cmd, ctx.cwd, job.env || null);
     const out = { ...job, ...r, status: r.exit === 0 ? 'pass' : 'fail' };
+    // 接続先の値は記録に残さない (変数の名前だけ)
+    if (job.env) out.env = Object.keys(job.env);
+    if (job.no_diff && out.status === 'pass' && treeBefore) {
+      const treeAfter = worktreeTree(ctx.cwd);
+      if (treeAfter && treeAfter !== treeBefore) {
+        out.status = 'fail';
+        out.changed_files = changedBetween(ctx.cwd, treeBefore, treeAfter).slice(0, MAX_FAILED_TESTS);
+        out.note = `生成のコマンドで作業ツリーに差分が出た (生成物が古い。作り直した結果をコミットする): ${out.changed_files.join(', ')}`;
+      }
+    }
     if (out.status === 'fail' && job.advisory_on_fail) { out.status = 'pass'; out.advisory = { kind: job.advisory_on_fail, exit: r.exit }; }
     if (job.name === 'quality' && !job.tier && r.exit === 1) {
       const advisory = await dependencyAdvisoryOnly(job.cmd, ctx.cwd);
@@ -199,7 +367,7 @@ async function runGate(gate, config, ctx) {
     // 提供する契約を何も確かめないまま通さない。0.5.0)
     if (out.status === 'pass' && job.required && job.name === 'contract' && job.report && fs.existsSync(job.report)) {
       const s = summarizeJson(safeJson(fs.readFileSync(job.report, 'utf8')));
-      if (s && s.total === 0) { out.status = 'fail'; out.note = 'contract tests ran 0 tests (提供する契約のテストが 1 件も無い。契約テストの生成の結果の unsupported に、作り方の無い契約と言語の組が出る)'; }
+      if (s && s.total === 0) { out.status = 'fail'; out.note = 'contract tests ran 0 tests (提供する契約のテストが 1 件も無い)'; }
     }
     if (out.status === 'fail' && job.report && fs.existsSync(job.report)) {
       const names = failedTestNames(safeJson(fs.readFileSync(job.report, 'utf8')));
@@ -207,14 +375,38 @@ async function runGate(gate, config, ctx) {
     }
     return out;
   };
-  if (plan.parallel) results.push(...await Promise.all(plan.jobs.map(exec)));
-  else for (const job of plan.jobs) { const r = await exec(job); results.push(r); if (r.status === 'fail') break; }
+  // 設定の誤りで検査できない (例: DB の契約に表があるのに test_db が無い) ときは、何も回さずに落とす
+  if (plan.error) return { name: gate, status: 'fail', duration_ms: Date.now() - started, jobs: plan.jobs.map(j => ({ ...j, status: 'skipped' })), note: plan.error };
+  // 前の手順 (生成のコマンド、テスト用の DB の用意と移行) は順に回し、落ちたら本体を回さない。後の手順 (DB の停止) は必ず回す
+  let setupFailed = false;
+  for (const job of plan.before || []) { const r = await exec(job); results.push(r); if (r.status === 'fail') { setupFailed = true; break; } }
+  if (!setupFailed) {
+    if (plan.parallel) results.push(...await Promise.all(plan.jobs.map(exec)));
+    else for (const job of plan.jobs) { const r = await exec(job); results.push(r); if (r.status === 'fail') break; }
+  }
+  for (const job of plan.after || []) results.push(await exec(job));
+  const main = results.filter(r => !r.setup);
   const failed = results.some(r => r.status === 'fail');
-  const ran = results.some(r => r.status !== 'skipped');
-  const requiredSkipped = results.filter(r => r.required && r.status === 'skipped');
+  const ran = main.some(r => r.status !== 'skipped') || setupFailed;
+  const requiredSkipped = main.filter(r => r.required && r.status === 'skipped');
   const out = { name: gate, status: failed ? 'fail' : ran ? 'pass' : plan.passIfNothingRan ? 'pass' : 'skipped', duration_ms: Date.now() - started, jobs: results };
   if (!ran && plan.passIfNothingRan && plan.note) out.note = plan.note;
   if (!failed && requiredSkipped.length) { out.status = 'fail'; out.note = `required job(s) skipped (no command in config): ${requiredSkipped.map(j => `${j.tier}:${j.name}`).join(', ')}`; }
+  // 契約の要素ごとに、要素の ID を名前に持つ契約テストがあること (足りない要素を記録に出す)
+  if (gate === 'contract' && !setupFailed) {
+    const ce = checkContractElements(results, ctx);
+    out.contract_elements = ce;
+    if (ce.checked && ce.missing.length && out.status !== 'fail') {
+      out.status = 'fail';
+      out.note = `${ce.level === 'passed' ? '通った契約テストが無い' : '契約テストが無い'}契約の要素: ${ce.missing.map(m => m.id).join(', ')} (契約テストの名前に要素の ID を入れる。${ce.level === 'passed' ? '保留 (# TODO / # SKIP) と飛ばしたテストは数えない' : '保留のテストは数える'})`;
+    }
+  }
+  // タグに当たるシナリオが 0 本なら落とす (cucumber-js は 0 本でも exit 0。タグの打ち間違いが黙って通る)
+  if (plan.scenarios && out.status === 'pass') {
+    const sc = scenarioCount(results);
+    if (sc && sc.unreadable) { out.status = 'fail'; out.note = `シナリオのレポートが読めない (${sc.unreadable})`; }
+    else if (sc && sc.total === 0) { out.status = 'fail'; out.note = `タグに当たるシナリオが 0 本 (機能の slug ${ctx.slug} のタグ @uc:${ctx.slug} が付いたシナリオが無いか、タグの打ち間違い)`; }
+  }
   return out;
 }
 
@@ -241,7 +433,7 @@ async function main(argv) {
   if (noProvider.length) { console.error(`contract without provider: ${noProvider.map(c => c.id || '(no id)').join(', ')} (contracts.json / config.yaml の contracts[].provider は必須)`); return 2; }
   const orphan = (config.contracts || []).filter(c => !tierIds.has(c.provider));
   if (orphan.length) { console.error(`contract provider not in tiers: ${orphan.map(c => `${c.id}→${c.provider}`).join(', ')} (config.yaml の contracts[].provider / tiers[].id を確認)`); return 2; }
-  const ctx = { cwd: o.cwd, slug: o.uc, reportsDir, tiers: o.tiers || null };
+  const ctx = { cwd: o.cwd, slug: o.uc, reportsDir, tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
   const selected = selectGates(o);
   // 部分実行 (--from / --upto / --only) では既存の gates.json を読み、今回実行した段だけ置き換える (他段の証跡を消さない)
   const gatesFile = path.join(reportsDir, 'gates.json');
@@ -259,11 +451,11 @@ async function main(argv) {
       const a = j.advisory;
       console.log(Array.isArray(a.rules)
         ? `  ! ${j.name}: 依存の脆弱性の指摘 ${a.count} 件 (${a.plugin}。止めずに報告): ${a.rules.join(', ')}`
-        : `  ! ${j.tier ? j.tier + ':' : ''}${j.name}: 落ちた (exit ${a.exit}。${a.kind === 'generate' ? '生成物の鮮度' : 'ティアの security'}。止めずに報告。CI と hook は止める)`);
+        : `  ! ${j.tier ? j.tier + ':' : ''}${j.name}: 落ちた (exit ${a.exit}。${a.kind === 'generate' ? '生成物の鮮度' : a.kind === 'test_db_stop' ? 'テスト用の DB の停止' : 'ティアの security'}。止めずに報告${a.kind === 'test_db_stop' ? '' : '。CI と hook は止める'})`);
     }
     if (r.status === 'fail') {
       ok = false;
-      if (!o.json) for (const j of r.jobs.filter(j => j.status === 'fail')) console.log(`  - ${j.tier ? j.tier + ':' : ''}${j.name} exit=${j.exit}${j.failed_tests ? `\n    failed: ${j.failed_tests.join(', ')}${j.failed_tests_truncated ? ` (他 ${j.failed_tests_truncated - j.failed_tests.length} 件)` : ''}` : ''}\n${indent(j.output_tail)}`);
+      if (!o.json) for (const j of r.jobs.filter(j => j.status === 'fail')) console.log(`  - ${j.tier ? j.tier + ':' : ''}${j.name} exit=${j.exit}${j.note ? ` — ${j.note}` : ''}${j.failed_tests ? `\n    failed: ${j.failed_tests.join(', ')}${j.failed_tests_truncated ? ` (他 ${j.failed_tests_truncated - j.failed_tests.length} 件)` : ''}` : ''}\n${indent(j.output_tail)}`);
       break;
     }
   }
@@ -289,8 +481,11 @@ function applyExpectRed(r) {
   if (r.status === 'skipped') { r.status = 'fail'; r.note = 'red baseline needs the gate to run, but every job was skipped (no command)'; return; }
   const requiredSkipped = r.jobs.filter(j => j.required && j.status === 'skipped');
   if (requiredSkipped.length) { r.status = 'fail'; r.note = `red baseline needs every tier to run: skipped ${requiredSkipped.map(j => j.tier).join(', ')}`; return; }
+  // 前後の手順 (テスト用の DB の用意・移行・停止) はテストではない。落ちていたら red と認めない
+  const setupFailed = r.jobs.filter(j => j.setup && j.status === 'fail');
+  if (setupFailed.length) { r.status = 'fail'; r.note = `red baseline needs the setup to pass, but failed: ${setupFailed.map(j => j.name).join(', ')}`; return; }
   // 実行した全ジョブ (対象ティアすべて) が red でなければならない。通ったティアがあれば、そのティアに red テストが無い
-  const ran = r.jobs.filter(j => j.status !== 'skipped');
+  const ran = r.jobs.filter(j => !j.setup && j.status !== 'skipped');
   const green = ran.filter(j => j.status === 'pass');
   if (green.length) { r.status = 'fail'; r.note = `red baseline needs every tier to fail, but passed: ${green.map(j => j.tier || j.name).join(', ')} (use --tiers to limit to the UC's tiers)`; return; }
   const failedJobs = ran.filter(j => j.status === 'fail');
@@ -335,4 +530,4 @@ function indent(s) { return String(s || '').split('\n').slice(-30).map(l => '   
 
 if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code));
 
-module.exports = { GATES, parseArgs, selectGates, planGate, runGate, applyExpectRed, countFailures, failedTestNames, advisoryFromSarif, main };
+module.exports = { GATES, parseArgs, selectGates, planGate, runGate, applyExpectRed, countFailures, failedTestNames, advisoryFromSarif, testDbPlan, nameHasId, matchContractElements, worktreeTree, main };

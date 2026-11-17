@@ -17,9 +17,13 @@ test('0.5.0: main へ取り込む前のコマンド (pre_merge) は、squash の
   assert.match(d, /exit 0 でなければ main に取り込まずに止まって報告する/);
 });
 
-test('0.5.0: pre_merge は機械チェックの ADR から設定に出る (書かなければ出ない)', () => {
+test('0.5.0: pre_merge は機械チェックの ADR の観点から外した (PR の CI が同じ役割を果たす)。書けば誤りで、実行設定には出ない', () => {
   const checks = require(path.join(SKILLS, 'd2-foundation/scripts/checks'));
+  const { checksOf, PLAIN_REPO, BASH_TIER } = require('../checksFixture');
   const tiers = [{ id: 'facade', dir: 'facade', lang: 'bash' }];
-  assert.equal(checks.repoCheckCommands(null, tiers).pre_merge, undefined);
-  assert.equal(checks.repoCheckCommands({ repo: { pre_merge: { cmd: 'scripts/wait-ci.sh {branch} {sha}' } } }, tiers).pre_merge, 'scripts/wait-ci.sh {branch} {sha}');
+  assert.ok(!checks.REPO_ASPECTS.includes('pre_merge'));
+  assert.equal(checks.repoCheckCommands(checksOf({ tiers: { '*': BASH_TIER } }), tiers).pre_merge, undefined);
+  const declared = checksOf({ repo: { ...PLAIN_REPO, pre_merge: { cmd: 'scripts/wait-ci.sh {branch} {sha}' } }, tiers: { '*': BASH_TIER } });
+  assert.match(checks.validateChecks(declared, tiers).join('\n'), /checks\.repo\.pre_merge: 観点は .*pre_merge は 0\.5\.0 で外した/);
+  assert.equal(checks.repoCheckCommands(declared, tiers).pre_merge, undefined);
 });

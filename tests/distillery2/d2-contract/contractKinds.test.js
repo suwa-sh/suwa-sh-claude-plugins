@@ -546,21 +546,41 @@ test('rdb-schema: bash の定数は、接頭辞の既定・値の退避・名前
   assert.ok(spaced.includes('readonly D_JOB_RUNS_ID_NOT_YET="not yet"'));
 });
 
-test('契約の種類の表から生成物のパターンを作る: 作り直せる生成物の表は、種類と組の出力をすべて生成物として扱う', () => {
+test('作り直せる生成物の表に入る契約の生成物は、まとめと切り出しだけ。契約テスト・移行ファイル・契約からのコードは担当が書くファイルで、生成物に数えない', () => {
   const { GENERATORS, generatorsFor, isOutput } = require(path.join(SKILLS, 'd2-common/scripts/lib/generators'));
-  // 0.4.0 までのパターンに当たるものは、そのまま当たる
-  for (const rel of ['contracts/generated/openapi.bundle.yaml', 'apps/backend-api/test/contract/createLoan.test.ts', 'apps/backend-api/migrations/0001_schema.sql',
-    'packages/contracts/api/stubs/createLoan.201.json', 'packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts',
-    'packages/contracts/events/validators.ts', 'packages/contracts/db/tables.ts', 'packages/contracts/api/test-headers.json']) assert.ok(isOutput(rel, GENERATORS), rel);
-  for (const rel of ['packages/contracts/api/other.ts', 'packages/contracts/api/sub/client.ts', 'apps/backend-api/migrations/0002_more.sql', 'apps/backend-api/src/index.ts', 'contracts/openapi/openapi.yaml']) assert.ok(!isOutput(rel, GENERATORS), rel);
-  // bash の組の契約からのコードと、コマンドの契約のまとめ・契約テスト
   const table = generatorsFor([{ id: 'facade', dir: 'facade' }, { id: 'ops', dir: 'tools/ops' }]);
-  for (const rel of ['packages/contracts/management-db/management-db.sh', 'packages/contracts/management-db/schema.json', 'packages/contracts/management-db/README.md',
-    'contracts/generated/cli-command.bundle.yaml', 'facade/test/contract/greet.sh.test.mjs', 'tools/ops/migrations/0001_schema.sql']) assert.ok(isOutput(rel, table), rel);
-  assert.ok(!isOutput('contracts/cli/cli-commands.yaml', table), '正本は生成物にしない');
-  // 表が持つ断片と同じ (直書きを増やさない)
+  for (const rel of ['contracts/generated/openapi.bundle.yaml', 'contracts/generated/cli-command.bundle.yaml', 'contracts/generated/slices/greet-user/contract-slice.json']) {
+    assert.ok(isOutput(rel, GENERATORS), rel);
+    assert.ok(isOutput(rel, table), rel);
+  }
+  // 0.4.0 までは生成物として作り直していたもの (写し直しが main の側で置き換え、一括チェックが鮮度を比べていた)
+  for (const rel of ['apps/backend-api/test/contract/createLoan.test.ts', 'apps/backend-api/migrations/0001_schema.sql', 'apps/backend-api/migrations/0002_more.sql',
+    'packages/contracts/api/stubs/createLoan.201.json', 'packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts',
+    'packages/contracts/events/validators.ts', 'packages/contracts/db/tables.ts', 'packages/contracts/api/test-headers.json',
+    'packages/contracts/management-db/management-db.sh', 'facade/test/contract/greet.sh.test.mjs', 'tools/ops/migrations/0001_schema.sql',
+    'apps/backend-api/src/index.ts', 'contracts/openapi/openapi.yaml', 'contracts/cli/cli-commands.yaml']) {
+    assert.ok(!isOutput(rel, GENERATORS), rel);
+    assert.ok(!isOutput(rel, table), rel);
+  }
+  const contracts = GENERATORS.find((e) => e.id === 'contracts');
+  assert.deepEqual([...contracts.gen, ...contracts.check].map((c) => path.basename(c[0])), ['compileContracts.js', 'compileRdbSchema.js', 'compileContracts.js', 'compileRdbSchema.js']);
+  // 同梱の生成器の書く先のパターンは、表が持つ断片と同じ (直書きを増やさない)
   const sources = K.outputPatterns(null).map((re) => re.source);
   for (const kind of K.KINDS) for (const impl of Object.values(kind.codegen || {})) for (const frag of impl.outputs) assert.ok(sources.some((s) => s.endsWith(frag)), `${kind.type}: ${frag}`);
+});
+
+test('契約の要素の一覧: 契約のまとめから全要素を、機能と契約の対応表から機能が使う要素を引く (契約テストとの照合の対象)', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'd2-kinds-elements-')));
+  const dir = path.join(root, 'contracts');
+  assert.deepEqual(K.bundleElements(dir), [], 'まとめが無ければ空');
+  assert.equal(K.ucElements(dir, 'record-receipt'), null, '対応表が無ければ null');
+  w(root, 'contracts/generated/rdb-schema.bundle.yaml', 'tables:\n  - name: stock_movements\n  - name: stock_items\n');
+  w(root, 'contracts/generated/cli-command.bundle.yaml', 'commands:\n  - name: stock-receive\n');
+  w(root, 'contracts/uc-index.yaml', 'schema_version: distillery2.uc-index/v1\nucs:\n  - slug: record-receipt\n    tables:\n      - stock_movements\n    commands:\n      - stock-receive\n');
+  assert.deepEqual(K.bundleElements(dir).map((e) => `${e.type}:${e.id}`), ['rdb-schema:stock_movements', 'rdb-schema:stock_items', 'cli-command:stock-receive']);
+  assert.deepEqual(K.bundleElements(dir, ['rdb-schema']).map((e) => e.id), ['stock_movements', 'stock_items']);
+  assert.deepEqual(K.ucElements(dir, 'record-receipt'), [{ type: 'rdb-schema', key: 'tables', id: 'stock_movements' }, { type: 'cli-command', key: 'commands', id: 'stock-receive' }]);
+  assert.deepEqual(K.ucElements(dir, 'no-such-uc'), [], '対応表に無い機能は、使う要素が無い');
 });
 
 test('変わった生成物の分類: コマンドの契約テストも、使う機能で自分の分と他の機能の分に分ける', () => {
@@ -649,7 +669,8 @@ test('実行設定: コマンドを提供するティアは、どれも provides
     { id: 'management-db', type: 'rdb-schema', source: 'db/rdb-schema.yaml', provider: 'ops', consumers: ['facade'] },
   ];
   const tiers = [...ids.map((id) => ({ id, dir: id, kind: 'cli', lang: 'bash' })), { id: 'docs-site', dir: 'site', kind: 'frontend', lang: 'bash' }];
-  const cfg = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, [], null, null, path.join(root, 'contracts'));
+  const { checksForTiers } = require('../checksFixture');
+  const cfg = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, [], checksForTiers(tiers), null, path.join(root, 'contracts'));
   for (const id of ids) {
     const t = cfg.tiers.find((x) => x.id === id);
     assert.deepEqual(t.provides, id === 'ops' ? ['cli', 'management-db'] : ['cli'], id);
@@ -669,7 +690,7 @@ test('実行設定: コマンドを提供するティアは、どれも provides
   }
   assert.equal(jobs['docs-site'].skipped, true);
   // 契約の置き場を渡さない呼び出し (0.4.0 までの形) は、カタログの provider だけ
-  const legacy = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, []);
+  const legacy = buildConfig({ tiers, datastore_owner: 'ops' }, contracts, {}, [], checksForTiers(tiers));
   assert.deepEqual(legacy.tiers.map((t) => Boolean(t.commands.contract)), [true, false, false, true, false]);
 });
 

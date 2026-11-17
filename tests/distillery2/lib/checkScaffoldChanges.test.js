@@ -79,7 +79,7 @@ test('0.5.0 checkScaffoldChanges (CLI): git から変更・削除された既存
   const ng = run(root);
   assert.equal(ng.status, 1, ng.stdout + ng.stderr);
   assert.deepEqual(ng.stdout.trim().split('\n'), ['facade/src/usecase/check.sh', 'facade/src/usecase/old.sh']);
-  assert.match(ng.stderr, /足場の段で変えてよいファイル \(単体テスト・step 定義・契約の生成物\) 以外が 2 件変わっている/);
+  assert.match(ng.stderr, /足場の段で変えてよいファイル \(単体テスト・step 定義・契約テスト\) 以外が 2 件変わっている/);
   // 一覧を渡す (標準入力とファイル)
   assert.equal(run(root, ['--files-from', '-'], 'facade/test/usecase/check.bats\n').status, 0);
   write('.distillery/logs/changed.txt', 'facade/src/usecase/check.sh\n');
@@ -124,4 +124,69 @@ test('0.5.0 checkScaffoldChanges --globs: ティアごとのフォルダと単�
   const m = run(missing.root, ['--globs']);
   assert.equal(m.status, 2);
   assert.match(m.stderr, /単体テストのファイルの glob が決まっていないティア: svc/);
+});
+
+// ---- 0.5.0: 契約テストは担当が書くファイル。移行ファイルは足すだけ ----
+
+const { contractTestGlobs, migrationGlobs, checkMigrations } = require(script);
+
+test('0.5.0 checkScaffoldChanges: 契約テストの置き場は実行設定の tiers[].contract_tests (決定の記録の checks.tiers.<id>.contract の files)。無ければ test/contract/ の下', () => {
+  const cfg = { tiers: [
+    { id: 'tool', dir: 'tool', commands: { unit: 'bats' }, unit_tests: ['test/unit/**/*.bats'], contract_tests: ['spec/contract/**/*.test.mjs'] },
+    { id: 'api', dir: 'services/api', commands: { unit: 'go test' }, unit_tests: ['**/*_test.go'] },
+  ] };
+  assert.deepEqual(contractTestGlobs(cfg), { tool: ['spec/contract/**/*.test.mjs'], api: ['test/contract/**'] });
+  assert.deepEqual(contractTestGlobs(null), { '*': ['test/contract/**'] });
+  const r = check(['tool/spec/contract/stock-receive.test.mjs', 'tool/test/contract/old-place.test.mjs', 'services/api/test/contract/createLoan_test.go', 'tool/test/unit/quantity.bats'], cfg);
+  assert.deepEqual(r.violations, ['tool/test/contract/old-place.test.mjs'], '決定の記録に書いた置き場だけが契約テスト');
+});
+
+test('0.5.0 checkScaffoldChanges: 移行ファイルは、足場の段で変えてよいファイルに入らない (0.4.0 までは生成物として作り直しを認めていた)', () => {
+  const r = check(['apps/backend-api/migrations/0001_schema.sql', 'facade/migrations/0001_create_stock_movements.sql'], { tiers: [...TS.tiers, ...BASH.tiers] });
+  assert.deepEqual(r.violations, ['apps/backend-api/migrations/0001_schema.sql', 'facade/migrations/0001_create_stock_movements.sql']);
+});
+
+test('0.5.0 checkScaffoldChanges --migrations: 土台の commit にあった移行ファイルを変えた・消した・名前を変えたら exit 1。足すだけなら通る。同じ機能の中で足したファイルの直しは数えない', () => {
+  const { root, git, write } = repo('tiers:\n  - id: tool\n    dir: tool\n    kind: cli\n    lang: bash\n    commands:\n      unit: bats\n    unit_tests:\n      - test/unit/**/*.bats\ntest_db:\n  prepare: "true"\n  migrate: "true"\n  env:\n    DATABASE_URL: x\n  migrations:\n    - tool/migrations/**\n');
+  assert.deepEqual(migrationGlobs({ test_db: { migrations: ['./tool/migrations/**'] } }), ['tool/migrations/**']);
+  assert.deepEqual(migrationGlobs({}), []);
+  write('tool/migrations/0001_create_stock_movements.sql', 'create table stock_movements (id uuid primary key);\n');
+  write('tool/migrations/0002_add_note.sql', 'alter table stock_movements add column note text;\n');
+  write('tool/src/domain/quantity.sh', 'x\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'main');
+  const base = git('rev-parse', 'HEAD').trim();
+  const migrations = (extra = []) => run(root, ['--migrations', '--base', base, ...extra]);
+  // 足すだけ (commit 済みと、未 commit の新しいファイル) と、移行ファイルでないファイルの変更は通る
+  write('tool/migrations/0003_add_index.sql', 'create index on stock_movements (id);\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: add migration');
+  write('tool/migrations/0003_add_index.sql', 'create index stock_movements_id on stock_movements (id);\n');
+  write('tool/migrations/0004_more.sql', 'select 1;\n');
+  write('tool/src/domain/quantity.sh', 'changed\n');
+  const ok = migrations();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /^ok: 既にある移行ファイル \(tool\/migrations\/\*\*\) は変わっていない/);
+  // 既にある移行ファイルの書き換え (commit 済み) と、名前の付け替え (未 commit)
+  write('tool/migrations/0001_create_stock_movements.sql', 'create table stock_movements (id uuid primary key, qty integer);\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: rewrite');
+  git('mv', 'tool/migrations/0002_add_note.sql', 'tool/migrations/0002_add_memo.sql');
+  const ng = migrations();
+  assert.equal(ng.status, 1, ng.stdout + ng.stderr);
+  assert.deepEqual(ng.stdout.trim().split('\n'), ['tool/migrations/0001_create_stock_movements.sql', 'tool/migrations/0002_add_note.sql']);
+  assert.match(ng.stderr, /既にある移行ファイルが 2 件、変わったか消えている。移行は足すだけにする/);
+  // 一覧を渡す形と、--base の忘れ
+  assert.equal(run(root, ['--migrations', '--files-from', '-'], 'tool/src/domain/quantity.sh\n').status, 0);
+  assert.equal(run(root, ['--migrations', '--files-from', '-'], 'tool/migrations/0001_create_stock_movements.sql\n').status, 1);
+  assert.equal(run(root, ['--migrations']).status, 2);
+  assert.deepEqual(checkMigrations(['tool/migrations/0001_a.sql', 'tool/src/a.sh'], { test_db: { migrations: ['tool/migrations/**'] } }).violations, ['tool/migrations/0001_a.sql']);
+  // テスト用の DB を使わない構成 (移行ファイルの glob が無い) は、確かめるものが無い
+  const none = repo('tiers:\n  - id: tool\n    dir: tool\n    commands:\n      unit: bats\n    unit_tests:\n      - test/**/*.bats\n');
+  none.write('a.txt');
+  none.git('add', '-A');
+  none.git('commit', '-q', '-m', 'main');
+  const r = run(none.root, ['--migrations', '--base', 'HEAD']);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /移行ファイルの glob が実行設定に無い/);
 });

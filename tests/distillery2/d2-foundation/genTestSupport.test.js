@@ -36,10 +36,15 @@ function write(root, rel, text, mode) {
 }
 const has = (tool) => { const r = spawnSync(tool, ['--version'], { encoding: 'utf8' }); return !r.error && r.status === 0; };
 
-/** ADR を書く。tiers は [{id, dir, kind, lang}]、testing は front matter の testing の行 (字下げ済みの YAML) か null */
+const { checksForTiers, checksLine } = require('../checksFixture');
+
+/**
+ * ADR を書く。tiers は [{id, dir, kind, lang}]、testing は front matter の testing の行 (字下げ済みの YAML) か null。
+ * 検査のコマンドは、ティア構成の ADR に明示で書く (言語ごとの既定は無い。中身は checksFixture.js)
+ */
 function writeAdrs(root, { tiers, owner, browser = false, testing = null }) {
   const tierLines = tiers.map((t) => `  - { id: ${t.id}, dir: ${t.dir}, kind: ${t.kind}, lang: ${t.lang}, provides: [], consumes: [] }`).join('\n');
-  write(root, 'docs/adr/0001-tiers.md', `---\nid: "0001"\ntitle: ティア構成\nstatus: accepted\nscope: [system]\nnfr_refs: []\ntiers:\n${tierLines}\ndatastore_owner: ${owner}\nrules:\n  - scope: common\n    text: "ティアをまたぐ呼び出しは契約を通す。"\n---\n\n# ティア構成\n`);
+  write(root, 'docs/adr/0001-tiers.md', `---\nid: "0001"\ntitle: ティア構成\nstatus: accepted\nscope: [system]\nnfr_refs: []\ntiers:\n${tierLines}\ndatastore_owner: ${owner}\n${checksLine(checksForTiers(tiers))}\nrules:\n  - scope: common\n    text: "ティアをまたぐ呼び出しは契約を通す。"\n---\n\n# ティア構成\n`);
   write(root, 'docs/adr/0003-testing.md', `---\nid: "0003"\ntitle: テスト方針\nstatus: accepted\nscope: [testing]\nnfr_refs: []\ncapabilities: { browser: ${browser} }\n${testing ? `testing:\n${testing}\n` : ''}rules:\n  - scope: testing\n    text: "機能のシナリオは features/ に書く。"\n---\n\n# テスト方針\n`);
 }
 const BASH_TIERS = [{ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'ops', dir: 'tools/ops', kind: 'cli', lang: 'sh' }];

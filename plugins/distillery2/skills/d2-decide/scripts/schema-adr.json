@@ -4,6 +4,7 @@
   "description": "docs/adr/NNNN-<slug>.md の YAML front matter。--- で挟まれた先頭ブロックだけを検証する。id は必ずクォートする (0003 のように 0 始まりのため)。",
   "type": "object",
   "required": ["id", "title", "status", "date", "basis", "scope"],
+  "additionalProperties": false,
   "properties": {
     "id": { "type": "string", "pattern": "^[0-9]{4}$" },
     "title": { "type": "string", "minLength": 1 },
@@ -25,9 +26,14 @@
     "contexts": { "type": "array", "items": { "$ref": "#/$defs/Context" } },
     "checks": {
       "type": "object",
-      "description": "機械チェックの ADR (0.3.0)。repo (文書類・設定) と tiers (ティア id か * ごとのソース) の 6 観点の道具。中身は d2-foundation/scripts/checks.js が検査する",
-      "properties": { "repo": { "type": "object" }, "tiers": { "type": "object" } },
+      "description": "機械チェックの ADR (0.3.0)。repo (リポ全体) と tiers (ティア id か * ごと) の観点のコマンド、test_db (テスト用の DB のコマンドと接続先。使わなければ none)、ci (CI の準備の手順)。中身は d2-foundation/scripts/checks.js が検査する",
+      "properties": { "repo": { "type": "object" }, "tiers": { "type": "object" }, "test_db": {}, "ci": { "type": "object" } },
       "additionalProperties": false
+    },
+    "delivery": {
+      "type": "string",
+      "enum": ["pr", "local"],
+      "description": "取り込みの方式 (0.5.0)。pr = 機能ごとに PR を作り、CI が通ってから取り込む (既定)。local = 手元で main を早送りする (GitHub に置かない題材とテスト用)。scope に system を含む accepted の ADR の 1 本だけが書ける。実行設定の delivery に出る"
     },
     "capabilities": {
       "type": "object",

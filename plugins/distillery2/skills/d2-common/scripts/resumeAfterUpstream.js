@@ -44,7 +44,9 @@ const COMMIT_PATHS = ['docs', 'contracts', 'apps', 'packages', 'features', '.dep
 const commitPaths = (tiers, layout = null) => [...new Set([...COMMIT_PATHS, ...tierTopDirs(tiers), ...scenarioTopDirs(layout)])];
 const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;
 
-// 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)
+// 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)。
+// 表に入るのは distillery2 が作るものだけ。契約テスト・移行ファイル・契約からのコードは担当が書くファイルなので、
+// 写し直しでも普通のファイルとして統合する (衝突しなければ機能の側が残り、衝突すれば機能側の差分を担当に渡す。main の側で黙って置き換えない。0.5.0)
 const { GENERATORS: REGENERABLE, generatorsFor } = require('./lib/generators');
 const { loadTiers, tierOfPath, relToTier, tierTopDirs } = require('./lib/tierPaths');
 const { loadScenarios, isScenarioPath, isStepPath, scenarioTopDirs } = require('./lib/scenarios');

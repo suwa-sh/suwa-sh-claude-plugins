@@ -26,9 +26,12 @@
  *  11. テストの土台の方式 (0.5.0): testing を宣言する accepted ADR は 1 つまで、scope に testing を含み、
  *      steps / drivers / db が表にある値で、決まった組み合わせにひな形がある (d2-common/scripts/lib/testing.js)。
  *      scenarios (シナリオの置き場) の欄の形も見る (d2-common/scripts/lib/scenarios.js の validateScenarios)
- *  10. 機械チェックの ADR (0.3.0): checks を宣言する accepted ADR は 1 つまで、scope に system を含み、
- *      checks の道具が既知か {cmd} で、tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
+ *  10. 機械チェックの ADR (0.3.0。0.5.0 で必須): checks を宣言する accepted ADR はちょうど 1 つで、scope に system を含み、
+ *      ティアの 6 観点とリポ全体の観点・テスト用の DB (test_db)・CI の準備 (ci.setup) がすべて書いてある (言語ごとの既定は無い)。
+ *      テストのコマンドは {report} にレポートを書く。tiers のキーは * かティア構成の ADR の tiers[].id (d2-foundation/scripts/checks.js)
  *      checks.repo.arch が text (文字ベースの検査) のとき、ティアの言語の組に arch.text がある (d2-foundation/scripts/genArchTests.js)
+ *  12. 取り込みの方式 (0.5.0): delivery (pr | local) を宣言する accepted ADR は 1 つまでで、scope に system を含む
+ *  13. front matter に知らない欄があれば誤り (書いたつもりの決定が黙って無視されるのを防ぐ。schema-adr.json)
  *   9. rules[] のカバレッジ (下流の rules 文書 / アーキテスト生成の入力):
  *      - scope に system/app/data/testing/ui を含む accepted ADR は rules[] を最低 1 つ持つ (infra 専用は不要)
  *      - ティア構成 ADR は arch_test.level: tier を持つ rule を最低 1 つ持つ (ティア間依存方向)
@@ -247,15 +250,17 @@ function checksErrors(adrs) {
   const declaring = accepted.filter(a => a.fm.checks);
   if (declaring.length > 1) errors.push({ file: declaring.map(d => d.file).join(', '), message: `checks を宣言する accepted ADR は 1 つだけにする (${declaring.length} 件が宣言している)` });
   const tierAdr = accepted.find(a => Array.isArray(a.fm.tiers) && a.fm.tiers.length);
-  // ティアの言語の組 (d2-common/profiles) を引くので、id だけでなくティアの定義ごと渡す
+  // ティアのフォルダと provides (契約を提供するか) を引くので、id だけでなくティアの定義ごと渡す
   const tiers = tierAdr ? tierAdr.fm.tiers.filter(t => t && t.id) : null;
+  const capAdr = accepted.find(a => hasScope(a.fm, 'testing') && a.fm.capabilities);
+  const browser = capAdr ? Boolean(capAdr.fm.capabilities.browser) : undefined;
   for (const { file, fm } of declaring) {
     if (!hasScope(fm, 'system')) errors.push({ file, message: '機械チェックの ADR (checks を宣言する) は scope に system を含む必要がある' });
-    for (const m of validateChecks(fm.checks, tiers)) errors.push({ file, message: m });
+    for (const m of validateChecks(fm.checks, tiers, { browser })) errors.push({ file, message: m });
   }
-  // 機械チェックの ADR が無くても、同梱の組が無い言語のティアがあれば検査コマンドが決まらない (0.5.0)
-  if (!declaring.length && tiers) for (const m of validateChecks({}, tiers)) errors.push({ file: tierAdr.file, message: m });
-  // 依存の向きの検査に text (文字ベース) を選んだ (か、組の既定で text になった) とき、ティアの言語の組にその設定 (arch.text) があるか (0.5.0)
+  // 機械チェックの ADR が無ければ、検査のコマンドが 1 つも決まらない (言語ごとの既定は無い。0.5.0)
+  if (!declaring.length && tiers) errors.push({ file: tierAdr.file, message: '機械チェックの ADR が無い (checks を宣言する accepted の ADR が 1 つ必要。ティアごとのコマンド・リポ全体のコマンド・テスト用の DB・CI の準備を書く。言語ごとの既定は無い)' });
+  // 依存の向きの検査に text (文字ベース) を選んだとき、ティアの言語の組にその設定 (arch.text) があるか (0.5.0)
   if (tiers) {
     const { textArchErrors } = require('../../d2-foundation/scripts/genArchTests');
     const src = declaring[0] || tierAdr;
@@ -290,13 +295,30 @@ function testingStackErrors(adrs) {
     browser: capAdr ? Boolean(capAdr.fm.capabilities.browser) : undefined,
     contracts: null, // 契約は決定の後に作るので、DB の契約があるものとして検査する
   };
-  const target = declaring[0] || accepted.find(a => hasScope(a.fm, 'testing')) || tierAdr;
-  for (const m of validateTesting(declaring[0] ? declaring[0].fm.testing : undefined, ctx)) errors.push({ file: target.file, message: m });
+  // testing を書いていない構成は、テストの土台を担当が作る (0.5.0)。同梱のひな形があるかは問わない
+  // (0.5.0 の途中までは、ティアの構成から決めた既定の組み合わせにひな形が無いと誤りにしていた。同梱のひな形が無い言語のバックエンドが通らなかった)
+  if (!declaring.length) return errors;
+  for (const m of validateTesting(declaring[0].fm.testing, ctx)) errors.push({ file: declaring[0].file, message: m });
+  return errors;
+}
+
+/**
+ * 取り込みの方式 (delivery。0.5.0) の検査。値 (pr | local) はスキーマが見る。
+ * - delivery を宣言する accepted ADR は 1 つまでで、scope に system を含む (書かなければ pr)
+ */
+function deliveryErrors(adrs) {
+  const errors = [];
+  const declaring = adrs.filter(a => a.fm && isAccepted(a.fm) && a.fm.delivery !== undefined);
+  if (declaring.length > 1) errors.push({ file: declaring.map(d => d.file).join(', '), message: `delivery (取り込みの方式) を宣言する accepted ADR は 1 つだけにする (${declaring.length} 件が宣言している)` });
+  for (const { file, fm } of declaring) {
+    if (!hasScope(fm, 'system')) errors.push({ file, message: 'delivery (取り込みの方式) は scope に system を含む ADR だけが宣言できる' });
+  }
   return errors;
 }
 
 function validateAdrDir(dir) {
   const { adrs, errors } = loadAdrDir(dir);
+  errors.push(...deliveryErrors(adrs));
   errors.push(...crossAdrErrors(adrs));
   errors.push(...tierStructureErrors(adrs));
   errors.push(...testingCapabilityErrors(adrs));
@@ -328,4 +350,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseFrontMatter, loadAdrDir, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, validateAdrDir };
+module.exports = { parseFrontMatter, loadAdrDir, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, deliveryErrors, validateAdrDir };

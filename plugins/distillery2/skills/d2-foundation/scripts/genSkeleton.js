@@ -106,17 +106,8 @@ function baseRootPackage(testing = null) {
   };
 }
 
-// .gitignore の distillery2 管理ブロック。run の中の除外は reports/ のみ。attempt-*/ は成果物として
-// commit するので除外しない (run-state.md と整合。旧版 0.1.0 は attempt-*/ を除外していた)。
-// GITIGNORE_ANCHOR を含む行を管理ブロックの先頭とみなし、直後に続く `.distillery/runs/` 行までを
-// migrate で置き換える (指摘 5)。
-const GITIGNORE_ANCHOR = 'distillery2 実行状態';
-const GITIGNORE_MANAGED = ['# distillery2 実行状態 (reports / logs は生成物なので追跡しない)', '.distillery/runs/*/reports/', '.distillery/logs/',
-  // qlty はこれらを ~/.qlty/cache への symlink で作る。末尾スラッシュの形はディレクトリにしか一致せず symlink が commit に入る (0.3.0 の実地確認 3 起動目) ので付けない
-  '# qlty の作業ディレクトリ (qlty init --dry-run は .qlty/.gitignore を書かない)', '.qlty/logs', '.qlty/out', '.qlty/results', '.qlty/plugin_cachedir', '.qlty/sources',
-  // 上流で止めるときの一時の worktree は .distillery/worktrees/ に作る (0.1.26〜0.1.36 は還流の worktree も)。worktree には本体の node_modules を symlink する。
-  // `node_modules/` (末尾スラッシュ) はディレクトリにしか一致せず symlink が未追跡に見えるので、スラッシュ無しも足す
-  '# distillery2 の一時の worktree と、worktree に張る node_modules の symlink', '.distillery/worktrees/', 'node_modules'];
+// .gitignore の distillery2 管理ブロックは genGitignore.js が持つ (骨格を担当が作る構成でも、管理ブロックだけを作れる。0.5.0)
+const { MANAGED: GITIGNORE_MANAGED, replaceManaged } = require('./genGitignore');
 /** .gitignore。組が足す行 (skeleton.repo.gitignore。例: TypeScript の組の dist/) は node_modules/ の次に入れる */
 const gitignore = (extra = []) => ['node_modules/', ...extra, '*.log', '', ...GITIGNORE_MANAGED, ''].join('\n');
 
@@ -129,14 +120,8 @@ function migrateGitignore(cwd, changes) {
   const p = path.resolve(cwd, '.gitignore');
   if (!fs.existsSync(p)) return;
   const orig = fs.readFileSync(p, 'utf8');
-  const lines = orig.split('\n');
-  const start = lines.findIndex((l) => l.includes(GITIGNORE_ANCHOR));
-  if (start < 0) return;
-  let end = start + 1;
-  // 管理ブロックの続き: .distillery/ と .qlty/ の行と、その区切りコメント (取りこぼすと毎回書き換わる)
-  while (end < lines.length && (lines[end].startsWith('.distillery/') || lines[end].startsWith('.qlty/') || lines[end].startsWith('# qlty の作業ディレクトリ') || lines[end].startsWith('# 還流の worktree') || lines[end].startsWith('# distillery2 の一時の worktree') || lines[end] === 'node_modules')) end++;
-  const next = [...lines.slice(0, start), ...GITIGNORE_MANAGED, ...lines.slice(end)].join('\n');
-  if (next === orig) return;
+  const next = replaceManaged(orig);
+  if (next === null || next === orig) return;
   fs.writeFileSync(p, next);
   changes.push('.gitignore: 管理ブロックを更新 (attempt-*/ を追跡対象へ)');
 }
