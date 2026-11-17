@@ -67,3 +67,54 @@ test('--check は生成直後は成功し、domain を編集すると失敗す�
   fs.writeFileSync(dom, fs.readFileSync(dom, 'utf8').replace('貸出状態', '貸出のステータス'));
   assert.throws(() => compileRdbSchema.run(contractsDir, true), /Stale generated RDB/);
 });
+
+const rdbKind = require(path.join(SCRIPTS, 'lib/kinds/rdbSchema.js'));
+const PARTIAL = '      - name: loans_open_book_id_key\n        columns:\n          - book_id\n        unique: true\n        where: "status = \'borrowed\'"\n        description: 同じ書籍の未返却の貸出は 1 つまで\n';
+
+test('条件付きの一意索引は indexes に unique: true と where で書ける。まとめと切り出しに残り、DDL は CREATE UNIQUE INDEX ... WHERE になる', () => {
+  const { contractsDir } = freshContracts();
+  const dom = path.join(contractsDir, 'db/domains/loans.yaml');
+  fs.appendFileSync(dom, PARTIAL);
+  compileRdbSchema.run(contractsDir);
+  const bundle = parseYaml(fs.readFileSync(path.join(contractsDir, 'generated/rdb-schema.bundle.yaml'), 'utf8'));
+  const idx = bundle.tables.find(t => t.name === 'loans').indexes.find(i => i.name === 'loans_open_book_id_key');
+  assert.equal(idx.where, "status = 'borrowed'");
+  const slice = parseYaml(fs.readFileSync(path.join(contractsDir, 'generated/slices/loan-register/rdb-slice.yaml'), 'utf8'));
+  assert.ok(slice.tables.find(t => t.name === 'loans').indexes.some(i => i.where), '切り出しにも条件が残る');
+  const sql = rdbKind.buildSql(bundle.tables);
+  assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS "loans_open_book_id_key" ON "loans" \("book_id"\) WHERE status = 'borrowed';/);
+  assert.doesNotMatch(sql, /CONSTRAINT "loans_open_book_id_key" UNIQUE/, '条件付きは制約にしない');
+  assert.ok(!rdbKind.uniqueKeyCases(bundle.tables).some(k => k.name === 'loans_open_book_id_key'), '弾きの見本の行は作らない');
+});
+
+test('条件付きの一意索引: where が空・複数行・";" 入りは誤り。外部キーの参照先にはできない', () => {
+  for (const bad of ['""', '"a = 1; DROP TABLE loans"']) {
+    const { contractsDir } = freshContracts();
+    fs.appendFileSync(path.join(contractsDir, 'db/domains/loans.yaml'), PARTIAL.replace('"status = \'borrowed\'"', bad));
+    assert.throws(() => compileRdbSchema.run(contractsDir), /where must be a one-line SQL condition/, bad);
+  }
+  const { contractsDir } = freshContracts();
+  const books = path.join(contractsDir, 'db/domains/catalog.yaml');
+  const loans = path.join(contractsDir, 'db/domains/loans.yaml');
+  // books.title に条件付きの一意索引を置き、loans から title を参照させる
+  fs.writeFileSync(books, fs.readFileSync(books, 'utf8').replace('        unique: false', '        unique: true\n        where: "title <> \'\'"'));
+  fs.writeFileSync(loans, fs.readFileSync(loans, 'utf8')
+    .replace('      - name: status\n        type: string', '      - name: book_title\n        type: text\n        nullable: false\n        description: 書籍の題\n      - name: status\n        type: string')
+    .replace('        on_delete: RESTRICT\n', '        on_delete: RESTRICT\n      - columns:\n          - book_title\n        references:\n          table: books\n          columns:\n            - title\n'));
+  assert.throws(() => compileRdbSchema.run(contractsDir), /FK target is not an unconditional unique key/);
+});
+
+test('表と索引に、決めていないキー (独自の x-... など) を書くと誤りにする', () => {
+  const a = freshContracts();
+  fs.appendFileSync(path.join(a.contractsDir, 'db/domains/loans.yaml'), '    x-partial-unique-indexes:\n      - name: loans_open_book_id_key\n        columns:\n          - book_id\n        where: "status = \'borrowed\'"\n');
+  assert.throws(() => compileRdbSchema.run(a.contractsDir), /unknown table key "x-partial-unique-indexes".*indexes に unique: true と where/);
+  const b = freshContracts();
+  fs.appendFileSync(path.join(b.contractsDir, 'db/domains/loans.yaml'), PARTIAL.replace('        where:', '        predicate:'));
+  assert.throws(() => compileRdbSchema.run(b.contractsDir), /unknown key "predicate"/);
+});
+
+test('表が 1 つも無い DB の契約は誤り (骨格の時点で、情報モデルの表を 1 つ以上書く)', () => {
+  const { contractsDir } = freshContracts();
+  fs.writeFileSync(path.join(contractsDir, 'db/rdb-schema.yaml'), 'schema_version: distillery2.rdb-split/v1\ndatastore: rdb\nversion: 0.1.0\ndomains: []\n');
+  assert.throws(() => compileRdbSchema.run(contractsDir), /domains cannot be empty/);
+});

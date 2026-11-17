@@ -67,7 +67,7 @@ contracts/
 |---|---|
 | `openapi/openapi.yaml` | `openapi: 3.1.0`、info、servers、securitySchemes、空の `paths`。共通の `components/schemas` (エラー型 `Problem` など) と、共通の `parameters` / `responses` |
 | `asyncapi/asyncapi.yaml` | `asyncapi: 3.0.0`、info、servers、空の `channels` / `operations`。`capabilities.has_asyncapi` のときだけ書く |
-| `db/rdb-schema.yaml` | `schema_version: distillery2.rdb-split/v1`、`domains: []` から始める。RDRA の情報モデルのサブドメインごとに `db/domains/<id>.yaml` を起こす |
+| `db/rdb-schema.yaml` | `schema_version: distillery2.rdb-split/v1`、`datastore: rdb`、`version`、`domains` (1 つ以上)。RDRA の情報モデルのサブドメインごとに `db/domains/<id>.yaml` を起こし、情報モデルの表を書く (全体で表が 1 つ以上。0 だと `compileRdbSchema.js` が落ちる)。表の書き方は [references/contract-registry.md](references/contract-registry.md) の「表の書き方」 |
 | `cli/cli-commands.yaml` | `schema_version: distillery2.cli-command/v1`、全コマンドに共通の規約 (オプションの書き方、終了コードの意味、出力の形)、空の `commands: []`。コマンドを提供するティアがあるときだけ書く |
 
 回し直すときの決まり:
