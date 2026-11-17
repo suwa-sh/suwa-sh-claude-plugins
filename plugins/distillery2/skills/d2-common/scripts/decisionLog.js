@@ -15,6 +15,8 @@
  *     list は上流・すべての run に加えて、上流で止めた feature/* の run の記録を git show で読む (where に paused:feature/<slug>。0.3.0)
  *   node decisionLog.js page-open --root <repo> [--run <runDir>] --stage <段の名前> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]
  *     人に返して止まる前に、答え待ちの確認ページを控える (.distillery/logs/reviews/pending.json。git 管理外)。
+ *     控えには、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
+ *     (時刻は秒の単位なので、同じ秒に開き直すと、開き直す前の答えを時刻では区別できない)。
  *     確認ページは .distillery/logs/reviews/ の下に置く (ほかの場所は拒む: 追跡される場所に置くと、次の段の commit に混ざる)
  *   node decisionLog.js page-status --root <repo>     答え待ちの確認ページ (無ければ pending: null)
  *   node decisionLog.js page-close --root <repo>      控えた問いすべてに、控えた後の答えが記録されていれば控えを消す。足りなければ exit 1 (足りない問いの ID を返す)
@@ -222,17 +224,32 @@ function pageOpen(o) {
   if (!rel.startsWith(dir)) throw new Fail(`確認ページは ${dir} の下に置く (git 管理外。ほかの場所に置くと、次の段の commit に混ざる): ${rel}`, 1);
   if (!fs.existsSync(path.resolve(o.file))) throw new Fail(`確認ページが無い: ${rel}`, 1);
   const prev = readPending(o.root);
-  const entry = { stage: o.stage, file: rel, asks, run: o.run ? relPath(o.root, o.run) : null, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+  const run = o.run ? relPath(o.root, o.run) : null;
+  const log_lines = Object.fromEntries(pendingLogs(o.root, run).map((l) => [l.rel, readLog(l.file, null).length]));
+  const entry = { stage: o.stage, file: rel, asks, run, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
   fs.mkdirSync(path.dirname(pendingPath(o.root)), { recursive: true });
   fs.writeFileSync(pendingPath(o.root), `${JSON.stringify(entry, null, 2)}\n`);
   return { opened: entry, ...(prev ? { replaced: prev } : {}) };
 }
 
-/** 控えた問いごとの、控えた後に記録された答え (無ければ null)。上流の記録と、控えに run があればその run の記録を読む */
+/** 確認ページの答えを書く記録 (上流の記録と、run があればその run の記録)。rel は控えの log_lines のキー (リポ相対) */
+function pendingLogs(root, run) {
+  const rels = ['.distillery/decisions.jsonl', ...(run ? [`${run}/decisions.jsonl`] : [])];
+  return rels.map((rel) => ({ rel, file: path.join(path.resolve(root), rel) }));
+}
+
+/**
+ * 控えた問いごとの、控えた後に記録された答え (無ければ null)。上流の記録と、控えに run があればその run の記録を読む。
+ * 「控えた後」は、控えが持つ行数 (log_lines) より後の行。時刻では決めない (秒の単位なので、同じ秒の開き直しを区別できない)。
+ * 記録が控えた時点より短くなっていたら (記録を作り直した)、その記録は先頭から読み、開いた時刻より前の行を除く
+ */
 function pendingAnswers(root, pending) {
-  const logs = [path.join(path.resolve(root), '.distillery', 'decisions.jsonl')];
-  if (pending.run) logs.push(path.join(path.resolve(root), pending.run, 'decisions.jsonl'));
-  const entries = logs.flatMap((f) => readLog(f, null)).filter((e) => e.at >= pending.opened_at);
+  const lines = pending.log_lines || {};
+  const entries = pendingLogs(root, pending.run).flatMap(({ rel, file }) => {
+    const all = readLog(file, null);
+    const from = Number.isInteger(lines[rel]) ? lines[rel] : null;
+    return from !== null && from <= all.length ? all.slice(from) : all.filter((e) => e.at >= pending.opened_at);
+  });
   return pending.asks.map((id) => {
     const hit = entries.filter((e) => e.id === id).pop();
     return { id, answer: hit ? hit.answer : null, by: hit ? hit.by : null };

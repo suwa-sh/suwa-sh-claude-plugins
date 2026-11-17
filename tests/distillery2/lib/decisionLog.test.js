@@ -112,13 +112,14 @@ test('page-open → page-close: 控えた問いすべてに、控えた後の答
   const page = path.join(root, '.distillery/logs/reviews/decide-20261118T000000Z.html');
   fs.mkdirSync(path.dirname(page), { recursive: true });
   fs.writeFileSync(page, '<html></html>');
+  // 控える前に記録された答えは、この確認ページの答えではない
+  const log = path.join(root, '.distillery/decisions.jsonl');
+  fs.writeFileSync(log, `${JSON.stringify({ at: '2020-01-01T00:00:00Z', id: 'page:decide:approve', answer: '承認', by: 'human' })}\n`);
   const open = cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'page:decide:approve', '--ask', 'handoff:decide:retention');
   assert.equal(open.code, 0, JSON.stringify(open.json));
   assert.equal(open.json.opened.file, '.distillery/logs/reviews/decide-20261118T000000Z.html');
   assert.deepEqual(open.json.opened.asks, ['page:decide:approve', 'handoff:decide:retention']);
-  // 控える前の時刻の答えは、この確認ページの答えではない
-  const log = path.join(root, '.distillery/decisions.jsonl');
-  fs.writeFileSync(log, `${JSON.stringify({ at: '2020-01-01T00:00:00Z', id: 'page:decide:approve', answer: '承認', by: 'human' })}\n`);
+  assert.deepEqual(open.json.opened.log_lines, { '.distillery/decisions.jsonl': 1 }, '開いた時点の記録の行数を控える');
   const st = cli('page-status', '--root', root);
   assert.deepEqual(st.json.missing, ['page:decide:approve', 'handoff:decide:retention']);
   assert.equal(cli('page-close', '--root', root).code, 1);
@@ -151,4 +152,31 @@ test('page-open --run: 機能の中の確認ページは、その run の記録�
   // 開き直し: 前の控えが残っていたら、置き換えたことを返す
   D.pageOpen({ root, stage: 'scenario', file: page, asks: ['page:scenario:approve'] });
   assert.equal(D.pageOpen({ root, stage: 'review', file: page, asks: ['page:review:approve'] }).replaced.stage, 'scenario');
+});
+
+test('page-open を同じ秒に開き直しても、開き直す前の答えで閉じない (時刻でなく、開いた時点の記録の位置で数える)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-'));
+  const run = path.join(root, '.distillery/runs/book-room');
+  fs.mkdirSync(run, { recursive: true });
+  const page = path.join(root, '.distillery/logs/reviews/review-1.html');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  const ask = 'page:review:approve';
+  const open1 = D.pageOpen({ root, run, stage: 'review', file: page, asks: [ask] });
+  assert.deepEqual(open1.opened.log_lines, { '.distillery/decisions.jsonl': 0, '.distillery/runs/book-room/decisions.jsonl': 0 });
+  // 1 回目のページへの答え。開き直した後の控えと同じ秒 (どちらも秒の単位) になるように、時刻は控えから写す
+  const sameSecond = (file, at) => fs.appendFileSync(file, `${JSON.stringify({ at, id: ask, answer: '承認', by: 'human' })}\n`);
+  // 中身を直して、同じ問いの ID で開き直す
+  const page2 = path.join(root, '.distillery/logs/reviews/review-2.html');
+  fs.writeFileSync(page2, '<html>v2</html>');
+  const future = new Date(Date.now() + 5000).toISOString().replace(/\.\d+Z$/, 'Z');
+  sameSecond(path.join(run, 'decisions.jsonl'), future);
+  sameSecond(path.join(root, '.distillery/decisions.jsonl'), future);
+  const open2 = D.pageOpen({ root, run, stage: 'review', file: page2, asks: [ask] });
+  assert.deepEqual(open2.opened.log_lines, { '.distillery/decisions.jsonl': 1, '.distillery/runs/book-room/decisions.jsonl': 1 });
+  assert.ok(future >= open2.opened.opened_at, '前の答えの時刻が、開き直した時刻以後 (時刻では区別できない状況)');
+  assert.deepEqual(D.pageStatus({ root }).missing, [ask], '開き直す前の答えは数えない');
+  assert.throws(() => D.pageClose({ root }), /答えが記録されていない問いがある/);
+  D.add({ run, page: ask, question: 'この内容で進めてよいか', answer: '承認', by: 'human' });
+  assert.equal(D.pageClose({ root }).closed, 'review');
 });
