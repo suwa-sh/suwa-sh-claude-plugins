@@ -1157,21 +1157,23 @@ test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まる�
   assert.equal((gd.match(/`implPaths\.js dirty` の `clean` が `true`/g) || []).length, 2, '開始条件と squash の前');
 });
 
-test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まった形、環境変数を前に置かない、決定の担当はひな形と言語ごとの組を読まない、DB の要るテストは試し回しで回す', () => {
+test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まった形、環境変数を前に置かない、決定の担当はプラグインの中のスクリプト・テスト・見本を根拠にしない、DB の要るテストは試し回しで回す', () => {
   const t = raw(TEMPLATE);
   const common = t.slice(t.indexOf('## 共通テンプレート'), t.indexOf('## 引き継ぎファイルの置き場'));
   assert.match(common, /報告は日本語で書いてください[^\n]*見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください/);
   assert.match(common, /コマンドの前に環境変数を置く書き方 \(`VAR=値 コマンド`\) を使わないでください/);
   const rowOf = (name) => t.split('\n').find((l) => l.startsWith(`| ${name} |`));
-  assert.match(rowOf('② 決定'), /このプラグインの中のひな形と、前の版の言語ごとの組 \(templates\/ と <skills>\/d2-common\/profiles\/\) を読まない・写さない・決定の根拠にしない/);
-  assert.match(rowOf('② 決定の差分 (ADR)'), /「② 決定」の行の `このプラグインの中のひな形と…` も、同じ文のまま追記する/);
+  assert.match(rowOf('② 決定'), /このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /「② 決定」の行の `このプラグインの中のスクリプト・テスト・見本を…` も、同じ文のまま追記する/);
   assert.match(rowOf('② 決定の差分 (ADR)'), /`この直しで足した決定の記録: </);
   assert.match(rowOf('④ tier (ティアごと並列)'), /`記録付きの runGates\.js は使わない/);
   assert.match(rowOf('④ tier (ティアごと並列)'), /runGates\.js --uc <slug> --tiers <tier> --only contract --trial で回す/);
-  // 反証して直すは、元の派遣の追記をそのまま持つ (決定の反証の担当にも「読まない」が届く)
+  // 反証して直すは、元の派遣の追記をそのまま持つ (決定の反証の担当にも「根拠にしない」が届く)
   assert.match(rowOf('反証して直す'), /元の派遣の additional_instructions に/);
   // 決定の手引きにも同じ決まり
-  assert.match(raw('skills/d2-decide/SKILL.md'), /\| 根拠にしないもの \| このプラグインの中のひな形と、前の版の言語ごとの組 \(`templates\/`・`<skills>\/d2-common\/profiles\/`\) を読まない・写さない・決定の根拠にしない/);
+  assert.match(raw('skills/d2-decide/SKILL.md'), /\| 根拠にしないもの \| このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める/);
+  // もう無い置き場 (前の版のひな形と言語ごとの組) を、派遣文と手引きに書かない
+  for (const rel of [TEMPLATE, 'skills/d2-decide/SKILL.md', 'skills/d2-decide/references/feedback.md']) assert.doesNotMatch(raw(rel), /d2-common\/profiles|`?templates\/`?[ ・と]|前の版の言語ごとの組/, rel);
 });
 
 test('0.5.0: 決定の手引き。生成物を整形と lint から外す決まりは 1 か所を指す。後の段が頼る細目を先に書く。1 回の直しの中で同じ決定への変更を 1 本にまとめる', () => {
