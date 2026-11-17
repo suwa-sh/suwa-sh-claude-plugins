@@ -29,6 +29,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
+const G = require('./glob');
 
 /** ひな形の置き換え */
 const PH_BUSINESS = '<業務>';
@@ -61,21 +62,12 @@ function defaultScenarios(stepExt = DEFAULT_STEP_EXT) {
 
 const posix = (p) => String(p).split(path.sep).join('/');
 const norm = (p) => posix(p).replace(/^\.\//, '').replace(/\/+$/, '');
-const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
-/** glob (`**` はフォルダをまたぐ、`*` は 1 つの名前の中) → リポ相対のパスに当てる正規表現 */
+/** glob → リポ相対のパスに当てる正規表現。読み方は lib/glob.js の 1 か所 (`**`・`*`・`{a,b}`) */
 function globToRe(glob) {
-  let re = '';
-  const g = norm(glob);
-  for (let i = 0; i < g.length; i++) {
-    if (g.startsWith('**/', i)) { re += '(?:.*/)?'; i += 2; }
-    else if (g.startsWith('**', i)) { re += '.*'; i += 1; }
-    else if (g[i] === '*') re += '[^/]*';
-    else re += escapeRe(g[i]);
-  }
-  return new RegExp(`^${re}$`);
+  return G.globToRe(norm(glob));
 }
 
 /** ひな形 → glob。<業務> は深さを問わない (`**`)、<slug> は渡せばその値、無ければ `*` */
@@ -136,6 +128,7 @@ function validateScenarios(declared) {
       if (!isRelPattern(g)) errors.push(`testing.scenarios.${k} の glob はリポのルートからの相対パスにする (先頭の / と .. は使えない): ${JSON.stringify(g)}`);
       else if (placeholders(g).length) errors.push(`testing.scenarios.${k} は glob で、置き換え (${placeholders(g).join(' ')}) は書けない: ${JSON.stringify(g)}`);
       else if (suffix && !g.endsWith(suffix)) errors.push(`testing.scenarios.${k} の glob は ${suffix} で終わる: ${JSON.stringify(g)}`);
+      else if (G.globProblems(g).length) errors.push(`testing.scenarios.${k} の glob に、読めない書き方がある: ${JSON.stringify(g)} (${G.globProblems(g).join('、')}。${G.GLOB_SYNTAX})`);
     }
   };
   template('uc', { business: true, suffix: '.feature' });

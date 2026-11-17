@@ -342,7 +342,7 @@ test('0.3.0: ティアの security が落ちても static は advisory で通り
 // ---- 0.5.0: 任せる形のゲート (生成のコマンド・テスト用の DB・契約の要素の照合・シナリオ 0 本) ----
 
 const { nameHasId, matchContractElements } = require('../../../plugins/distillery2/skills/d2-common/scripts/runGates');
-const { stringifyYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
+const { stringifyYaml, parseYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
 
 function put(repo, rel, text) { const f = path.join(repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
 const gatesOf = (repo, slug) => JSON.parse(fs.readFileSync(path.join(repo, '.distillery/runs', slug, 'reports/gates.json'), 'utf8'));
@@ -678,4 +678,42 @@ test('--trial: 記録を残さない試し回し。テスト用の DB の用意�
   put(repo, 'fail-db-migrate', '');
   assert.equal(run(repo, ['--uc', 'record-receipt', '--tiers', 'tool', '--only', 'contract', '--trial']).code, 1);
   assert.equal(fs.readFileSync(recorded, 'utf8'), before);
+});
+
+test('--trial --tiers: 契約の要素の照合も、そのティアが提供する分に絞る (提供するティアが複数ある機能でも、自ティアの試し回しが通る)。記録付きのゲートは --tiers を付けても絞らない', () => {
+  const repo = delegatedRepo();
+  // 提供するティアを 2 つにする: 表は tool、コマンド stock-receive は facade (コマンドの tier)
+  const cfgPath = path.join(repo, '.distillery/config.yaml');
+  const cfg = parseYaml(fs.readFileSync(cfgPath, 'utf8'));
+  put(repo, 'tools/tap2.js', "const fs=require('fs');fs.appendFileSync('gates.log','contract-'+process.argv[3]+'\\n');fs.writeFileSync(process.argv[2],fs.readFileSync(process.argv[3]+'.tap','utf8'));\n");
+  cfg.tiers[0].commands.contract = 'node tools/tap2.js {report} tool';
+  cfg.tiers[0].provides = ['db'];
+  cfg.tiers.push({ id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash', provides: ['cli'], commands: { unit: 'node tools/probe.js unit', contract: 'node tools/tap2.js {report} facade' }, reports: { contract: 'tap' } });
+  cfg.contracts = [{ id: 'cli', type: 'cli-command', provider: 'facade', consumers: [] }, { id: 'db', type: 'rdb-schema', provider: 'tool', consumers: [] }];
+  put(repo, '.distillery/config.yaml', stringifyYaml(cfg));
+  put(repo, 'contracts/generated/cli-command.bundle.yaml', 'commands:\n  - name: stock-receive\n    tier: facade\n  - name: stock-issue\n    tier: facade\n');
+  put(repo, 'tool.tap', ['TAP version 13', 'ok 1 - stock_movements: 列 quantity は integer で NOT NULL', '1..1', ''].join('\n'));
+  put(repo, 'facade.tap', ['TAP version 13', 'ok 1 - stock-receive: 例 ok', '1..1', ''].join('\n'));
+  const trialCe = (tier) => JSON.parse(fs.readFileSync(path.join(repo, `.distillery/logs/gate-trial-record-receipt-${tier}/gates.json`), 'utf8')).gates.find((g) => g.name === 'contract').contract_elements;
+  // DB を持つティアの試し回し: 表だけを照合する (コマンドは facade が提供する)
+  const tool = run(repo, ['--uc', 'record-receipt', '--tiers', 'tool', '--only', 'contract', '--trial']);
+  assert.equal(tool.code, 0, tool.out);
+  assert.deepEqual(trialCe('tool'), { scope: 'uc', level: 'passed', tiers: ['tool'], out_of_tiers: 1, checked: true, required: 1, missing: [], on_hold: [] });
+  const facade = run(repo, ['--uc', 'record-receipt', '--tiers', 'facade', '--only', 'contract', '--trial']);
+  assert.equal(facade.code, 0, facade.out);
+  assert.deepEqual(trialCe('facade').required, 1);
+  // 自ティアが提供する要素のテストが保留のままなら、試し回しでも落ちる
+  put(repo, 'facade.tap', ['TAP version 13', 'ok 1 - stock-receive: 例 ok # TODO 実装の後で外す', '1..1', ''].join('\n'));
+  const held = run(repo, ['--uc', 'record-receipt', '--tiers', 'facade', '--only', 'contract', '--trial']);
+  assert.equal(held.code, 1, held.out);
+  assert.deepEqual(trialCe('facade').missing, [{ type: 'cli-command', id: 'stock-receive' }]);
+  put(repo, 'facade.tap', ['TAP version 13', 'ok 1 - stock-receive: 例 ok', '1..1', ''].join('\n'));
+  // 記録付きのゲート: --tiers で 1 ティアに絞っても、機能が使う要素をすべて照合する (ティアを絞って、照合を飛ばせない)
+  const recorded = run(repo, ['--uc', 'record-receipt', '--tiers', 'tool', '--only', 'contract']);
+  assert.equal(recorded.code, 1, recorded.out);
+  const ce = gateOf(repo, 'record-receipt', 'contract').contract_elements;
+  assert.deepEqual({ required: ce.required, missing: ce.missing, tiers: ce.tiers }, { required: 2, missing: [{ type: 'cli-command', id: 'stock-receive' }], tiers: undefined });
+  // 記録付きで全ティアなら通る
+  assert.equal(run(repo, ['--uc', 'record-receipt', '--only', 'contract']).code, 0);
+  assert.equal(gateOf(repo, 'record-receipt', 'contract').contract_elements.required, 2);
 });

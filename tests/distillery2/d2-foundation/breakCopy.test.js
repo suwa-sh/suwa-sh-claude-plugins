@@ -67,3 +67,33 @@ test('breakCopy: 名前が無い・形が違う・git のリポでないとき�
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-breakcopy-plain-'));
   assert.equal(run(plain, '--name', 'x').status, 1);
 });
+
+test('breakCopy: stage した変更 (新しいファイル・削除・名前の付け替え・変更) も写る。stage の有無で写しが変わらない', () => {
+  const { root, git, write } = repo();
+  write('apps/api/src/a.ts', 'export const a = 2;\n');
+  write('apps/api/test/contract/new.test.ts', 'staged new\n');
+  write('apps/api/migrations/0001.sql', 'create table t (id int);\n');
+  git('add', '-A');
+  git('rm', '-q', 'apps/api/src/gone.ts');
+  git('mv', 'docs/adr/0001-x.md', 'docs/adr/0001-renamed.md');
+  // stage した後で、さらに作業ツリーを変えたファイル (写すのは作業ツリーの中身)
+  write('apps/api/test/contract/new.test.ts', 'staged new, then edited\n');
+  // stage した新しいファイルを、作業ツリーで消した (写しには出ない)
+  write('apps/api/src/tmp.ts', 'tmp\n');
+  git('add', 'apps/api/src/tmp.ts');
+  fs.rmSync(path.join(root, 'apps/api/src/tmp.ts'));
+  const before = git('status', '--porcelain', '--untracked-files=all');
+  const r = run(root, '--name', 'staged');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual({ overlaid: out.overlaid, removed: out.removed }, { overlaid: 4, removed: 2 });
+  const copy = path.join(root, out.dir);
+  assert.equal(fs.readFileSync(path.join(copy, 'apps/api/src/a.ts'), 'utf8'), 'export const a = 2;\n', 'stage した変更');
+  assert.equal(fs.readFileSync(path.join(copy, 'apps/api/test/contract/new.test.ts'), 'utf8'), 'staged new, then edited\n', 'stage した新しいファイル (中身は作業ツリー)');
+  assert.ok(fs.existsSync(path.join(copy, 'apps/api/migrations/0001.sql')), 'stage した新しいファイル');
+  assert.ok(!fs.existsSync(path.join(copy, 'apps/api/src/gone.ts')), 'stage した削除');
+  assert.ok(!fs.existsSync(path.join(copy, 'docs/adr/0001-x.md')), '名前の付け替えの元');
+  assert.equal(fs.readFileSync(path.join(copy, 'docs/adr/0001-renamed.md'), 'utf8'), '# x\n', '名前の付け替えの先');
+  assert.ok(!fs.existsSync(path.join(copy, 'apps/api/src/tmp.ts')), 'stage した後に消したファイル');
+  assert.equal(git('status', '--porcelain', '--untracked-files=all'), before, '対象リポの作業ツリーと index は変えない');
+});

@@ -14,6 +14,8 @@
  *   .distillery/logs/gate-trial-<slug>[-<ティア>]/ (git 管理外) に書く。進行役の記録付きのゲートの証跡を上書きしない。
  *   テスト用の DB の用意・移行・接続先の環境変数・停止は、記録付きのゲートと同じにスクリプトが行う
  *   (担当が `VAR=値 コマンド` の形で環境変数を渡すと、headless の許可で止まる)
+ *   --tiers と一緒に付けると、契約のゲートが照合する契約の要素も、そのティアが提供する分に絞る (回す契約テストと同じ範囲)。
+ *   記録付きのゲート (--trial なし) は、--tiers を付けても、機能が使う要素をすべて照合する (ティアを絞って、照合を飛ばすことはできない)
  * - --tiers: ティア単位のジョブ (static / unit / contract) を UC に関与するティアだけに絞る
  * - --contract-elements / --contract-tests: 契約ゲートの「契約の要素と契約テストの照合」の範囲と厳しさ (0.5.0)。
  *   要素 (operation・メッセージ・表・コマンド) ごとに、要素の ID を名前に持つ契約テストが要る。
@@ -374,8 +376,16 @@ function checkContractElements(results, ctx, config = null) {
   // 全要素を照合するとき (基盤の受理) は、実行設定にある契約の種類のまとめが、どれも読めること (読めない種類を「要素 0 件」として通さない)
   const unreadable = scope === 'all' ? unreadableBundles(dir, config) : [];
   if (unreadable.length) return { ...base, checked: false, reason: `契約のまとめが無いか読めない: ${unreadable.map(f => `contracts/generated/${f}`).join(', ')}` };
-  const elements = scope === 'all' ? contractKinds().bundleElements(dir) : contractKinds().ucElements(dir, ctx.slug);
-  if (elements === null) return { ...base, checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' };
+  const whole = scope === 'all' ? contractKinds().bundleElements(dir) : contractKinds().ucElements(dir, ctx.slug);
+  if (whole === null) return { ...base, checked: false, reason: 'contracts/uc-index.yaml が無いか読めない' };
+  // 試し回しでティアを絞ったときは、照合する要素も、そのティアが提供する分に絞る (回す契約テストと同じ範囲。提供するティアを決められない要素は残す)。
+  // 記録付きのゲートは絞らない (機能が使う要素をすべて照合する)
+  const narrowed = Boolean(ctx.trial && ctx.tiers);
+  const catalog = (config && config.contracts) || [];
+  const elements = narrowed
+    ? whole.filter(e => { const p = contractKinds().elementProviderTiers(dir, e, catalog); return !p.length || p.some(t => ctx.tiers.includes(t)); })
+    : whole;
+  if (narrowed) Object.assign(base, { tiers: ctx.tiers, out_of_tiers: whole.length - elements.length });
   if (!elements.length) return { ...base, checked: true, required: 0, missing: [], on_hold: [] };
   const ran = results.filter(r => r.name === 'contract' && r.status !== 'skipped');
   if (!ran.length) return { ...base, checked: false, reason: '契約テストを回していない (提供するティアが対象に無い)' };
@@ -519,7 +529,7 @@ async function main(argv) {
   if (noProvider.length) { console.error(`contract without provider: ${noProvider.map(c => c.id || '(no id)').join(', ')} (contracts.json / config.yaml の contracts[].provider は必須)`); return 2; }
   const orphan = (config.contracts || []).filter(c => !tierIds.has(c.provider));
   if (orphan.length) { console.error(`contract provider not in tiers: ${orphan.map(c => `${c.id}→${c.provider}`).join(', ')} (config.yaml の contracts[].provider / tiers[].id を確認)`); return 2; }
-  const ctx = { cwd: o.cwd, slug: o.uc, reportsDir, tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
+  const ctx = { cwd: o.cwd, slug: o.uc, reportsDir, trial: Boolean(o.trial), tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
   const selected = selectGates(o);
   // 部分実行 (--from / --upto / --only) では既存の gates.json を読み、今回実行した段だけ置き換える (他段の証跡を消さない)
   const gatesFile = path.join(reportsDir, 'gates.json');

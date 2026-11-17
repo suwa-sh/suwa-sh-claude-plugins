@@ -39,7 +39,7 @@ test('決定の記録が変わっていなければ差は無い。今の実行�
   const before = fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8');
   const r = drift(c, '--file-issue');
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(r.json, { changed: false, paths: [], issue: null, duplicate: false });
+  assert.deepEqual(r.json, { changed: false, paths: [], issue: null, duplicate: false, updated: false });
   assert.equal(fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8'), before);
   assert.ok(!fs.existsSync(path.join(c, 'docs/feedback')), '差が無ければ課題を書かない');
 });
@@ -76,12 +76,24 @@ test('決定の記録が CI の準備とコマンドを変えたら、変わっ�
   assert.equal(again.json.changed, true);
   assert.equal(again.json.issue, r.json.issue);
   assert.equal(again.json.duplicate, true);
+  assert.equal(again.json.updated, false, '差が同じなら、課題を書き換えない');
   assert.equal(fs.readdirSync(path.join(c, 'docs/feedback')).length, 2);
   // 差が増えた後の回し直しも、既にある課題を返す (題名は変わるが、課題は重ねない)
   editAdr(c, '"cmd":"npm run build:all -w {dir}"', '"cmd":"npm run build:every -w {dir}"');
   const more = drift(c, '--file-issue');
   assert.deepEqual([more.json.changed, more.json.issue, more.json.duplicate], [true, r.json.issue, true]);
   assert.equal(fs.readdirSync(path.join(c, 'docs/feedback')).length, 2);
+  // 後から増えた差 (テスト用の DB) は、既にある課題の題名と「変わる欄」に入る。ほかの欄 (連鎖・推奨の直し方) は残る
+  editAdr(c, '"cmd":"npm run build:every -w {dir}"', '"cmd":"npm run build:every -w {dir}"},"lint":{"cmd":"npm run lint:strict -w {dir}"');
+  const grown = drift(c, '--file-issue');
+  assert.equal(grown.code, 0, grown.err);
+  assert.deepEqual([grown.json.issue, grown.json.duplicate, grown.json.updated], [r.json.issue, true, true]);
+  assert.ok(grown.json.paths.includes('tiers[backend-api].commands.lint'), JSON.stringify(grown.json.paths));
+  const t2 = fs.readFileSync(path.join(c, r.json.issue), 'utf8');
+  for (const p of grown.json.paths) assert.ok(t2.includes(`- \`${p}\``), `本文の変わる欄に ${p}`);
+  assert.match(t2, /^chain: root-issue$/m);
+  assert.match(t2, /## 推奨の直し方\n\n進行役が、実行設定と一括チェックを作り直す/);
+  assert.equal(drift(c, '--file-issue').json.updated, false, '同じ差で回し直しても、書き換えない');
 });
 
 test('実行設定を作り直せない・今の実行設定が無い・引数の誤りは、差なしにしない', () => {
