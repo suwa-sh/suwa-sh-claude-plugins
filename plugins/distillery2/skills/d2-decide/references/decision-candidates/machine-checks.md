@@ -94,7 +94,7 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | リポ全体の観点 | `generate`・`format`・`lint`・`security`・`uc_bdd`・`acceptance_api` を書く。`arch` と `acceptance_browser` は、書かなければ回さない |
 | 機能のシナリオと受入のコマンド (`uc_bdd`・`acceptance_*`) | `{slug}` で、その機能のシナリオだけを選ぶ形に書く (例: タグ `@uc:{slug}` で選ぶ)。一括チェック (ci) は、このコマンドを機能ごとに回す。道具の引数は読み替えないので、全部の機能を回す別のコマンドは書かない |
 | テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) | コマンドに `{report}` を書き、`report` にレポートの形 (`vitest-json` / `cucumber-json` / `junit-xml` / `tap`) を書く。ゲートは、このレポートで件数・落ちたテスト・契約の要素ごとのテストを確かめる。道具の出力がこのどれでもなければ、その形で書き出せる道具を使う |
-| `test` の `files` | 単体テストのファイルの glob の並び (ティアのフォルダからの相対)。必須。足場の段の受理が「単体テスト以外を変えていないか」を見分ける |
+| `test` の `files` | 単体テストのファイルの glob の並び (ティアのフォルダからの相対。glob の書き方は [adr-format.md](../adr-format.md) の「glob の書き方」: `**`・`*`・`{a,b}` だけ)。必須。足場の段の受理が「単体テスト以外を変えていないか」を見分ける |
 | `contract` の `files` | 契約テストのファイルの glob の並び (同じ)。契約テストを回すティアは必須 |
 | `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティアと、契約のカタログで提供するティア) は `none` にできない |
 | `acceptance_browser` | テスト方針の `capabilities.browser` が true なら必須 |

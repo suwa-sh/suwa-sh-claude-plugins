@@ -69,7 +69,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 
 - `scope`: `common` (全ティア) / `testing` / `tier:<kind>` (`tier:frontend` `tier:backend` `tier:worker` 等)。
 - `text`: `docs/rules/*.md` に転記される 1 文。
-- `arch_test` (任意): `from` / `to` (glob) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
+- `arch_test` (任意): `from` / `to` (glob。書き方は下の「glob の書き方」) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
   - `level`: `arch_test` があるとき**必須**。`tier` = ティア間の依存方向規則 (例: frontend → backend-api の内部)、
     `layer` = ティア内のレイヤ依存規則 (例: domain → infrastructure)。段階③の `genArchTests` は `level` を読まない
     (dependency-cruiser のルールは `from`/`to`/`effect` だけで作る)。`level` は下記カバレッジ検証専用の宣言。
@@ -154,9 +154,26 @@ ui:
 | `ci` | `setup`: CI の準備の手順の並び。要らなければ `[]` |
 
 値は `{cmd: "<コマンド>"}` か、どの言語でも使える道具の名前 (`qlty` / `secrets` / `sast` / `cucumber-js` / `dependency-cruiser`) か `none`。
-テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) は `{cmd, report}` と書き、コマンドに `{report}` を入れる。ティアの `test` と `contract` には `files` (テストのファイルの glob) も書く。
+テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) は `{cmd, report}` と書き、コマンドに `{report}` を入れる。ティアの `test` と `contract` には `files` (テストのファイルの glob) も書く。glob の書き方は、下の「glob の書き方」にある。
 `pre_merge` (取り込む前のコマンド) は 0.5.0 で外した (PR の CI が同じ役割を果たす)。
 形と例は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。
+
+## glob の書き方
+
+決定の記録に書く glob は、どの欄も同じ書き方で読む。
+対象の欄は、`checks` の `files` (単体テスト・契約テスト) と `test_db.migrations`、`testing.scenarios` の `acceptance` と `support`、`rules[].arch_test` の `from` と `to` である。
+
+| 書き方 | 当たるもの | 例 |
+|---|---|---|
+| `**` | フォルダをまたいで、0 文字以上。`**/` は、フォルダ 0 個以上 | `test/**`、`src/**/*.test.ts` (`src/a.test.ts` にも `src/x/y/a.test.ts` にも当たる) |
+| `*` | 1 つの名前の中で、0 文字以上 (`/` をまたがない) | `migrations/*.sql` |
+| `{a,b}` | 並びのどれか。入れ子にでき、中に `*` と `**` を書ける | `src/**/*.test.{ts,tsx}`、`src/{domain,usecase}/**` |
+| ほかの文字 | その文字そのもの | `test/unit/a.bats` |
+
+使えない書き方は、`?` (任意の 1 文字)、`[...]` (文字の集まり)、先頭の `!` (除外)、`\` (打ち消し) である。書くと validateAdr が誤りにする。
+除外したいときは、当てたい側を `{a,b}` で並べる。
+
+読み手は 1 つである (`<skills>/d2-common/scripts/lib/glob.js`)。決定の検査・基盤の受理・足場の段の受理・契約の変更の分類・一括チェック・依存の向きの検査の生成が、同じ読み方をする。
 
 ## 取り込みの方式 `delivery` (0.5.0)
 

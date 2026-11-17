@@ -298,3 +298,11 @@ test('0.5.0: front matter に書いた testing (ブロックの YAML) を読ん�
   assert.match(errors, /0002-testing\.md: testing\.drivers は 0\.5\.0 で外した/);
   assert.match(errors, /0002-testing\.md: testing\.db は 0\.5\.0 で外した/);
 });
+
+test('arch_test の from / to の glob に、読めない書き方 (?・[...]・先頭の !) があれば誤り。波括弧の並びは読める', () => {
+  const withGlob = (from) => [adr('0001-tiers.md', tiersFm({ rules: [{ scope: 'common', text: 't', arch_test: { from, to: 'b/**', effect: 'forbid', level: 'tier' } }, { scope: 'tier:backend', text: 'l', arch_test: { from: 'a/**', to: 'c/**', effect: 'forbid', level: 'layer' } }] }))];
+  assert.deepEqual(ruleCoverageErrors(withGlob('apps/api/src/{domain,usecase}/**')), []);
+  for (const g of ['apps/api/src/[du]*/**', 'apps/?/src/**', '!apps/api/**']) {
+    assert.ok(ruleCoverageErrors(withGlob(g)).some((e) => /arch_test\.from の glob に、読めない書き方がある/.test(e.message)), g);
+  }
+});

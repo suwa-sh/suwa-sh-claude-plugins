@@ -56,7 +56,7 @@ test('globToRe は波括弧の並び {a,b} を展開する (文字のまま扱�
   assert.ok(re.test('facade/src/gateway/b.ts'));
   assert.ok(!re.test('facade/src/domain/c.ts'));
   // 中に * と . があってもよい。入れ子も展開する
-  assert.equal(globToRe('src/**/*.{ts,tsx}'), '^src/.*[^/]*\\.(?:ts|tsx)');
+  assert.equal(globToRe('src/**/*.{ts,tsx}'), '^src/(?:.*/)?[^/]*\\.(?:ts|tsx)');
   assert.equal(globToRe('a/{b,c/{d,e}}/x'), '^a/(?:b|c/(?:d|e))/x');
   // `,` の無いもの・閉じていないものは文字として扱う (これまでどおり)
   assert.equal(globToRe('a/{b}/c'), '^a/\\{b\\}/c');

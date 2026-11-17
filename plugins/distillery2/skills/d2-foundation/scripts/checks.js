@@ -49,6 +49,7 @@
  * 文字ベースの検査 (text) は 0.5.0 で外した (言語ごとの読み方をプラグインに持たない)。ほかの言語は、その言語の道具を {cmd} で書く。
  */
 const { tierDir } = require('../../d2-common/scripts/lib/tierPaths');
+const { globProblems, GLOB_SYNTAX } = require('../../d2-common/scripts/lib/glob');
 
 const QLTY = 'qlty check --no-fix --no-progress --no-upgrade-check --no-formatters --fail-level medium';
 const QLTY_ALL = QLTY.replace('qlty check', 'qlty check --all');
@@ -93,6 +94,11 @@ const allOf = (cmds) => (cmds.length === 1 ? cmds[0] : `(r=0; ${cmds.map((c) => 
 function globList(v, where, base = 'ティアのフォルダ') {
   const bad = !Array.isArray(v) || !v.length || v.some((g) => typeof g !== 'string' || !g.trim() || g.startsWith('/') || g.split('/').includes('..'));
   if (bad) throw new ChecksError(`checks の ${where}: ${base}からの相対の glob の並びで書く (例 ["**/*_test.go"]。先頭の / と .. は使えない)`);
+  // 後の検査 (足場の段の受理・基盤の受理・契約の変更の分類) が読めない書き方を、ここで誤りにする (読み方は d2-common/scripts/lib/glob.js の 1 か所)
+  for (const g of v) {
+    const problems = globProblems(g.trim());
+    if (problems.length) throw new ChecksError(`checks の ${where}: glob に、読めない書き方がある: ${JSON.stringify(g)} (${problems.join('、')}。${GLOB_SYNTAX})`);
+  }
   return v.map((g) => g.trim().replace(/^\.\//, ''));
 }
 

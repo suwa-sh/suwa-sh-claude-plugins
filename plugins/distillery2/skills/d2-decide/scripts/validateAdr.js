@@ -48,6 +48,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { validateWithSchema } = require('../../d2-common/scripts/lib/schemaValidate');
+const { globProblems, GLOB_SYNTAX } = require('../../d2-common/scripts/lib/glob');
 
 const ADR_FILE_RE = /^([0-9]{4})-.+\.md$/;
 
@@ -261,6 +262,18 @@ function ruleCoverageErrors(adrs) {
   for (const { file, fm } of accepted.filter(a => declaresTiers(a.fm))) {
     if (!rulesOf(fm).some(r => archTestLevel(r) === 'tier')) {
       errors.push({ file, message: 'ティア構成 ADR は arch_test.level: tier を持つ rule を最低 1 つ持つ必要がある (ティア間依存方向の機械検証)' });
+    }
+  }
+  // 依存の向きの規則の glob (arch_test の from / to) に、読めない書き方があれば誤り (読めない glob の規則は、どのファイルにも当たらず検査されない)
+  for (const { file, fm } of accepted) {
+    for (const r of rulesOf(fm)) {
+      const at = r && r.arch_test && typeof r.arch_test === 'object' ? r.arch_test : null;
+      if (!at) continue;
+      for (const key of ['from', 'to']) {
+        if (typeof at[key] !== 'string') continue;
+        const problems = globProblems(at[key]);
+        if (problems.length) errors.push({ file, message: `arch_test.${key} の glob に、読めない書き方がある: ${JSON.stringify(at[key])} (${problems.join('、')}。${GLOB_SYNTAX})` });
+      }
     }
   }
   const appAdrs = accepted.filter(a => hasScope(a.fm, 'app'));
