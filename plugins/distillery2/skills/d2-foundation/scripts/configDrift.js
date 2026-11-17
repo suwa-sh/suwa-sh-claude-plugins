@@ -12,13 +12,14 @@
  * 今の実行設定は書き換えない (書き換えるのは、基盤の差分の進行役)。
  *
  * --file-issue を付けると、差があるときに基盤への課題 (docs/feedback/。戻し先 foundation) を 1 件書く。
- * 題名が同じ課題が既にあれば書かない (回し直しても重ねない)。
+ * 実行設定の差の課題が既にあれば書かずに、その課題を返す (回し直しても重ねない)。
  *
  * 出力: JSON 1 行 {changed, paths, issue, duplicate}
  *   changed   差があるか
  *   paths     変わった欄 (例 ci.setup、tiers[backend-api].commands.unit)
- *   issue     書いた課題ファイル (リポ相対)。書かなかったら null
- *   duplicate 同じ題名の課題が既にあって書かなかったら true
+ *   issue     基盤への課題ファイル (リポ相対)。--file-issue を付けて差があれば、必ず入る (今回書いたものか、既にあったもの)。
+ *             --file-issue を付けないとき・差が無いときは null
+ *   duplicate 課題が既にあって、今回は書かなかったら true (issue は既にあった課題)
  * 終了コード: 0 調べた (差の有無は changed で見る) / 1 実行設定を作り直せない (理由は標準エラー) / 2 使い方の誤り
  */
 const fs = require('node:fs');
@@ -103,10 +104,32 @@ function run(o) {
   if (result.changed && o.fileIssue) {
     const chainFrom = o.chainFrom ? path.resolve(o.cwd, o.chainFrom) : null;
     const r = fileDrafts('config-drift.json', { step: 'decide', upstream_issues: [issueOf(paths)] }, { root: o.cwd, chainFrom });
-    if (r.written.length) result.issue = path.relative(o.cwd, r.written[0]).split(path.sep).join('/');
-    else result.duplicate = true;
+    const rel = (p) => path.relative(o.cwd, p).split(path.sep).join('/');
+    if (r.written.length) result.issue = rel(r.written[0]);
+    else {
+      // 既にある課題 (同じ名前か、同じ題名) を返す。手順は「差があれば課題がある」前提で進むので、課題の無い changed: true を返さない
+      const existing = existingIssue(o.cwd, issueOf(paths).title);
+      if (!existing) throw new Error('実行設定の差の課題を書けず、既にある課題も見つからない (docs/feedback/ を確かめる)');
+      result.issue = rel(existing);
+      result.duplicate = true;
+    }
   }
   return result;
+}
+
+/** 既にある実行設定の差の課題 (課題ファイルの名前の末尾か、題名が同じもの)。無ければ null。複数あれば新しいもの */
+function existingIssue(cwd, title) {
+  const dir = path.join(cwd, 'docs', 'feedback');
+  if (!fs.existsSync(dir)) return null;
+  const squash = (s) => String(s).replace(/\s+/g, '');
+  const hits = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort().filter((n) => {
+    if (n.endsWith('_decide_config-drift_config-drift.md')) return true;
+    const m = fs.readFileSync(path.join(dir, n), 'utf8').match(/^---\n([\s\S]*?)\n---/);
+    let fm = null;
+    try { fm = m ? parseYaml(m[1]) : null; } catch { fm = null; }
+    return Boolean(fm && fm.target_step === 'foundation' && squash(fm.title) === squash(title));
+  });
+  return hits.length ? path.join(dir, hits[hits.length - 1]) : null;
 }
 
 function main(argv) {
@@ -118,4 +141,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseArgs, diffPaths, issueOf, run };
+module.exports = { parseArgs, diffPaths, issueOf, existingIssue, run };

@@ -71,11 +71,16 @@ test('決定の記録が CI の準備とコマンドを変えたら、変わっ�
   assert.match(t, /- `ci\.setup`/);
   assert.match(t, /## 推奨の直し方\n\n進行役が、実行設定と一括チェックを作り直す/);
   assert.equal(fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8'), before, '今の実行設定は書き換えない');
-  // 回し直し: 同じ題名の課題があるので書かない
+  // 回し直し: 課題が既にあるので書かない。既にある課題を返す (差があれば、課題は必ず返る)
   const again = drift(c, '--file-issue');
   assert.equal(again.json.changed, true);
-  assert.equal(again.json.issue, null);
+  assert.equal(again.json.issue, r.json.issue);
   assert.equal(again.json.duplicate, true);
+  assert.equal(fs.readdirSync(path.join(c, 'docs/feedback')).length, 2);
+  // 差が増えた後の回し直しも、既にある課題を返す (題名は変わるが、課題は重ねない)
+  editAdr(c, '"cmd":"npm run build:all -w {dir}"', '"cmd":"npm run build:every -w {dir}"');
+  const more = drift(c, '--file-issue');
+  assert.deepEqual([more.json.changed, more.json.issue, more.json.duplicate], [true, r.json.issue, true]);
   assert.equal(fs.readdirSync(path.join(c, 'docs/feedback')).length, 2);
 });
 
