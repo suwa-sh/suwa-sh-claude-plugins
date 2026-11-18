@@ -8,6 +8,7 @@
 | 契約の骨格 | 契約の担当 (sub `d2-contract mode=skeleton`) |
 | 画面部品 (画面のティアがあるとき) | 画面部品の担当 (sub `d2-design`)。`packages/ui/` への取り込みは進行役 |
 | ティアの骨格、テストの土台、qlty の設定、CI の定義、hook の導入、契約テスト、最初の移行ファイル、道具の導入 | 基盤の担当 (sub `d2-foundation`) |
+| 基盤の決めごとの文書 (`docs/foundation/conventions.md`。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの) | 基盤の担当 (同じ派遣の中で書く) |
 | 受理 | 進行役 (受理の検査 `checkFoundation.js` と、目で確かめる項目) |
 
 スクリプトの読むもの・書くものは `<skills>/d2-foundation/references/scripts.md`、受理の検査の項目は `<skills>/d2-foundation/references/acceptance.md` にある。
@@ -74,13 +75,14 @@
 ## 受理の検査 (手順 5)
 
 1. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で、入口の文書を作り直す (担当が見本のシナリオを置くと古くなる。古いままだと、一括チェックの生成物の鮮度の検査で落ちる)
-2. `node <skills>/d2-foundation/scripts/checkFoundation.js --base <手順 5 の 2 の commit の ID> --cwd .` が exit 0
+2. `node <skills>/d2-foundation/scripts/checkFoundation.js --base <手順 5 の 2 の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd .` が exit 0
 
 検査は、次を 1 本で確かめ、項目ごとの合否と理由を JSON で出す (同じものが `.distillery/runs/foundation-sample/reports/foundation.json` に残る)。
 
 | 確かめること | 落ちたときの戻し先 |
 |---|---|
 | 担当の変更が、distillery2 が作るファイル (決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook) に及んでいない | 基盤の担当 |
+| 基盤の決めごとの文書 (`docs/foundation/conventions.md`) があり、形が合う。担当が決めたこと (引き継ぎファイルの `decisions`) のうち後の段が頼るものが、文書に載っている | 基盤の担当 |
 | `.gitignore` の管理ブロックが最新 | 進行役が `genGitignore.js` で直す |
 | 実行設定に、ゲートが回すコマンドがそろっている | 決定 (前のステップの課題) |
 | 単体テスト・契約テスト・移行ファイルが、決めた置き場にある | 基盤の担当 |
@@ -91,6 +93,7 @@
 | 検査の後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている) | 基盤の担当 |
 
 本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。
+基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない (担当が基盤の決めごとの文書に記録する)。決定への課題になるのは、決定の記録と食い違うものと、判断が分かれるものだけである (`<skills>/d2-common/references/handoff.md`「基盤の担当が決定へ返す線」)。
 壊して確かめる項目は、対象リポではなく写しで行う。
 
 基盤の差分の手順は、routing.md「上流の差分」にある。

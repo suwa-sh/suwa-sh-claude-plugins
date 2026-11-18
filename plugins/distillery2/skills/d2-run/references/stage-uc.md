@@ -10,6 +10,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 ## 始めるとき
 
 新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
+自動選択の結果に `postponed` があり `due: true` なら、上流の課題が 0 件でも、点検の手順の中で後回しの課題をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「後回しの課題」)。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
@@ -50,7 +51,7 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | **scenario** | シナリオを書かせ、網羅を検査し、レビューして、承認を記録する | 承認済み |
 | **contract** | 契約を書かせ、検査し、レビューして、変わった生成物を分類する | slice が生成済み、`contract_changes` 記録済み |
 | **scaffold** | step 骨格、red 単体テスト、機能が足した・変えた要素の契約テスト (保留) を書かせる | red baseline |
-| **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルを足すだけにしている |
+| **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルと共通の画面部品を足すだけにしている |
 | **contract-gate** | 契約のゲートを回す (機能が使う要素ごとに、通った契約テストがあること) | contract まで pass |
 | **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
@@ -132,6 +133,11 @@ attempt = `currentAttempt`。関与ティア (下記「関与ティアの決め�
 (機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと。移行ファイルの glob は実行設定の `test_db.migrations`。無ければ確かめるものが無いので通る)。
 exit 1 なら、出たファイルを添えて DB の移行ファイルを持つティアを再派遣する (既にある移行ファイルを元に戻し、変更は新しい移行ファイルにする)。
 移行ファイルを書くのは tier の段だけなので、ここで確かめる (契約のゲートは、移行を流した DB を契約と照合するので、その前に済ませる)
+
+続けて、共通の画面部品を足すだけにしていることを確かめる: `node <skills>/d2-common/scripts/checkScaffoldChanges.js --ui --base <base_head>` が exit 0
+(機能の作業ブランチの土台にあった `packages/ui/` の下のファイルが、変わっても消えてもいないこと。画面のティアの担当は、足りない部品を新しいファイルとして足せる。置き場が無ければ確かめるものが無いので通る)。
+exit 1 なら、出たファイルを添えて画面のティアを再派遣する (既にあるファイルを元に戻す。既にある部品を変えないと解けないなら、担当が戻し先 `foundation` の課題を返す)。課題にはしない (差し戻しである)。
+検証の後の「実装を直す」で tier をやり直したときと、verify の手順 3 でレビューの直しを commit する前も、同じ検査を回す (レビューの「足りない部品」の指摘は、画面のティアの担当が `packages/ui/` に足して直す。基盤への課題にしない)
 
 ### contract-gate の手順
 

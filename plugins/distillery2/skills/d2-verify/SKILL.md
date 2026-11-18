@@ -86,8 +86,9 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 | シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く) |
 | 要求 | `docs/requirements/requirements.yaml` の該当 spec_ids、`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` |
+| 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が決めて作ったことの記録。ここで決まっていることは、仕様に照合先がある扱いにする) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json` (と rdb-slice.yaml) |
-| 画面 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story |
+| 画面 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story (この機能が足した部品は、変更ファイルの一覧のうち `packages/ui/` の下) |
 | 実装 | `git diff --name-only <base_head>..HEAD` の変更ファイルと、commit 前の変更 (呼び出し側が一覧を渡す)。自ティアのフォルダ `<tier-dir>/`。変更前との差分 (呼び出し側が渡す差分ファイル。git を使わずに、変更前のコードと比べる材料にする) |
 | 固定指示 | 派遣文で渡された「実装者の固定指示」のパス (`<skills>/<実装者のスキル>/references/<固定指示>.md` の形)。前提の照合先として読む。このスキルから他スキルの手順書を直接参照しない |
 | 他 UC への波及 (例外) | 呼び出し側が渡す「他 UC と共有する変更ファイル」、自ティアの変更ファイルを読み込んでいる側 (`rg` で辿る)、`contracts/uc-index.yaml`、`docs/as-built/_system/traceability-index.json`、候補に紐づく他 UC のシナリオ (`features/<業務>/<他 slug>.feature`) |

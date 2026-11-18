@@ -34,7 +34,7 @@ test('run: 起動 → 待ち → 回収を 1 回で行い、観点の判定・�
   const r = run(['run', '--point', 'requirements', '--target', 'docs/requirements/', '--out', 'reviews/requirements', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'], { FAKE_LOG: log });
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out.status, 'reviewed');
-  assert.deepEqual(r.out.perspectives, { P1: 'FAIL', P2: 'CONCERN', P3: 'PASS', P4: 'PASS' });
+  assert.deepEqual(r.out.perspectives, { P1: 'FAIL', P2: 'CONCERN', P3: 'PASS', P4: 'PASS', P5: 'PASS' });
   assert.equal(r.out.findings, 2);
   assert.deepEqual(r.out.high_or_critical, ['指摘 1']);
   assert.equal(r.out.has_fail, true);
@@ -181,4 +181,108 @@ test('--targets-file: 対象を一覧のファイルから読む (最初の空�
   assert.match(none.out.error, /対象が無い/);
   assert.equal(run(['prompt', '--point', 'implementation', '--targets-file', 'missing.txt', '--out', 'r', '--cwd', cwd]).code, 2);
   assert.equal(run(['prompt', '--point', 'implementation', '--target', 'x', '--prefix', 'apps/', '--out', 'r', '--cwd', cwd]).code, 2);
+});
+
+test('--tier: 画面のティア (実行設定の kind が frontend) のレビューは、共通の画面部品の置き場の下の変更ファイル (機能が足した部品) も対象にする。ほかのティアは、自分のフォルダだけ', () => {
+  const cwd = repo();
+  fs.mkdirSync(path.join(cwd, '.distillery/logs'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.distillery/config.yaml'), 'tiers:\n  - id: web\n    dir: apps/web\n    kind: frontend\n  - id: api\n    dir: services/api\n    kind: backend\n');
+  fs.writeFileSync(path.join(cwd, '.distillery/logs/verify-x-attempt-1.txt'), ['apps/web/src/Screen.tsx', 'packages/ui/components/DateRange.tsx', 'services/api/handler.go', 'packages/other/x.ts', ''].join('\n'));
+  const web = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', 'web', '--out', 'r-web', '--cwd', cwd]);
+  assert.equal(web.code, 0, web.err);
+  const text = fs.readFileSync(path.join(cwd, web.out.prompt), 'utf8');
+  assert.match(text, /- apps\/web\/src\/Screen\.tsx\n- packages\/ui\/components\/DateRange\.tsx\n/);
+  assert.doesNotMatch(text, /services\/api\/handler\.go|packages\/other/);
+  const api = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', 'api', '--out', 'r-api', '--cwd', cwd]);
+  const apiText = fs.readFileSync(path.join(cwd, api.out.prompt), 'utf8');
+  assert.match(apiText, /- services\/api\/handler\.go\n/);
+  assert.doesNotMatch(apiText, /^- packages\/ui/m);
+});
+
+// ---- 上流の直しのレビュー: この直しの差分に関わる指摘と、後回しにする指摘を機械で分ける ----
+const { execFileSync } = require('node:child_process');
+const DIFF_RESULT = (rows) => ['| # | 観点 | 判定 | 該当指摘 | 一言根拠 |', '|---|------|------|---------|---------|',
+  '| P1 | 要求との縦の整合 | FAIL | 指摘 1 | x |', '| P2 | ADR どうしの横の整合 | FAIL | 指摘 2, 3 | x |', '| P3 | 決めずに残した点 | CONCERN | 指摘 4, 5 | x |', '',
+  ...rows.flatMap(([n, p, target, sev, rel]) => [`### 指摘 ${n}`, `- **perspective**: ${p}`, `- **対象**: ${target}`, `- **severity**: ${sev}`, ...(rel ? [`- **diff_related**: ${rel}`] : []), `- **claim**: 指摘 ${n} の中身`, '- **evidence**: 事実', '- **why_raised**: 理由', '']),
+  '(3) below-threshold', 'なし', ''].join('\n');
+
+function diffRepo() {
+  const cwd = repo();
+  const g = (...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const w = (rel, text) => { fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true }); fs.writeFileSync(path.join(cwd, rel), text); };
+  g('init', '-q', '-b', 'main');
+  g('config', 'user.email', 't@example.com');
+  g('config', 'user.name', 't');
+  w('docs/adr/0001-tiers.md', '# ティア\n');
+  w('docs/adr/0002-auth.md', '# 認証\n');
+  w('docs/nfr/nfr-grade.yaml', 'x: 1\n');
+  g('add', '-A');
+  g('commit', '-q', '-m', 'base');
+  g('switch', '-q', '-c', 'upstream/i1');
+  w('docs/adr/0002-auth.md', '# 認証 (直した)\n');
+  g('add', '-A');
+  g('commit', '-q', '-m', 'decide: feedback (adr)');
+  w('docs/adr/0003-new.md', '# 足した決定 (まだ commit していない)\n');
+  return { cwd, g, w };
+}
+
+test('--diff-base: 依頼文にこの直しで変わったファイル (commit 済み・未 commit・未追跡) と、指摘ごとの diff_related の欄が載る', () => {
+  const { cwd } = diffRepo();
+  const r = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--target', 'docs/nfr/', '--out', '.distillery/reviews/decide', '--cwd', cwd, '--diff-base', 'main']);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  const text = fs.readFileSync(path.join(cwd, r.out.prompt), 'utf8');
+  assert.match(text, /【この直しの差分】/);
+  assert.match(text, /- docs\/adr\/0002-auth\.md\n- docs\/adr\/0003-new\.md\n/);
+  assert.doesNotMatch(text, /- docs\/adr\/0001-tiers\.md\n/);
+  assert.match(text, /- \*\*diff_related\*\*: yes \| no/);
+  // --diff-base が無い依頼文 (最初の段・機能の中のレビュー) は今までどおり
+  const plain = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r2', '--cwd', cwd]);
+  assert.doesNotMatch(fs.readFileSync(path.join(cwd, plain.out.prompt), 'utf8'), /diff_related|この直しの差分/);
+  // 無い commit は引数の誤り
+  assert.equal(run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r3', '--cwd', cwd, '--diff-base', 'no-such-rev']).code, 2);
+});
+
+test('summarize --diff-base: 後回しにするのは、レビュアーが差分に関わらないと書き、対象が変わったファイルを指さず、重さが high / critical でない指摘だけ', () => {
+  const { cwd } = diffRepo();
+  const md = DIFF_RESULT([
+    [1, 'P1', 'docs/nfr/nfr-grade.yaml:3', 'medium', 'no'],          // 後回し
+    [2, 'P2', 'docs/adr/0001-tiers.md:10', 'high', 'no'],             // 重い指摘は後回しにしない
+    [3, 'P2', 'docs/adr/0002-auth.md:4', 'medium', 'no'],             // 対象が変わったファイル: 関わる扱い
+    [4, 'P3', 'docs/adr/0001-tiers.md の rules', 'medium', 'yes'],     // レビュアーが関わると書いた
+    [5, 'P3', 'docs/adr/0001-tiers.md:2', 'medium', null],            // 欄が無い: 関わる扱い (今までどおり扱う)
+  ]);
+  fs.mkdirSync(path.join(cwd, '.distillery/reviews/decide/1'), { recursive: true });
+  const file = path.join(cwd, '.distillery/reviews/decide/1/round1.md');
+  fs.writeFileSync(file, md);
+  const r = run(['summarize', file, '--cwd', cwd, '--diff-base', 'main']);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.equal(r.out.findings, 5);
+  assert.deepEqual(r.out.postponed, ['指摘 1']);
+  assert.equal(r.out.in_scope, 4);
+  assert.deepEqual(r.out.high_or_critical, ['指摘 2']);
+  assert.equal(r.out.has_fail, true, 'P2 の FAIL は、この直しに関わる指摘を持つ');
+  assert.deepEqual(r.out.perspectives, { P1: 'FAIL', P2: 'FAIL', P3: 'CONCERN' });
+  // 観点の FAIL が後回しの指摘だけによるなら、2 ラウンド目の条件に数えない
+  const only = DIFF_RESULT([[1, 'P1', 'docs/nfr/nfr-grade.yaml:3', 'medium', 'no'], [3, 'P3', 'docs/adr/0002-auth.md:4', 'medium', 'yes']]).replace('| P2 | ADR どうしの横の整合 | FAIL | 指摘 2, 3 | x |', '| P2 | ADR どうしの横の整合 | PASS | — | x |');
+  fs.writeFileSync(file, only);
+  const o = run(['summarize', file, '--cwd', cwd, '--diff-base', 'main']).out;
+  assert.deepEqual([o.postponed, o.in_scope, o.has_fail], [['指摘 1'], 1, false]);
+  // --diff-base が無ければ、どの指摘も後回しにしない
+  const p = run(['summarize', file, '--cwd', cwd]).out;
+  assert.deepEqual([p.postponed, p.in_scope, p.has_fail], [[], 2, true]);
+  // R.summarize (関数) も同じ
+  assert.deepEqual(R.summarize(only).postponed, []);
+  assert.deepEqual(R.summarize(only, { changed: ['docs/adr/0002-auth.md'] }).postponed, ['指摘 1']);
+});
+
+test('run --diff-base: 結果の JSON に postponed と in_scope が載る (--diff-base が無ければ、postponed は空で in_scope は指摘の数)', () => {
+  const { cwd } = diffRepo();
+  const r = run(['run', '--point', 'requirements', '--target', 'docs/adr/', '--out', '.distillery/reviews/requirements', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01', '--diff-base', 'main'], { FAKE_LOG: path.join(cwd, 'calls.log') });
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  // 代役の結果には diff_related の欄が無い: 関わる扱い (後回しにしない)
+  assert.deepEqual([r.out.findings, r.out.in_scope, r.out.postponed, r.out.diff_base], [2, 2, [], 'main']);
+  const cwd2 = repo();
+  const plain = run(['run', '--point', 'requirements', '--target', 'docs/requirements/', '--out', 'r', '--cwd', cwd2, '--runner', FAKE, '--poll', '0.01'], { FAKE_LOG: path.join(cwd2, 'calls.log') });
+  assert.deepEqual([plain.out.in_scope, plain.out.postponed], [2, []]);
+  assert.equal('diff_base' in plain.out, false);
 });

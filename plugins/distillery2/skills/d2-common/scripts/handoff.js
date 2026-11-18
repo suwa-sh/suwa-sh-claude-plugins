@@ -12,6 +12,8 @@
  *   node handoff.js file-drafts <round<n>.md> --review --target <戻し先> --root <repo> [--finding <指摘の番号> ...] [--uc <slug>] [--chain-from <課題ファイル>]
  *     上流の段 (run が無い) のレビューの指摘を、docs/feedback/ の課題ファイルにする (0.5.0)。--finding で、ほかの段へ戻す指摘だけを選ぶ (無ければ全件。--run でも使える)。
  *     戻し先が機能の中 (scenario / contract / implementation) なら --uc (対象の機能) が要る
+ *   --postponed                                                    # --review --root で、上流を戻し先にする指摘に付ける: 後回しの印 (postponed: true) を課題ファイルに書く。
+ *                                                                  上流の直しのレビューで、その直しの差分に関わらない指摘 (reviewStep.js の postponed)。自動選択は、後回しの課題だけでは上流の差分を始めない
  *   --findings                                                     # 入力が検証役の findings (asks と upstream_issues を読む)
  *   --skip-noted                                                   # workaround のある plugin の課題 (機能の中でする回避) を書かない (結果の noted に返す。点検で上流の課題と混ざるとき。0.3.0)
  *   --chain-from <docs/feedback/<id>.md>                           # 上流の差分のレビュー・反証から課題を作るとき、直している課題。chain と chain_depth + 1 を書く (0.3.0)
@@ -72,6 +74,10 @@ function validate(data) {
     if (!d || typeof d !== 'object') continue;
     if (seen.has(`decision:${d.id}`)) errors.push(`$.decisions[${i}].id: 重複 ${d.id}`);
     seen.add(`decision:${d.id}`);
+    // 基盤の担当は、決めたことごとに「後の段が頼るか」を書く (頼るものは基盤の決めごとの文書に載せ、その見出しを指す。照合は checkFoundation.js --handoff)
+    if (data.step === 'foundation' && d.convention == null) errors.push(`$.decisions[${i}].convention: 基盤の担当の決めたことには要る (後の段が頼る決めごとなら、基盤の決めごとの文書の見出しの ID (F<n>)。頼らないなら none)`);
+    // 反証して直す派遣 (step: refute) は、基盤の担当のこともあるので拒まない
+    if (!['foundation', 'refute'].includes(data.step) && d.convention != null) errors.push(`$.decisions[${i}].convention: 基盤の担当だけが書く (step: ${data.step})`);
   }
   for (const [i, u] of (Array.isArray(data.upstream_issues) ? data.upstream_issues : []).entries()) {
     if (!u || typeof u !== 'object') continue;
@@ -112,7 +118,7 @@ function route(data, mode) {
 }
 
 /** レビューの結果 (round<n>.md の「### 指摘 N」) を前のステップの課題にする (上流で止める前に、処理していない指摘を下書きに残す) */
-function reviewToHandoff(md, target, point) {
+function reviewToHandoff(md, target, point, { postponed = false } = {}) {
   const field = (b, k) => { const m = b.match(new RegExp(`\\*\\*${k}\\*\\*:\\s*([^\\n]*(?:\\n(?!- \\*\\*)[^\\n#]+)*)`)); return m ? m[1].trim() : ''; };
   const issues = md.split(/^### 指摘 /m).slice(1).map((b) => {
     const n = (b.match(/^(\d+)/) || [, '?'])[1];
@@ -120,7 +126,8 @@ function reviewToHandoff(md, target, point) {
     const where = field(b, '対象');
     return {
       id: `R${n}`, target_step: target, title: claim.length > 40 ? `${claim.slice(0, 39)}…` : claim,
-      detail: `${claim}${where ? `\n\n対象: ${where}` : ''}\n\n(${point} のレビューの指摘 ${n}。severity: ${field(b, 'severity') || '?'}。反証して直す前に機能を止めたので下書きに残した)`,
+      detail: `${claim}${where ? `\n\n対象: ${where}` : ''}\n\n(${point} のレビューの指摘 ${n}。severity: ${field(b, 'severity') || '?'}。${postponed ? 'この直しの差分に関わらない指摘なので、後回しにした。次に機能へ入るときに、まとめて直す' : '反証して直す前に機能を止めたので下書きに残した'})`,
+      ...(postponed ? { postponed: true } : {}),
       evidence: field(b, 'evidence') || '(evidence なし)', recommended_fix: field(b, 'suggested_fix') || '(レビューの案なし)',
     };
   });
@@ -231,7 +238,7 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     if (skipNoted && hasWorkaround(u)) { noted.push(u.id); continue; }
     const name = `${base}_${u.id}.md`.replace(/[^A-Za-z0-9_.-]/g, '-');
     const key = `${u.target_step}\n${squashTitle(u.title)}`;
-    const fm = { kind: KIND_OF[u.target_step], title: u.title, ...(u.target_step === 'plugin' ? {} : { target_step: u.target_step }), source: `handoff:${step}`, ...(u.resume_from ? { resume_from: u.resume_from } : {}), ...(hasWorkaround(u) ? { workaround: true } : {}), ...(chain || {}) };
+    const fm = { kind: KIND_OF[u.target_step], title: u.title, ...(u.target_step === 'plugin' ? {} : { target_step: u.target_step }), source: `handoff:${step}`, ...(u.resume_from ? { resume_from: u.resume_from } : {}), ...(hasWorkaround(u) ? { workaround: true } : {}), ...(u.postponed ? { postponed: true } : {}), ...(chain || {}) };
     let dest;
     if (run) {
       dest = path.join(path.resolve(run), 'issues', `${stamp()}_${step}_${name}`);
@@ -264,6 +271,7 @@ function main(argv) {
     else if (rest[i] === '--chain-from') opt.chainFrom = rest[++i];
     else if (rest[i] === '--skip-noted') opt.skipNoted = true;
     else if (rest[i] === '--review') opt.review = true;
+    else if (rest[i] === '--postponed') opt.postponed = true;
     else if (rest[i] === '--target') opt.target = rest[++i];
     else if (rest[i] === '--report') opt.report = rest[++i];
     else if (rest[i] === '--finding') (opt.findingNos = opt.findingNos || []).push(String(rest[++i]));
@@ -271,6 +279,10 @@ function main(argv) {
     else throw new Fail(`不明な引数: ${rest[i]}`, 2);
   }
   if (!['validate', 'route', 'file-drafts'].includes(cmd)) throw new Fail('handoff.js validate|route|file-drafts <file> ...', 2);
+  if (opt.postponed) {
+    if (!opt.review) throw new Fail('--postponed は --review と一緒に使う (レビューの指摘を後回しの課題にする)', 2);
+    if (!opt.root || opt.run || !UPSTREAM.has(opt.target)) throw new Fail(`--postponed は上流の段 (--root) の、上流 (requirements / decide / foundation) を戻し先にする指摘だけに付ける: ${opt.run ? '--run' : `--target ${opt.target}`}`, 2);
+  }
   if (opt.review) {
     if (cmd !== 'file-drafts' || !(opt.run || opt.root)) throw new Fail('--review は file-drafts <round<n>.md> --review --target <戻し先> (--run <runDir> | --root <repo>) で使う', 2);
     if (!opt.target || !(IN_FEATURE.has(opt.target) || UPSTREAM.has(opt.target))) throw new Fail(`--target は戻し先 (requirements / decide / foundation / scenario / contract / implementation): ${opt.target}`, 2);
@@ -278,7 +290,7 @@ function main(argv) {
     const point = path.basename(path.dirname(path.dirname(path.resolve(file)))) || 'review';
     // 先頭の BOM を除き改行を LF にそろえてから読む (BOM があると「### 指摘」が行頭に見えず 0 件になる。改行だけ違う同じ結果を別の hash にしない)
     const text = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-    const sub = reviewToHandoff(text, opt.target, point);
+    const sub = reviewToHandoff(text, opt.target, point, { postponed: Boolean(opt.postponed) });
     if (opt.findingNos) {
       const missing = opt.findingNos.filter((n) => !sub.upstream_issues.some((u) => u.id === `R${n}`));
       if (missing.length) throw new Fail(`--finding の指摘がレビューの結果に無い: ${missing.join(', ')} (ある指摘: ${sub.upstream_issues.map((u) => u.id.slice(1)).join(', ') || 'なし'})`, 2);
@@ -292,7 +304,8 @@ function main(argv) {
     const abs = path.resolve(file);
     const digest = crypto.createHash('sha256').update(text).digest('hex').slice(0, 8);
     const baseName = `${path.basename(path.dirname(path.dirname(abs)))}-${path.basename(path.dirname(abs))}-${path.basename(abs, '.md')}-${digest}`;
-    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, byTitle: false, baseName }) }, code: 0 };
+    // 後回しの課題は、直している課題の連鎖に数えない (次の機能の入口で、新しい直しとして始める。数えると、機能をまたいで深さが増え続け、連鎖の上限で止まる)
+    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, ...(opt.postponed ? { chainFrom: null } : {}), byTitle: false, baseName }) }, code: 0 };
   }
   const data = load(file);
   if (opt.findings) {

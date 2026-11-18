@@ -504,3 +504,54 @@ test('答え待ち: 上流で止めた機能が出した確認ページは、片
   g(root, 'switch', '-q', 'main');
   assert.equal(NA.decide(root).action, 'requirements-diff');
 });
+
+// ---- 後回しの課題: 上流の差分のきっかけにせず、次に機能へ入るときにまとめて扱う ----
+test('後回しの課題だけでは上流の差分を始めない。次の機能を返し、後回しの課題と「この機能の入口でまとめて直すか」(due) を添える', () => {
+  const root = repo();
+  issue(root, 'p1', 'target_step: decide\npostponed: true');
+  issue(root, 'p2', 'target_step: requirements\nkind: requirement\npostponed: true');
+  commitAll(root, 'decide: feedback');
+  const a = NA.decide(root);
+  assert.equal(a.action, 'uc');
+  assert.equal(a.slug, 'view-rooms');
+  assert.deepEqual(a.postponed, { due: true, issues: ['p1', 'p2'] });
+  // 名指しでも同じ
+  assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: true, issues: ['p1', 'p2'] });
+  // 印の無い上流の課題があれば、今までどおり上流の差分が先
+  issue(root, 'i1', 'target_step: foundation');
+  commitAll(root, 'issue');
+  assert.equal(NA.decide(root).action, 'foundation-diff');
+});
+
+test('機能の入口で後回しの課題をまとめて直した後は、その直しのレビューでまた後回しが出ても、その機能は待たずに始める (due: false)。次の機能の入口で扱う', () => {
+  const root = repo();
+  issue(root, 'p-new', 'target_step: foundation\npostponed: true');
+  w(root, '.distillery/postponed/view-rooms.json', '{"uc":"view-rooms","issues":["p1"]}\n');
+  commitAll(root, 'foundation: feedback');
+  const a = NA.decide(root);
+  assert.deepEqual([a.action, a.slug, a.postponed], ['uc', 'view-rooms', { due: false, issues: ['p-new'] }]);
+  // 次の機能の入口では扱う
+  w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
+  commitAll(root, 'delivered');
+  const b = NA.decide(root);
+  assert.deepEqual([b.action, b.slug, b.postponed], ['uc', 'book-room', { due: true, issues: ['p-new'] }]);
+  // 後回しの課題が無ければ、欄を付けない
+  fs.rmSync(path.join(root, 'docs/feedback'), { recursive: true });
+  commitAll(root, 'cleared');
+  assert.equal('postponed' in NA.decide(root), false);
+});
+
+test('機能がもう無いとき: 残った後回しの課題があれば、none に postponed (ask: true) を添える (人に 1 回だけ聞く)。「載せて終える」印 (kept) が付いた後は聞かない', () => {
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done', 'book-room': 'done', 'cancel-booking': 'done' }));
+  issue(root, 'p1', 'target_step: decide\npostponed: true');
+  commitAll(root, 'all delivered');
+  const a = NA.decide(root);
+  assert.equal(a.action, 'none');
+  assert.deepEqual(a.postponed, { ask: true, issues: ['p1'] });
+  issue(root, 'p1', 'target_step: decide\npostponed: kept');
+  commitAll(root, 'feedback: keep postponed');
+  const b = NA.decide(root);
+  assert.equal(b.action, 'none');
+  assert.deepEqual(b.postponed, { ask: false, issues: ['p1'] });
+});

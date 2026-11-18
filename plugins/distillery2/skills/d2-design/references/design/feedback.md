@@ -39,6 +39,10 @@ mode=feedback items=<直すファイルと直す内容を 1 行ずつ>
 `packages/ui/**` への取り込み直しは、d2-run が `importUi.js` で行う。
 ここでは触らない。
 
+items に `機能が足した部品を見本へ写した: <一覧>` の行があるとき:
+機能の担当が `packages/ui/` に足した部品を、d2-run が派遣の前に `docs/design/storybook-app/src/` の同じパスへ写してある。
+写されたファイルの中身は変えない (機能が使っている)。`docs/design/screens.yaml` の該当画面の対応と、見本の一覧の文書に、その部品と story を足す。報告の「項目の外の変更」に書く。
+
 ## mode=feedback: 完了条件
 
 - `node <skills>/d2-design/scripts/captureStories.js --cwd . --build-only` が exit 0 (リポのルートで回す。出力はリポの中の `.distillery/logs/storybook-static/`。リポの外に出力しない)

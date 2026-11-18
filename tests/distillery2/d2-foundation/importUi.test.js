@@ -199,3 +199,115 @@ test('入口: index が無ければ story・テストを除いた部品を main 
   assert.deepEqual([pkg.main, pkg.module, pkg.types], ['index.ts', 'index.ts', 'index.ts']);
   assert.deepEqual(pkg.exports, { '.': './x' }, '手で足した設定は残す');
 });
+
+// ---- 機能が足した画面部品 (取り込みの一覧に無いファイル) ----
+const UI = require('../../../plugins/distillery2/skills/d2-foundation/scripts/importUi');
+
+function uiRepo() {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-added-'));
+  writeFile(path.join(cwd, 'design/src/index.ts'), "export * from './components/Button';\n");
+  writeFile(path.join(cwd, 'design/src/components/Button.tsx'), 'export const Button = () => null;\n');
+  assert.equal(run({ from: 'design', cwd }).code, 0);
+  return cwd;
+}
+
+test('機能が足した画面部品は、取り込み直しの後も消えず、上書きされない。足した部品の一覧は、取り込みの一覧に無いファイルから機械で出る', () => {
+  const cwd = uiRepo();
+  assert.deepEqual(UI.addedFiles(cwd), [], '取り込んだ直後は、足した部品は無い (package.json・取り込みの一覧・CSS の入口は数えない)');
+  writeFile(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null; // 機能が足した\n');
+  writeFile(path.join(cwd, 'packages/ui/stories/DateRange.stories.tsx'), 'export default {};\n');
+  writeFile(path.join(cwd, 'packages/ui/node_modules/x/index.js'), '// 依存の導入が作るフォルダは数えない\n');
+  assert.deepEqual(UI.addedFiles(cwd), ['components/DateRange.tsx', 'stories/DateRange.stories.tsx']);
+  // 取り込み元が変わって取り込み直しても、足した部品はそのまま
+  writeFile(path.join(cwd, 'design/src/components/Button.tsx'), 'export const Button = () => 1;\n');
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 0);
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/components/Button.tsx'), 'utf8'), 'export const Button = () => 1;\n');
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'utf8'), 'export const DateRange = () => null; // 機能が足した\n');
+  assert.ok(!manifest(cwd).files.some((f) => f.path === 'components/DateRange.tsx'), '足した部品は、取り込みの一覧に載らない');
+  assert.deepEqual(UI.addedFiles(cwd), ['components/DateRange.tsx', 'stories/DateRange.stories.tsx']);
+  // 入口 (取り込み元の index) は変わらない: 足した部品は、ファイルのパスで読む
+  assert.equal(manifest(cwd).entry, 'index.ts');
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/index.ts'), 'utf8'), "export * from './components/Button';\n");
+});
+
+test('取り込み元が、機能が足した部品と同じパスに違う中身を持つと、上書きせずに止まる (何も書かない)。同じ中身なら通り、取り込みの一覧に載る', () => {
+  const cwd = uiRepo();
+  writeFile(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null; // 機能が足した\n');
+  writeFile(path.join(cwd, 'design/src/components/DateRange.tsx'), 'export const DateRange = () => 2; // 見本の側で別に作った\n');
+  writeFile(path.join(cwd, 'design/src/components/Button.tsx'), 'export const Button = () => 1;\n');
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.collisions, ['components/DateRange.tsx']);
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'utf8'), 'export const DateRange = () => null; // 機能が足した\n');
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/components/Button.tsx'), 'utf8'), 'export const Button = () => null;\n', '止まったときは、ほかのファイルも書かない');
+  // 中身をそろえれば通る
+  writeFile(path.join(cwd, 'design/src/components/DateRange.tsx'), 'export const DateRange = () => null; // 機能が足した\n');
+  assert.equal(run({ from: 'design', cwd }).code, 0);
+  assert.ok(manifest(cwd).files.some((f) => f.path === 'components/DateRange.tsx'));
+  assert.deepEqual(UI.addedFiles(cwd), []);
+});
+
+test('--adopt: 機能が足した部品を、画面部品の見本 (取り込み元) へ同じパスで写す。続けて取り込むと取り込みの一覧に載り、足した部品は 0 件になる。見本に違う中身があれば、写さずに止まる', () => {
+  const cwd = uiRepo();
+  writeFile(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  writeFile(path.join(cwd, 'packages/ui/stories/DateRange.stories.tsx'), 'export default {};\n');
+  const a = UI.adopt({ from: 'design', cwd });
+  assert.equal(a.code, 0);
+  assert.deepEqual(a.adopted, ['components/DateRange.tsx', 'stories/DateRange.stories.tsx']);
+  assert.equal(fs.readFileSync(path.join(cwd, 'design/src/components/DateRange.tsx'), 'utf8'), 'export const DateRange = () => null;\n');
+  assert.ok(!manifest(cwd).files.some((f) => f.path === 'components/DateRange.tsx'), '--adopt は写すだけで、取り込まない');
+  assert.equal(run({ from: 'design', cwd }).code, 0);
+  assert.deepEqual(UI.addedFiles(cwd), []);
+  assert.deepEqual(UI.adopt({ from: 'design', cwd }).adopted, [], '2 回目は写すものが無い');
+  // 見本の側に、同じパスで違う中身がある
+  writeFile(path.join(cwd, 'packages/ui/components/Badge.tsx'), 'export const Badge = () => null;\n');
+  writeFile(path.join(cwd, 'packages/ui/components/Chip.tsx'), 'export const Chip = () => null;\n');
+  writeFile(path.join(cwd, 'design/src/components/Badge.tsx'), 'export const Badge = () => 9;\n');
+  const b = UI.adopt({ from: 'design', cwd });
+  assert.equal(b.code, 1);
+  assert.deepEqual(b.conflicts, ['components/Badge.tsx']);
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/components/Chip.tsx')), '止まったときは、ほかのファイルも写さない');
+  // コマンドの形 (JSON 1 行)
+  const { spawnSync } = require('node:child_process');
+  const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-foundation/scripts/importUi.js');
+  const list = spawnSync(process.execPath, [script, '--list-added', '--cwd', cwd], { encoding: 'utf8' });
+  assert.equal(list.status, 0, list.stderr);
+  assert.deepEqual(JSON.parse(list.stdout), { dir: 'packages/ui', added: ['components/Badge.tsx', 'components/Chip.tsx'] });
+  const cli = spawnSync(process.execPath, [script, '--from', 'design', '--adopt', '--cwd', cwd], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.deepEqual(JSON.parse(cli.stdout).conflicts, ['components/Badge.tsx']);
+});
+
+test('機能が足した部品に symlink があれば、誤りにして止める: 置き場の外のファイル (秘密情報など) を、足した部品の一覧に載せない・見本へ写さない', () => {
+  const cwd = uiRepo();
+  writeFile(path.join(cwd, 'secret.env'), 'TOKEN=abc\n');
+  writeFile(path.join(cwd, 'outside/Inner.tsx'), 'export const Inner = 1;\n');
+  writeFile(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  fs.symlinkSync(path.join(cwd, 'secret.env'), path.join(cwd, 'packages/ui/components/Leak.tsx'));
+  fs.symlinkSync(path.join(cwd, 'outside'), path.join(cwd, 'packages/ui/linked'));
+  assert.deepEqual(UI.addedFiles(cwd), ['components/DateRange.tsx'], '通常のファイルだけを数える (symlink の先へ入らない)');
+  assert.deepEqual(UI.scanAdded(cwd), { added: ['components/DateRange.tsx'], symlinks: ['components/Leak.tsx', 'linked'] });
+  const a = UI.adopt({ from: 'design', cwd });
+  assert.equal(a.code, 1);
+  assert.deepEqual(a.symlinks, ['components/Leak.tsx', 'linked']);
+  assert.deepEqual(a.adopted, []);
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/components/Leak.tsx')), '置き場の外の中身を見本へ写さない');
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/components/DateRange.tsx')), '止まったときは、ほかのファイルも写さない');
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/linked')));
+  const { spawnSync } = require('node:child_process');
+  const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-foundation/scripts/importUi.js');
+  const list = spawnSync(process.execPath, [script, '--list-added', '--cwd', cwd], { encoding: 'utf8' });
+  assert.equal(list.status, 1, 'symlink があれば --list-added も exit 1');
+  assert.deepEqual(JSON.parse(list.stdout), { dir: 'packages/ui', added: ['components/DateRange.tsx'], symlinks: ['components/Leak.tsx', 'linked'] });
+  assert.match(list.stderr, /symlink/);
+  // 見本の側の写し先が symlink のときも、その先へ書かない
+  fs.rmSync(path.join(cwd, 'packages/ui/components/Leak.tsx'));
+  fs.rmSync(path.join(cwd, 'packages/ui/linked'));
+  writeFile(path.join(cwd, 'victim.txt'), 'keep\n');
+  fs.symlinkSync(path.join(cwd, 'victim.txt'), path.join(cwd, 'design/src/components/DateRange.tsx'));
+  const b = UI.adopt({ from: 'design', cwd });
+  assert.equal(b.code, 1);
+  assert.deepEqual(b.conflicts, ['components/DateRange.tsx']);
+  assert.equal(fs.readFileSync(path.join(cwd, 'victim.txt'), 'utf8'), 'keep\n');
+});

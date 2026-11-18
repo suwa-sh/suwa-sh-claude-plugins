@@ -225,3 +225,97 @@ test('0.5.0 checkScaffoldChanges --migrations: 土台の commit にあった移�
   assert.equal(r.status, 0);
   assert.match(r.stdout, /移行ファイルの glob が実行設定に無い/);
 });
+
+test('--ui: 機能の差分のうち共通の画面部品の置き場の下は、追加だけ。既にあるファイル (取り込んだ部品・取り込みの一覧・入口) を変えた・消した・名前を変えたら exit 1', () => {
+  const { root, git, write } = repo('tiers:\n  - id: frontend\n    dir: apps/frontend\n    kind: frontend\n    commands:\n      unit: vitest\n    unit_tests:\n      - src/**/*.test.tsx\n');
+  write('packages/ui/.imported.yaml', 'files:\n  - path: components/Button.tsx\n');
+  write('packages/ui/package.json', '{"name":"@repo/ui"}\n');
+  write('packages/ui/index.ts', "export * from './components/Button';\n");
+  write('packages/ui/components/Button.tsx', 'export const Button = () => null;\n');
+  write('apps/frontend/src/App.tsx', 'x\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'main');
+  const base = git('rev-parse', 'HEAD').trim();
+  const ui = (extra = []) => run(root, ['--ui', '--base', base, ...extra]);
+  // 足すだけ (commit 済みと未 commit) と、置き場の外の変更は通る。同じ機能の中で足したファイルの直しも数えない
+  write('packages/ui/components/DateRange.tsx', 'export const DateRange = () => null;\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: add component');
+  write('packages/ui/components/DateRange.tsx', 'export const DateRange = () => 1;\n');
+  write('packages/ui/stories/DateRange.stories.tsx', 'export default {};\n');
+  write('apps/frontend/src/App.tsx', 'changed\n');
+  const ok = ui();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /^ok: 共通の画面部品の置き場 \(packages\/ui\) の既にあるファイルは変わっていない/);
+  // 既にある部品の書き換え (commit 済み)・入口への追記 (未 commit)・名前の付け替え
+  write('packages/ui/components/Button.tsx', 'export const Button = () => 2;\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: change existing');
+  write('packages/ui/index.ts', "export * from './components/Button';\nexport * from './components/DateRange';\n");
+  git('mv', 'packages/ui/package.json', 'packages/ui/package.old.json');
+  const ng = ui();
+  assert.equal(ng.status, 1, ng.stdout + ng.stderr);
+  assert.deepEqual(ng.stdout.trim().split('\n'), ['packages/ui/components/Button.tsx', 'packages/ui/index.ts', 'packages/ui/package.json']);
+  assert.match(ng.stderr, /共通の画面部品の置き場の既にあるファイルが 3 件、変わったか消えている。機能の中では、新しいファイルを足すだけにする/);
+  assert.equal(run(root, ['--ui']).status, 2, '--base が要る');
+  // 画面部品を持たないリポは、確かめるものが無い
+  const none = repo('tiers:\n  - id: tool\n    dir: tool\n    commands:\n      unit: bats\n    unit_tests:\n      - test/**/*.bats\n');
+  none.write('a.txt');
+  none.git('add', '-A');
+  none.git('commit', '-q', '-m', 'main');
+  const r = run(none.root, ['--ui', '--base', 'HEAD']);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /共通の画面部品の置き場が無い/);
+});
+
+test('--ui: 既にあるファイルを symlink に替える (種類の変更) のも、足したファイルが symlink なのも違反 (commit 済みでも、未追跡でも)', () => {
+  const { root, git, write } = repo('tiers:\n  - id: frontend\n    dir: apps/frontend\n    kind: frontend\n    commands:\n      unit: vitest\n    unit_tests:\n      - src/**/*.test.tsx\n');
+  write('packages/ui/.imported.yaml', 'files:\n  - path: components/Button.tsx\n');
+  write('packages/ui/components/Button.tsx', 'export const Button = () => null;\n');
+  write('secret.env', 'TOKEN=abc\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'main');
+  const base = git('rev-parse', 'HEAD').trim();
+  // 取り込んだ部品を symlink に替える
+  fs.rmSync(path.join(root, 'packages/ui/components/Button.tsx'));
+  fs.symlinkSync('../../../secret.env', path.join(root, 'packages/ui/components/Button.tsx'));
+  const t = run(root, ['--ui', '--base', base]);
+  assert.equal(t.status, 1, t.stdout + t.stderr);
+  assert.deepEqual(t.stdout.trim().split('\n'), ['packages/ui/components/Button.tsx']);
+  git('checkout', '--', 'packages/ui/components/Button.tsx');
+  // 足したファイルが symlink (未追跡 → commit 済み)
+  fs.symlinkSync('../../../secret.env', path.join(root, 'packages/ui/components/Leak.tsx'));
+  write('packages/ui/components/Ok.tsx', 'export const Ok = 1;\n');
+  const u = run(root, ['--ui', '--base', base]);
+  assert.equal(u.status, 1, u.stdout + u.stderr);
+  assert.deepEqual(u.stdout.trim().split('\n'), ['packages/ui/components/Leak.tsx']);
+  assert.match(u.stderr, /symlink/);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: add link');
+  assert.deepEqual(run(root, ['--ui', '--base', base]).stdout.trim().split('\n'), ['packages/ui/components/Leak.tsx']);
+});
+
+test('--migrations と足場の検査も、種類の変更 (通常のファイル → symlink) を見逃さない。足した移行ファイルが symlink なら違反', () => {
+  const { root, git, write } = repo('tiers:\n  - id: tool\n    dir: tool\n    kind: cli\n    commands:\n      unit: bats\n    unit_tests:\n      - test/unit/**/*.bats\ntest_db:\n  prepare: "true"\n  migrate: "true"\n  env:\n    DATABASE_URL: x\n  migrations:\n    - tool/migrations/**\n');
+  write('tool/migrations/0001_a.sql', 'select 1;\n');
+  write('tool/src/main.sh', 'x\n');
+  write('other.sql', 'drop table x;\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'main');
+  const base = git('rev-parse', 'HEAD').trim();
+  fs.rmSync(path.join(root, 'tool/migrations/0001_a.sql'));
+  fs.symlinkSync('../../other.sql', path.join(root, 'tool/migrations/0001_a.sql'));
+  fs.rmSync(path.join(root, 'tool/src/main.sh'));
+  fs.symlinkSync('../../other.sql', path.join(root, 'tool/src/main.sh'));
+  const m = run(root, ['--migrations', '--base', base]);
+  assert.equal(m.status, 1, m.stdout + m.stderr);
+  assert.deepEqual(m.stdout.trim().split('\n'), ['tool/migrations/0001_a.sql']);
+  const s = run(root, []);
+  assert.equal(s.status, 1, s.stdout + s.stderr);
+  assert.deepEqual(s.stdout.trim().split('\n'), ['tool/migrations/0001_a.sql', 'tool/src/main.sh']);
+  git('checkout', '--', 'tool');
+  fs.symlinkSync('../../other.sql', path.join(root, 'tool/migrations/0002_link.sql'));
+  const a = run(root, ['--migrations', '--base', base]);
+  assert.equal(a.status, 1, a.stdout + a.stderr);
+  assert.deepEqual(a.stdout.trim().split('\n'), ['tool/migrations/0002_link.sql']);
+});

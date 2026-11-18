@@ -93,7 +93,7 @@ test('scaffold の入口スタブは新規ファイルだけ・中立の値を�
   // 受理: 拡張子を目で見ず、スクリプトが実行設定から単体テストと契約テストのファイルを決める
   const tmpl = read(TEMPLATE);
   assert.match(tmpl, /scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
-  assert.match(tmpl, /--diff-filter=MD/);
+  assert.match(tmpl, /--diff-filter=a HEAD` \(追加以外の変更: 中身の変更・削除・symlink への付け替え\)/);
   assert.doesNotMatch(tmpl, /`\*\.test\.ts` 以外の/);
   assert.match(raw(STAGE_UC), /- 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
 });
@@ -171,7 +171,10 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   // 受理: 入口の文書を作り直してから、受理の検査を回す
   const acc = s3.slice(s3.indexOf('## 受理の検査 (手順 5)'));
   assert.ok(acc.indexOf('genDocsReadme.js --cwd .') < acc.indexOf('checkFoundation.js --base'), '入口の文書を作り直してから検査する');
-  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --cwd \.` が exit 0/);
+  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd \.` が exit 0/);
+  // 担当が決めたことのうち後の段が頼るものは、決定への課題にせず、基盤の決めごとの文書に記録させる (受理の検査が照合する)
+  assert.match(acc, /\| 基盤の決めごとの文書 \(`docs\/foundation\/conventions\.md`\) があり、形が合う。担当が決めたこと \(引き継ぎファイルの `decisions`\) のうち後の段が頼るものが、文書に載っている \| 基盤の担当 \|/);
+  assert.match(acc, /基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない/);
   assert.match(acc, /`runGates\.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る/);
   assert.match(acc, /一括チェックが、絞らずに回して通る \(`node scripts\/check\.mjs --mode ci`\)/);
   assert.match(acc, /本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。/);
@@ -184,7 +187,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.match(fnd, /\| 表の契約テスト \| \*\*通る\*\* \|/);
   assert.match(fnd, /\| コマンド・operation・メッセージの契約テスト \| \*\*中身を全部書いて、保留にする\*\* \|/);
   assert.match(fnd, /保留は、\*\*要素のまとまり \(外側\) に付ける\*\*。/);
-  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 引き継ぎファイルの `upstream_issues` \(戻し先 `decide`\)。/);
+  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 基盤の決めごとの文書 `docs\/foundation\/conventions\.md` \(上の「基盤の決めごと」\)。決定への課題にしない \|/);
   assert.doesNotMatch(fnd, /genSkeleton|genTestSupport|genCi\b|genQlty|installTierPackages|phase=|\| F\d \|/);
   const accDoc = read('skills/d2-foundation/references/acceptance.md');
   for (const id of require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js')).CHECK_IDS) assert.ok(accDoc.includes(`| \`${id}\` |`), `受理の検査の項目 ${id} が文書にある`);
@@ -1015,7 +1018,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /上流の課題が 0 件なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /上流の課題が 0 件で、ここで直す後回しの課題も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -1205,7 +1208,7 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
   assert.ok(covers('scripts/check.mjs'));
   // 画面部品の取り込み先 (importUi.js が写す。担当は書き換えられない) も一覧に入る
   assert.ok(covers('packages/ui/components/Button.tsx'), '画面部品の取り込み先が、外すパスの一覧に入っている');
-  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /path\.resolve\(o\.cwd, 'packages\/ui'\)/, '取り込み先は importUi.js が決める場所と同じ');
+  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /const UI_DIR = 'packages\/ui';/, '取り込み先は importUi.js が決める場所と同じ');
   // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
   assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
   assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);
@@ -1223,4 +1226,56 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
   const bi = raw('skills/d2-foundation/references/build-items.md');
   assert.match(bi, /`node <skills>\/d2-foundation\/scripts\/breakCopy\.js --name <名前> --cwd <repo>` で写しを作る/);
   assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
+});
+
+test('後回しの課題: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは後回しにして、次に機能へ入るときにまとめて直す (分け方はスクリプトが決める)', () => {
+  const sec = routingSection('### 後回しの課題 (上流の直しのレビュー)');
+  assert.match(sec, /上流の直し \(要求・決定・基盤の差分\) のレビューでは、\*\*その直しの差分に関わる指摘だけ\*\*を、その branch の中で扱う。/);
+  assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は対象外である/);
+  assert.match(sec, /「後回し」は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
+  assert.match(sec, /\| 1 \| 上流の差分のレビューは、`--diff-base main` を付けて回す/);
+  assert.match(sec, /\| 2 \| 結果の `postponed` が、後回しにする指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘は、差分に関わらなくても後回しにしない \|/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で課題ファイルにする \(`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
+  assert.match(sec, /\| 6 \| 確認ページには、後回しにした指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
+  assert.match(sec, /\| 自動選択 \| 後回しの課題だけを理由に、上流の差分を始めない/);
+  assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す \|/);
+  assert.match(sec, /\| まとめて直した後のレビューで、また後回しが出た \(`uc` の `postponed` が `due: false`\) \| その機能は待たずに始める。/);
+  assert.match(sec, /人に 1 回だけ聞く \(`page:postponed:left`。/);
+  assert.match(sec, /`FB keep-postponed --co-author "<attribution の値>"`/);
+  // 上流の差分の 3 つの手順が、レビューに --diff-base を付ける
+  const up = routingSection('## 上流の差分');
+  assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は後回しにする/);
+  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は後回しにする。「後回しの課題」\) → 確認ページ/);
+  assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
+  // 機能の最初の点検: 後回しの課題を既知として渡し、点検の課題と同じ branch で直す
+  const pre = routingSection('## 機能の最初の点検');
+  assert.match(pre, /自動選択の結果の `postponed` が `due: true` なら、派遣文に `既知の課題 \(後回しの課題。/);
+  assert.match(pre, /`due: true` なら `FB take-postponed --uc <slug>` を回し/);
+  assert.match(pre, /`git add -A -- docs \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
+  assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);
+  assert.match(read('skills/d2-implement/references/precheck.md'), /派遣文の「既知の課題」と同じことは、課題に書かない/);
+  // 問いの ID と、進行役の入口からの参照
+  assert.match(routingSection('### 確認ページの問いの ID と推奨'), /\| 残った後回しの課題をどうするか \(機能がもう無いとき\) \| `page:postponed:left` \| 1 回の上流の差分でまとめて直す \|/);
+  assert.match(read(SKILL), /`uc` と `none` の `postponed` は routing\.md「後回しの課題」/);
+  assert.match(read('skills/d2-run/references/issues.md'), /- `postponed: true` \(後回しの課題\)/);
+  // スクリプトの口が、手順書の書き方と合う
+  const fbSrc = read('skills/d2-common/scripts/feedbackBatch.js');
+  assert.match(fbSrc, /'take-postponed': \(\) => cmdTakePostponed/);
+  assert.match(fbSrc, /'keep-postponed': \(\) => cmdKeepPostponed/);
+  assert.match(read('skills/d2-common/scripts/reviewStep.js'), /a === '--diff-base'/);
+  assert.match(read('skills/d2-common/scripts/handoff.js'), /rest\[i\] === '--postponed'/);
+});
+
+test('機能の最初の点検は、受入基準と決定の食い違いを拾う (決まっているかだけでなく)。戻し先の決め方がある。要求と決定のレビューの観点にも同じ突き合わせがある', () => {
+  const pre = read('skills/d2-implement/references/precheck.md');
+  assert.match(pre, /\*\*受入基準 1 つずつを、決定の記録 \(ADR の rules\)・開発ルール・基盤の決めごとと突き合わせる\*\*。「決まっているか」だけでなく、「食い違っていないか」を見る:/);
+  assert.match(pre, /受入基準どおりに作ると rules を破る、rules どおりに作ると受入基準を満たせない、の組を探す/);
+  assert.match(pre, /- 受入基準を直す \([^)]*\) → `requirements`/);
+  assert.match(pre, /- 決定を直す \([^)]*\) → `decide`/);
+  assert.match(pre, /- どちらとも決められない → `decide` に書き、`recommended_fix` に両方の直し方と、推奨する側を書く/);
+  // 進め方の番号は変えていない (ほかの文が番号で指す)
+  assert.match(pre, /^8\. 戻し先が `plugin`/m);
+  const points = require(path.join(PLUGIN, 'skills/d2-common/scripts/reviewStep.js')).loadPoints();
+  assert.match(points.requirements.find((x) => x.id === 'P5').look, /受入基準 1 つずつがそれらと食い違っていないか/);
+  assert.match(points.decide.find((x) => x.id === 'P1').look, /ADR の rules が、受入基準 1 つずつと食い違っていないか/);
 });
