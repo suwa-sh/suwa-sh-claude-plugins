@@ -56,11 +56,11 @@ test('validate: 推奨が選択肢に無い・推奨なしで理由が無い・i
 test('route: 選び方の問いは推奨で決め、事実が分からない問いは auto で人へ・recommend で仮置き、推奨なしは auto で人へ・recommend で進行役が推奨を作る (0.3.0)', () => {
   const auto = H.route(base(), 'auto');
   assert.deepEqual(auto.decide, [{ id: 'audit-store', answer: 'DB の表', provisional: false }]);
-  assert.deepEqual(auto.to_human, [{ id: 'headcount', reason: 'unknown_fact' }, { id: 'seed', reason: 'no_recommendation' }]);
+  assert.deepEqual(auto.to_human, [{ id: 'headcount', reason: 'unknown_fact', log_id: 'handoff:foundation:headcount' }, { id: 'seed', reason: 'no_recommendation', log_id: 'handoff:foundation:seed' }]);
   const rec = H.route(base(), 'recommend');
   assert.deepEqual(rec.decide.map((x) => [x.id, x.provisional]), [['audit-store', false], ['headcount', true]]);
   assert.deepEqual(rec.to_human, []);
-  assert.deepEqual(rec.make_recommendation, [{ id: 'seed', reason: 'no_recommendation' }]);
+  assert.deepEqual(rec.make_recommendation, [{ id: 'seed', reason: 'no_recommendation', log_id: 'handoff:foundation:seed' }]);
   assert.deepEqual(auto.make_recommendation, []);
   assert.deepEqual(auto.issues.upstream.map((x) => x.id), ['list-entry']);
   assert.deepEqual(auto.issues.in_feature.map((x) => x.id), ['resp-409']);

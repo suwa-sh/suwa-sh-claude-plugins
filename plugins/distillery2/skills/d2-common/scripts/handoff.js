@@ -5,10 +5,13 @@
  * Usage:
  *   node handoff.js validate <handoff.yaml> [--report <報告のファイル>]   # 形の検査。JSON 1 行 {ok, errors[], asks, upstream_issues, refutations, decisions}
  *     --report: 報告の本文の「決めたこと」の D<n> と引き継ぎファイルの decisions が 1 対 1 で、見出しの下に D<n> で始まらない行が無いこと (0.3.0)
- *   node handoff.js route <handoff.yaml> --mode auto|recommend      # 問いの振り分け。JSON 1 行 {decide[], to_human[], issues{in_feature[], upstream[], plugin[], plugin_noted[]}, needs_info[]}。plugin_noted は workaround (リポの中で回避した) のある plugin の課題で、止めない
+ *   node handoff.js route <handoff.yaml> --mode auto|recommend      # 問いの振り分け (to_human[] と make_recommendation[] の log_id は、記録と確認ページの控えに使う問いの ID)。JSON 1 行 {decide[], to_human[], issues{in_feature[], upstream[], plugin[], plugin_noted[]}, needs_info[]}。plugin_noted は workaround (リポの中で回避した) のある plugin の課題で、止めない
  *   node handoff.js file-drafts <handoff.yaml> --run <runDir>       # 前のステップの課題を <run>/issues/ の下書きにする (機能の中)
  *   node handoff.js file-drafts <handoff.yaml> --root <repo>        # 上流の段 (run が無い): docs/feedback/ に課題ファイルを直接書く
  *   node handoff.js file-drafts <round<n>.md> --review --target <戻し先> --run <runDir>   # 処理していないレビューの指摘を下書きにする (上流で止める前。0.3.0)
+ *   node handoff.js file-drafts <round<n>.md> --review --target <戻し先> --root <repo> [--finding <指摘の番号> ...] [--uc <slug>] [--chain-from <課題ファイル>]
+ *     上流の段 (run が無い) のレビューの指摘を、docs/feedback/ の課題ファイルにする (0.5.0)。--finding で、ほかの段へ戻す指摘だけを選ぶ (無ければ全件。--run でも使える)。
+ *     戻し先が機能の中 (scenario / contract / implementation) なら --uc (対象の機能) が要る
  *   --findings                                                     # 入力が検証役の findings (asks と upstream_issues を読む)
  *   --skip-noted                                                   # workaround のある plugin の課題 (機能の中でする回避) を書かない (結果の noted に返す。点検で上流の課題と混ざるとき。0.3.0)
  *   --chain-from <docs/feedback/<id>.md>                           # 上流の差分のレビュー・反証から課題を作るとき、直している課題。chain と chain_depth + 1 を書く (0.3.0)
@@ -89,10 +92,12 @@ function route(data, mode) {
   const decide = [];
   const toHuman = [];
   const makeRecommendation = [];
+  // log_id: 決めたことの記録 (decisionLog.js) がこの問いに付ける ID。確認ページの控え (page-open --ask) には、これをそのまま渡す
+  const logId = (a) => `handoff:${data.step || '?'}:${a.id}`;
   for (const a of data.asks || []) {
     // 推奨の無い問い: auto は人へ。recommend は進行役が推奨を作って仮置きする (0.3.0。止まるのは上限超えとプラグインの不具合だけ)
-    if (a.recommended === null || a.recommended === undefined) (mode === 'recommend' ? makeRecommendation : toHuman).push({ id: a.id, reason: 'no_recommendation' });
-    else if (a.kind === 'unknown_fact' && mode === 'auto') toHuman.push({ id: a.id, reason: 'unknown_fact' });
+    if (a.recommended === null || a.recommended === undefined) (mode === 'recommend' ? makeRecommendation : toHuman).push({ id: a.id, reason: 'no_recommendation', log_id: logId(a) });
+    else if (a.kind === 'unknown_fact' && mode === 'auto') toHuman.push({ id: a.id, reason: 'unknown_fact', log_id: logId(a) });
     else decide.push({ id: a.id, answer: a.recommended, provisional: a.kind === 'unknown_fact' });
   }
   // plugin: 止める (リポの中で回避できない)。plugin_noted: リポの中で回避したので止めずに報告する (0.3.0)
@@ -261,17 +266,25 @@ function main(argv) {
     else if (rest[i] === '--review') opt.review = true;
     else if (rest[i] === '--target') opt.target = rest[++i];
     else if (rest[i] === '--report') opt.report = rest[++i];
+    else if (rest[i] === '--finding') (opt.findingNos = opt.findingNos || []).push(String(rest[++i]));
+    else if (rest[i] === '--uc') opt.uc = rest[++i];
     else throw new Fail(`不明な引数: ${rest[i]}`, 2);
   }
   if (!['validate', 'route', 'file-drafts'].includes(cmd)) throw new Fail('handoff.js validate|route|file-drafts <file> ...', 2);
   if (opt.review) {
-    if (cmd !== 'file-drafts' || !opt.run) throw new Fail('--review は file-drafts <round<n>.md> --review --target <戻し先> --run <runDir> で使う', 2);
+    if (cmd !== 'file-drafts' || !(opt.run || opt.root)) throw new Fail('--review は file-drafts <round<n>.md> --review --target <戻し先> (--run <runDir> | --root <repo>) で使う', 2);
     if (!opt.target || !(IN_FEATURE.has(opt.target) || UPSTREAM.has(opt.target))) throw new Fail(`--target は戻し先 (requirements / decide / foundation / scenario / contract / implementation): ${opt.target}`, 2);
     if (!file || !fs.existsSync(file)) throw new Fail(`レビューの結果が無い: ${file}`, 2);
     const point = path.basename(path.dirname(path.dirname(path.resolve(file)))) || 'review';
     // 先頭の BOM を除き改行を LF にそろえてから読む (BOM があると「### 指摘」が行頭に見えず 0 件になる。改行だけ違う同じ結果を別の hash にしない)
     const text = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
     const sub = reviewToHandoff(text, opt.target, point);
+    if (opt.findingNos) {
+      const missing = opt.findingNos.filter((n) => !sub.upstream_issues.some((u) => u.id === `R${n}`));
+      if (missing.length) throw new Fail(`--finding の指摘がレビューの結果に無い: ${missing.join(', ')} (ある指摘: ${sub.upstream_issues.map((u) => u.id.slice(1)).join(', ') || 'なし'})`, 2);
+      sub.upstream_issues = sub.upstream_issues.filter((u) => opt.findingNos.includes(u.id.slice(1)));
+    }
+    if (opt.uc) for (const u of sub.upstream_issues) u.uc = opt.uc;
     // レビューの指摘は 1 件ずつ別の課題 (切り詰めた題名が同じでも重ねない。同じ回の 2 度目は名前で重ねない)
     // 名前に場所・回・ラウンドと、結果の中身の短い hash を入れる (同じ場所の 2 回目のレビューの「指摘 1」を 1 回目のものと取り違えない)。
     // 写し直しはレビューの置き場を退避するので回の番号が 1 に戻り、古い下書きは issues/ に残る。中身の hash が無いと、

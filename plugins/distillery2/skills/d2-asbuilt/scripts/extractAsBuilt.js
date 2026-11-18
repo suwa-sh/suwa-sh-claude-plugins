@@ -46,7 +46,7 @@ const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-co
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
 const { check: checkSummaries } = require('./checkAsBuilt');
-const { cmpStr, sortUnique, groupChangedFiles, changedFilesFromGit } = require('./changedFiles');
+const { cmpStr, sortUnique, groupChangedFiles, changedFilesOfRun } = require('./changedFiles');
 
 // ---------------------------------------------------------------------------
 // 小道具
@@ -222,13 +222,10 @@ function collect(opts) {
   const screensDoc = readYamlIfExists(docs('design/screens.yaml'));
   const screens = screensRowsForUc(screensDoc, uc);
 
-  // 変更ファイル: --changed 優先、無ければ events の base_head から git diff
+  // 変更ファイル: --changed 優先、無ければ events の有効な分岐元 (最後の載せ直しの base_head、無ければ branch_started の base_head) から git diff
   let changed = null;
   if (opts.changed) changed = String(readTextIfExists(opts.changed) || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!changed) {
-    const baseHead = (events.find((e) => e.type === 'branch_started') || {}).base_head;
-    changed = changedFilesFromGit(cwd, baseHead) || [];
-  }
+  if (!changed) changed = changedFilesOfRun(cwd, events) || [];
   const files = groupChangedFiles(changed, tiers);
 
   const depPath = opts.depcruise ? path.resolve(cwd, opts.depcruise) : path.join(reportsDir, 'depcruise.json');

@@ -36,6 +36,10 @@
  *   node runState.js regression-targets <root> [--except <slug>]   (他 UC への回帰を回す相手: status が done の UC と、開き直した UC)
  *   node runState.js carry-assumptions <runDir> --tiers <a,b> [--from <n>] [--to <n>]   (attempt を上げた後、戻さないティアの assumptions を新しい attempt に複製する。既定は 今の attempt - 1 → 今の attempt)
  *   node runState.js verify-list <runDir>   (検証役と実装のレビューに渡す変更ファイルの一覧と、変更前との差分を .distillery/logs/ に書く。未 commit の変更も含める)
+ *   node runState.js scaffold-base <runDir>   (足場の段をやり直すときの基準の commit。JSON 1 行 {commit, source, ref?})
+ *     前回の足場の commit (件名 impl(<slug>): scaffold) を、今の branch の <有効な分岐元>..HEAD から探し (source: branch)、
+ *     無ければ載せ直しの前の feature の控え (resumed_after_upstream の paused_ref。新しい順) から探す (source: paused_ref。
+ *     載せ直しは機能の commit を 1 つにまとめるので、今の branch の履歴からは引けない)。どこにも無ければ有効な分岐元 (source: base_head。開き直した機能)
  *   node runState.js reopen <root> <slug> --from scenario|contract|implementation [--issue <docs/feedback/...md> ...] [--override-limit]
  *     main マージ済みの UC を、その段から開き直す (0.2.0)。前の段の done と scenario の承認を引き継ぐ (承認した feature の sha256 が今と違えば scenario から)。同じ UC の開き直しは 3 回まで
  */
@@ -388,6 +392,27 @@ function effectiveBaseHead(events) {
   if (r) return r.base_head;
   const b = [...events].reverse().find(e => e.type === 'branch_started' && e.base_head);
   return b ? b.base_head : null;
+}
+
+/** 足場の段をやり直すときの基準の commit (前回の足場の commit。載せ直した後は控えの ref から引く。無ければ有効な分岐元) */
+function scaffoldBase(runDir) {
+  const root = path.resolve(runDir, '..', '..', '..');
+  const slug = path.basename(runDir);
+  const events = readEvents(runDir);
+  const base = effectiveBaseHead(events);
+  const find = (range) => {
+    const r = spawnSync('git', ['log', '-1', '--format=%H', '--fixed-strings', '--grep', `impl(${slug}): scaffold`, range], { cwd: root, encoding: 'utf8' });
+    return r.status === 0 ? String(r.stdout || '').trim() : '';
+  };
+  const here = find(base ? `${base}..HEAD` : 'HEAD');
+  if (here) return { commit: here, source: 'branch' };
+  for (const e of [...events].reverse()) {
+    if (e.type !== 'resumed_after_upstream' || !e.paused_ref) continue;
+    const c = find(e.paused_ref);
+    if (c) return { commit: c, source: 'paused_ref', ref: e.paused_ref };
+  }
+  if (!base) throw new Error(`run に分岐元 (branch_started の base_head) が無い: ${runDir}`);
+  return { commit: base, source: 'base_head' };
 }
 
 /** issue のパスを run ディレクトリ相対 (`issues/<file>.md`) にそろえる。記録ごとの書き方の差 (絶対パス・.distillery/runs/... 始まり) を吸収する */
@@ -774,6 +799,7 @@ function main(argv) {
     case 'regression-targets': console.log(JSON.stringify(regressionTargets(path.resolve(args[0]), exceptArg))); return 0;
     case 'carry-assumptions': console.log(JSON.stringify(carryAssumptions(path.resolve(args[0]), tiersArg, { from, to: toArg }))); return 0;
     case 'verify-list': console.log(JSON.stringify(verifyList(path.resolve(args[0])))); return 0;
+    case 'scaffold-base': console.log(JSON.stringify(scaffoldBase(path.resolve(args[0])))); return 0;
     case 'set-aside-asbuilt-drafts': console.log(JSON.stringify({ moved: setAsideAsbuiltDrafts(path.resolve(args[0])) })); return 0;
     case 'status': {
       const s = status(path.resolve(args[0]));
@@ -792,7 +818,7 @@ function main(argv) {
       }
       return 0;
     }
-    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|reopen|reopened ...'); return 2;
+    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|scaffold-base|reopen|reopened ...'); return 2;
   }
 }
 
@@ -801,4 +827,4 @@ if (require.main === module) {
   catch (e) { if (e instanceof LimitError) { console.log(JSON.stringify({ limit_reached: true, error: e.message })); process.exit(3); } throw e; }
 }
 
-module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
+module.exports = { scaffoldBase, MAX_RESUMES, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };

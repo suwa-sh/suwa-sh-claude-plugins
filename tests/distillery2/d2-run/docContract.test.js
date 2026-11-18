@@ -361,7 +361,11 @@ test('0.1.28 / 0.2.0: 決定の差分: 結果ファイルで分岐し、reason_k
   const t = read('skills/d2-decide/references/feedback.md');
   assert.match(t, /`reason_kind: plugin`/);
   assert.match(t, /`reason_kind: scope`/);
-  assert.match(t, /"reason_kind": "plugin" \| "scope"\}` \(`reason_kind` は `blocked` のとき必須\)/);
+  assert.match(t, /"reason_kind": "plugin" \| "scope"\}` \(`reason_kind` は `blocked` のとき必須。`foundation_work` は `applied` のとき必須\)/);
+  // 0.5.0: 決定に合わせて基盤で要る作業は、結果ファイルの foundation_work と基盤への課題の両方に書かせ、進行役が機械で確かめる (報告文では判断しない)
+  assert.match(t, /"foundation_work": \[\{"what": "\.\.\.", "issue": "<引き継ぎファイルの課題の id>"\}\]/);
+  assert.match(t, /報告の本文にだけ「基盤で直す」と書かない/);
+  assert.match(dd, /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js --result <結果ファイル> --handoff <その担当の引き継ぎファイル>` が exit 0/);
   assert.match(t, /\.distillery\/logs\/decide-<issue>\.result\.json/, '結果ファイルは還流のバッチの外');
   assert.match(read('skills/d2-run/references/troubleshooting.md'), /受理の検査[\s\S]*1 つの sh にまとめたものが同じ症状で止まった/);
 });
@@ -1038,7 +1042,7 @@ test('0.3.0: 担当は課題のファイルを直接書かず、上流の課題�
 test('0.3.0: recommend で人に返すのは戻り道の上限とプラグインの不具合だけ。推奨の無い問い・needs_info は進行役が推奨を作って仮置き、ゲートの再失敗は巻き戻し。止める前のレビューの指摘と決めたこと (D<n>) が消えない', () => {
   const back = routingSection('## 人に返すとき');
   assert.match(back, /`mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ/);
-  assert.match(back, /\| レビューの反証で `needs_info` が残った \| 人に返す \| 進行役が推奨を作って仮置きし記録する/);
+  assert.match(back, /\| レビューの反証で `needs_info` が残った \| 人に返す \(問いの ID は `page:refute:<場所>:<指摘の番号>`。その段の確認ページに載せる\) \| 進行役が推奨を作って仮置きし記録する/);
   assert.match(back, /\| ゲートが 2 回落ちた・受理の検査に落ちた \(再派遣で直らない\) \| 人に返す \| 機能の中なら `<RS> rewind <run> implementation` \(回数に数える。上限で人へ\)/);
   assert.match(back, /\| プラグインの不具合 [^\n]*\| リポの中で回避した \(`workaround` がある\) なら止めずに報告。回避できないなら人に返す \|/);
   // 0.3.0: 回避したプラグインの課題では止めない。止まるのは scan の plugin_blocking が残るときだけ
@@ -1138,7 +1142,11 @@ test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まる�
   assert.match(p, /`<D> page-open --root \. \[--run <run>\] --stage <段> --file <確認ページ> --ask <問いの ID>/);
   assert.match(p, /\| 要求・決定 \(commit の前\) \| `requirements` \/ `decide` に `uncommitted: true` が付く \|/);
   assert.match(p, /`pending_page` があるときは、その段の担当を派遣し直さない/);
-  assert.match(p, /`<D> page-close --root \.` で控えを閉じる/);
+  assert.match(p, /`<D> page-close --root \. --co-author "<attribution の値>"` で控えを閉じる/);
+  // 答えを書く場所は 1 つ。上流で止めた機能の確認ページは、閉じるときに答えの記録を feature に commit する (作業ツリーを clean に戻す)
+  assert.match(p, /書く場所は 1 つ: `pending_page\.run` があればその機能の記録 \(`--run <pending_page\.run>`\)、無ければルートの記録 \(`--root \.`\)/);
+  assert.match(p, /上流で止めた機能の確認ページなら、答えを書いた機能の記録を feature に commit する \(結果の `committed`。件名 `impl\(<slug>\): answers`\)/);
+  assert.match(raw('skills/d2-run/references/routing.md'), /feature の branch の上では、ルートの記録 \(`--root \.`\) に書かない/);
   assert.match(p, /commit の後、自動選択をもう一度呼ぶ/);
   // 段ごとの手順から、この節へ案内する
   for (const f of ['stage-requirements.md', 'stage-decide.md', 'stage-foundation.md', 'stage-uc.md', 'review.md']) {
@@ -1195,6 +1203,9 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
     assert.ok(covers(sample), `${g.id} の生成物 ${sample} が、外すパスの一覧に入っている`);
   }
   assert.ok(covers('scripts/check.mjs'));
+  // 画面部品の取り込み先 (importUi.js が写す。担当は書き換えられない) も一覧に入る
+  assert.ok(covers('packages/ui/components/Button.tsx'), '画面部品の取り込み先が、外すパスの一覧に入っている');
+  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /path\.resolve\(o\.cwd, 'packages\/ui'\)/, '取り込み先は importUi.js が決める場所と同じ');
   // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
   assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
   assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);

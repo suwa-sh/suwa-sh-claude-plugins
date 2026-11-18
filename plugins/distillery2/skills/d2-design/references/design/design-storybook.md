@@ -116,8 +116,11 @@ body { background: var(--background); color: var(--foreground); font-family: var
 ## ビルド検証
 
 ```bash
-npx storybook build
+npx storybook build -o ../../../.distillery/logs/storybook-static
 ```
+
+`docs/design/storybook-app/` をカレントにして回す。出力は、リポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。
+`captureStories.js` も、同じ場所にビルドする。リポの外 (`/tmp` など) には出力しない。
 
 主な失敗パターン: `@storybook/blocks` の import (→ `@storybook/addon-docs/blocks`)、
 CSS 変数の未定義 (→ design-tokens.css に追加)、TypeScript 型エラー。

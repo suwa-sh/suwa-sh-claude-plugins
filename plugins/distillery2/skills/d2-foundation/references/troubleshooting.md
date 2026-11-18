@@ -50,6 +50,18 @@
 - 原因: 同じ道具の版を、依存の定義・道具の設定ファイル・qlty の設定の 3 か所に書く構成になっている
 - 回避: 版を 1 つ決め、3 か所を同じ値にする。既にあるリポでは、lockfile が解決した版に合わせる
 
+### qlty の golangci-lint が、モジュールの定義がリポの直下に無い構成で失敗する
+
+- 症状: Go のモジュールの定義 (`go.mod`) がティアのフォルダにあり、リポの直下に無い構成で、qlty の golangci-lint が失敗する (画面 + Go のバックエンドの実地確認での、基盤の担当の報告。プラグインの側では再現を確かめていない)
+- 原因: qlty は、検査器をリポの直下で回す。golangci-lint は、モジュールの中で回さないと読めない
+- 回避: `.qlty/qlty.toml` の golangci-lint の `[[plugin]]` に、モジュールのフォルダ (`prefix = "<ティアのフォルダ>"`) と版 (`version`。実地確認では 2.15.0) を書く。版は決定の記録に書き、依存の定義と同じ値にする
+
+### qlty の biome が、版を書かないと古い系列で回り、新しい系列の設定を読めない
+
+- 症状: `biome.json` を 2 系の書き方 (`overrides` の `includes` など) で書くと、qlty の biome が設定を読めずに落ちる (同じ実地確認での、基盤の担当の報告。プラグインの側では再現を確かめていない)
+- 原因: `.qlty/qlty.toml` の biome の `[[plugin]]` に版を書かないと、qlty は既定の版 (1 系) で回す
+- 回避: `[[plugin]] name = "biome"` に `version` を書く (実地確認では 2.3.7)。値は、上の「整形器の版が、道具の設定・qlty・依存の間でずれる」のとおり、依存の定義・道具の設定と同じにする
+
 ### distillery2 の生成物と記録が、整形と lint に通らない
 
 - 症状: 整形か lint の検査が、担当が書いていないファイル (`scripts/check.mjs`・`.dependency-cruiser.cjs`・`contracts/contracts.json`・`contracts/generated/**`・`.distillery/**` の 1 行の JSON・`docs/**` の JSON) で落ちる (biome で実測)

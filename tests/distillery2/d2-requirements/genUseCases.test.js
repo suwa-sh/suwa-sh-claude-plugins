@@ -234,3 +234,22 @@ test('genUseCases は BUC.tsv の隣のシステム概要から製品の種類�
   assert.deepEqual(run({ system_name: 'x', interface_kind: 'gui' }), ['frontend', 'backend']);
   assert.deepEqual(run(null), ['frontend', 'backend']);
 });
+
+test('画面と API が混ざる製品 (interface_kind は gui): 「画面」の行がある UC にだけ frontend の見込みが付き、画面を使わない UC には付かない。書き方が要求の手順書にある', () => {
+  const head = '業務\tBUC\t先\tアクティビティ\t次\tUC\t関連モデル1\t関連オブジェクト1\t関連モデル2\t関連オブジェクト2\t説明\t立場';
+  const rows = [
+    '備品貸出業務\t備品の貸出を予約する\t\t予約画面で貸出を予約する\t\t貸出を予約する\t情報\t貸出予約\t\t\t社員が予約する。\t社員',
+    '備品貸出業務\t備品の貸出を予約する\t\t予約画面で貸出を予約する\t\t貸出を予約する\t画面\t貸出予約画面\tアクター\t社員\t\t社員',
+    // 外の仕組みが API を呼ぶ機能: 「画面」の行を書かない (アクターは書いてよい)
+    '備品貸出業務\t貸出の開始を知らせる\t\t予約を API で取得する\t\t貸出開始予定の予約を取得する\t情報\t貸出予約\tアクター\t運用担当\t画面は使わない。\tチャット通知の仕組み',
+  ];
+  const doc = generate({ requirements: [] }, [head, ...rows].join('\n') + '\n', new Map(), { interfaceKind: 'gui' });
+  const byUc = Object.fromEntries(doc.use_cases.map((u) => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を予約する'].tiers_hint, ['frontend', 'backend']);
+  assert.deepEqual(byUc['貸出開始予定の予約を取得する'].tiers_hint, ['backend']);
+  assert.deepEqual(byUc['貸出開始予定の予約を取得する'].actors, ['運用担当'], 'アクターを書いても、画面の見込みは付かない');
+  const skill = fs.readFileSync(path.resolve(SCRIPTS, '../SKILL.md'), 'utf8');
+  assert.match(skill, /## 画面と API が混ざるプロダクト/);
+  assert.match(skill, /\| 画面を使わない機能には、BUC\.tsv に「画面」の行を書かない \|/);
+  assert.match(skill, /アクターの欄を空にするなど、ほかの欄を曲げて画面の見込みを外さない/);
+});

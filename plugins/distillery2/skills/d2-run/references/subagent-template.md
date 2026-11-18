@@ -23,6 +23,7 @@
 - YAML を書くときは、値に `: ` や括弧を含む文字列を必ずクォートし、書き終えたら parse 確認してください
 - 報告は日本語で書いてください (コード・コマンド・ファイル名はそのまま)。報告の見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください (スキルが求めるほかの項目は、その後ろに日本語の見出しで足す)。「決めたこと」の見出しが無い報告は受理されません
 - コマンドの前に環境変数を置く書き方 (`VAR=値 コマンド`) を使わないでください (許可の検査で止まります)。環境変数の要るコマンドは、手順書が示すスクリプトで回してください
+- コマンドを `cd <フォルダ> && ...` や `;` でつながないでください。終了コードを見るための `; echo exit=$?` も付けないでください (どちらも許可の検査で止まります)。コマンドは 1 つずつ、リポのルートで回し、終了コードはツールの結果で見てください (実行設定 `.distillery/config.yaml` のコマンドは、どれもリポのルートで回る形に書かれています)
 {additional_instructions}
 完了後、生成・更新したファイル一覧と結果の要点を報告してください。自分で決めたことは、報告の「決めたこと」の見出しの下に 1 行ずつ `D<n> <要点>` で書き、引き継ぎファイルの `decisions` にも同じ `D<n>` で書いてください (ID の無い判断は受理されません)。決めたことが無ければ、見出しの下に「なし」と 1 行だけ書き、`decisions` は空の配列にしてください。
 ```
@@ -52,7 +53,7 @@
 | ④ scaffold | テスト足場の生成役 | `d2-implement` `mode=scaffold uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/scaffold.md`。実装が既にある run (stage-uc.md「scaffold の手順」) では `実装が既にある。この段より前で変わったファイル: <一覧>` を追記 |
 | ④ tier (ティアごと並列) | `<tier>` の実装者 | `d2-implement` `mode=tier uc=<slug> tier=<tier> attempt=<n>` | `models.implementer` | 固定指示: `<skills>/d2-implement/references/tier-impl.md`。`記録付きの runGates.js は使わない (記録付きのゲートは全ティアの受理後にオーケストレータが回す)` を追記。DB の移行ファイルを持つティア (実行設定の `datastore_owner`) の派遣には `テスト用の DB の要るテストは、node <skills>/d2-common/scripts/runGates.js --uc <slug> --tiers <tier> --only contract --trial で回す (記録を残さない試し回し。DB の用意・接続先の環境変数・停止はスクリプトが行う。結果は .distillery/logs/gate-trial-<slug>-<tier>/gates.json)` も追記 (`<skills>` は絶対パスに展開する)。attempt ≥ 2 で前の attempt に検証結果があるときは `findings: <run>/attempt-<n-1>/findings.<tier>.yaml` を追記 (検証の blocker で戻したときも、契約・シナリオへ巻き戻して attempt が上がったときも) |
 | ④ integrate | 結合の実装者 | `d2-implement` `mode=integrate uc=<slug>` | 既定 | 固定指示: `<skills>/d2-implement/references/integrate.md`。attempt ≥ 2 のときは `差し戻しの再実行。結線の変更が不要なら、変えずに完了条件だけ確かめて「結線変更なし」と報告してよい` を追記 |
-| ④ verify (ティアごと並列) | `<tier>` の Verifier | agent_type **`distillery2:d2-verifier`** / `d2-verify` `uc=<slug> tier=<tier> attempt=<n> run=<run> assumptions=<path>` | **`models.verifier`** (implementer と同じモデルに解決されてもよい。条件は別サブエージェント + 同等以上のモデル。startup.md「手順 2: モデルの解決」) | `変更ファイル一覧と他 UC と共有する変更ファイル (初期候補): <.distillery/logs/verify-<slug>-attempt-<n>.txt の絶対パス>` (d2-run が `runState.js verify-list <run>` で書く。1 行目から変更ファイル (`git diff --name-only base_head..HEAD` に commit 前の変更を足したものから `docs/README.md`・`docs/requirements/use-cases.yaml`・`docs/feedback/**` を除いたもの) を 1 行ずつ、空行、`共有の候補:` の後に `<ファイル> — <他 UC の slug>` を 1 行ずつ (無ければ「なし」)。件数に関わらず**常に**ファイルで渡す。stage-uc.md「verify の手順」。0.1.32 O16) と `変更前との差分: <.distillery/logs/verify-<slug>-attempt-<n>.diff の絶対パス>` (検証役は git を使えないので、変更前のコードと比べる材料) と `実装者の固定指示: <パス>` (`<skills>/d2-implement/references/tier-impl.md` を絶対パスに展開して渡す。前提の照合先。d2-verify は他スキルの手順書を直接参照しないので d2-run が渡す。0.1.31) |
+| ④ verify (ティアごと並列) | `<tier>` の Verifier | agent_type **`distillery2:d2-verifier`** / `d2-verify` `uc=<slug> tier=<tier> attempt=<n> run=<run> assumptions=<path>` | **`models.verifier`** (implementer と同じモデルに解決されてもよい。条件は別サブエージェント + 同等以上のモデル。startup.md「手順 2: モデルの解決」) | `変更ファイル一覧と他 UC と共有する変更ファイル (初期候補): <.distillery/logs/verify-<slug>-attempt-<n>.txt の絶対パス>` (d2-run が `runState.js verify-list <run>` で書く。1 行目から変更ファイル (`git diff --name-only base_head..HEAD` に commit 前の変更を足したものから `docs/README.md`・`docs/requirements/use-cases.yaml`・`docs/feedback/**` を除いたもの) を 1 行ずつ、空行、`共有の候補:` の後に `<ファイル> — <他 UC の slug>` を 1 行ずつ (無ければ「なし」)。件数に関わらず**常に**ファイルで渡す。stage-uc.md「verify の手順」。0.1.32 O16) と `変更前との差分: <.distillery/logs/verify-<slug>-attempt-<n>.diff の絶対パス>` (検証役は git を使えないので、変更前のコードと比べる材料) と `引き継ぎの書き方: <パス>` (`<skills>/d2-common/references/handoff.md` を絶対パスに展開して渡す。findings の `asks` と `upstream_issues` の書き方と、「前のステップの課題にする線」。検証役は引き継ぎファイルを書かないが、この文書は読む) と `実装者の固定指示: <パス>` (`<skills>/d2-implement/references/tier-impl.md` を絶対パスに展開して渡す。前提の照合先。d2-verify は他スキルの手順書を直接参照しないので d2-run が渡す。0.1.31) |
 | ④ asbuilt | as-built の抽出と要約役 | `d2-asbuilt` `uc=<slug> run=<run>` | 既定 | 依存グラフの実態 → 抽出 → 要約 → 検査までこのスキルが行う。抽出の標準出力 1 行を報告に転記する |
 | ① 要求の差分 (画面部品) | 画面の見本の修正役 | `d2-design` `mode=feedback items=<直すファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` | 既定 | 要求の差分の「残った作業」で人が「対応する」と選んだ `design` の項目だけ (stage-requirements.md「要求の差分」の手順 4)。③ の全生成はしない。報告に変えた / 消したファイルと項目ごとの「直した / 直せない (理由)」、項目が部品なら「影響する Story」(その部品から import を Story まで辿った一覧。0.1.32 実走 P11)、項目の外のファイルを変えたか消したら「項目の外の変更」(ファイルごとに、どの項目のための依存か。消したならどの項目で使われなくなったか。0.1.34 Q17)。取り込み直し (`importUi.js`) は d2-run が行う (0.1.32 J2) |
 | ② 決定の差分 (ADR) | ルールの穴の記録役 | `d2-decide` `mode=feedback issue=<課題> result=<結果ファイル>` | 既定 | 本体の作業ツリー (clean な main) で派遣する (worktree は使わない。routing.md「決定の差分」)。`課題: <docs/feedback/<issue>.md の絶対パス>`、`結果ファイル: <.distillery/logs/decide-<issue>.result.json の絶対パス>`、`この直しで足した決定の記録: <この差分の、前の課題の結果ファイルの targets のうち足した ADR の一覧。無ければ「なし」>` を追記。「② 決定」の行の `このプラグインの中のスクリプト・テスト・見本を…` も、同じ文のまま追記する |
@@ -66,10 +67,10 @@
 <!-- distillery2:dispatch-write-sets:begin -->
 | 段階 | write-set |
 |---|---|
-| ① 要求 | `docs/requirements/**` |
+| ① 要求 | `docs/requirements/**`、`0_RDRAZeroOne/**`、`1_RDRA/**` |
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
 | ③ 契約骨格 | `contracts/**` |
-| ③ 画面部品 | `docs/design/**` |
+| ③ 画面部品 | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/<contract-tests>`、`<migrations>`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore) |
 | ④ precheck (ティアごと並列) | なし (読むだけ。書くのは引き継ぎファイルだけ) |
 | ④ scenario | `features/<業務>/<slug>.feature`、`features/acceptance/**` |
@@ -79,7 +80,7 @@
 | ④ integrate | `features/step_definitions/**`、`features/support/**`、`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
-| ① 要求の差分 (画面部品) | `docs/design/**` |
+| ① 要求の差分 (画面部品) | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ② 決定の差分 (ADR) | `docs/adr/**`、`docs/nfr/**`、`.distillery/logs/decide-<issue>.result.json` |
 | 反証して直す | レビューした場所の派遣の行と同じ (その行をそのまま貼る) |
 <!-- distillery2:dispatch-write-sets:end -->

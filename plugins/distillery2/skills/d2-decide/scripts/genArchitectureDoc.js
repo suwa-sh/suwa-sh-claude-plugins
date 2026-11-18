@@ -7,7 +7,7 @@
  * contracts/contracts.json (provider/consumers) と RDRA の アクター.tsv / 外部システム.tsv / BUC.tsv を入力にする。
  *
  * 図 (C4 モデルのレベル 1 / 2 を Mermaid の graph で描く。C4Context / C4Container 記法はレンダラで崩れて読みづらい (0.1.9 で廃止)):
- *   (a) システムコンテキスト図 (graph LR): アクター → システム → 外部システム
+ *   (a) システムコンテキスト図 (graph LR): アクター → システム — 外部システム (外の仕組みとの線は向きを持たない。呼ぶ向きは入力から引けない)
  *   (b) コンテナ図 (graph LR + subgraph): ティアを箱、契約を consumer→provider のラベル付き辺、datastore_owner を円筒で明示
  *   (c) コンテキストマップ図 (flowchart。任意): ADR front matter の contexts[] があるときだけ
  *
@@ -173,7 +173,7 @@ const CLASS_DEFS = [
 
 /**
  * システムコンテキスト図 (C4 のレベル 1 を Mermaid の graph で描く。C4Context 記法はレンダラで読みづらいため使わない)。
- * アクターは丸端の箱、外部システムは灰色。社外のアクターは "(社外)" を添える。
+ * アクターは丸端の箱、外部システムは灰色 (システムとは、向きを持たない線でつなぐ)。社外のアクターは "(社外)" を添える。
  * システムを操作しないアクター (どの UC にも出てこない) は、箱に "(システムを操作しない)" を添え、矢印を描かない。
  */
 function renderContextDiagram(sysName, actors, externals) {
@@ -186,7 +186,9 @@ function renderContextDiagram(sysName, actors, externals) {
   L.push(`  sys["${c4Label(sysName)}"]:::system`);
   externals.forEach((e, i) => L.push(`  ${extAlias(i)}["${c4Label(e)}"]:::external`));
   actors.forEach((a, i) => { if (a.operates !== false) L.push(`  ${actorAlias(i)} -->|利用する| sys`); });
-  externals.forEach((e, i) => L.push(`  sys -->|連携する| ${extAlias(i)}`));
+  // 外の仕組みとの線は、向きを持たない。どちらが呼ぶかは、要求 (外部システム.tsv は名前と役割の文だけ) からも
+  // 契約のカタログ (consumers はティアだけ) からも機械で引けない。「システム → 外」に固定すると、外の仕組みが API を呼ぶ構成で向きが逆になる
+  externals.forEach((e, i) => L.push(`  sys ---|連携する| ${extAlias(i)}`));
   for (const d of CLASS_DEFS) L.push(`  ${d}`);
   L.push('```');
   return L.join('\n');

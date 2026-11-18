@@ -207,7 +207,25 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   assert.match(checks, /--filter <整形器> --fail-level fmt \{files\}/);
   assert.doesNotMatch(checks, /言語の組|同梱の組|biome|`vitest`|dependency-audit/, '言語ごとの組と、その道具の名前の選択肢は外した (0.5.0)');
   assert.match(checks, /files: \["\*\*\/\*_test\.go"\] +# 単体テストのファイルの glob \(ティアのフォルダからの相対\)。必須/);
-  for (const row of ['| `{dir}` | ティアのフォルダ (リポのルートからの相対パス) |', '| `{name}` | ティアのフォルダの末尾の名前 |', '| `{report}` | レポートの出力先 |', '| `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) |']) assert.ok(checks.includes(row), row);
+  for (const row of ['| `{dir}` | ティアのフォルダ (リポのルートからの相対パス。ティア構成の ADR の `tiers[].dir`) |', '| `{name}` | ティアのフォルダの末尾の名前 |', '| `{tier_dirs}` | 全ティアのフォルダの先頭の名前を、重ねずに空白で並べたもの', '| `{report}` | レポートの出力先の**絶対パス**', '| `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) |']) assert.ok(checks.includes(row), row);
+  // 担当がプラグインのスクリプトを読まずに書けるように、コマンドが回る場所・つながない書き方・名前で書ける道具を手引きに書く (言語が混ざる構成の実地確認)
+  assert.match(checks, /\| 作業フォルダは、どのコマンドもリポのルート \| [^|]*`\{dir\}` は文字の置き換えで、作業フォルダは変えない \|/);
+  assert.match(checks, /\| `cd \{dir\} && \.\.\.` と書かない \(validateAdr が誤りにする\) \|/);
+  assert.match(checks, /\| 環境変数をコマンドの前に置かない \(`VAR=値 コマンド`。validateAdr が誤りにする\) \|/);
+  assert.match(checks, /名前で書ける道具は、次の 5 つだけである/);
+  for (const name of ['qlty', 'secrets', 'sast', 'cucumber-js', 'dependency-cruiser']) assert.ok(checks.includes(`| \`${name}\` | \``), `名前で書ける道具の表に ${name}`);
+  // 表は、実装の表 (checks.js) と同じ道具を並べる
+  const C = require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checks.js'));
+  if (C.COMMON_REPO_TOOLS && C.COMMON_TIER_TOOLS) {
+    const names = new Set([...Object.values(C.COMMON_REPO_TOOLS), ...Object.values(C.COMMON_TIER_TOOLS)].flatMap((t) => Object.keys(t)));
+    assert.deepEqual([...names].sort(), ['cucumber-js', 'dependency-cruiser', 'qlty', 'sast', 'secrets']);
+  }
+  // 言語が混ざる構成: 依存の向きの決まりを、言語ごとのコマンドに分ける。text は書けない (手引きどうしで食い違わない)
+  assert.match(checks, /## 言語が混ざる構成の依存の向き/);
+  assert.match(checks, /`checks\.repo\.arch` に、言語ごとに 1 つずつ並べる/);
+  const layers = read('skills/d2-decide/references/decision-candidates/app-layers.md');
+  assert.doesNotMatch(layers, /`dependency-cruiser` \/ `text` \/ `none`/, 'text を選べると書かない');
+  assert.match(layers, /文字ベースの検査 `text` は書けない/);
   assert.doesNotMatch(checks, /`\{dir\}` が `apps\/` の下の名前/);
   assert.match(read('skills/d2-decide/references/decision-candidates/app-layers.md'), /from: "facade\/src\/domain\/\*\*"/);
   const req = read('skills/d2-decide/references/required-decisions.md');

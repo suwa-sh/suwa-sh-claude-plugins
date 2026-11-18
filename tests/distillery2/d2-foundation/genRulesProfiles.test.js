@@ -132,3 +132,25 @@ test('コマンドライン型のティアのひな形は、入口・引数・�
   assert.match(tpl, /コマンドを子プロセスで起動し、終了コード・標準出力・標準エラーを見る/);
   assert.doesNotMatch(tpl, /\.ts\b|\.sh\b|npm /);
 });
+
+test('取り込みの方式 (決定の記録の delivery) が local なら、共通ルールに「PR を作り、CI が通ってから」と書かない (手元で取り込む決まりを書く)。pr と無指定は今までどおり', () => {
+  const tiers = [{ id: 'backend', kind: 'backend', lang: 'go', dir: 'apps/backend-api' }];
+  const withDelivery = (delivery) => {
+    const root = tmp();
+    const w = (rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    w('docs/adr/0001-tiers.md', ['---', 'id: "0001"', 'title: ティア構成', 'status: accepted', 'scope: [system]', ...(delivery ? [`delivery: ${delivery}`] : []), 'tiers:', ...tiers.map((t) => `  - ${JSON.stringify(t)}`), '---', '', '# ティア構成', ''].join('\n'));
+    execFileSync(process.execPath, [script, '--cwd', root, '--adr', 'docs/adr', '--out', 'docs/rules'], { encoding: 'utf8' });
+    return fs.readFileSync(path.join(root, 'docs/rules/common.md'), 'utf8');
+  };
+  const local = withDelivery('local');
+  assert.doesNotMatch(local, /PR を作り/);
+  assert.doesNotMatch(local, /GitHub flow/);
+  assert.match(local, /\*\*取り込みは手元で行う\*\*: 機能ごとに作業ブランチを切り、ゲートと一括チェック \(`node scripts\/check\.mjs --mode ci`\) が通ってから、手元で main を早送りして取り込む。PR は作らない。/);
+  assert.match(local, /\*\*配備 \(CD\) はこのリポの範囲外\*\*/);
+  assert.doesNotMatch(local, /<!-- rules:delivery -->/);
+  for (const d of ['pr', null]) {
+    const pr = withDelivery(d);
+    assert.match(pr, /\*\*ブランチは GitHub flow\*\*: 機能ごとに作業ブランチを切り、PR を作り、CI .* が通ってから main に取り込む。main へ直接 push しない。/);
+    assert.doesNotMatch(pr, /取り込みは手元で行う|<!-- rules:delivery -->/);
+  }
+});

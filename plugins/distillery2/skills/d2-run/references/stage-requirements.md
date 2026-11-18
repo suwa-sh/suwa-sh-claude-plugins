@@ -111,6 +111,9 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 
 次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
 trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>.md`、取り下げた課題ごとに `Feedback-Dismissed: docs/feedback/<issue>.md`、最後に attribution 行 (git-delivery.md「commit の attribution」)。
+決定の記録の索引 (`docs/adr/index.md`) があれば、この commit の後に作り直して、もう 1 つ commit する (索引の basis は要求を入れた commit を指すので、`req: feedback` の commit の後でないと作り直せない。作り直さないと、以後の機能のゲートと基盤の受理が、生成物の鮮度で落ち続ける):
+`node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements` → `git add -- docs/adr/index.md` → `req: feedback (adr index)` で commit (trailer は attribution 行だけ)。
+受理: `node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements --check` が exit 0 (exit 1 のまま main へ確定しない)。
 続けて routing.md「上流の差分の branch」の 3 で main へ確定する (push を含む。`delivery: pr` のときは、同じ 3 のとおり PR で取り込む)
 
 #### design の受理

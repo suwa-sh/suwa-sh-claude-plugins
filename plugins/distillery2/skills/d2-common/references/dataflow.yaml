@@ -150,6 +150,18 @@ stores:
     path: "docs/requirements/**"
     origin: produced
     scope_only: true
+  - id: rdra-work-phases
+    name: RDRA のフルビルドの一時フォルダ (段ごとの中間出力。要求の担当が最後に消す)
+    group: requirements
+    path: "0_RDRAZeroOne/**"
+    origin: produced
+    scope_only: true
+  - id: rdra-work-merged
+    name: RDRA のフルビルドの一時フォルダ (統合した出力。要求の担当が docs/requirements/rdra/ へ移して消す)
+    group: requirements
+    path: "1_RDRA/**"
+    origin: produced
+    scope_only: true
   # ---- ② 決定 ----
   - id: nfr
     name: 非機能要求グレード表
@@ -286,6 +298,12 @@ stores:
     origin: produced
     aliases:
       - "docs/design/screens.yaml"
+  - id: storybook-static
+    name: Storybook のビルド出力 (確かめるためだけに作る。gitignore)
+    group: design
+    path: ".distillery/logs/storybook-static/**"
+    origin: produced
+    scope_only: true
   - id: ui
     name: 画面部品
     group: design
@@ -506,9 +524,11 @@ processes:
     template_row: "① 要求"
     write_set:
       - "`docs/requirements/**`"
+      - "`0_RDRAZeroOne/**`"
+      - "`1_RDRA/**`"
     reads: [request-text, feedback-docs]
     writes: [req-usdm, req-rdra, use-cases, req-review]
-    allowed_writes: [requirements-dir]
+    allowed_writes: [requirements-dir, rdra-work-phases, rdra-work-merged]
   # ================= ② 決定 =================
   - id: decide
     name: 品質特性と設計の決定
@@ -543,9 +563,10 @@ processes:
     template_row: "③ 画面部品"
     write_set:
       - "`docs/design/**`"
+      - "`.distillery/logs/storybook-static/**`"
     reads: [req-rdra, use-cases, adr, nfr]
     writes: [design]
-    allowed_writes: [design]
+    allowed_writes: [design, storybook-static]
   - id: foundation
     name: 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)
     skill: d2-foundation
@@ -748,10 +769,10 @@ processes:
     stage: requirements
     kind: orchestrator
     actor: d2-run
-    scripts: [importUi.js, validateScreens.js, runGates.js, genUseCases.js, runState.js]
+    scripts: [importUi.js, validateScreens.js, runGates.js, genUseCases.js, runState.js, genAdrIndex.js]
     run_table_row: "① の要求の差分の取り込み"
-    reads: [feedback-docs, run-events, use-cases, design]
-    writes: [feedback-docs, use-cases, run-events, ui, reports, run-archive]
+    reads: [feedback-docs, run-events, use-cases, design, adr]
+    writes: [feedback-docs, use-cases, run-events, ui, reports, run-archive, adr]
   - id: design.feedback
     name: 要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)
     skill: d2-design
@@ -761,9 +782,10 @@ processes:
     template_row: "① 要求の差分 (画面部品)"
     write_set:
       - "`docs/design/**`"
+      - "`.distillery/logs/storybook-static/**`"
     reads: [design, use-cases]
     writes: [design]
-    allowed_writes: [design]
+    allowed_writes: [design, storybook-static]
   - id: run.early.docs-readme
     name: 文書の入口の更新 (① ②)
     parent: run.early

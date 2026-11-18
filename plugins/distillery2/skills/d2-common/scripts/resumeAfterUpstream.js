@@ -8,7 +8,7 @@
  * CLI (結果は JSON 1 行):
  *   node resumeAfterUpstream.js run <root> <slug> [--override-limit] [--co-author "<attribution の値>"]
  *     前提: 作業ツリーが clean、今の branch が main、feature/<slug> の run の最後の止まりが blocked_on_upstream で、その課題ファイルがすべて main から消えている (反映か取り下げ)
- *     出力: {slug, reason, from_stage, conflicts, diffs, regenerated, resumes, limit, base_head, from_head, commit}
+ *     出力: {slug, reason, from_stage, conflicts, diffs, regenerated, regenerate_failed, resumes, limit, base_head, from_head, commit}
  *   node resumeAfterUpstream.js run <root> <slug> --reason main-advanced [--override-limit] [--co-author "<attribution の値>"]
  *     main が進んだことを理由にした入口 (0.5.0。PR で取り込む前に、ほかの取り込みで main が進んだとき)。止めた課題が無くても回せる。処理の中身は同じ。
  *     前提: 作業ツリーが clean、今の branch が main、手元の main が feature/<slug> の有効な base_head より先に進んでいる、上流で止めた機能ではない。
@@ -22,12 +22,17 @@
  * 写し直しの段 (処理の記録 .distillery/logs/resume-<slug>.json に段ごとに残し、途中で止まったら最初の終わっていない段から続ける):
  *   2 古い feature を refs/distillery2/paused/<slug>/<ts> に控える
  *   3 git merge-tree --write-tree --name-only -z --merge-base <有効な base_head> <main_sha> feature/<slug>
- *   4 一時の index に tree を読み、衝突したパスと作り直せる生成物を main の側に置き換えて write-tree (衝突の印が残れば止まる)
+ *   4 一時の index に tree を読み、衝突したパスと作り直せる生成物を main の側に置き換えて write-tree (衝突の印が残れば止まる)。
+ *     上流の段の決めたことの記録 (.distillery/decisions.jsonl。追記だけ) が衝突したら、衝突に数えず、両方の行を残す
  *   5 commit-tree -p <main_sha> → feature を付け替える (main が進んでいたら main_sha を更新して 3 から) → feature に切り替える
  *   6 衝突したパスごとに機能側の差分を <run>/resume/<n>/ に保存する
- *   7 生成物を作り直す (機能が変えていた生成物だけ)
+ *   7 生成物を作り直す (機能が変えていた生成物だけ)。衝突したファイルを入力にする生成物の作り直しが落ちたら、止めずに出力を main の側へ戻して進む
+ *     (regenerate_failed に残す。機能側の入力は差分で担当に渡るので、差分を反映する段が作り直す)
  *   8 続きの段を決める (課題の resume_from・戻し先・止めた段・衝突したパスの段の最も早いもの)
  *   9 続きの段以降の done とレビューの置き場を退避し、resumed_after_upstream を記録して commit (main が進んでいたら止まる)
+ *
+ * 途中で止まったら (exit 1)、人が原因を直して同じコマンドを回すと続きから終わる。付け替えの後 (5 より後) に人が直してよいのは、
+ * 処理の記録の conflicts に載ったファイルだけ (続きの commit に入る)。ほかの追跡済みの変更は commit に混ぜずに止まる
  *
  * 終了コード: 0 成功 / 1 失敗 (理由は JSON の error。処理の記録は残る) / 2 使い方の誤り / 3 写し直しの回数の上限 (何も変えない)
  */
@@ -51,6 +56,8 @@ const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;
 // 写し直しの理由 (処理の記録と resumed_after_upstream に残す)。upstream = 上流で止めた課題が消えた / main_advanced = 取り込む前に main が進んだ (0.5.0)
 const REASON_UPSTREAM = 'upstream';
 const REASON_MAIN = 'main_advanced';
+// 追記だけの記録 (行の順に意味が無い JSON Lines)。両方が足していたら、main の行の後に、機能の側だけにある行を足す
+const APPEND_ONLY = ['.distillery/decisions.jsonl'];
 
 // 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)。
 // 表に入るのは distillery2 が作るものだけ。契約テスト・移行ファイル・契約からのコードは担当が書くファイルなので、
@@ -169,7 +176,9 @@ function step3(ctx, j) {
   const inRun = m.conflicts.filter((p) => p.startsWith(runPrefix));
   if (inRun.length) throw new Fail(`機能の run の記録が main 側と衝突した (main が進行中の run を変えている。写し直さずに止める): ${inRun.join(', ')}`);
   j.merge_tree = m.tree;
-  j.conflict_groups = m.groups.filter((g) => !g.paths.every((p) => isRegenerable(p, ctx.table)));
+  // 追記だけの記録は、衝突に数えず 4 で両方の行を残す (担当の書き込み範囲に無いので、差分を渡す相手がいない)
+  j.merged_logs = m.conflicts.filter((p) => APPEND_ONLY.includes(p));
+  j.conflict_groups = m.groups.filter((g) => !g.paths.every((p) => isRegenerable(p, ctx.table) || APPEND_ONLY.includes(p)));
   j.conflicts = [...new Set(j.conflict_groups.flatMap((g) => g.paths))].sort();
   j.regenerable_conflicts = m.conflicts.filter((p) => isRegenerable(p, ctx.table));
 }
@@ -187,6 +196,14 @@ function step4(ctx, j) {
       const m = mainEntries.get(p);
       if (m) git(ctx.root, ['update-index', '--add', '--cacheinfo', `${m.mode},${m.sha},${p}`], { env });
       else git(ctx.root, ['update-index', '--force-remove', '--', p], { env });
+    }
+    for (const p of j.merged_logs || []) {
+      const lines = (rev) => (showAt(ctx.root, rev, p) || '').split('\n').filter(Boolean);
+      const mainLines = lines(j.main_sha);
+      const seen = new Set(mainLines);
+      const merged = [...mainLines, ...lines(j.old_head).filter((l) => !seen.has(l))];
+      const blob = git(ctx.root, ['hash-object', '-w', '--stdin'], { input: `${merged.join('\n')}\n` }).out;
+      git(ctx.root, ['update-index', '--add', '--cacheinfo', `100644,${blob},${p}`], { env });
     }
     j.tree = git(ctx.root, ['write-tree'], { env }).out;
   } finally { fs.rmSync(path.dirname(idx), { recursive: true, force: true }); }
@@ -233,15 +250,34 @@ function step6(ctx, j) {
 
 function step7(ctx, j) {
   j.regenerated = [];
+  j.regenerate_failed = [];
   for (const e of ctx.table.filter((x) => j.regenerate.includes(x.id))) {
     if (e.needs && !fs.existsSync(path.join(ctx.root, e.needs))) continue;
+    let failed = null;
     for (const c of e.gen) {
       const args = c.map((a) => a.replace('<skills>', SKILLS_ROOT));
       const r = spawnSync(process.execPath, args, { cwd: ctx.root, encoding: 'utf8' });
-      if (r.status !== 0) throw new Fail(`生成物の作り直しが失敗 (${e.id}): node ${args.join(' ')}: ${String(r.stderr || r.stdout || '').trim().slice(-600)}`);
+      if (r.status === 0) continue;
+      failed = `node ${args.join(' ')}: ${String(r.stderr || r.stdout || '').trim().slice(-600)}`;
+      break;
     }
-    j.regenerated.push(e.id);
+    if (!failed) { j.regenerated.push(e.id); continue; }
+    // 衝突して main の側を採ったファイルが入力なら、機能側の入力 (差分で担当に渡す分) が欠けているための失敗なので止めない。
+    // 出力は main の側に戻し (作りかけを残さない)、差分を反映する段の担当が作り直す。入力が衝突していない失敗は今までどおり止まる
+    const viaConflict = j.conflicts.some((p) => (e.inputs || []).some((re) => re.test(p)));
+    if (!viaConflict) throw new Fail(`生成物の作り直しが失敗 (${e.id}): ${failed}`);
+    restoreOutputs(ctx, e);
+    j.regenerate_failed.push({ id: e.id, error: failed });
   }
+}
+
+/** 作り直しに失敗した項目の出力を、写し直した commit の中身 (main の側) に戻す。追跡していない作りかけは消す */
+function restoreOutputs(ctx, e) {
+  const isOut = (f) => e.outputs.some((re) => re.test(f));
+  const tracked = trackedDirty(ctx.root).map((l) => l.slice(3).replace(/^.* -> /, '')).filter(isOut);
+  if (tracked.length) git(ctx.root, ['checkout', 'HEAD', '--', ...tracked]);
+  const untracked = git(ctx.root, ['ls-files', '--others', '--exclude-standard', '-z']).out.split('\0').filter(Boolean).filter(isOut);
+  for (const f of untracked) fs.rmSync(path.join(ctx.root, f), { force: true });
 }
 
 function step8(ctx, j) {
@@ -274,17 +310,28 @@ function step9(ctx, j) {
       ...(j.reason === REASON_MAIN ? { reason: REASON_MAIN } : {}),
       base_head: j.main_sha, from_head: j.old_head, from_stage: j.from_stage, paused_ref: j.paused_ref,
       issues: j.issues, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), diff_paths: Object.fromEntries(j.diffs.map((d) => [d.diff, d.paths])), regenerated: j.regenerated, stale: j.stale,
+      ...((j.regenerate_failed || []).length ? { regenerate_failed: j.regenerate_failed } : {}),
     });
   }
   if (revParse(ctx.root, 'main') !== j.main_sha) throw new Fail(`写し直しの途中で main が進んだ (${j.main_sha} → ${revParse(ctx.root, 'main')})。feature は付け替え済みなので止める: 人が main の変更を確かめる`);
   const paths = [`.distillery/runs/${ctx.slug}`, ...commitPaths(ctx.tiers, ctx.layout)].filter((p) => fs.existsSync(path.join(ctx.root, p)));
   git(ctx.root, ['add', '-A', '--', ...paths]);
+  // 止まっている間に人が直した「衝突したファイル」も同じ commit に入れる (置き場が上の一覧の外でも。直していなければ何も足されない)
+  const fixed = conflictEdits(ctx.root, j.conflicts);
+  if (fixed.length) git(ctx.root, ['add', '-A', '--', ...fixed]);
   const msg = [SUBJECT_RECORDS(ctx.slug), '', `続きの段: ${j.from_stage}`];
   if (ctx.coAuthor) msg.push('', `Co-Authored-By: ${ctx.coAuthor}`);
   git(ctx.root, ['commit', '-q', '-F', '-'], { input: msg.join('\n') + '\n' });
   j.final_commit = revParse(ctx.root, 'HEAD');
   const left = trackedDirty(ctx.root);
   if (left.length) throw new Fail(`写し直しの commit の後に追跡済みの変更が残った (作り直した生成物の置き場が commit の対象に無い): ${left.join(', ')}`);
+}
+
+/** 衝突したファイルのうち、作業ツリーで変わっているもの (追跡していない新しいファイルも含む。人の手直し) */
+function conflictEdits(root, conflicts) {
+  if (!(conflicts || []).length) return [];
+  const want = new Set(conflicts);
+  return git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']).out.split('\0').filter(Boolean).map((l) => l.slice(3)).filter((f) => want.has(f));
 }
 
 /** 処理の記録と git の状態を突き合わせる。9 の commit まで済んでいれば記録を片付けて結果を返す */
@@ -305,7 +352,7 @@ function reconcile(ctx, j, journal) {
 
 function finish(ctx, j, journal) {
   fs.rmSync(journal, { force: true });
-  return { slug: ctx.slug, reason: j.reason || REASON_UPSTREAM, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, stale: j.stale, resumes: j.resume_no, limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
+  return { slug: ctx.slug, reason: j.reason || REASON_UPSTREAM, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, regenerate_failed: j.regenerate_failed || [], stale: j.stale, resumes: j.resume_no, limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
 }
 
 /** stopAfter はテスト用: その段を行った直後 (処理の記録に段を足す前) に止まる。途中で落ちた起動を再現する */
@@ -325,11 +372,12 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     const done = reconcile(ctx, j, journal);
     if (done) return done;
     // 付け替えの後から続けるとき、止まっている間に足された変更を写し直しの commit に混ぜない。
-    // 残ってよいのは、写し直しの段が作るもの (機能の run の記録と、作り直す生成物) だけ
+    // 残ってよいのは、写し直しの段が作るもの (機能の run の記録と、作り直す生成物) と、
+    // 衝突して main の側を採ったファイルへの人の手直し (止まった原因を人が直す所。段 9 の commit に入れる) だけ
     if (j.done_steps.includes(5)) {
       const runPrefix = `.distillery/runs/${slug}/`;
-      const extra = trackedDirty(root).map((l) => l.slice(3).replace(/^.* -> /, '')).filter((f) => !f.startsWith(runPrefix) && !isRegenerable(f, table));
-      if (extra.length) throw new Fail(`写し直しの途中で、写し直しが作らない変更が作業ツリーに足されている (commit に混ぜない。人が退避するか戻す): ${extra.join(', ')}`);
+      const extra = trackedDirty(root).map((l) => l.slice(3).replace(/^.* -> /, '')).filter((f) => !f.startsWith(runPrefix) && !isRegenerable(f, table) && !(j.conflicts || []).includes(f));
+      if (extra.length) throw new Fail(`写し直しの途中で、写し直しが作らない変更が作業ツリーに足されている (commit に混ぜない。人が退避するか戻す。衝突したファイル (処理の記録の conflicts) への手直しは残してよい): ${extra.join(', ')}`);
     }
   } else {
     const tip = revParse(root, `refs/heads/feature/${slug}`);

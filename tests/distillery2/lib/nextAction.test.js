@@ -419,3 +419,88 @@ test('名指しした UC が反映待ちで main にいないときは、切り�
   g(root, 'switch', '-q', 'feature/book-room');
   assert.deepEqual(NA.decide(root, { uc: 'book-room' }), { action: 'switch-main', from: 'feature/book-room' });
 });
+
+// ---- 0.5.0: 答え待ちの控えがあるときは、控えが指す段を返す (言語が混ざる構成の実地確認) ----
+
+const DL = require(path.join(PLUGIN, 'd2-common/scripts/decisionLog'));
+function openPage(root, stage, asks, extra = {}) {
+  const rel = `.distillery/logs/reviews/${stage}-20261118T000000Z.html`;
+  w(root, rel, '<html></html>');
+  return DL.pageOpen({ root, stage, file: path.join(root, rel), asks, ...extra }).opened;
+}
+
+test('答え待ち (a): 手元で取り込む方式で、基盤が確認ページで止まっている。実行設定が先に main に入っていて上流の課題があっても、基盤を返す (要求の直しを返さない)', () => {
+  const root = repo();
+  w(root, '.distillery/config.yaml', 'delivery: local\ntiers: []\n');
+  // 基盤の担当が返した、決定・要求への課題 (確認ページで「直すか」を聞いている)
+  issue(root, '20261118_000000_foundation_i1', 'target_step: requirements');
+  issue(root, '20261118_000000_foundation_i2', 'target_step: decide');
+  commitAll(root, 'foundation: rules and config');
+  // 基盤の残りの成果物は未 commit のまま、確認ページで止まった
+  w(root, 'apps/backend/main.go', 'package main\n');
+  assert.equal(NA.decide(root).action, 'requirements-diff', '控えが無ければ、上流の課題を選ぶ (今までどおり)');
+  const opened = openPage(root, 'foundation', ['page:foundation:approve', 'page:upstream:20261118_000000_foundation_i1']);
+  assert.equal(opened.branch, 'main', '控えは、開いたときの branch を持つ');
+  const r = NA.decide(root);
+  assert.equal(r.action, 'foundation');
+  assert.equal(r.pending_page.stage, 'foundation');
+  // 答えを記録して閉じると、上流の課題へ進む
+  for (const id of opened.asks) DL.add({ root, page: id, question: 'q', answer: '承認', by: 'human' });
+  DL.pageClose({ root });
+  commitAll(root, 'foundation');
+  assert.equal(NA.decide(root).action, 'requirements-diff');
+});
+
+test('答え待ち (b): 上流の一時の branch に commit がまだ無く、未 commit の直しと答え待ちがある。片付けではなく、その branch の続きを返す', () => {
+  const root = repo();
+  issue(root, '20261118_000000_decide_i1', 'target_step: requirements');
+  commitAll(root, 'issues');
+  g(root, 'switch', '-q', '-c', 'upstream/20261118_000000_decide_i1');
+  w(root, 'docs/requirements/use-cases.yaml', UCS() + '# 直した\n');
+  openPage(root, 'requirements', ['page:requirements:approve']);
+  const r = NA.decide(root);
+  assert.equal(r.action, 'continue-upstream');
+  assert.equal(r.branch, 'upstream/20261118_000000_decide_i1');
+  assert.equal(r.issue, '20261118_000000_decide_i1');
+  assert.equal(r.pending_page.branch, 'upstream/20261118_000000_decide_i1');
+});
+
+test('答え待ちが無くても、今いる上流の一時の branch に未 commit の直しがあれば片付けない (commit の前に起動が切れた)', () => {
+  const root = repo();
+  issue(root, '20261118_000000_decide_i1', 'target_step: requirements');
+  commitAll(root, 'issues');
+  g(root, 'switch', '-q', '-c', 'upstream/20261118_000000_decide_i1');
+  assert.equal(NA.decide(root).action, 'cleanup', '直しが何も無い空の branch は片付ける');
+  w(root, 'docs/requirements/use-cases.yaml', UCS() + '# 直した\n');
+  const r = NA.decide(root);
+  assert.equal(r.action, 'continue-upstream');
+  assert.equal(r.branch, 'upstream/20261118_000000_decide_i1');
+});
+
+test('答え待ち: 機能の中の確認ページは、片付けるものがあっても、その機能の続きを返す', () => {
+  const root = repo();
+  feature(root, 'view-rooms');
+  w(root, '.distillery/runs/view-rooms/stages/deliver.done.yaml', 'stage: deliver\n');
+  commitAll(root, 'delivered');
+  feature(root, 'book-room');
+  g(root, 'switch', '-q', 'feature/book-room');
+  assert.equal(NA.decide(root).action, 'cleanup');
+  openPage(root, 'scenario', ['page:scenario:approve'], { run: path.join(root, '.distillery/runs/book-room') });
+  const r = NA.decide(root);
+  assert.equal(r.action, 'continue-feature');
+  assert.equal(r.slug, 'book-room');
+});
+
+test('答え待ち: 上流で止めた機能が出した確認ページは、片付けを返さず、今までどおり main への切り替えから上流の直しへ進む', () => {
+  const root = repo();
+  feature(root, 'view-rooms');
+  w(root, '.distillery/runs/view-rooms/stages/deliver.done.yaml', 'stage: deliver\n');
+  issue(root, 'i1', 'target_step: requirements');
+  commitAll(root, 'delivered');
+  feature(root, 'book-room', { blocked: ['i1'] });
+  g(root, 'switch', '-q', 'feature/book-room');
+  openPage(root, 'verify', ['page:upstream:i1'], { run: path.join(root, '.distillery/runs/book-room') });
+  assert.equal(NA.decide(root).action, 'switch-main');
+  g(root, 'switch', '-q', 'main');
+  assert.equal(NA.decide(root).action, 'requirements-diff');
+});

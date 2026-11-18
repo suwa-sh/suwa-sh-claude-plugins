@@ -68,11 +68,41 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 
 | 印 | 入るもの | 使える所 |
 |---|---|---|
-| `{dir}` | ティアのフォルダ (リポのルートからの相対パス) | ティアのコマンド |
+| `{dir}` | ティアのフォルダ (リポのルートからの相対パス。ティア構成の ADR の `tiers[].dir`) | ティアのコマンド |
 | `{name}` | ティアのフォルダの末尾の名前 | ティアのコマンド |
-| `{report}` | レポートの出力先 | テストのコマンド (必須) |
+| `{tier_dirs}` | 全ティアのフォルダの先頭の名前を、重ねずに空白で並べたもの (例 ティアが `apps/api` と `apps/web` なら `apps`、`api` と `web` なら `api web`) | リポ全体のコマンド (`repo.arch` など) |
+| `{report}` | レポートの出力先の**絶対パス** (ファイル 1 つ。フォルダは作ってある)。ゲートは機能の実行の記録の下、一括チェックは git 管理外の置き場を入れる | テストのコマンド (必須) |
 | `{slug}` | 機能の slug。ゲートは、いまの機能の slug を入れる。一括チェック (ci) は、同じコマンドを機能ごとに回し、その機能の slug を入れる | 機能のシナリオと受入 |
 | `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) | リポ全体の format・lint・security |
+
+この表に無い印 (`{...}`) は置き換わらない。
+
+コマンドが回る場所と、書き方の決まり:
+
+| 決まり | 内容 |
+|---|---|
+| 作業フォルダは、どのコマンドもリポのルート | ゲート・一括チェック (ci と hook)・テスト用の DB のコマンドは、すべてリポのルートで回る。ティアのコマンドも同じである。`{dir}` は文字の置き換えで、作業フォルダは変えない |
+| `cd {dir} && ...` と書かない (validateAdr が誤りにする) | `cd` でフォルダを移ってつなぐと、担当が手元で同じコマンドを回すときに、対話なしの実行の許可の検査で止まる。ティアのフォルダで回す道具は、下の「ティアのフォルダで回す道具」の形で書く |
+| 環境変数をコマンドの前に置かない (`VAR=値 コマンド`。validateAdr が誤りにする) | 同じ理由で止まる。テスト用の DB の接続先は `checks.test_db.env` に書けば、ゲートと一括チェックが渡す。ほかの環境変数は、スクリプトの中で決める |
+| 終了コードで合否を返す | 通れば 0、落ちれば 0 以外。`; echo exit=$?` のような後処理を付けない (validateAdr が誤りにする) |
+| 1 つの観点に手順が複数ある | スクリプトにまとめ、コマンドにはスクリプトの呼び出しを 1 つ書く (スクリプトは基盤の担当が作る。置き場は `rules[]` に書く) |
+
+ティアのフォルダで回す道具 (モジュールの定義がティアのフォルダにあり、リポのルートからは回せない道具など) は、次のどちらかで書く。
+
+| 形 | 書き方 | 例 |
+|---|---|---|
+| 道具が持つ、作業フォルダの指定 | 道具の引数で `{dir}` を渡す | `{cmd: "go -C {dir} vet ./..."}`、`{cmd: "npm --prefix {dir} run build"}`、`{cmd: "make -C {dir} test"}` |
+| スクリプト | ティアのフォルダへ移ってから道具を呼ぶスクリプトを書き、コマンドはスクリプトを呼ぶ | `{cmd: "bash scripts/check/unit.sh {dir} {report}"}` |
+
+名前で書ける道具は、次の 5 つだけである (ほかの道具は `{cmd}` で書く)。
+
+| 名前 | 書ける観点 | 回るコマンド |
+|---|---|---|
+| `qlty` | `repo.lint` | `qlty check --all --no-fix --no-progress --no-upgrade-check --no-formatters --fail-level medium` |
+| `secrets` | `repo.security` | 上の lint のコマンドに `--filter trufflehog` |
+| `sast` | `tiers.<id>.security` | qlty を、ティアのフォルダ (`{dir}`) に当てる |
+| `cucumber-js` | `repo.uc_bdd`・`repo.acceptance_api`・`repo.acceptance_browser` | `npx cucumber-js --tags "<その観点のタグの式>" --format json:{report}` (レポートの形は `cucumber-json`。タグの式は `@uc:{slug}` と、受入なら `@acceptance`、画面を通すかどうかの `@browser`) |
+| `dependency-cruiser` | `repo.arch` | `npx depcruise --config .dependency-cruiser.cjs --output-type err {tier_dirs}` |
 
 `none` にできない観点 (ゲートが必ず回し、通ることを取り込みの条件にする検査。`none` と書くと validateAdr が誤りにする):
 
@@ -99,8 +129,22 @@ qlty をリポ全体で 1 回回す。ティアごとに、言語の道具 (整�
 | `contract` | 契約を提供するティア (ティア構成の ADR の `provides` があるティアと、契約のカタログで提供するティア) は `none` にできない |
 | `acceptance_browser` | テスト方針の `capabilities.browser` が true なら必須 |
 
-- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)。名前の `dependency-cruiser` は、tsconfig の場所と、検査から外すフォルダ (ビルドの出力など) を渡さない。要る構成は `{cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config <tsconfig> --exclude \"(^|/)dist/\" --output-type err {tier_dirs}"}` と書く (設定の `.dependency-cruiser.cjs` は、コマンドがその名前を含めば基盤が作る)
+- **依存の向きの検査 (`repo.arch`)**: `dependency-cruiser` (JS/TS の import を見る) / `{cmd: "<その言語の検査の道具>"}` / `none`。言語が混ざるリポは `[dependency-cruiser, {cmd: "..."}]` と並べる (下の「言語が混ざる構成の依存の向き」)。書かなければ回さない。文字ベースの検査 (`text`) は 0.5.0 で外した (書くと誤りになる)。名前の `dependency-cruiser` は、tsconfig の場所と、検査から外すフォルダ (ビルドの出力など) を渡さない。要る構成は `{cmd: "npx depcruise --config .dependency-cruiser.cjs --ts-config <tsconfig> --exclude \"(^|/)dist/\" --output-type err {tier_dirs}"}` と書く (設定の `.dependency-cruiser.cjs` は、コマンドがその名前を含めば基盤が作る)
 - 例のコマンドは書き方を示すもので、道具の引数は公式の文書で確かめて書く
+
+## 言語が混ざる構成の依存の向き
+
+依存の向きの決まり (`rules[].arch_test`) は、どの言語のティアにも同じ形で書く。
+検査する道具は、言語ごとに違う。`dependency-cruiser` は JS/TS の import だけを読むので、ほかの言語のティアの決まりは、書いてあっても検査されない。
+
+| 決めること | 書き方 |
+|---|---|
+| 言語ごとの検査のコマンド | `checks.repo.arch` に、言語ごとに 1 つずつ並べる (例 `[dependency-cruiser, {cmd: "go -C apps/api run ./tools/archcheck"}]`。`repo.arch` はリポ全体のコマンドなので `{dir}` は置き換わらない。ティアのフォルダは、パスをそのまま書く)。並べたコマンドは全部回り、1 つでも落ちれば落ちる |
+| どの決まりを、どのコマンドが受け持つか | 決まりの `from` があるティアの言語のコマンドが受け持つ。`rules[]` (`scope: common`) に、「<ティア> の依存の向きの決まりは、<コマンド> が検査する」をティアごとに 1 行書く |
+| その言語に、決まりを読む既成の道具が無い | 検査器を基盤の担当に作らせる。決定の記録には、コマンドと、検査器が読む決まり (その ADR の `arch_test`) を書く。中身は担当に任せる |
+| 検査しない言語がある | そのティアの決まりは、レビューで確かめる決まりになる。`rules[]` に「<ティア> の依存の向きは、機械で検査しない」と書く (書かないと、検査されていると読まれる) |
+
+文字ベースの検査 (`text`) は、書けない (0.5.0 で外した。`checks.repo.arch` に `text` と書くと validateAdr が誤りにする)。
 
 ## テスト用の DB `checks.test_db`
 
@@ -183,9 +227,9 @@ checks:
     api:                             # lang: go のティア
       format: none
       lint: none
-      build: {cmd: "go build ./{dir}/..."}
+      build: {cmd: "go -C {dir} build ./..."}     # モジュールの定義がティアのフォルダにある。`cd {dir} && ...` とは書かない
       test:
-        cmd: "gotestsum --junitfile {report} ./{dir}/..."
+        cmd: "bash scripts/check/unit.sh {dir} {report}"   # ティアのフォルダへ移って、レポートを書き出す道具を呼ぶスクリプト ({report} は絶対パスなので、移った先からもそのまま書ける)
         report: junit-xml
         files: ["**/*_test.go"]      # 単体テストのファイルの glob (ティアのフォルダからの相対)。必須
       contract: none                 # 契約を提供するなら、契約テストを回すコマンド

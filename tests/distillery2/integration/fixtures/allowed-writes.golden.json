@@ -2,13 +2,23 @@
   "requirements": {
     "template_row": "① 要求",
     "write_set": [
-      "`docs/requirements/**`"
+      "`docs/requirements/**`",
+      "`0_RDRAZeroOne/**`",
+      "`1_RDRA/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "requirements-dir",
         "path": "docs/requirements/**"
+      },
+      {
+        "id": "rdra-work-phases",
+        "path": "0_RDRAZeroOne/**"
+      },
+      {
+        "id": "rdra-work-merged",
+        "path": "1_RDRA/**"
       }
     ]
   },
@@ -46,13 +56,18 @@
   "design": {
     "template_row": "③ 画面部品",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },
@@ -299,13 +314,18 @@
   "design.feedback": {
     "template_row": "① 要求の差分 (画面部品)",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },

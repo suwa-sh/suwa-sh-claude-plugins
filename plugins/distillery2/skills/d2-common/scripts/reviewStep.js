@@ -4,7 +4,7 @@
  *
  * Usage:
  *   node reviewStep.js run --point <場所> --target <パス> [--target ...] --out <場所の置き場> [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
- *                       [--known <課題ファイル> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
+ *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
  *   node reviewStep.js prompt --point <場所> --target <パス> ... --out <場所の置き場> [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
@@ -12,6 +12,7 @@
  *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分を対象にするために使う。--target と併用できる
  * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)
  * --known: 課題にした指摘 (課題ファイル) を依頼文の「既知 (報告不要)」に載せる (課題にした既存の欠陥が次のラウンドで出直さない)。
+ * --known-note: 課題ファイルの無い既知のこと (上流で止めている機能が持つ、まだ main に載っていない変更など) を、同じ「既知 (報告不要)」に 1 行で載せる。
  * runner のロック (同じ workspace の別のジョブ) で起動できないときは、unavailable にせず締め切りまで待って起動し直す (ティアごとのレビューを順に回す)。
  *
  * 場所と観点は <skills>/d2-common/references/review-points.md の yaml の定義。
@@ -41,7 +42,7 @@ function loadPoints(doc = POINTS_DOC) {
 }
 
 function parseArgs(argv) {
-  const o = { targets: [], known: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
+  const o = { targets: [], known: [], knownNotes: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => { if (argv[i + 1] == null) throw new Fail(`${a} に値が要る`); return argv[++i]; };
@@ -51,6 +52,7 @@ function parseArgs(argv) {
     else if (a === '--prefix') o.prefix = v();
     else if (a === '--tier') o.tier = v();
     else if (a === '--known') o.known.push(v());
+    else if (a === '--known-note') o.knownNotes.push(v());
     else if (a === '--out') o.out = v();
     else if (a === '--cwd') o.cwd = path.resolve(v());
     else if (a === '--round') o.round = Number(v());
@@ -94,6 +96,7 @@ function buildPrompt(o, perspectives) {
     const t = m ? ((m[1].match(/^title:\s*(.+)$/m) || [, ''])[1].replace(/^["']|["']$/g, '')) : '';
     return `- ${t || '(題名なし)'} (${f})`;
   });
+  for (const n of o.knownNotes || []) if (String(n).trim()) known.push(`- ${String(n).replace(/\s*\n\s*/g, ' ').trim()}`);
   const knownBlock = known.length ? `\n【既知 (報告不要)】\n次は課題として記録済みで、別の手順で直す。同じ問題を指摘として出さないでください (観点の判定にも数えない):\n${known.join('\n')}\n` : '';
   return `あなたはシニアレビュアー。以下の対象を第三者視点でレビューしてください。
 

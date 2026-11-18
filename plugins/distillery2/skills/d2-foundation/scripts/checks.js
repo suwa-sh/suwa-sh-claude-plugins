@@ -102,6 +102,22 @@ function globList(v, where, base = 'ティアのフォルダ') {
   return v.map((g) => g.trim().replace(/^\.\//, ''));
 }
 
+/**
+ * 対話なしの実行の許可の検査で止まる書き方 (担当が手元で同じコマンドを回せない)。当たれば理由、無ければ null。
+ * コマンドは、どれもリポのルートで回る。ティアのフォルダで回す道具は、道具の作業フォルダの指定 (`<道具> -C {dir} ...` など) かスクリプトで書く
+ */
+function commandFormProblem(cmd) {
+  const c = String(cmd).trim();
+  if (/^cd\s+\S+\s*(&&|;)/.test(c)) return 'cd でフォルダを移ってつなぐ書き方は使えない (コマンドはリポのルートで回る。道具の作業フォルダの指定か、スクリプトで書く)';
+  if (/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+\S/.test(c)) return '環境変数をコマンドの前に置く書き方は使えない (テスト用の DB の接続先は test_db.env に書く。ほかはスクリプトの中で決める)';
+  if (/;\s*echo\b[^|;&]*\$\?/.test(c)) return '終了コードを echo する後処理は付けない (コマンドの終了コードで合否を返す)';
+  return null;
+}
+function requireRunnableForm(cmd, where) {
+  const problem = commandFormProblem(cmd);
+  if (problem) throw new ChecksError(`checks の ${where}: ${problem}: ${JSON.stringify(String(cmd).trim())}`);
+}
+
 /** 道具の指定 1 つを {cmd, report, files?} にする。none は null */
 function resolveTool(table, aspect, v, where) {
   if (isNone(v)) return null;
@@ -111,6 +127,7 @@ function resolveTool(table, aspect, v, where) {
     if (v.report !== undefined && !REPORT_FORMATS.includes(v.report)) throw new ChecksError(`checks の ${where}.${aspect}: report は ${REPORT_FORMATS.join(' / ')} のどれか (${JSON.stringify(v.report)})`);
     const unknown = Object.keys(v).filter((k) => !['cmd', 'report', 'files'].includes(k));
     if (unknown.length) throw new ChecksError(`checks の ${where}.${aspect}: 使える欄は cmd / report / files (${unknown.join(', ')})`);
+    requireRunnableForm(v.cmd, `${where}.${aspect}`);
     const spec = { cmd: v.cmd.trim(), report: v.report || null };
     // 単体テスト・契約テストのファイルの glob (ティアの test と contract だけ。ティアのフォルダからの相対)
     if (v.files !== undefined) {
@@ -318,6 +335,7 @@ function testDbSpec(checks) {
       return null;
     }
     if (!isMap(x) || typeof x.cmd !== 'string' || !x.cmd.trim()) throw new ChecksError(`checks の test_db.${key}: {cmd: "..."} で書く`);
+    requireRunnableForm(x.cmd, `test_db.${key}`);
     return x.cmd.trim();
   };
   const out = { prepare: cmdOf('prepare', true), migrate: cmdOf('migrate', true), stop: cmdOf('stop', false) };
@@ -366,5 +384,5 @@ function validateChecks(checks, tiersIn = null, opts = {}) {
 module.exports = {
   TIER_ASPECTS, REPO_ASPECTS, REPO_REQUIRED, REPORT_FORMATS, COMMON_TIER_TOOLS, COMMON_REPO_TOOLS,
   collectChecks, collectCiSetup, tierCheckSpecs, tierCheckCommands, tierCheckReports, tierUnitTests, tierContractTests,
-  repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, testDbSpec, validateChecks, setupStepError, ChecksError,
+  repoCheckSpecs, repoArchSelection, repoCheckCommands, repoCheckReports, testDbSpec, validateChecks, setupStepError, ChecksError, commandFormProblem,
 };
