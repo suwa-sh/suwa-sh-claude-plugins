@@ -310,7 +310,7 @@ stores:
     origin: produced
     scope_only: true
   - id: ui
-    name: 画面部品
+    name: 画面部品 (取り込んだ部品と、機能が足した部品)
     group: design
     path: "packages/ui/**"
     origin: produced
@@ -675,12 +675,14 @@ processes:
     write_set:
       - "`<tier-dir>/**`"
       - "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
+      - "`packages/ui/**` (画面のティアだけ。足りない部品を新しいファイルとして足す。既にあるファイルは変えない・消さない)"
       - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     reads: [rules, conventions, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
-    writes: [tier-src, assumptions, migrations]
-    allowed_writes: [tier-src, migrations, assumptions]
+    writes: [tier-src, assumptions, migrations, ui]
+    allowed_writes: [tier-src, migrations, ui, assumptions]
     notes:
       - "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない"
+      - "画面のティアだけ。足りない部品を新しいファイルとして足す。既にあるファイルは変えない・消さない"
       - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
   - id: implement.integrate
     name: 結合
@@ -780,6 +782,15 @@ processes:
     run_table_row: "① の要求の差分の取り込み"
     reads: [feedback-docs, run-events, use-cases, design, adr]
     writes: [feedback-docs, use-cases, run-events, ui, reports, run-archive, adr]
+  - id: run.adopt-ui
+    name: 機能が足した画面部品を見本へ写す (画面部品を直す担当を派遣する前。要求の差分と基盤の差分)
+    stage: requirements
+    kind: script
+    actor: d2-run
+    scripts: [importUi.js]
+    run_table_row: "①③ の importUi.js --adopt"
+    reads: [ui]
+    writes: [design]
   - id: design.feedback
     name: 要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)
     skill: d2-design
@@ -938,6 +949,16 @@ processes:
     scripts: [checkScaffoldChanges.js]
     run_table_row: "④ の checkScaffoldChanges.js --migrations"
     reads: [config, migrations]
+    writes: []
+  - id: run.uc.check-ui
+    name: 共通の画面部品を足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった画面部品の置き場のファイルが、変わっても消えてもいないこと)
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [checkScaffoldChanges.js]
+    run_table_row: "④ の checkScaffoldChanges.js --ui"
+    reads: [ui]
     writes: []
   - id: run.uc.check-asbuilt
     name: as-built の書式の検査

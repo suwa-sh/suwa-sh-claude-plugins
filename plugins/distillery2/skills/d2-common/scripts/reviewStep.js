@@ -10,7 +10,8 @@
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
  * --targets-file <一覧> [--prefix <前方一致>]: 対象を一覧のファイルから読む (1 行に 1 パス。最初の空行まで)。--prefix があれば、それで始まるパスだけを対象にする。
  *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分を対象にするために使う。--target と併用できる
- * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)
+ * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)。
+ *   画面のティア (実行設定の tiers[].kind が frontend) では、共通の画面部品の置き場 (取り込み先) の下のパスも対象にする (機能が足した部品を、実装のレビューが見る)
  * --known: 課題にした指摘 (課題ファイル) を依頼文の「既知 (報告不要)」に載せる (課題にした既存の欠陥が次のラウンドで出直さない)。
  * --known-note: 課題ファイルの無い既知のこと (上流で止めている機能が持つ、まだ main に載っていない変更など) を、同じ「既知 (報告不要)」に 1 行で載せる。
  * runner のロック (同じ workspace の別のジョブ) で起動できないときは、unavailable にせず締め切りまで待って起動し直す (ティアごとのレビューを順に回す)。
@@ -41,6 +42,15 @@ function loadPoints(doc = POINTS_DOC) {
   return parseYaml(m[1]);
 }
 
+/** ティアの種類 (実行設定の tiers[].kind)。設定が無い・読めない・ティアが無ければ null */
+function tierKind(cwd, id) {
+  try {
+    const cfg = parseYaml(fs.readFileSync(path.join(cwd, '.distillery', 'config.yaml'), 'utf8')) || {};
+    const t = (cfg.tiers || []).find((x) => x && String(x.id) === String(id));
+    return t && t.kind ? String(t.kind) : null;
+  } catch { return null; }
+}
+
 function parseArgs(argv) {
   const o = { targets: [], known: [], knownNotes: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
   for (let i = 0; i < argv.length; i++) {
@@ -66,6 +76,7 @@ function parseArgs(argv) {
     if (o.prefix) throw new Fail('--tier と --prefix は一緒に使えない');
     const t = (loadTiers(o.cwd) || []).find((x) => x.id === o.tier);
     o.prefix = `${t ? t.dir : `apps/${o.tier}`}/`;
+    if (tierKind(o.cwd, o.tier) === 'frontend') o.alsoPrefixes = [`${require('../../d2-foundation/scripts/importUi').UI_DIR}/`];
   }
   if (o.prefix && !o.targetsFile) throw new Fail('--prefix (--tier) は --targets-file と一緒に使う');
   if (o.targetsFile) {
@@ -73,7 +84,7 @@ function parseArgs(argv) {
     if (!fs.existsSync(f)) throw new Fail(`--targets-file が無い: ${o.targetsFile}`);
     const lines = fs.readFileSync(f, 'utf8').split('\n');
     const end = lines.indexOf('');
-    const listed = (end < 0 ? lines : lines.slice(0, end)).map((l) => l.trim()).filter(Boolean).filter((l) => !o.prefix || l.startsWith(o.prefix));
+    const listed = (end < 0 ? lines : lines.slice(0, end)).map((l) => l.trim()).filter(Boolean).filter((l) => !o.prefix || l.startsWith(o.prefix) || (o.alsoPrefixes || []).some((p) => l.startsWith(p)));
     if (!listed.length) throw new Fail(`--targets-file に対象が無い: ${o.targetsFile}${o.prefix ? ` (--prefix ${o.prefix})` : ''}`);
     for (const t of listed) if (!o.targets.includes(t)) o.targets.push(t);
   }

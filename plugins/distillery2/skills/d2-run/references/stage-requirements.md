@@ -103,7 +103,8 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 
 4. 承認されたら、まず「対応する」残った作業を種類ごとの宛先に流す:
 
-- `design`: sub `d2-design mode=feedback items=<項目のファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」。項目が部品なら、報告の「影響する Story」(その部品から import を Story まで辿った一覧) を完了報告に転記する)。受理の条件と受理後の作業は下の「design の受理」
+- `design`: 派遣の前に `node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --adopt --cwd .` を回す (機能が `packages/ui/` に足した部品を、画面部品の見本へ同じパスで写す。結果の `adopted`。exit 1 は、見本に同じパスで違う中身がある: `conflicts` を添えて止まって報告する)。`adopted` が 1 件でもあれば、items に `機能が足した部品を見本へ写した: <adopted の一覧>。docs/design/screens.yaml の対応と、見本の一覧の文書に足す` を 1 行足す (写したファイルは、下の「design の受理」の変わったファイルの照合で、項目のファイルとして数える)。
+  続けて sub `d2-design mode=feedback items=<項目のファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」。項目が部品なら、報告の「影響する Story」(その部品から import を Story まで辿った一覧) を完了報告に転記する)。受理の条件と受理後の作業は下の「design の受理」
 - `assumption`: 3 でまとめた (slug, tier, attempt, id) ごとに 1 回だけ、対象の UC の run (main) に `node runState.js event .distillery/runs/<slug> assumption_resolved --data-file <json>` を追記する。JSON は `{"targets": [{"tier": "<tier>", "attempt": <n>, "id": "A-xxx"}], "decision": "<要求の差分の決定の要点>", "by": "req: feedback"}`
   (`runState.js` が各 target を `attempt-<n>/assumptions.<tier>.yaml` で確かめ、無い組は拒む。最新でない attempt の前提も閉じられる。AssumptionRecord の yaml は変えない)
 - 既存の持ち越しを流したら、`carry_over_pending` の run には `node runState.js event .distillery/runs/<slug> carry_over_migrated --data-file <json>` (`{"items": [...], "to": "req: feedback"}`) を追記する (再び移行の対象にしない)。`use-cases.yaml` の `carry_over` の行は 2 の再生成 (要求担当の差分更新か `genUseCases.js`) で消える

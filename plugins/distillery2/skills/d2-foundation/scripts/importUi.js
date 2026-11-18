@@ -3,12 +3,17 @@
 /**
  * importUi.js (F6) — d2-design の Storybook 出力を packages/ui へ取り込む
  *
- *   node importUi.js --from <design-out-dir> [--cwd <repo>]
+ *   node importUi.js --from <design-out-dir> [--cwd <repo>]            取り込む
+ *   node importUi.js --list-added [--cwd <repo>]                       機能が足した部品 (取り込みの一覧に無いファイル) を JSON 1 行で出す {dir, added[]}
+ *   node importUi.js --from <design-out-dir> --adopt [--cwd <repo>]    機能が足した部品を、取り込み元 (画面部品の見本) へ同じパスで写す (取り込まない)。JSON 1 行 {adopted[], conflicts[]}
  *
  * - `--from` の src/ (components / tokens / stories と依存モジュール) を packages/ui/ へ実ファイル複製する。
  * - `packages/ui/.imported.yaml` に取り込み元とファイル一覧 (path + sha256) と basis を書く。
  * - 冪等: 再実行は取り込み直し。取り込み元が正なので packages/ui は上書きする (手編集は design 側に戻す)。
  * - 前回の `.imported.yaml` の一覧にあって取り込み元から消えたファイルは packages/ui からも消す (要求の差分の再取り込みで Story を消したとき。0.1.32 J2)。
+ * - 一覧に無いファイルは、機能の担当が足した部品である (機能の中では、足すだけができる)。取り込み直しは、消さない・上書きしない。
+ *   取り込み元が同じパスに違う中身を持つときは、何も書かずに exit 1 で止まる (機能が足した部品を黙って上書きしない)。
+ *   見本へ戻すのは `--adopt` (次に画面部品を直すとき、担当を派遣する前に進行役が回す)。写した後の取り込みで、一覧に載る。
  *
  * v1 dist-impl-bootstrap P5 の実ファイル列挙方式を踏襲する (design-event.yaml には依存しない)。
  */
@@ -18,16 +23,81 @@ const crypto = require('node:crypto');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { stringifyYaml, parseYaml } = require('../../d2-common/scripts/lib/yaml');
 
+/** 共通の画面部品の置き場 (リポのルートから) と、取り込みの一覧のファイル名。置き場を引く側 (検査・手順) は、ここを読む */
+const UI_DIR = 'packages/ui';
+const MANIFEST = '.imported.yaml';
+
 function parseArgs(argv) {
   const o = { cwd: process.cwd() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--from') o.from = next();
     else if (a === '--cwd') o.cwd = path.resolve(next());
+    else if (a === '--list-added') o.listAdded = true;
+    else if (a === '--adopt') o.adopt = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
-  if (!o.from) throw new Error('--from <design-out-dir> is required');
+  if (!o.from && !o.listAdded) throw new Error('--from <design-out-dir> is required');
   return o;
+}
+
+/** 取り込みの一覧 (前回の取り込みの記録)。無いか壊れていれば null */
+function readManifest(uiDir) {
+  const manifestPath = path.join(uiDir, MANIFEST);
+  if (!fs.existsSync(manifestPath)) return null;
+  try { return parseYaml(fs.readFileSync(manifestPath, 'utf8').split('\n').filter(l => !l.startsWith('#')).join('\n')); } catch { return null; /* 壊れた manifest は無視して作り直す */ }
+}
+const listedPaths = (manifest) => new Set(((manifest && Array.isArray(manifest.files)) ? manifest.files : []).map((f) => f && f.path).filter((p) => typeof p === 'string').map((p) => p.split(path.sep).join('/')));
+
+/**
+ * 機能が足した部品 (置き場の下にあって、取り込みの一覧に無いファイル。置き場からの相対パス)。
+ * 取り込みが自分で書くファイル (一覧・package.json・CSS の入口) と、依存の導入が作るフォルダ・隠しフォルダは数えない。
+ * 取り込みの一覧が無い (まだ取り込んでいない) ときは、足した部品と見分けられないので空を返す
+ */
+function addedFiles(cwd) {
+  const uiDir = path.resolve(cwd, UI_DIR);
+  const manifest = fs.existsSync(uiDir) ? readManifest(uiDir) : null;
+  if (!manifest) return [];
+  const listed = listedPaths(manifest);
+  const own = new Set([MANIFEST, 'package.json', ENTRY_CSS]);
+  const out = [];
+  const visit = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) visit(path.join(dir, e.name)); continue; }
+      const rel = path.relative(uiDir, path.join(dir, e.name)).split(path.sep).join('/');
+      if (!own.has(rel) && !listed.has(rel)) out.push(rel);
+    }
+  };
+  visit(uiDir);
+  return out.sort();
+}
+
+/** 取り込み元のうち、取り込むファイルを置くフォルダ (src/ があれば src/) */
+function sourceDir(cwd, from) {
+  const fromRoot = path.resolve(cwd, from);
+  const hasSrc = fs.existsSync(path.join(fromRoot, 'src'));
+  return { fromRoot, hasSrc, srcDir: hasSrc ? path.join(fromRoot, 'src') : fromRoot };
+}
+
+/**
+ * 機能が足した部品を、取り込み元 (画面部品の見本) へ同じパスで写す。取り込みはしない。
+ * 見本の側に同じパスで違う中身があれば、何も写さずに止まる (conflicts)。同じ中身なら、写し済みとして数えない
+ */
+function adopt(o) {
+  const { srcDir } = sourceDir(o.cwd, o.from);
+  if (!fs.existsSync(srcDir)) return { code: 1, adopted: [], conflicts: [], error: `source not found: ${srcDir}` };
+  const uiDir = path.resolve(o.cwd, UI_DIR);
+  const todo = [];
+  const conflicts = [];
+  for (const rel of addedFiles(o.cwd)) {
+    const buf = fs.readFileSync(path.join(uiDir, rel));
+    const dst = path.join(srcDir, rel);
+    if (!fs.existsSync(dst)) todo.push({ rel, buf, dst });
+    else if (!fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
+  }
+  if (conflicts.length) return { code: 1, adopted: [], conflicts };
+  for (const t of todo) { fs.mkdirSync(path.dirname(t.dst), { recursive: true }); fs.writeFileSync(t.dst, t.buf); }
+  return { code: 0, adopted: todo.map((t) => t.rel), conflicts: [] };
 }
 
 function walk(dir, base, files) {
@@ -40,17 +110,12 @@ function walk(dir, base, files) {
 }
 
 function run(o) {
-  const fromRoot = path.resolve(o.cwd, o.from);
-  const hasSrc = fs.existsSync(path.join(fromRoot, 'src'));
-  const srcDir = hasSrc ? path.join(fromRoot, 'src') : fromRoot;
+  const { fromRoot, hasSrc, srcDir } = sourceDir(o.cwd, o.from);
   if (!fs.existsSync(srcDir)) { console.error(`source not found: ${srcDir}`); return { code: 1 }; }
-  const uiDir = path.resolve(o.cwd, 'packages/ui');
+  const uiDir = path.resolve(o.cwd, UI_DIR);
   fs.mkdirSync(uiDir, { recursive: true });
-  const manifestPath = path.join(uiDir, '.imported.yaml');
-  let prev = null;
-  if (fs.existsSync(manifestPath)) {
-    try { prev = parseYaml(fs.readFileSync(manifestPath, 'utf8').split('\n').filter(l => !l.startsWith('#')).join('\n')); } catch { prev = null; /* 壊れた manifest は無視して作り直す */ }
-  }
+  const manifestPath = path.join(uiDir, MANIFEST);
+  const prev = readManifest(uiDir);
 
   // 取り込む (絶対パス, packages/ui 内の相対パス) の一覧を作る。src/ を基本に取り込む。
   const tasks = walk(srcDir, srcDir, []).sort().map((rel) => ({ abs: path.join(srcDir, rel), rel }));
@@ -67,6 +132,17 @@ function run(o) {
         if (!seen.has(rel)) tasks.push({ abs: path.join(rootTokens, sub), rel });
       }
     }
+  }
+
+  // 機能が足した部品 (前回の一覧に無いのに、置き場に在るファイル) と同じパスに、取り込み元が違う中身を持つなら、何も書かずに止まる
+  if (prev) {
+    const listed = listedPaths(prev);
+    const collisions = tasks.filter(({ abs, rel }) => {
+      const key = rel.split(path.sep).join('/');
+      const dst = path.join(uiDir, rel);
+      return !listed.has(key) && fs.existsSync(dst) && fs.statSync(dst).isFile() && !fs.readFileSync(dst).equals(fs.readFileSync(abs));
+    }).map((t) => t.rel.split(path.sep).join('/'));
+    if (collisions.length) return { code: 1, collisions };
   }
 
   const files = [];
@@ -164,16 +240,24 @@ function writeEntryCss(uiDir, relPaths) {
 function formatUi(cwd) {
   const bin = path.join(cwd, 'node_modules', '.bin', process.platform === 'win32' ? 'biome.cmd' : 'biome');
   if (!fs.existsSync(bin)) return 'skipped (biome が無い)';
-  const r = require('node:child_process').spawnSync(bin, ['format', '--write', '--no-errors-on-unmatched', 'packages/ui'], { cwd, encoding: 'utf8' });
+  const r = require('node:child_process').spawnSync(bin, ['format', '--write', '--no-errors-on-unmatched', UI_DIR], { cwd, encoding: 'utf8' });
   return r.status === 0 ? 'formatted' : `failed (exit ${r.status}): ${String(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' / ')}`;
 }
 
 function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
+  if (o.listAdded) { console.log(JSON.stringify({ dir: UI_DIR, added: addedFiles(o.cwd) })); return 0; }
+  if (o.adopt) {
+    const a = adopt(o);
+    console.log(JSON.stringify(a));
+    if (a.conflicts.length) console.error(`importUi: 画面部品の見本に、機能が足した部品と同じパスで違う中身がある (写していない): ${a.conflicts.join(', ')}。どちらを残すかを決めて、中身をそろえてから回し直す`);
+    return a.code;
+  }
   const r = run(o);
+  if (r.collisions) console.error(`importUi: 取り込み元が、機能が足した部品 (取り込みの一覧に無いファイル) と同じパスに違う中身を持つ (何も書いていない): ${r.collisions.join(', ')}。機能が足した部品を見本へ写す (--adopt) か、どちらを残すかを決めて中身をそろえてから回し直す`);
   if (r.code === 0) console.log(`importUi: ${r.count} files → packages/ui${r.removed.length ? ` (removed ${r.removed.length}: ${r.removed.join(', ')})` : ''} css: ${r.css} format: ${r.format}`);
   return r.code;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, run, ENTRY_CSS };
+module.exports = { parseArgs, run, adopt, addedFiles, ENTRY_CSS, UI_DIR, MANIFEST };

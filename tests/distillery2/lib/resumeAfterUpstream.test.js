@@ -602,3 +602,20 @@ test('上流の段の決めたことの記録 (.distillery/decisions.jsonl。追
   assert.equal(rd(root, '.distillery/decisions.jsonl'), line('page:upstream:i1') + line('page:foundation:approve') + line('page:workaround:feature-side'));
   assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '');
 });
+
+test('機能が共通の画面部品の置き場に足したファイルは、載せ直しの後も残る。main の側の取り込み直し (取り込んだ部品と一覧の更新) と衝突しない', () => {
+  const added = { 'packages/ui/components/DateRange.tsx': 'export const DateRange = () => null; // 機能が足した\n', 'packages/ui/stories/DateRange.stories.tsx': 'export default {};\n' };
+  const { root } = makeRepo({
+    featureEdit: (r) => { for (const [rel, text] of Object.entries(added)) w(r, rel, text); },
+    mainEdit: (r) => {
+      w(r, 'packages/ui/.imported.yaml', 'files:\n  - path: components/Button.tsx\n  - path: components/Badge.tsx\n');
+      w(r, 'packages/ui/components/Button.tsx', 'export const Button = () => 1; // 基盤の差分で直した\n');
+      w(r, 'packages/ui/components/Badge.tsx', 'export const Badge = () => null;\n');
+    },
+  });
+  const out = R.resume(root, SLUG);
+  assert.deepEqual(out.conflicts, []);
+  for (const [rel, text] of Object.entries(added)) assert.equal(rd(root, rel), text, rel);
+  assert.equal(rd(root, 'packages/ui/components/Button.tsx'), 'export const Button = () => 1; // 基盤の差分で直した\n');
+  assert.equal(R.stageOfPath('packages/ui/components/DateRange.tsx'), 'tier', '足した部品の差分は、ティアの担当が受け持つ');
+});

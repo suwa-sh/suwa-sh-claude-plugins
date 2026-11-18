@@ -1208,7 +1208,7 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
   assert.ok(covers('scripts/check.mjs'));
   // 画面部品の取り込み先 (importUi.js が写す。担当は書き換えられない) も一覧に入る
   assert.ok(covers('packages/ui/components/Button.tsx'), '画面部品の取り込み先が、外すパスの一覧に入っている');
-  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /path\.resolve\(o\.cwd, 'packages\/ui'\)/, '取り込み先は importUi.js が決める場所と同じ');
+  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /const UI_DIR = 'packages\/ui';/, '取り込み先は importUi.js が決める場所と同じ');
   // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
   assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
   assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);

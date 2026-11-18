@@ -10,7 +10,7 @@
 | 基盤 (`foundation`) | ③ の基盤の受理の検査の後、確認ページの前 | `docs/rules/`・`docs/foundation/`・`contracts/`・`docs/design/`・`.distillery/config.yaml` | 直す場所の担当 (下の「反証して直す派遣の引数」) |
 | シナリオ (`scenario`) | ④ scenario の受理の後、確認ページの前 | その UC の feature と受入シナリオ | d2-implement mode=scenario |
 | 契約 (`contract`) | ④ contract の受理の後 | その UC の契約の差分 (`git diff <base_head> -- contracts/`) | d2-contract mode=uc |
-| 実装 (`implementation`) | ④ verify の最初 (検証役の派遣の前。レビューの直しを終えてから検証役が検証する)。ティアごとに 1 依頼を**順に**回す (同じ workspace では runner が 1 つずつしか動かない。スクリプトはロックで断られたら待って起動し直す) | そのティアの変更ファイル (verify の一覧と同じ。`--targets-file <一覧> --tier <tier>`。ティアのフォルダは実行設定から引く) | d2-implement mode=tier |
+| 実装 (`implementation`) | ④ verify の最初 (検証役の派遣の前。レビューの直しを終えてから検証役が検証する)。ティアごとに 1 依頼を**順に**回す (同じ workspace では runner が 1 つずつしか動かない。スクリプトはロックで断られたら待って起動し直す) | そのティアの変更ファイル (verify の一覧と同じ。`--targets-file <一覧> --tier <tier>`。ティアのフォルダは実行設定から引く。画面のティアでは、一覧のうち共通の画面部品の置き場 `packages/ui/` の下 (機能が足した部品) も対象に入る) | d2-implement mode=tier |
 | as-built (`asbuilt`) | ④ asbuilt の受理の後 | `docs/as-built/<業務>/<UC>/` と `docs/as-built/_system/` | d2-asbuilt |
 
 ## 回し方
@@ -71,7 +71,7 @@ contract:
   - {id: P5, name: 画面部品との整合, look: 受入基準とシナリオが言い分ける結果 (エラーの理由・文言の違い) が契約の応答の例で区別でき、この UC の画面 (docs/design/screens.yaml の該当画面と packages/ui の部品) がその応答をそのまま表示できるか}
 implementation:
   - {id: P1, name: シナリオと契約との縦の整合, look: 実装がシナリオの振る舞いと契約の応答・エラーをそのとおりに満たしているか}
-  - {id: P2, name: ルールと ADR, look: 開発ルール・依存の向き・ADR の決定 (認証・データ・ログ) に沿っているか}
+  - {id: P2, name: ルールと ADR, look: 開発ルール・依存の向き・ADR の決定 (認証・データ・ログ) に沿っているか。画面のティアが共通の画面部品の置き場 (packages/ui) に新しいファイルとして足した部品は「自作」として指摘しない。足した部品が既にある部品と役割が重なるときと、部品をティアのフォルダの中に自作しているときは指摘する}
   - {id: P3, name: ティアどうしの横の整合, look: 画面と API・API と DB の間で、項目・エラー・状態の扱いが食い違っていないか}
   - {id: P4, name: 補った前提, look: 実装者が補った前提が互いに矛盾せず、仕様の穴を黙って埋めていないか}
 asbuilt:

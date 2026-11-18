@@ -16,6 +16,11 @@
  *                                                          <rev> (機能の作業ブランチの土台。main の commit) にあった移行ファイルが、変わっても消えてもいないこと。
  *                                                          移行ファイルの glob は実行設定の test_db.migrations (機械チェックの ADR の checks.test_db.migrations)。
  *                                                          無ければ確かめるものが無いので通る
+ *   node checkScaffoldChanges.js --ui --base <rev> [--cwd <repo>]
+ *                                                          共通の画面部品を「足すだけ」にしているかを確かめる (機能ごとの段の条件。0.5.0):
+ *                                                          <rev> (機能の作業ブランチの土台) にあった、共通の画面部品の置き場 (取り込み先。d2-foundation の importUi.js が決める) の下のファイルが、
+ *                                                          変わっても消えてもいないこと (取り込んだ部品・取り込みの一覧・入口・package.json を含む)。新しいファイルは足してよい。
+ *                                                          置き場が無ければ確かめるものが無いので通る
  *
  * - 変更ファイルの一覧 (変更・削除された既存のファイル。1 行 1 パス、リポのルートからの相対) を受ける。
  *   --files-from が無ければ、`git diff --no-renames --name-only --diff-filter=MD HEAD` (commit 前の変更と削除。新しいファイルは入らない。名前の付け替えは、元のファイルの削除として数える) を自分で取る。
@@ -42,7 +47,7 @@ const { scenariosOf, globToRe, isStepPath } = require('./lib/scenarios');
 const norm = (p) => String(p).trim().split(path.sep).join('/').replace(/^\.\//, '');
 
 function parseArgs(argv) {
-  const o = { cwd: process.cwd(), filesFrom: null, config: '.distillery/config.yaml', globs: false, migrations: false, base: null };
+  const o = { cwd: process.cwd(), filesFrom: null, config: '.distillery/config.yaml', globs: false, migrations: false, ui: false, base: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--cwd') o.cwd = path.resolve(next());
@@ -50,6 +55,7 @@ function parseArgs(argv) {
     else if (a === '--config') o.config = next();
     else if (a === '--globs') o.globs = true;
     else if (a === '--migrations') o.migrations = true;
+    else if (a === '--ui') o.ui = true;
     else if (a === '--base') o.base = next();
     else throw new Error(`不明な引数: ${a}`);
   }
@@ -146,6 +152,15 @@ function checkMigrations(changed, config) {
   return { violations, globs: migrationGlobs(config) };
 }
 
+/** 共通の画面部品の置き場 (リポのルートから)。取り込みのスクリプトが決めている置き場をそのまま引く */
+function uiDir() { return norm(require('../../d2-foundation/scripts/importUi').UI_DIR).replace(/\/+$/, ''); }
+
+/** 共通の画面部品の置き場の下で、変えた・消した既存のファイル。changed は、土台の commit にあったファイルのうち変更・削除されたもの (リポ相対) */
+function checkUi(changed, dir = uiDir()) {
+  const violations = [...new Set(changed.map(norm).filter((p) => p && p.startsWith(`${dir}/`)))].sort();
+  return { violations, dir };
+}
+
 /** 土台の commit から、変更・削除された既存のファイル (commit 済みの変更と、作業ツリーの変更の両方) */
 function changedSince(cwd, base) {
   const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=MD', String(base).trim(), '--'], { cwd, encoding: 'utf8' });
@@ -174,7 +189,7 @@ function printGlobs(config) {
 
 function main(argv) {
   let o;
-  try { o = parseArgs(argv); } catch (e) { console.error(e.message); console.error('Usage: checkScaffoldChanges.js [--cwd <repo>] [--files-from <一覧のファイル | ->] | --globs [--cwd <repo>] | --migrations --base <rev> [--cwd <repo>]'); return 2; }
+  try { o = parseArgs(argv); } catch (e) { console.error(e.message); console.error('Usage: checkScaffoldChanges.js [--cwd <repo>] [--files-from <一覧のファイル | ->] | --globs [--cwd <repo>] | --migrations --base <rev> [--cwd <repo>] | --ui --base <rev> [--cwd <repo>]'); return 2; }
   let config, changed;
   try {
     config = loadConfig(o.cwd, o.config);
@@ -191,6 +206,22 @@ function main(argv) {
         return 1;
       }
       console.log(m.globs.length ? `ok: 既にある移行ファイル (${m.globs.join(', ')}) は変わっていない` : 'ok: 移行ファイルの glob が実行設定に無い (テスト用の DB を使わない構成)');
+      return 0;
+    }
+    if (o.ui) {
+      if (!o.base && !o.filesFrom) { console.error('checkScaffoldChanges: --ui には --base <土台の commit> が要る'); return 2; }
+      const dir = uiDir();
+      if (!o.filesFrom && !fs.existsSync(path.join(o.cwd, dir))) { console.log(`ok: 共通の画面部品の置き場が無い (${dir}。画面部品を持たない構成)`); return 0; }
+      const list = o.filesFrom
+        ? (o.filesFrom === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(o.cwd, o.filesFrom), 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean)
+        : changedSince(o.cwd, o.base);
+      const u = checkUi(list, dir);
+      if (u.violations.length) {
+        for (const v of u.violations) console.log(v);
+        console.error(`checkScaffoldChanges: 共通の画面部品の置き場の既にあるファイルが ${u.violations.length} 件、変わったか消えている。機能の中では、新しいファイルを足すだけにする (既にある部品のふるまい・見た目・引数を変える必要があるなら、元に戻して、基盤への課題にする)`);
+        return 1;
+      }
+      console.log(`ok: 共通の画面部品の置き場 (${dir}) の既にあるファイルは変わっていない`);
       return 0;
     }
     if (o.filesFrom) {
@@ -213,4 +244,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, unitTestGlobs, contractTestGlobs, configErrors, migrationGlobs, check, checkMigrations, main };
+module.exports = { parseArgs, unitTestGlobs, contractTestGlobs, configErrors, migrationGlobs, check, checkMigrations, checkUi, main };

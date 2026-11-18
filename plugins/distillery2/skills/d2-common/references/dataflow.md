@@ -40,13 +40,13 @@ flowchart LR
 | 書く段階 | 読む段階 | 受け渡すファイル群 | 受け渡すファイル |
 |---|---|---|---|
 | ① 要求 | ② 決定 | 要求、決定 (NFR・ADR)、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / ADR / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ① 要求 | ③ 基盤 | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ① 要求 | ④ UC の縦切り | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 / 実行の記録 (events / done / 退避した done)、やり直した UC の前の run (runState.js reopen が移す。0.1.35)、ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ① 要求 | ③ 基盤 | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 (取り込んだ部品と、機能が足した部品) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ① 要求 | ④ UC の縦切り | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 (取り込んだ部品と、機能が足した部品) / 実行の記録 (events / done / 退避した done)、やり直した UC の前の run (runState.js reopen が移す。0.1.35)、ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ① 要求 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | ③ 基盤 | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | 非機能要求グレード表、ADR / 開発ルール / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | ④ UC の縦切り | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | ADR / 開発ルール、依存方向の検査設定 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ③ 基盤 | ④ UC の縦切り | 基盤の設定、テスト基盤、契約、画面、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | 開発ルール、基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)、依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / デザインシステム (Storybook アプリ)、画面部品 / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ③ 基盤 | ④ UC の縦切り | 基盤の設定、テスト基盤、契約、画面、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | 開発ルール、基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)、依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / デザインシステム (Storybook アプリ)、画面部品 (取り込んだ部品と、機能が足した部品) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ③ 基盤 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done)、as-built の要約役の課題、作業用の worktree (上流で止めるときの一時のもの。0.1.x の還流の worktree は片付けるだけ。gitignore) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 
@@ -55,11 +55,11 @@ flowchart LR
 | 書く段階 | 読む段階 | 受け渡すファイル群 | 受け渡すファイル |
 |---|---|---|---|
 | ② 決定 | ① 要求 | 決定 (NFR・ADR)、文書の入口と課題ファイル | ADR / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ③ 基盤 | ① 要求 | 画面、文書の入口と課題ファイル | デザインシステム (Storybook アプリ) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ③ 基盤 | ① 要求 | 画面、文書の入口と課題ファイル | デザインシステム (Storybook アプリ)、画面部品 (取り込んだ部品と、機能が足した部品) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ③ 基盤 | ② 決定 | 基盤の設定、契約、ティアの実装、文書の入口と課題ファイル | 依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / 契約カタログ / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ④ UC の縦切り | ① 要求 | 要求、決定 (NFR・ADR)、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ④ UC の縦切り | ① 要求 | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 画面部品 (取り込んだ部品と、機能が足した部品) / 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | ② 決定 | 要求、決定 (NFR・ADR)、基盤の設定、ティアの実装、文書の入口と課題ファイル | UC 一覧 / ADR / 依存方向の検査設定 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ④ UC の縦切り | ③ 基盤 | 要求、決定 (NFR・ADR)、基盤の設定、テスト基盤、契約、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 開発ルール、機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)、コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ④ UC の縦切り | ③ 基盤 | 要求、決定 (NFR・ADR)、基盤の設定、テスト基盤、契約、画面、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 開発ルール、機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)、コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / 画面部品 (取り込んだ部品と、機能が足した部品) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ① 要求 | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ② 決定 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ③ 基盤 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
@@ -120,7 +120,7 @@ flowchart LR
   st_contract -->|"契約"| st_asbuilt
   st_scaffold -->|"ティアの実装・実行の記録"| st_verify
   st_scaffold -->|"ティアの実装・実行の記録"| st_asbuilt
-  st_tier -->|"ティアの実装・実行の記録"| st_verify
+  st_tier -->|"画面・ティアの実装・実行の記録"| st_verify
   st_tier -->|"ティアの実装・実行の記録"| st_asbuilt
   st_integrate -->|"実行の記録"| st_verify
   st_integrate -->|"実行の記録"| st_asbuilt
@@ -135,7 +135,7 @@ flowchart LR
 | ④ contract | ④ asbuilt | 契約 | 契約の分割ファイル、UC ごとの契約の索引、UC の契約 slice |
 | ④ scaffold | ④ verify | ティアの実装、実行の記録 | ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 |
 | ④ scaffold | ④ asbuilt | ティアの実装、実行の記録 | ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 |
-| ④ tier | ④ verify | ティアの実装、実行の記録 | ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 実装者が補った前提 |
+| ④ tier | ④ verify | 画面、ティアの実装、実行の記録 | 画面部品 (取り込んだ部品と、機能が足した部品) / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 実装者が補った前提 |
 | ④ tier | ④ asbuilt | ティアの実装、実行の記録 | ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 実装者が補った前提 |
 | ④ integrate | ④ verify | 実行の記録 | ゲートの記録 |
 | ④ integrate | ④ asbuilt | 実行の記録 | ゲートの記録 |
@@ -146,6 +146,7 @@ flowchart LR
 | 書く段階 | 読む段階 | 受け渡すファイル群 | 受け渡すファイル |
 |---|---|---|---|
 | ④ contract | ④ precheck (機能の最初の点検) | 契約 | 契約の分割ファイル |
+| ④ tier | ④ precheck (機能の最初の点検) | 画面 | 画面部品 (取り込んだ部品と、機能が足した部品) |
 | ④ integrate | ④ scaffold | テスト基盤、シナリオと step | シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / step 定義 |
 | ④ verify | ④ tier | 実行の記録 | Verifier の指摘 |
 | ④ asbuilt | ④ verify | 実行の記録、as-built | ゲートの記録 / システム横断の as-built |
@@ -189,7 +190,7 @@ flowchart LR
   s_use_cases[("UC 一覧<br/>docs/requirements/use-cases.yaml")]
   s_design[("デザインシステム (Storybook アプリ)<br/>docs/design/**")]
   s_adr[("ADR<br/>docs/adr/*.md")]
-  s_ui[("画面部品<br/>packages/ui/**")]
+  s_ui[("画面部品 (取り込んだ部品と、機能が足した部品)<br/>packages/ui/**")]
   s_reports[("ゲートの記録<br/>#lt;run#gt;/reports/**")]
   s_run_archive[("やり直した UC の前の run (runState.js reopen が移す。0.1.35)<br/>.distillery/archive/runs/#lt;slug#gt;/**")]
   s_feedback_docs --> p_run_req_diff
@@ -209,6 +210,21 @@ flowchart LR
 | 読む | 書く |
 |---|---|
 | `docs/feedback/**`<br>`<run>/events.jsonl`<br>`docs/requirements/use-cases.yaml`<br>`docs/design/**`<br>`docs/adr/*.md` | `docs/feedback/**`<br>`docs/requirements/use-cases.yaml`<br>`<run>/events.jsonl`<br>`packages/ui/**`<br>`<run>/reports/**`<br>`.distillery/archive/runs/<slug>/**`<br>`docs/adr/*.md` |
+
+#### 機能が足した画面部品を見本へ写す (画面部品を直す担当を派遣する前。要求の差分と基盤の差分)
+
+```mermaid
+flowchart LR
+  p_run_adopt_ui["機能が足した画面部品を見本へ写す (画面部品を直す担当を派遣する前。要求の差分と基盤の差分)<br/>importUi.js"]
+  s_ui[("画面部品 (取り込んだ部品と、機能が足した部品)<br/>packages/ui/**")]
+  s_design[("デザインシステム (Storybook アプリ)<br/>docs/design/**")]
+  s_ui --> p_run_adopt_ui
+  p_run_adopt_ui --> s_design
+```
+
+| 読む | 書く |
+|---|---|
+| `packages/ui/**` | `docs/design/**` |
 
 #### 要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)
 
@@ -396,7 +412,7 @@ flowchart LR
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_settings[("基盤の設定<br/>開発ルール・実行設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI の定義 (基盤の担当が書く)・qlty 設定 (基盤の担当が書く)・.gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_contracts[("契約<br/>契約カタログ・契約の分割ファイル・UC ごとの契約の索引・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
-  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
+  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
@@ -464,7 +480,7 @@ flowchart LR
   g_contracts[("契約<br/>契約カタログ")]
   g_requirements[("要求<br/>RDRA モデル")]
   g_settings[("基盤の設定<br/>実行設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI が生成物の鮮度を確かめるために取る distillery2 の commit (genCheck.js が書く)")]
-  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
+  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_decisions --> p_run_foundation_finish_scripts
   g_contracts --> p_run_foundation_finish_scripts
   g_requirements --> p_run_foundation_finish_scripts
@@ -563,7 +579,7 @@ flowchart LR
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)・RDRA モデル")]
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_contracts[("契約<br/>契約の分割ファイル")]
-  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
+  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_settings --> p_implement_precheck
   g_requirements --> p_implement_precheck
   g_decisions --> p_implement_precheck
@@ -667,7 +683,7 @@ flowchart LR
   g_scenarios[("シナリオと step<br/>UC シナリオ")]
   g_contracts[("契約<br/>UC の契約 slice・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)・RDRA モデル")]
-  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
+  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_run[("実行の記録<br/>Verifier の指摘・実装者が補った前提")]
   g_settings --> p_implement_tier
@@ -680,11 +696,12 @@ flowchart LR
   p_implement_tier --> g_code
   p_implement_tier --> g_run
   p_implement_tier --> g_contracts
+  p_implement_tier --> g_design
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/rules/**`<br>`docs/foundation/conventions.md`<br>`features/<業務>/<slug>.feature`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/<contract-tests>`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<tier-dir>/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<migrations>` |
+| `docs/rules/**`<br>`docs/foundation/conventions.md`<br>`features/<業務>/<slug>.feature`<br>`contracts/generated/slices/<slug>/**`<br>`<tier-dir>/<contract-tests>`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<tier-dir>/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<migrations>`<br>`packages/ui/**` |
 
 ### ④ integrate
 
@@ -727,7 +744,7 @@ flowchart LR
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)・RDRA モデル")]
   g_settings[("基盤の設定<br/>開発ルール・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_contracts[("契約<br/>UC の契約 slice・UC ごとの契約の索引")]
-  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品")]
+  g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_asbuilt[("as-built<br/>システム横断の as-built")]
   g_packaged[("同梱のひな形と手順書<br/>スキルの手順書 (同梱)")]
@@ -1248,6 +1265,19 @@ flowchart LR
 |---|---|
 | `.distillery/config.yaml`<br>`<migrations>` | — |
 
+#### 共通の画面部品を足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった画面部品の置き場のファイルが、変わっても消えてもいないこと)
+
+```mermaid
+flowchart LR
+  p_run_uc_check_ui["共通の画面部品を足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった画面部品の置き場のファイルが、変わっても消えてもいないこと)<br/>checkScaffoldChanges.js"]
+  s_ui[("画面部品 (取り込んだ部品と、機能が足した部品)<br/>packages/ui/**")]
+  s_ui --> p_run_uc_check_ui
+```
+
+| 読む | 書く |
+|---|---|
+| `packages/ui/**` | — |
+
 #### as-built の書式の検査
 
 ```mermaid
@@ -1386,8 +1416,8 @@ flowchart LR
 | UC の契約 slice | 契約 | `contracts/generated/slices/<slug>/**` | 生成 | 契約の差分 | テスト足場の生成、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、契約の変更の分類 |
 | 契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests) | 契約 | `<tier-dir>/<contract-tests>` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、テスト足場の生成、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | テスト足場の生成、ティアの実装、基盤の受理の検査、契約の変更の分類、ゲートの実行 |
 | DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) | 契約 | `<migrations>` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、ティアの実装 | 基盤の受理の検査、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと) |
-| デザインシステム (Storybook アプリ) | 画面 | `docs/design/**` | 生成 | デザインシステムの生成、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)、文書の入口の更新 (① ②)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
-| 画面部品 | 画面 | `packages/ui/**` | 生成 | 要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証 |
+| デザインシステム (Storybook アプリ) | 画面 | `docs/design/**` | 生成 | デザインシステムの生成、機能が足した画面部品を見本へ写す (画面部品を直す担当を派遣する前。要求の差分と基盤の差分)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)、文書の入口の更新 (① ②)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| 画面部品 (取り込んだ部品と、機能が足した部品) | 画面 | `packages/ui/**` | 生成 | ティアの実装、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、ティアの実装、独立検証、機能が足した画面部品を見本へ写す (画面部品を直す担当を派遣する前。要求の差分と基盤の差分)、共通の画面部品を足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった画面部品の置き場のファイルが、変わっても消えてもいないこと) |
 | UC シナリオ | シナリオと step | `features/<業務>/<slug>.feature` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、UC シナリオの執筆 | UC シナリオの執筆、契約の差分、テスト足場の生成、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、基盤の受理の検査、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、ゲートの実行、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 受入シナリオ | シナリオと step | `features/acceptance/**` | 生成 | UC シナリオの執筆 | テスト足場の生成、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、ゲートの実行、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | step 定義 | シナリオと step | `features/step_definitions/**` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、テスト足場の生成、結合 | テスト足場の生成、結合、基盤の受理の検査、ゲートの実行 |

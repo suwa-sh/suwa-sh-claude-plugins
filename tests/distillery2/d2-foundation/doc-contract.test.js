@@ -72,3 +72,29 @@ test('基盤の決めごと: 決定の記録に無い細部は担当が決めて
   assert.deepEqual(parsed.entries.map((e) => [e.id, e.stages]), [['F1', ['scaffold', 'tier']]]);
   assert.match(skillMd, new RegExp(conv.STAGES.map((x) => `\`${x}\``).join(' / ')), '頼る段に書ける値の一覧が、検査と同じ');
 });
+
+test('共通の画面部品: 足りない部品は、画面のティアの担当が機能の中で新しいファイルとして足す。既にある部品を変えるものだけ基盤へ返す。検査・点検・検証・レビューの文が同じ線を言う', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(SKILL, '..', rel), 'utf8');
+  const rule = read('d2-foundation/references/rule-templates/tier-frontend.md');
+  assert.match(rule, /- \*\*足りない部品は、機能の中で `packages\/ui\/` に新しいファイルとして足す\*\* \(部品と、その story。前のステップの課題にしない\)。/);
+  assert.match(rule, /- \*\*既にある部品は変えない・消さない\*\* \(`packages\/ui\/\.imported\.yaml` の一覧のファイル、入口、`package\.json`\)。既にある部品のふるまい・見た目・引数・variant を変える必要があるときは、前のステップの課題 \(戻し先 foundation\) にする。/);
+  assert.doesNotMatch(rule, /不足コンポーネント・不足 variant は自作せず、design への変更要求を経由する/);
+  const tier = read('d2-implement/references/tier-impl.md');
+  assert.match(tier, /- 画面のティアだけ: `packages\/ui\/\*\*` に、足りない部品を\*\*新しいファイルとして足す\*\*/);
+  assert.match(tier, /\*\*足りない部品\*\* \(画面を組むのに要る部品・variant が `packages\/ui\/` に無い\) は、課題にせず、この機能の中で足す:/);
+  assert.match(tier, /既にある部品そのもののふるまい・見た目・引数を変えないと解けないときだけ、引き継ぎファイルの `upstream_issues` に戻し先 `foundation` で書く/);
+  assert.match(tier, /`docs\/design\/\*\*` \(画面部品の見本と `screens\.yaml`\) は触らない/);
+  assert.match(read('d2-implement/references/precheck.md'), /\*\*足りない画面部品\*\* \([^)]*\) も課題にしない。画面のティアの担当が、機能の中で新しいファイルとして足す。/);
+  // 進行役: tier の受理で、足すだけを機械で確かめる (違反は差し戻し)
+  const uc = read('d2-run/references/stage-uc.md');
+  assert.match(uc, /`node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js --ui --base <base_head>` が exit 0/);
+  assert.match(uc, /exit 1 なら、出たファイルを添えて画面のティアを再派遣する[^\n]*課題にはしない \(差し戻しである\)。/);
+  // 検証役と実装のレビュー: 共通の置き場に足した部品は「自作」と指摘しない。役割が重なる部品は指摘する
+  assert.match(read('d2-verify/references/viewpoints.md'), /「足りない部品を自作している」と指摘しない。足した部品が、既にある部品と役割が重なるとき \(既にある部品で組める\) は指摘する。/);
+  assert.match(read('d2-common/references/review-points.md'), /新しいファイルとして足した部品は「自作」として指摘しない。足した部品が既にある部品と役割が重なるときと、部品をティアのフォルダの中に自作しているときは指摘する\}/);
+  // 見本へ戻す手順は 1 つ: 画面部品を直す担当を派遣する前の --adopt
+  assert.match(read('d2-run/references/stage-requirements.md'), /- `design`: 派遣の前に `node <skills>\/d2-foundation\/scripts\/importUi\.js --from docs\/design\/storybook-app --adopt --cwd \.` を回す/);
+  assert.match(read('d2-run/references/routing.md'), /`importUi\.js --from docs\/design\/storybook-app --adopt --cwd \.` で、機能が足した部品を見本へ写す/);
+  assert.match(read('d2-foundation/references/scripts.md'), /\| 足した部品の一覧 \| `node <skills>\/d2-foundation\/scripts\/importUi\.js --list-added --cwd <repo>`/);
+  assert.match(read('d2-design/references/design/feedback.md'), /items に `機能が足した部品を見本へ写した: <一覧>` の行があるとき:/);
+});
