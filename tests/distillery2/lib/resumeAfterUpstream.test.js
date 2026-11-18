@@ -484,3 +484,92 @@ test('中身の無い attempt-<n> (branch を切り替えた後に残る空の�
   g(root, 'switch', '-q', 'feature/x');
   assert.equal(rs.currentAttempt(run), 2);
 });
+
+// ---- 0.5.0: 行き詰まりの直し (言語が混ざる構成の実地確認) ----
+
+/** 契約のまとめの代わり: 機能の一覧 (uc-index) が指す操作が契約の入口に無ければ落ちる (本物の compileContracts.js の「Unknown openapi operation」と同じ形) */
+function contractTable(tmp) {
+  const gen = path.join(tmp, 'gen-bundle.js');
+  fs.writeFileSync(gen, [
+    "const fs=require('fs');",
+    "const entry=fs.readFileSync('contracts/openapi/openapi.yaml','utf8');",
+    "const ops=fs.readFileSync('contracts/uc-index.yaml','utf8').split('\\n').filter((l)=>l.startsWith('  - ')).map((l)=>l.slice(4).trim());",
+    "fs.mkdirSync('contracts/generated',{recursive:true});",
+    "fs.writeFileSync('contracts/generated/openapi.bundle.yaml','# 作りかけ\\n');",
+    "for(const op of ops) if(!entry.includes(op)){process.stderr.write('Unknown openapi operation: '+op);process.exit(1);}",
+    "fs.writeFileSync('contracts/generated/openapi.bundle.yaml','# bundle\\n'+entry);",
+  ].join('\n') + '\n');
+  return [{ id: 'contracts', outputs: [/^contracts\/generated\//], inputs: [/^contracts\/(?!generated\/)/], needs: 'contracts/uc-index.yaml', gen: [[gen]] }];
+}
+test('契約の入口が衝突して、契約のまとめの作り直しが落ちても止まらない: main の側のまとめを残し、差分を契約の担当へ渡す段まで進む', () => {
+  const { root, tmp } = makeRepo({
+    stopStage: 'integrate',
+    featureEdit: (r) => {
+      w(r, 'contracts/openapi/openapi.yaml', 'paths:\n  /bookings:\n    post: createBooking\nerrors:\n  - start_date_in_past\n');
+      w(r, 'contracts/uc-index.yaml', 'operations:\n  - createBooking\n');
+      w(r, 'contracts/generated/openapi.bundle.yaml', '# bundle (feature)\n');
+    },
+    mainEdit: (r) => {
+      // main だけを見る基盤の直しが、同じ入口を別の中身で足した (add/add の衝突)
+      w(r, 'contracts/openapi/openapi.yaml', 'paths: {}\nerrors:\n  - start_date_in_past\n');
+      w(r, 'contracts/generated/openapi.bundle.yaml', '# bundle (main)\n');
+    },
+  });
+  const mainSha = g(root, 'rev-parse', 'main');
+  const out = R.resume(root, SLUG, { table: contractTable(tmp) });
+  assert.deepEqual(out.conflicts, ['contracts/openapi/openapi.yaml']);
+  assert.equal(out.from_stage, 'contract', '衝突した契約の入口を書く段から続ける');
+  assert.deepEqual(out.regenerated, []);
+  assert.equal(out.regenerate_failed.length, 1);
+  assert.equal(out.regenerate_failed[0].id, 'contracts');
+  assert.match(out.regenerate_failed[0].error, /Unknown openapi operation: createBooking/);
+  assert.equal(out.diffs.length, 1, '機能側の差分は今までどおり残る');
+  assert.match(rd(root, out.diffs[0]), /\+    post: createBooking/);
+  assert.equal(rd(root, 'contracts/openapi/openapi.yaml'), 'paths: {}\nerrors:\n  - start_date_in_past\n', '入口は main の側');
+  assert.equal(rd(root, 'contracts/generated/openapi.bundle.yaml'), '# bundle (main)\n', '作りかけのまとめを残さない (main の側に戻す)');
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '');
+  assert.ok(!fs.existsSync(R.journalPath(root, SLUG)));
+  const ev = eventsOf(root).filter((e) => e.type === 'resumed_after_upstream');
+  assert.deepEqual(ev[0].regenerate_failed.map((x) => x.id), ['contracts']);
+  assertResumedHistory(root, mainSha);
+});
+
+test('作り直しの失敗が衝突したファイルと関係ない生成物なら、今までどおり止まる', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')),
+    mainEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')),
+  });
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp, { fail: true }) }), /作り直しが失敗/);
+});
+
+test('止まって報告した後、処理の記録の conflicts に載ったファイルを人が直して同じコマンドを回すと続きから終わり、手直しは続きの commit に入る', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => { w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')); w(r, 'notes/plan.txt', 'feature\n'); },
+    mainEdit: (r) => { w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')); w(r, 'notes/plan.txt', 'main\n'); },
+  });
+  const mainSha = g(root, 'rev-parse', 'main');
+  // 進行役が見るのと同じ形 (CLI の exit 1 と error) で止まる
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp, { fail: true }) }), /作り直しが失敗/);
+  const j = JSON.parse(rd(root, '.distillery/logs/resume-book-room.json'));
+  assert.deepEqual(j.conflicts, ['apps/backend/src/a.ts', 'notes/plan.txt']);
+  // 人の手直し: 衝突したファイル 2 つ (片方はティアのフォルダの外)
+  w(root, 'apps/backend/src/a.ts', rd(root, 'apps/backend/src/a.ts').replace('line 5 MAIN\n', 'line 5 MAIN\nline 5 FEATURE (人が足した)\n'));
+  w(root, 'notes/plan.txt', 'main + feature (人が合わせた)\n');
+  const out = R.resume(root, SLUG, { table: table(tmp) });
+  assert.equal(out.resumes, 1);
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '', '手直しが作業ツリーに残らない');
+  assert.match(g(root, 'show', `${out.commit}:apps/backend/src/a.ts`), /line 5 FEATURE \(人が足した\)/);
+  assert.equal(g(root, 'show', `${out.commit}:notes/plan.txt`), 'main + feature (人が合わせた)');
+  assertResumedHistory(root, mainSha);
+});
+
+test('conflicts に載っていないファイルへの手直しは、今までどおり commit に混ぜずに止まる (衝突したファイルの手直しと一緒でも)', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')),
+    mainEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')),
+  });
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 6 }), /で止めた/);
+  w(root, 'apps/backend/src/a.ts', rd(root, 'apps/backend/src/a.ts') + 'human\n');
+  w(root, 'apps/backend/src/b.ts', 'human edit\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), (e) => /写し直しが作らない変更/.test(e.message) && /b\.ts/.test(e.message) && !/a\.ts/.test(e.message));
+});

@@ -83,7 +83,7 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 | inherited | 開き直しで前の run から done と scenario の承認を引き継いだ。`{from, stages, archive}` (`runState.js reopen --from` が書く。0.2.0) |
 | review_rejected | 人レビューで「実装を直す」。`{rejected_assumptions}` |
 | blocked_on_upstream | 上流 (要求・決定・基盤) の反映待ちで停止した。`{issues: [{id, target, resume_from?}]}` (課題ファイルの名前・戻し先・写し直した後に続ける段)。0.2.0 の `{target, issues: [<パス>]}` も読む。課題ファイルを main に入れ、feature の run に記録して commit する (自動選択が進行中とみなさない) |
-| resumed_after_upstream | 上流を直した後の main の上に写し直した。`{base_head, from_head, from_stage, paused_ref, issues, conflicts, diffs, regenerated, stale}` (`resumeAfterUpstream.js` が書く。これより後の `blocked_on_upstream` が無ければ止まっていない。0.3.0。取り込む前に main が進んだことを理由に載せ直したときは `reason: main_advanced` が付き、`issues` は空。0.5.0) |
+| resumed_after_upstream | 上流を直した後の main の上に写し直した。`{base_head, from_head, from_stage, paused_ref, issues, conflicts, diffs, regenerated, regenerate_failed?, stale}` (`resumeAfterUpstream.js` が書く。これより後の `blocked_on_upstream` が無ければ止まっていない。0.3.0。取り込む前に main が進んだことを理由に載せ直したときは `reason: main_advanced` が付き、`issues` は空。0.5.0) |
 | reviews_set_aside | 写し直しで続きの段以降のレビューの置き場を `invalidated/` へ移した。`{reason, moved}` (0.3.0) |
 | blocked_on_requirement | (0.1.x の記録。0.2.0 からは blocked_on_upstream) 要求の反映待ちで停止した。`{stage: scenario \| review}`: `review` は人レビューで「要求を直す」を選んだとき、`scenario` はシナリオの検査で他 UC の振る舞いを含む受入基準が残り、要求の課題にしたとき (0.1.32 J1)。どちらも課題ファイルを main に入れ、feature の run に記録して commit する (自動選択が `git show` で読み、進行中とみなさない) |
 

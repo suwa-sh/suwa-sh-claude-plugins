@@ -162,4 +162,4 @@ main マージの done の commit と 4 の間で止まると、feature が残�
   main が進んだだけで衝突が無ければ、続きの段は `deliver` (main マージの done だけを退避する。載せ直すと commit の ID が変わるので、main マージをやり直して作り直す)
 - 統合できなかったファイルは main の側を採り、機能側の差分を `<run>/resume/<n>/` に残す (担当が反映するか、理由を付けて取り下げる)。機能の run の記録 (`.distillery/runs/<slug>/`) が衝突したら写し直さずに止まる
 - 写し直しの途中で main が進んだら、付け替えの前なら新しい main で作り直し、付け替えの後なら止まる (人が main に commit したときだけ起きる)
-- 処理の記録は `.distillery/logs/resume-<slug>.json` (git 管理外)。途中で止まったら同じコマンドで続きから終わる。写し直しは 1 つの機能で 3 回まで (超えたら exit 3。人に返す)
+- 処理の記録は `.distillery/logs/resume-<slug>.json` (git 管理外)。途中で止まったら同じコマンドで続きから終わる (付け替えの後に人が直してよいのは、処理の記録の `conflicts` のファイルだけ。続きの commit に入る)。写し直しは 1 つの機能で 3 回まで (超えたら exit 3。人に返す)

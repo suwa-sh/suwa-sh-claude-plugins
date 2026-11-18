@@ -256,8 +256,11 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 1. `resume` は clean な main の上で、`finish-resume` (途中で止まった写し直し) は今いる branch のまま (付け替えの後は feature にいて、作り直しの途中の変更が残っていてよい)、`node <skills>/d2-common/scripts/resumeAfterUpstream.js run <root> <slug> --co-author "<attribution の値>"` (JSON 1 行。処理の記録と git の状態を突き合わせて続きから終える。main に切り替えない)。
    止めたときの feature の変更を新しい main の上へ 3 方向で統合して 1 commit にし、feature をその commit に付け替えて切り替え、続きの段 (`from_stage`) 以降の done とレビューの置き場を退避し、`resumed_after_upstream` を記録して commit する。
-   統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・契約テスト・開発ルール・アーキテスト・README) は作り直す (`regenerated`)
-2. exit 3 (写し直しが 3 回) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)
+   統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・契約テスト・開発ルール・アーキテスト・README) は作り直す (`regenerated`)。
+   衝突したファイルを入力にする生成物 (契約の入口が衝突したときの契約のまとめなど) の作り直しが落ちても止まらない: 出力を main の側に戻して進み、`regenerate_failed` (`[{id, error}]`) に載せる。
+   `regenerate_failed` があれば、4 の差分を渡す担当の派遣文に「差分を反映した後に、その生成物を作り直す」と `error` を添える
+2. exit 3 (写し直しが 3 回) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)。
+   feature を付け替えた後 (処理の記録の `done_steps` に 5 がある) に人が直してよいのは、処理の記録の `conflicts` に載ったファイルだけ (手直しは続きの commit に入る)。ほかの追跡済みの変更は commit に混ぜずに止まるので、報告にこの範囲を書く
 3. `runState.js status <run>` の `next_stage` (= `from_stage`) から ④ を続ける。`<base_head>` は写し直した先の main になる (`status` の `base_head`)
 4. `diffs` があれば、差分のファイルを書く段の派遣文に差分ファイルの絶対パスを添える (`features/**/*.feature` は scenario、`contracts/**`・`use-cases.yaml`・契約テスト (実行設定の `tiers[].contract_tests`)・移行ファイル (実行設定の `test_db.migrations`) は contract、`features/step_definitions/**`・`features/support/**` は integrate、ほかは tier の担当。ティアはパスの先頭のティアのフォルダ)。
    担当は引き継ぎファイルの `resume_diffs` に差分ごとの扱い (`applied` は反映したファイルを `where` に、`dropped` は理由) を書く。受理の検査に `node <skills>/d2-common/scripts/resumeAfterUpstream.js check-diffs <run> --handoff <その担当の引き継ぎファイル> --stage <scenario|contract|tier|integrate> [--tier <tier>]` が exit 0 を足す (その段とティアが受け持つ差分だけを見る。足りない行があれば差し戻す)。verify の派遣の前に、差分を渡したすべての担当の引き継ぎファイルを `--handoff` で並べて `--stage` なしで回し、全件が扱われたことを確かめる。
