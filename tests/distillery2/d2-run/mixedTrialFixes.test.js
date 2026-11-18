@@ -114,3 +114,49 @@ test('決定の段の受理の検査と確認ページを作る人、決定の�
   assert.match(routing, /戻し先が requirements の指摘と、担当が引き継ぎファイルで返した要求への課題は、この branch では直さない/);
   assert.match(raw('skills/d2-common/references/review-points.md'), /\| 決定 \(決定の差分の中\) \| — \| `d2-decide mode=feedback issue=/);
 });
+
+// ---- 0.5.0: 許可の検査で止まる書き方のコマンドを、決定の記録に書かせない ----
+
+test('checks のコマンド: cd でつなぐ・環境変数を前に置く・終了コードを echo する書き方は誤りにする (担当が手元で回すと、対話なしの実行の許可の検査で止まる)', () => {
+  const { tierCheckSpecs, repoCheckSpecs, testDbSpec, ChecksError } = require(path.join(SKILLS, 'd2-foundation/scripts/checks.js'));
+  const tier = { id: 'api', kind: 'backend', lang: 'go', dir: 'apps/api' };
+  const tiers = (build) => ({ tiers: { api: { format: 'none', lint: 'none', security: 'none', contract: 'none', build, test: { cmd: 'go -C {dir} test ./... >{report}', report: 'tap', files: ['**/*_test.go'] } } } });
+  for (const [cmd, why] of [
+    ['cd {dir} && go vet ./...', /cd でフォルダを移ってつなぐ/],
+    ['GOFLAGS=-mod=mod go -C {dir} build ./...', /環境変数をコマンドの前に置く/],
+    ['go -C {dir} build ./...; echo exit=$?', /終了コードを echo/],
+  ]) {
+    assert.throws(() => tierCheckSpecs(tiers({ cmd }), tier), (e) => e instanceof ChecksError && why.test(e.message) && /tiers\.api\.build/.test(e.message), cmd);
+  }
+  // 書ける形: 道具の作業フォルダの指定、スクリプト、パイプ、出力の書き出し、`--flag=値`
+  for (const cmd of ['go -C {dir} vet ./...', 'bash scripts/check/unit.sh {dir}', "find {dir} -name '*.sh' -print0 | xargs -0 -n1 bash -n", 'npm --prefix {dir} run build -- --mode=production', 'node tools/check.mjs --dir={dir}']) {
+    assert.equal(tierCheckSpecs(tiers({ cmd }), tier).build.cmd, cmd.replace(/\{dir\}/g, 'apps/api'), cmd);
+  }
+  const repo = (arch) => ({ repo: { generate: 'none', format: 'none', lint: 'qlty', security: ['secrets'], uc_bdd: 'cucumber-js', acceptance_api: 'cucumber-js', arch } });
+  assert.throws(() => repoCheckSpecs(repo([{ cmd: 'cd apps/api && go run ./tools/archcheck' }]), [tier]), /repo\.arch[^\n]*cd でフォルダを移ってつなぐ/);
+  assert.ok(repoCheckSpecs(repo([{ cmd: 'go -C apps/api run ./tools/archcheck' }]), [tier]).arch.cmd);
+  assert.throws(() => testDbSpec({ test_db: { prepare: { cmd: 'PGPORT=54329 bash scripts/db/test-db.sh prepare' }, migrate: { cmd: 'bash scripts/db/migrate.sh' }, env: { DATABASE_URL: 'x' }, migrations: ['db/**'] } }), /test_db\.prepare[^\n]*環境変数をコマンドの前に置く/);
+});
+
+test('レビューの既知: 課題ファイルの無い既知のこと (止めている機能が持つ契約の変更) を --known-note で依頼文に載せる。基盤の差分のレビューでの選び方が手順書にある', () => {
+  const root = repo();
+  w(root, 'docs/feedback/a.md', '---\ntitle: エラーの一覧に start_date_in_past が無い\ntarget_step: contract\n---\n');
+  const r = node(root, 'd2-common/scripts/reviewStep.js', 'prompt', '--point', 'foundation', '--target', 'contracts/', '--out', '.distillery/reviews/foundation', '--cwd', root,
+    '--known', 'docs/feedback/a.md', '--known-note', '止めている機能 reserve-equipment が、契約を変えている (載せ直しで main に載る。main の側に無いことを指摘しない): contracts/openapi/openapi.yaml');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const text = fs.readFileSync(path.join(root, JSON.parse(r.stdout).prompt), 'utf8');
+  assert.match(text, /【既知 \(報告不要\)】[\s\S]*- エラーの一覧に start_date_in_past が無い \(docs\/feedback\/a\.md\)\n- 止めている機能 reserve-equipment が、契約を変えている [^\n]*contracts\/openapi\/openapi\.yaml/);
+  const routing = raw('skills/d2-run/references/routing.md');
+  assert.match(routing, /- `--known`: `docs\/feedback\/\*\.md` の課題ファイルをすべて/);
+  assert.match(routing, /- `--known-note`: 上流で止めている機能 \(`feature\/<slug>`\) ごとに `git diff --name-only main\.\.\.feature\/<slug> -- contracts` を回し/);
+});
+
+test('派遣文と止まり方の決まり: 検証役に引き継ぎの書き方の文書を渡す。コマンドをつながない。止まる前に待ちの予約を消す', () => {
+  const tpl = raw('skills/d2-run/references/subagent-template.md');
+  const verify = tpl.split('\n').find((l) => l.startsWith('| ④ verify (ティアごと並列) |'));
+  assert.match(verify, /`引き継ぎの書き方: <パス>` \(`<skills>\/d2-common\/references\/handoff\.md` を絶対パスに展開して渡す/);
+  assert.match(tpl, /- コマンドを `cd <フォルダ> && \.\.\.` や `;` でつながないでください。終了コードを見るための `; echo exit=\$\?` も付けないでください/);
+  const routing = raw('skills/d2-run/references/routing.md');
+  assert.match(routing, /\| 3 \| 待ちの予約を消す \(下の「止まる前に」\) \|/);
+  assert.match(routing, /人に返して止まるとき・止まって報告するとき・完了報告を書くときは、その前に、待ちの予約をすべて取り消す。/);
+});

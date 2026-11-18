@@ -210,8 +210,8 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   for (const row of ['| `{dir}` | ティアのフォルダ (リポのルートからの相対パス。ティア構成の ADR の `tiers[].dir`) |', '| `{name}` | ティアのフォルダの末尾の名前 |', '| `{tier_dirs}` | 全ティアのフォルダの先頭の名前を、重ねずに空白で並べたもの', '| `{report}` | レポートの出力先の**絶対パス**', '| `{files}` | 検査するファイル (hook はコミットするファイル、ゲートと ci は `.`) |']) assert.ok(checks.includes(row), row);
   // 担当がプラグインのスクリプトを読まずに書けるように、コマンドが回る場所・つながない書き方・名前で書ける道具を手引きに書く (言語が混ざる構成の実地確認)
   assert.match(checks, /\| 作業フォルダは、どのコマンドもリポのルート \| [^|]*`\{dir\}` は文字の置き換えで、作業フォルダは変えない \|/);
-  assert.match(checks, /\| `cd \{dir\} && \.\.\.` と書かない \|/);
-  assert.match(checks, /\| 環境変数をコマンドの前に置かない \(`VAR=値 コマンド`\) \|/);
+  assert.match(checks, /\| `cd \{dir\} && \.\.\.` と書かない \(validateAdr が誤りにする\) \|/);
+  assert.match(checks, /\| 環境変数をコマンドの前に置かない \(`VAR=値 コマンド`。validateAdr が誤りにする\) \|/);
   assert.match(checks, /名前で書ける道具は、次の 5 つだけである/);
   for (const name of ['qlty', 'secrets', 'sast', 'cucumber-js', 'dependency-cruiser']) assert.ok(checks.includes(`| \`${name}\` | \``), `名前で書ける道具の表に ${name}`);
   // 表は、実装の表 (checks.js) と同じ道具を並べる
