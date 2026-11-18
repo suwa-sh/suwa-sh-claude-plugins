@@ -280,7 +280,8 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 場所・観点・回し方は [`<skills>/d2-common/references/review-points.md`](../../d2-common/references/review-points.md)。進行役が行う (サブエージェントに待ちを任せない)。
 
 1. 担当の受理と引き継ぎファイルの処理の後に `node <skills>/d2-common/scripts/reviewStep.js run --point <場所> --target <対象> ... --out <置き場> [--known <課題ファイル> ...]` (Bash の timeout 600000 ms。`--known` は、この場所の成果物について既に課題ファイル (`docs/feedback/*.md`・`<run>/issues/*.md`) にした指摘。前のレビューで課題にしたものが出直さない)
-2. `status: reviewed` で `findings` が 1 以上 → その場所の担当を **反証して直す** で派遣し直す (派遣表の「反証して直す」の行。write-set はその場所と同じ。派遣文に `round1.md` の絶対パスを添える)。引き継ぎファイルの `refutations` が全件あることを受理で確かめる
+2. `status: reviewed` で `findings` が 1 以上 → その場所の担当を **反証して直す** で派遣し直す (派遣表の「反証して直す」の行。write-set はその場所と同じ。派遣文に `round1.md` の絶対パスを添える)。引き継ぎファイルの `refutations` が全件あることを受理で確かめる。
+   上流の段 (run が無い) のレビューで、反証の結果がほかの段へ戻す指摘は、進行役が引き継ぎファイルを自分で書かずに `<H> file-drafts <round<k>.md> --review --target <戻し先> --root . --finding <指摘の番号> [--finding ...] --chain-from <直している課題ファイル>` で課題ファイルにする (上流の差分の中でなければ `--chain-from` は付けない。戻し先が scenario / contract / implementation なら `--uc <slug>` も付ける)
 3. 2 ラウンド目: `has_fail` か、`high_or_critical` の指摘が `refutations` で `accepted` なら、`--round 2 --previous <round1.md>` で 1 回だけ回す。指摘が残れば 2 と同じく直させ、もう回さない。
    1 ラウンド目で決め済み (`decide` で記録した・人が答えた) と振り替え済み (課題にした・`plugin`) の指摘は、2 ラウンド目の反証に回さない (派遣文にそれ以外の指摘だけを書く)。回さなかったら `<D> add ... --page page:review-round2:<場所> --question "2 ラウンド目を回すか" --answer "回さない" --by rule` で残す
 4. exit 4 (未レビュー) → 人に返すとき の表。recommend なら `reviewStep.js prompt` の依頼文を新しいサブエージェント (Agent ツール、同じモデル) に渡して `round1.md` を書かせ、`<D> add ... --page page:review-unavailable:<場所> --answer "同じモデルで代わりにレビューする" --by rule`
