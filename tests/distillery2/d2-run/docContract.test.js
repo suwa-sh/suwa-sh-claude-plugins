@@ -93,7 +93,7 @@ test('scaffold の入口スタブは新規ファイルだけ・中立の値を�
   // 受理: 拡張子を目で見ず、スクリプトが実行設定から単体テストと契約テストのファイルを決める
   const tmpl = read(TEMPLATE);
   assert.match(tmpl, /scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
-  assert.match(tmpl, /--diff-filter=MD/);
+  assert.match(tmpl, /--diff-filter=a HEAD` \(追加以外の変更: 中身の変更・削除・symlink への付け替え\)/);
   assert.doesNotMatch(tmpl, /`\*\.test\.ts` 以外の/);
   assert.match(raw(STAGE_UC), /- 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
 });

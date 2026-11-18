@@ -19,11 +19,12 @@
  *   node checkScaffoldChanges.js --ui --base <rev> [--cwd <repo>]
  *                                                          共通の画面部品を「足すだけ」にしているかを確かめる (機能ごとの段の条件。0.5.0):
  *                                                          <rev> (機能の作業ブランチの土台) にあった、共通の画面部品の置き場 (取り込み先。d2-foundation の importUi.js が決める) の下のファイルが、
- *                                                          変わっても消えてもいないこと (取り込んだ部品・取り込みの一覧・入口・package.json を含む)。新しいファイルは足してよい。
+ *                                                          変わっても消えてもいないこと (取り込んだ部品・取り込みの一覧・入口・package.json を含む。symlink への付け替えも変更に数える)。
+ *                                                          新しいファイルは足してよいが、symlink は足せない (--migrations も同じ)。
  *                                                          置き場が無ければ確かめるものが無いので通る
  *
  * - 変更ファイルの一覧 (変更・削除された既存のファイル。1 行 1 パス、リポのルートからの相対) を受ける。
- *   --files-from が無ければ、`git diff --no-renames --name-only --diff-filter=MD HEAD` (commit 前の変更と削除。新しいファイルは入らない。名前の付け替えは、元のファイルの削除として数える) を自分で取る。
+ *   --files-from が無ければ、`git diff --no-renames --name-only --diff-filter=a HEAD` (commit 前の変更・削除・種類の変更 (通常のファイル → symlink など)。新しいファイルは入らない。名前の付け替えは、元のファイルの削除として数える) を自分で取る。
  * - ティアのフォルダ (実行設定の tiers[].dir) の下のファイルだけを見る。ティアの外 (シナリオ・step 定義・実行の記録) は、派遣の write-set の検査が見る。
  * - 変えてよいファイル:
  *     単体テスト       ティアの単体テストの glob に当たるファイル。glob は実行設定の tiers[].unit_tests
@@ -161,15 +162,31 @@ function checkUi(changed, dir = uiDir()) {
   return { violations, dir };
 }
 
-/** 土台の commit から、変更・削除された既存のファイル (commit 済みの変更と、作業ツリーの変更の両方) */
+// 既にあるファイルへの変更は、追加 (A) 以外をすべて数える: 中身の変更 (M)・削除 (D) に加えて、種類の変更 (T。通常のファイル → symlink など) も入る。
+// M と D だけを数えると、既にあるファイルを symlink に替えても通る
+const NOT_ADDED = '--diff-filter=a';
+
+/**
+ * 土台の commit から足されたファイル (commit 済み・未 commit・無視されていない未追跡) のうち、symlink のもの。prefix (リポ相対のフォルダ) があれば、その下だけ。
+ * 足すだけが許される置き場 (画面部品・移行ファイル) に symlink を足すと、置き場の外のファイルを指せる
+ */
+function addedSymlinks(cwd, base, prefix = null) {
+  const spec = prefix ? ['--', prefix] : ['--'];
+  const added = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=A', String(base).trim(), ...spec], { cwd, encoding: 'utf8' });
+  const untracked = execFileSync('git', ['-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', ...spec], { cwd, encoding: 'utf8' });
+  const names = [...new Set(`${added}\n${untracked}`.split('\n').map((l) => l.trim()).filter(Boolean))];
+  return names.filter((p) => { try { return fs.lstatSync(path.join(cwd, p)).isSymbolicLink(); } catch { return false; } }).map(norm).sort();
+}
+
+/** 土台の commit から、変更・削除・種類の変更があった既存のファイル (commit 済みの変更と、作業ツリーの変更の両方) */
 function changedSince(cwd, base) {
-  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=MD', String(base).trim(), '--'], { cwd, encoding: 'utf8' });
+  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', NOT_ADDED, String(base).trim(), '--'], { cwd, encoding: 'utf8' });
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
 /** 変更・削除された既存のファイルを git から取る (commit 前の変更。新しいファイルは入らない) */
 function changedFromGit(cwd) {
-  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=MD', 'HEAD'], { cwd, encoding: 'utf8' });
+  const out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', NOT_ADDED, 'HEAD'], { cwd, encoding: 'utf8' });
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
@@ -200,6 +217,15 @@ function main(argv) {
         ? (o.filesFrom === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(o.cwd, o.filesFrom), 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean)
         : changedSince(o.cwd, o.base);
       const m = checkMigrations(list, config);
+      // 足した移行ファイルが symlink なら違反 (--base のときだけ確かめられる)
+      if (o.base && !o.filesFrom && m.globs.length) {
+        const res = m.globs.map(globToRe);
+        const links = addedSymlinks(o.cwd, o.base).filter((p) => res.some((re) => re.test(p)));
+        if (links.length) {
+          m.violations = [...new Set([...m.violations, ...links])].sort();
+          console.error(`checkScaffoldChanges: 足した移行ファイルに symlink がある: ${links.join(', ')} (通常のファイルで足す)`);
+        }
+      }
       if (m.violations.length) {
         for (const v of m.violations) console.log(v);
         console.error(`checkScaffoldChanges: 既にある移行ファイルが ${m.violations.length} 件、変わったか消えている。移行は足すだけにする (表を変えるときは、次の移行ファイルを足す)`);
@@ -216,6 +242,12 @@ function main(argv) {
         ? (o.filesFrom === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(o.cwd, o.filesFrom), 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean)
         : changedSince(o.cwd, o.base);
       const u = checkUi(list, dir);
+      // 足したファイルが symlink なら違反 (置き場の外のファイルを指せる)
+      const links = o.filesFrom ? [] : addedSymlinks(o.cwd, o.base, dir);
+      if (links.length) {
+        u.violations = [...new Set([...u.violations, ...links])].sort();
+        console.error(`checkScaffoldChanges: 共通の画面部品の置き場に足したファイルに symlink がある: ${links.join(', ')} (通常のファイルで足す)`);
+      }
       if (u.violations.length) {
         for (const v of u.violations) console.log(v);
         console.error(`checkScaffoldChanges: 共通の画面部品の置き場の既にあるファイルが ${u.violations.length} 件、変わったか消えている。機能の中では、新しいファイルを足すだけにする (既にある部品のふるまい・見た目・引数を変える必要があるなら、元に戻して、基盤への課題にする)`);

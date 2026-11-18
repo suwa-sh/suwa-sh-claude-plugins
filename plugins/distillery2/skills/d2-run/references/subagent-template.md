@@ -123,7 +123,7 @@ step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typesc
 - write-set の逸脱: `git status --porcelain` で write-set 外の変更があれば退避して段階を failed にする (引き継ぎファイル `{handoff}` は write-set の外でも逸脱にしない)
   (reports は gitignore なので `git status` に出ない。write-set に含めない段で書かれていても検出できないため、派遣文の write-set で縛る)
 - scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>/d2-common/scripts/checkScaffoldChanges.js` が exit 0
-  (`git diff --name-only --diff-filter=MD HEAD` のうち、ティアのフォルダの下で、単体テスト・step 定義・契約テストのどれでもないファイルを出して exit 1 にする。
+  (`git diff --name-only --diff-filter=a HEAD` (追加以外の変更: 中身の変更・削除・symlink への付け替え) のうち、ティアのフォルダの下で、単体テスト・step 定義・契約テストのどれでもないファイルを出して exit 1 にする。
   単体テストと契約テストのファイルは、実行設定の `tiers[].unit_tests` と `tiers[].contract_tests` (機械チェックの決定の `test` と `contract` の `files`) で決まる。拡張子を目で見て判定しない。exit 2 は、単体テストの glob が決まらないティアがある (戻し先 `decide` の課題にする))
 - 必須成果物の存在と parse (assumptions / findings は `validateAssumptions.js`)
 - 基盤と as-built は、サブの報告文ではなく検査の結果で受理する (stage-foundation.md の「受理の検査 (手順 5)」と、stage-uc.md の「asbuilt の手順」): `checkFoundation.js` の exit 0 と `.distillery/runs/foundation-sample/reports/foundation.json` / `<run>/reports/asbuilt.json` と `checkAsBuilt.js`。どちらのファイルも派遣の前に消しておき、前回の結果で受理しない

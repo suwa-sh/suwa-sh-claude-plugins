@@ -52,25 +52,38 @@ const listedPaths = (manifest) => new Set(((manifest && Array.isArray(manifest.f
 /**
  * 機能が足した部品 (置き場の下にあって、取り込みの一覧に無いファイル。置き場からの相対パス)。
  * 取り込みが自分で書くファイル (一覧・package.json・CSS の入口) と、依存の導入が作るフォルダ・隠しフォルダは数えない。
- * 取り込みの一覧が無い (まだ取り込んでいない) ときは、足した部品と見分けられないので空を返す
+ * 取り込みの一覧が無い (まだ取り込んでいない) ときは、足した部品と見分けられないので空を返す。
+ * 数えるのは通常のファイルだけ (lstat で確かめ、実体のパスが置き場の中にあること)。symlink は辿らず、symlinks に分けて返す:
+ * symlink を足すと、置き場の外のファイル (秘密情報など) が一覧に載り、見本へ写ってしまう
  */
-function addedFiles(cwd) {
+function scanAdded(cwd) {
   const uiDir = path.resolve(cwd, UI_DIR);
   const manifest = fs.existsSync(uiDir) ? readManifest(uiDir) : null;
-  if (!manifest) return [];
+  if (!manifest) return { added: [], symlinks: [] };
+  const base = fs.realpathSync(uiDir);
+  const symlinks = [];
   const listed = listedPaths(manifest);
   const own = new Set([MANIFEST, 'package.json', ENTRY_CSS]);
   const out = [];
   const visit = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) visit(path.join(dir, e.name)); continue; }
-      const rel = path.relative(uiDir, path.join(dir, e.name)).split(path.sep).join('/');
-      if (!own.has(rel) && !listed.has(rel)) out.push(rel);
+      const abs = path.join(dir, e.name);
+      const rel = path.relative(uiDir, abs).split(path.sep).join('/');
+      const st = fs.lstatSync(abs);
+      // symlink は、ファイルでもフォルダでも辿らない (一覧に載っている取り込み済みのパスは、取り込みの側が扱う)
+      if (st.isSymbolicLink()) { if (!own.has(rel) && !listed.has(rel)) symlinks.push(rel); continue; }
+      if (st.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) visit(abs); continue; }
+      if (!st.isFile() || own.has(rel) || listed.has(rel)) continue;
+      // 実体のパスが置き場の中にあること (途中のフォルダの付け替えで、外へ出ていない)
+      if (!fs.realpathSync(abs).startsWith(base + path.sep)) { symlinks.push(rel); continue; }
+      out.push(rel);
     }
   };
   visit(uiDir);
-  return out.sort();
+  return { added: out.sort(), symlinks: symlinks.sort() };
 }
+/** 機能が足した部品 (通常のファイルだけ)。symlink は入らない (scanAdded の symlinks) */
+function addedFiles(cwd) { return scanAdded(cwd).added; }
 
 /** 取り込み元のうち、取り込むファイルを置くフォルダ (src/ があれば src/) */
 function sourceDir(cwd, from) {
@@ -81,7 +94,8 @@ function sourceDir(cwd, from) {
 
 /**
  * 機能が足した部品を、取り込み元 (画面部品の見本) へ同じパスで写す。取り込みはしない。
- * 見本の側に同じパスで違う中身があれば、何も写さずに止まる (conflicts)。同じ中身なら、写し済みとして数えない
+ * 見本の側に同じパスで違う中身があれば、何も写さずに止まる (conflicts)。同じ中身なら、写し済みとして数えない。
+ * 足した部品に symlink があれば、何も写さずに止まる (symlinks)。見本の側の写し先が通常のファイルでない (symlink など) ときも、その先へ書かずに conflicts に入れる
  */
 function adopt(o) {
   const { srcDir } = sourceDir(o.cwd, o.from);
@@ -89,11 +103,22 @@ function adopt(o) {
   const uiDir = path.resolve(o.cwd, UI_DIR);
   const todo = [];
   const conflicts = [];
-  for (const rel of addedFiles(o.cwd)) {
+  const scan = scanAdded(o.cwd);
+  if (scan.symlinks.length) return { code: 1, adopted: [], conflicts: [], symlinks: scan.symlinks };
+  const srcBase = fs.realpathSync(srcDir);
+  for (const rel of scan.added) {
     const buf = fs.readFileSync(path.join(uiDir, rel));
     const dst = path.join(srcDir, rel);
-    if (!fs.existsSync(dst)) todo.push({ rel, buf, dst });
-    else if (!fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
+    let st = null;
+    try { st = fs.lstatSync(dst); } catch { st = null; }
+    if (!st) {
+      // 写し先の親のフォルダが、見本の外へ出ていないこと (親が symlink なら書かない)
+      let parent = path.dirname(dst);
+      while (!fs.existsSync(parent)) parent = path.dirname(parent);
+      const real = fs.realpathSync(parent);
+      if (real !== srcBase && !real.startsWith(srcBase + path.sep)) conflicts.push(rel);
+      else todo.push({ rel, buf, dst });
+    } else if (!st.isFile() || !fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
   }
   if (conflicts.length) return { code: 1, adopted: [], conflicts };
   for (const t of todo) { fs.mkdirSync(path.dirname(t.dst), { recursive: true }); fs.writeFileSync(t.dst, t.buf); }
@@ -246,10 +271,17 @@ function formatUi(cwd) {
 
 function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
-  if (o.listAdded) { console.log(JSON.stringify({ dir: UI_DIR, added: addedFiles(o.cwd) })); return 0; }
+  const SYMLINK_MSG = (list) => `importUi: 機能が足した部品に symlink がある (辿らない。置き場の外のファイルを読まない・見本へ写さない): ${list.join(', ')}。通常のファイルに置き換えるか、消してから回し直す`;
+  if (o.listAdded) {
+    const s = scanAdded(o.cwd);
+    console.log(JSON.stringify({ dir: UI_DIR, added: s.added, ...(s.symlinks.length ? { symlinks: s.symlinks } : {}) }));
+    if (s.symlinks.length) { console.error(SYMLINK_MSG(s.symlinks)); return 1; }
+    return 0;
+  }
   if (o.adopt) {
     const a = adopt(o);
     console.log(JSON.stringify(a));
+    if (a.symlinks && a.symlinks.length) console.error(SYMLINK_MSG(a.symlinks));
     if (a.conflicts.length) console.error(`importUi: 画面部品の見本に、機能が足した部品と同じパスで違う中身がある (写していない): ${a.conflicts.join(', ')}。どちらを残すかを決めて、中身をそろえてから回し直す`);
     return a.code;
   }
@@ -260,4 +292,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { parseArgs, run, adopt, addedFiles, ENTRY_CSS, UI_DIR, MANIFEST };
+module.exports = { parseArgs, run, adopt, addedFiles, scanAdded, ENTRY_CSS, UI_DIR, MANIFEST };

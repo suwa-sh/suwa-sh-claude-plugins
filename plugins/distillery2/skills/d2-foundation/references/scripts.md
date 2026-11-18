@@ -97,5 +97,5 @@ distillery2 の実行の記録 (`.distillery/runs/*/reports/`・`.distillery/log
 |---|---|
 | 機能の中 | 画面のティアの担当が、足りない部品を `packages/ui/` に新しいファイルとして足す。既にあるファイルは変えられない (機能の受理の `checkScaffoldChanges.js --ui` が誤りにする)。画面部品の見本 (`docs/design/**`) は触らない |
 | 取り込み直し | 一覧に無いファイルは、消さない・上書きしない。取り込み元が同じパスに違う中身を持つと、何も書かずに exit 1 で止まる |
-| 足した部品の一覧 | `node <skills>/d2-foundation/scripts/importUi.js --list-added --cwd <repo>` (JSON 1 行の `added`。記録を別に持たない) |
+| 足した部品の一覧 | `node <skills>/d2-foundation/scripts/importUi.js --list-added --cwd <repo>` (JSON 1 行の `added`。記録を別に持たない)。数えるのは通常のファイルだけ。symlink があれば `symlinks` に出して exit 1 (辿らない。`--adopt` も何も写さずに exit 1) |
 | 見本へ戻す | 次に画面部品を直すとき (要求の差分の画面部品の直し、基盤の差分の画面部品の直し) に、進行役が担当の派遣の前に `importUi.js --from docs/design/storybook-app --adopt --cwd <repo>` を回す。足した部品を見本の同じパスへ写す (取り込みはしない)。担当が `screens.yaml` の対応に足し、受理の後の取り込み直しで一覧に載る |

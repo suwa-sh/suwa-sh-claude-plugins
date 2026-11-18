@@ -278,3 +278,36 @@ test('--adopt: 機能が足した部品を、画面部品の見本 (取り込み
   assert.equal(cli.status, 1);
   assert.deepEqual(JSON.parse(cli.stdout).conflicts, ['components/Badge.tsx']);
 });
+
+test('機能が足した部品に symlink があれば、誤りにして止める: 置き場の外のファイル (秘密情報など) を、足した部品の一覧に載せない・見本へ写さない', () => {
+  const cwd = uiRepo();
+  writeFile(path.join(cwd, 'secret.env'), 'TOKEN=abc\n');
+  writeFile(path.join(cwd, 'outside/Inner.tsx'), 'export const Inner = 1;\n');
+  writeFile(path.join(cwd, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  fs.symlinkSync(path.join(cwd, 'secret.env'), path.join(cwd, 'packages/ui/components/Leak.tsx'));
+  fs.symlinkSync(path.join(cwd, 'outside'), path.join(cwd, 'packages/ui/linked'));
+  assert.deepEqual(UI.addedFiles(cwd), ['components/DateRange.tsx'], '通常のファイルだけを数える (symlink の先へ入らない)');
+  assert.deepEqual(UI.scanAdded(cwd), { added: ['components/DateRange.tsx'], symlinks: ['components/Leak.tsx', 'linked'] });
+  const a = UI.adopt({ from: 'design', cwd });
+  assert.equal(a.code, 1);
+  assert.deepEqual(a.symlinks, ['components/Leak.tsx', 'linked']);
+  assert.deepEqual(a.adopted, []);
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/components/Leak.tsx')), '置き場の外の中身を見本へ写さない');
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/components/DateRange.tsx')), '止まったときは、ほかのファイルも写さない');
+  assert.ok(!fs.existsSync(path.join(cwd, 'design/src/linked')));
+  const { spawnSync } = require('node:child_process');
+  const script = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-foundation/scripts/importUi.js');
+  const list = spawnSync(process.execPath, [script, '--list-added', '--cwd', cwd], { encoding: 'utf8' });
+  assert.equal(list.status, 1, 'symlink があれば --list-added も exit 1');
+  assert.deepEqual(JSON.parse(list.stdout), { dir: 'packages/ui', added: ['components/DateRange.tsx'], symlinks: ['components/Leak.tsx', 'linked'] });
+  assert.match(list.stderr, /symlink/);
+  // 見本の側の写し先が symlink のときも、その先へ書かない
+  fs.rmSync(path.join(cwd, 'packages/ui/components/Leak.tsx'));
+  fs.rmSync(path.join(cwd, 'packages/ui/linked'));
+  writeFile(path.join(cwd, 'victim.txt'), 'keep\n');
+  fs.symlinkSync(path.join(cwd, 'victim.txt'), path.join(cwd, 'design/src/components/DateRange.tsx'));
+  const b = UI.adopt({ from: 'design', cwd });
+  assert.equal(b.code, 1);
+  assert.deepEqual(b.conflicts, ['components/DateRange.tsx']);
+  assert.equal(fs.readFileSync(path.join(cwd, 'victim.txt'), 'utf8'), 'keep\n');
+});
