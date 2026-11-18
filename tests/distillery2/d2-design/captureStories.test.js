@@ -173,7 +173,8 @@ test('Storybook のビルド出力の置き場は、リポの中の .distillery/
   const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
   for (const rel of ['d2-design/SKILL.md', 'd2-design/references/design/design-storybook.md', 'd2-design/references/design/feedback.md']) {
     const doc = fs.readFileSync(path.join(skills, rel), 'utf8');
-    assert.match(doc, /npx storybook build -o \.\.\/\.\.\/\.\.\/\.distillery\/logs\/storybook-static/, rel);
+    assert.match(doc, /captureStories\.js --cwd \. --build-only/, rel);
+    assert.doesNotMatch(doc, /npx storybook build -o \.\./, `${rel}: フォルダを移って回す書き方を残さない (担当はリポのルートで 1 つずつ回す)`);
     assert.doesNotMatch(doc, /npx storybook build(?! -o)/, `${rel}: 出力先を書かないビルドのコマンドを残さない`);
   }
   // 担当の書き込み範囲に、この置き場が入っている

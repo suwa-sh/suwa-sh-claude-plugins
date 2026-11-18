@@ -16,6 +16,8 @@
  * Usage:
  *   node captureStories.js [--cwd <repo>] [--storybook-dir docs/design/storybook-app] \
  *     [--build-dir <static-dir>] [--out docs/design/screenshots]
+ *   node captureStories.js [--cwd <repo>] [--storybook-dir ...] --build-only
+ *     ビルド検証だけを回す (撮らない)。リポのルートで回せる。0 = ビルドが通った / 1 = 落ちた
  *
  * 終了コード: 0 = 撮影した / 2 = 目視未実施 (playwright 無し・index.json 無し・ビルド失敗・Story 0 件・chromium 起動/撮影失敗)
  */
@@ -188,6 +190,7 @@ function parseArgs(argv) {
     else if (a === '--storybook-dir') o.storybookDir = argv[++i];
     else if (a === '--build-dir') o.buildDir = argv[++i];
     else if (a === '--out') o.outDir = argv[++i];
+    else if (a === '--build-only') o.buildOnly = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   return o;
@@ -195,6 +198,12 @@ function parseArgs(argv) {
 
 async function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
+  if (o.buildOnly) {
+    if (o.buildDir) { console.error('--build-only と --build-dir は一緒に使えない'); return 2; }
+    const dir = path.resolve(o.cwd, o.storybookDir || 'docs/design/storybook-app');
+    try { console.log(`captureStories: ビルドが通った → ${buildStorybook(dir, o.cwd)}`); return 0; }
+    catch (e) { console.error(`Storybook build に失敗した (${e.message})`); return 1; }
+  }
   const r = await run(o);
   if (r.code === 0) console.log(`captureStories: ${r.captured} 枚 → ${o.outDir || 'docs/design/screenshots'}`);
   return r.code;

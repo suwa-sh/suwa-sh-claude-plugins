@@ -123,6 +123,8 @@ test('checks のコマンド: cd でつなぐ・環境変数を前に置く・�
   const tiers = (build) => ({ tiers: { api: { format: 'none', lint: 'none', security: 'none', contract: 'none', build, test: { cmd: 'go -C {dir} test ./... >{report}', report: 'tap', files: ['**/*_test.go'] } } } });
   for (const [cmd, why] of [
     ['cd {dir} && go vet ./...', /cd でフォルダを移ってつなぐ/],
+    ['cd "packages/my ui" && npm test', /cd でフォルダを移ってつなぐ/],
+    ["cd 'packages/my ui'; npm test", /cd でフォルダを移ってつなぐ/],
     ['GOFLAGS=-mod=mod go -C {dir} build ./...', /環境変数をコマンドの前に置く/],
     ['go -C {dir} build ./...; echo exit=$?', /終了コードを echo/],
   ]) {

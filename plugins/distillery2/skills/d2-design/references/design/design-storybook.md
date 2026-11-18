@@ -116,11 +116,11 @@ body { background: var(--background); color: var(--foreground); font-family: var
 ## ビルド検証
 
 ```bash
-npx storybook build -o ../../../.distillery/logs/storybook-static
+node <skills>/d2-design/scripts/captureStories.js --cwd . --build-only
 ```
 
-`docs/design/storybook-app/` をカレントにして回す。出力は、リポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。
-`captureStories.js` も、同じ場所にビルドする。リポの外 (`/tmp` など) には出力しない。
+リポのルートで回す (exit 0 = ビルドが通った)。スクリプトが `docs/design/storybook-app/` で `storybook build` を回し、出力をリポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。
+撮影 (`--build-only` なし) も、同じ場所にビルドする。リポの外 (`/tmp` など) には出力しない。
 
 主な失敗パターン: `@storybook/blocks` の import (→ `@storybook/addon-docs/blocks`)、
 CSS 変数の未定義 (→ design-tokens.css に追加)、TypeScript 型エラー。

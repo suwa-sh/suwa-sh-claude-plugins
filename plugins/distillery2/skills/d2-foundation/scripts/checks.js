@@ -108,7 +108,7 @@ function globList(v, where, base = 'ティアのフォルダ') {
  */
 function commandFormProblem(cmd) {
   const c = String(cmd).trim();
-  if (/^cd\s+\S+\s*(&&|;)/.test(c)) return 'cd でフォルダを移ってつなぐ書き方は使えない (コマンドはリポのルートで回る。道具の作業フォルダの指定か、スクリプトで書く)';
+  if (/^cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)/.test(c)) return 'cd でフォルダを移ってつなぐ書き方は使えない (コマンドはリポのルートで回る。道具の作業フォルダの指定か、スクリプトで書く)';
   if (/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+\S/.test(c)) return '環境変数をコマンドの前に置く書き方は使えない (テスト用の DB の接続先は test_db.env に書く。ほかはスクリプトの中で決める)';
   if (/;\s*echo\b[^|;&]*\$\?/.test(c)) return '終了コードを echo する後処理は付けない (コマンドの終了コードで合否を返す)';
   return null;

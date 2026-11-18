@@ -49,7 +49,7 @@ LLM が主体の作業である。
 | 2 | デザイントークンを推論する | [design-tokens.md](references/design/design-tokens.md) | `src/tokens/tokens.json` と `src/styles/design-tokens.css` を作った |
 | 3 | コンポーネント一覧と画面を導出する | [design-components.md](references/design/design-components.md)、[design-infer.md](references/design/design-infer.md) | 各画面の `name / route / uc_slugs / story / variants / components` を決めた |
 | 3.5 | アセットを生成する (ロゴ / ファビコン / アイコン) | [design-assets.md](references/design/design-assets.md) | `src/assets/` に SVG を置いた |
-| 4 | Storybook アプリを生成する | [design-storybook.md](references/design/design-storybook.md) | `npx storybook build -o ../../../.distillery/logs/storybook-static` が通り、目視で崩れが無い |
+| 4 | Storybook アプリを生成する | [design-storybook.md](references/design/design-storybook.md) | `captureStories.js --build-only` が exit 0 で、目視で崩れが無い |
 | 5 | screens.yaml を書いて検証する | (なし) | `validateScreens.js` が exit 0 を返す |
 | 6 | `_review-summary.md` を書く | (なし) | 要約を書いた |
 
@@ -118,7 +118,7 @@ ADR の方針と食い違う技術を選ばない (SPA 指定なのに Next.js �
 
 完了条件は 2 つある。
 
-1. ビルド検証: `npx storybook build -o ../../../.distillery/logs/storybook-static` が通る (`docs/design/storybook-app/` をカレントにして回す。出力はリポの中の `.distillery/logs/storybook-static/` に置く (git 管理外)。`-o` を外さない・リポの外を指さない: 外すと追跡される場所に出力ができ、リポの外は書き込み範囲の外である)
+1. ビルド検証: `node <skills>/d2-design/scripts/captureStories.js --cwd . --build-only` が exit 0 (リポのルートで回す。スクリプトが `docs/design/storybook-app/` で `storybook build` を回し、出力をリポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。`storybook build` を手で回さない: 出力先を付け忘れると追跡される場所に出力ができ、リポの外は書き込み範囲の外である)
 2. **目視確認**: `captureStories.js` で各 Story を撮り、**はみ出し・文字切れ・コントラスト**を確認する。崩れがあれば部品を直して再ビルドする
 
 ビルドが通っても、表示崩れは残る。
