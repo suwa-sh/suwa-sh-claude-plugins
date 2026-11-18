@@ -53,7 +53,13 @@ test('actors と tiers_hint を導出する', () => {
   assert.deepEqual(byUc['リマインドを送信する'].tiers_hint, ['backend', 'worker']); // タイマー
 });
 
-test('既存 use-cases の slug/status/tiers_hint を uc_id で引き継ぐ', () => {
+test('tiers_hint は引き継がず、毎回 RDRA から決め直す (「画面」の行を直したら見込みも変わる)', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'in_progress', tiers_hint: ['backend'] }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].tiers_hint, ['frontend', 'backend']);
+});
+
+test('既存 use-cases の slug/status を uc_id で引き継ぐ', () => {
   const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'in_progress' }]]);
   const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
   assert.equal(byUc['貸出を登録する'].slug, 'register-a-loan');

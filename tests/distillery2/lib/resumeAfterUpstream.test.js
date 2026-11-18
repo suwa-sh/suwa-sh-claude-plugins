@@ -292,6 +292,13 @@ test('止めた課題が main に残っていれば写し直さない', () => {
   assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /まだ main に残っている/);
 });
 
+test('未追跡のファイルが作業ツリーにあれば写し直しを始めない (commit に混ぜない・後始末で消さない)', () => {
+  const { root, tmp } = makeRepo();
+  w(root, 'docs/draft.md', '下書き\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /未追跡のファイルがある[^\n]*docs\/draft\.md/);
+  assert.equal(rd(root, 'docs/draft.md'), '下書き\n');
+});
+
 for (const step of [2, 3, 4, 5, 6, 7, 8, 9]) {
   test(`写し直しの途中で止まる (${step} の後): 次の起動が続きから行い、写し直しは 1 回だけ記録される`, () => {
     const { root, tmp } = makeRepo({

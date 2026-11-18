@@ -385,6 +385,9 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     if (currentBranch(root) !== 'main') throw new Fail(`main の上で回す (今は ${currentBranch(root)})`);
     const dirty = trackedDirty(root);
     if (dirty.length) throw new Fail(`作業ツリーに追跡済みの変更がある: ${dirty.join(', ')}`);
+    // 未追跡のファイルも残さない: 段 9 の commit に混ざり、作り直しが落ちたときの後始末で、生成物の置き場にあるものは消える
+    const stray = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).out.split('\0').map((f) => f.trim()).filter(Boolean);
+    if (stray.length) throw new Fail(`作業ツリーに未追跡のファイルがある (写し直しの commit に混ぜない。人が commit するか退避する): ${stray.join(', ')}`);
     const events = eventsAt(root, tip, slug);
     const paused = runState.pausedEvent(events);
     // 入口は 2 つ: 上流で止めた機能 (止めた課題がすべて main から消えた) と、main が進んだ機能 (--reason main-advanced。止めた課題が無くても回せる)

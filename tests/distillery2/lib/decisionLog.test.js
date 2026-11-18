@@ -309,3 +309,17 @@ test('page-open: 記録のスクリプトが作らない問いの ID を拒む�
   const H = require(path.join(SCRIPTS, 'handoff'));
   assert.deepEqual(H.route(JSON.parse(fs.readFileSync(h, 'utf8')), 'auto').to_human, [{ id: 'retention', reason: 'unknown_fact', log_id: 'handoff:refute:retention' }]);
 });
+
+test('答え待ちの控えが壊れていたら「控えなし」にせず止める。無ければ null。書きかけの一時ファイルを残さない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-pending-'));
+  assert.equal(D.readPending(root), null);
+  const dir = path.join(root, D.REVIEWS_REL);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pending.json'), '{"stage": "found');
+  assert.throws(() => D.readPending(root), /答え待ちの控えが壊れている/);
+  fs.writeFileSync(path.join(dir, 'pending.json'), '[]');
+  assert.throws(() => D.readPending(root), /答え待ちの控えが壊れている/);
+  const r = require('node:child_process').spawnSync('node', [path.join(SCRIPTS, 'nextAction.js'), root], { encoding: 'utf8' });
+  assert.equal(r.status, 2, '自動選択は、壊れた控えを見たら次の行動を返さずに止まる');
+  assert.equal(JSON.parse(r.stdout.trim().split('\n').pop()).action, 'error');
+});

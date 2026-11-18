@@ -235,8 +235,15 @@ function currentBranch(root) {
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
+/** 答え待ちの控え。無ければ null。あるのに読めなければ例外 (「控えなし」として先へ進ませない) */
 function readPending(root) {
-  try { return JSON.parse(fs.readFileSync(pendingPath(root), 'utf8')); } catch { return null; }
+  const file = pendingPath(root);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`答え待ちの控えを読めない: ${file} (${e.message})`); }
+  let v;
+  try { v = JSON.parse(text); } catch (e) { throw new Error(`答え待ちの控えが壊れている: ${file} (${e.message})。確認ページ (同じフォルダの html) の答えを人に確かめ、控えを消してから page-open で控え直す`); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`答え待ちの控えが壊れている: ${file} (オブジェクトでない)。確認ページの答えを人に確かめ、控えを消してから page-open で控え直す`);
+  return v;
 }
 
 /** 引き継ぎファイルの問いの、記録の ID (entryOf が作る形と同じ: handoff:<step>:<問いの id>。検証役の findings は step が verify) */
@@ -287,7 +294,9 @@ function pageOpen(o) {
   // 開いたときの branch も控える (自動選択が、控えが指す段を返すのに使う: 同じ段の名前でも、最初の段か上流の直しかは branch で決まる)
   const entry = { stage: o.stage, file: rel, asks, run, answers_to: pendingLogs(o.root, run)[0].rel, branch: here, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
   fs.mkdirSync(path.dirname(pendingPath(o.root)), { recursive: true });
-  fs.writeFileSync(pendingPath(o.root), `${JSON.stringify(entry, null, 2)}\n`);
+  const tmp = `${pendingPath(o.root)}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);
+  fs.renameSync(tmp, pendingPath(o.root)); // 書きかけの控えを残さない
   return { opened: entry, ...(prev ? { replaced: prev } : {}) };
 }
 
