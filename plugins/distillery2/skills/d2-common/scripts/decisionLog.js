@@ -15,7 +15,7 @@
  *     list は上流・すべての run に加えて、上流で止めた feature/* の run の記録を git show で読む (where に paused:feature/<slug>。0.3.0)
  *   node decisionLog.js page-open --root <repo> [--run <runDir>] --stage <段の名前> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]
  *     人に返して止まる前に、答え待ちの確認ページを控える (.distillery/logs/reviews/pending.json。git 管理外)。
- *     控えには、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
+ *     控えには、開いたときの branch (branch。nextAction.js が、控えが指す段を返すのに使う) と、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
  *     (時刻は秒の単位なので、同じ秒に開き直すと、開き直す前の答えを時刻では区別できない)。
  *     確認ページは .distillery/logs/reviews/ の下に置く (ほかの場所は拒む: 追跡される場所に置くと、次の段の commit に混ざる)
  *   node decisionLog.js page-status --root <repo>     答え待ちの確認ページ (無ければ pending: null)
@@ -208,6 +208,13 @@ const REVIEWS_REL = path.join('.distillery', 'logs', 'reviews');
 const pendingPath = (root) => path.join(path.resolve(root), REVIEWS_REL, 'pending.json');
 const relPath = (root, p) => path.relative(path.resolve(root), path.resolve(p)).split(path.sep).join('/');
 
+/** 今の branch (git のリポでない・切り離された HEAD なら null) */
+function currentBranch(root) {
+  const { spawnSync } = require('node:child_process');
+  const r = spawnSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd: path.resolve(root), encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
 function readPending(root) {
   try { return JSON.parse(fs.readFileSync(pendingPath(root), 'utf8')); } catch { return null; }
 }
@@ -226,7 +233,8 @@ function pageOpen(o) {
   const prev = readPending(o.root);
   const run = o.run ? relPath(o.root, o.run) : null;
   const log_lines = Object.fromEntries(pendingLogs(o.root, run).map((l) => [l.rel, readLog(l.file, null).length]));
-  const entry = { stage: o.stage, file: rel, asks, run, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
+  // 開いたときの branch も控える (自動選択が、控えが指す段を返すのに使う: 同じ段の名前でも、最初の段か上流の直しかは branch で決まる)
+  const entry = { stage: o.stage, file: rel, asks, run, branch: currentBranch(o.root), opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
   fs.mkdirSync(path.dirname(pendingPath(o.root)), { recursive: true });
   fs.writeFileSync(pendingPath(o.root), `${JSON.stringify(entry, null, 2)}\n`);
   return { opened: entry, ...(prev ? { replaced: prev } : {}) };

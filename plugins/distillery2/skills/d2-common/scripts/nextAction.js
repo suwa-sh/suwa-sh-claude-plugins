@@ -32,7 +32,12 @@
  * --uc では、途中の上流の直しは拒まず continue-upstream (for_uc 付き) を返す。名指しした UC が上流の課題の反映待ちなら 5〜9 へ進み、
  * 選べる上流の差分があればそれを返し、無ければ refuse を返す (進行役は同じ名指しのまま呼び直せる)
  * 答え待ちの確認ページの控え (.distillery/logs/reviews/pending.json。decisionLog.js page-open が書く) があれば、どの action にも pending_page を添える
- * (進行役は、担当を派遣し直さずに、人の答えを記録して閉じてから続ける)
+ * (進行役は、担当を派遣し直さずに、人の答えを記録して閉じてから続ける)。
+ * 控えがあるときは、0 と 1 の後で、控えが指す段の action を返す (ほかの判定より先。名指しよりも先):
+ *   控えに run があり、その機能が進行中  → continue-feature / 控えの branch が upstream/* で、まだ在る  → continue-upstream (commit がまだ無くても片付けない) /
+ *   控えの段が foundation で、branch が main か foundation/*  → foundation (実行設定が先に main に入っていても、上流の課題へ進まない)
+ * どれにも当たらない控え (上流で止めた機能が出した確認ページ・プラグイン宛の課題の確認ページなど) は、下の順のまま進む。ただし 2 の片付けは返さない (答えを記録して閉じた後の起動で片付ける)。
+ * 控えが無くても、今いる upstream/* に未 commit の変更があれば、片付けずに continue-upstream を返す (commit の前に起動が切れた)
  */
 'use strict';
 
@@ -108,12 +113,37 @@ function prAction(pending, prStatus) {
 }
 
 function decide(rootArg, opts = {}) {
-  const action = decideAction(rootArg, opts);
   const pending = readPending(path.resolve(rootArg));
+  const action = decideAction(rootArg, { ...opts, pending });
   return pending ? { ...action, pending_page: pending } : action;
 }
 
-function decideAction(rootArg, { uc = null, stage = null, prStatus = null } = {}) {
+/**
+ * 答え待ちの控えが指す段の action (決まらなければ null)。同じ段の名前 (requirements・decide・foundation) でも、
+ * 最初の段か上流の直しかは、控えを開いたときの branch で決まる (branch の無い古い控えは、今の branch で読む)
+ */
+function pendingAction(root, pending, feats) {
+  if (pending.run) {
+    const slug = path.basename(String(pending.run));
+    const f = feats.find((x) => x.slug === slug);
+    if (f && f.state === 'active') return { action: 'continue-feature', slug };
+    return null;
+  }
+  const branch = pending.branch || git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
+  if (/^upstream\//.test(branch) && git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}^{commit}`]).ok) {
+    return { action: 'continue-upstream', branch, issue: branch.replace(/^upstream\//, '') };
+  }
+  if (pending.stage === 'foundation' && (branch === 'main' || /^foundation\//.test(branch))) return { action: 'foundation' };
+  return null;
+}
+
+/** 今いる branch に、未 commit の変更 (追跡済みの変更か、無視されていない未追跡) があるか */
+function dirtyOn(root, branch) {
+  if (git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out !== branch) return false;
+  return git(root, ['status', '--porcelain', '--untracked-files=all']).out !== '';
+}
+
+function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {
   const root = path.resolve(rootArg);
   // 0 取り込み待ちの PR (ほかのどの判定より先)
   const mode = delivery.deliveryMode(root);
@@ -130,14 +160,22 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null } = {}
   if (!existsAt(root, 'main', 'docs/adr')) return { action: 'decide', uncommitted: true };
   // 基盤は最後に config を main へ commit する。作業ツリーにあっても main に無ければ基盤の途中で止まっている (0.3.0 の実地確認 3 起動目)
   if (!fs.existsSync(path.join(root, '.distillery', 'config.yaml')) || !existsAt(root, 'main', '.distillery/config.yaml')) return { action: 'foundation' };
-  // 2 片付け
   const fs_ = features(root);
+  // 答え待ちの控えが指す段 (ほかの判定より先。片付けや上流の課題を先に返すと、承認待ちの成果物を置いたまま別の作業に入る)
+  if (pending) {
+    const p = pendingAction(root, pending, fs_);
+    if (p) return p;
+  }
+  // 2 片付け
   const upstreams = refs(root, 'refs/heads/upstream/');
   const cleanFeatures = fs_.filter((f) => f.state === 'delivered').map((f) => ({ slug: f.slug, legacy: f.legacy }));
   // main へ直接入れる commit の作業ブランチ (main-work/*) と基盤の作業ブランチ (foundation/*) は、PR で取り込むときだけ作る。片付け方は upstream/* と同じ
   const works = [...refs(root, 'refs/heads/main-work/'), ...refs(root, 'refs/heads/foundation/')];
-  const cleanUpstream = [...upstreams, ...works].filter((b) => isAncestor(root, b, 'main'));
-  if (cleanFeatures.length || cleanUpstream.length) return { action: 'cleanup', features: cleanFeatures, upstream: cleanUpstream };
+  // commit がまだ無い upstream/* でも、今そこにいて未 commit の変更があれば直しの途中 (片付けない。下の 4 が continue-upstream を返す)
+  const inProgress = upstreams.filter((b) => isAncestor(root, b, 'main') && dirtyOn(root, b));
+  const cleanUpstream = [...upstreams, ...works].filter((b) => isAncestor(root, b, 'main') && !inProgress.includes(b));
+  // 答え待ちの控えがある間は片付けない (答えを記録して閉じた後の起動で片付ける)
+  if (!pending && (cleanFeatures.length || cleanUpstream.length)) return { action: 'cleanup', features: cleanFeatures, upstream: cleanUpstream };
   // commit した後、PR を開く前に止まった main-work/* (控えが無い)。開けば 0 の判定に乗る
   if (mode === 'pr') {
     const unopened = refs(root, 'refs/heads/main-work/').filter((b) => !isAncestor(root, b, 'main'));
@@ -146,7 +184,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null } = {}
   const active = fs_.filter((f) => f.state === 'active');
   const journals = fs_.filter((f) => f.state === 'journal');
   const ready = fs_.filter((f) => f.state === 'paused' && f.ready);
-  const openUpstream = upstreams.filter((b) => !isAncestor(root, b, 'main'));
+  const openUpstream = upstreams.filter((b) => !isAncestor(root, b, 'main') || inProgress.includes(b));
   // 名指し: 進行中・途中・写し直し待ちが名指しと別にあれば拒む
   // UC の名指しでは、途中の上流の直しは拒まない: 名指しした UC の点検や作業が生んだ上流の直しを、同じ名指しのまま続けるため
   // (名指しの起動で「もう一度呼ぶ」と自分が作った上流の直しで refuse になり、呼び直し方が無かった。会議室の予約の実地確認)
