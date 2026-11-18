@@ -46,13 +46,18 @@
   "design": {
     "template_row": "③ 画面部品",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },
@@ -299,13 +304,18 @@
   "design.feedback": {
     "template_row": "① 要求の差分 (画面部品)",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },

@@ -69,7 +69,7 @@
 | ① 要求 | `docs/requirements/**` |
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
 | ③ 契約骨格 | `contracts/**` |
-| ③ 画面部品 | `docs/design/**` |
+| ③ 画面部品 | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/<contract-tests>`、`<migrations>`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore) |
 | ④ precheck (ティアごと並列) | なし (読むだけ。書くのは引き継ぎファイルだけ) |
 | ④ scenario | `features/<業務>/<slug>.feature`、`features/acceptance/**` |
@@ -79,7 +79,7 @@
 | ④ integrate | `features/step_definitions/**`、`features/support/**`、`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
-| ① 要求の差分 (画面部品) | `docs/design/**` |
+| ① 要求の差分 (画面部品) | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ② 決定の差分 (ADR) | `docs/adr/**`、`docs/nfr/**`、`.distillery/logs/decide-<issue>.result.json` |
 | 反証して直す | レビューした場所の派遣の行と同じ (その行をそのまま貼る) |
 <!-- distillery2:dispatch-write-sets:end -->

@@ -164,3 +164,22 @@ test('serveStatic は配信ルートの外 (隣のディレクトリ、シンボ
     server.close();
   }
 });
+
+test('Storybook のビルド出力の置き場は、リポの中の .distillery/logs/storybook-static (git 管理外)。スクリプトも手順書も同じ場所を指し、リポの外に出力しない', () => {
+  const C = require('../../../plugins/distillery2/skills/d2-design/scripts/captureStories');
+  assert.equal(C.buildOutDir('/repo'), path.join('/repo', '.distillery', 'logs', 'storybook-static'));
+  const src = fs.readFileSync(path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-design/scripts/captureStories.js'), 'utf8');
+  assert.doesNotMatch(src, /tmpdir\(\)/, 'リポの外 (OS の一時フォルダ) にビルドしない');
+  const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
+  for (const rel of ['d2-design/SKILL.md', 'd2-design/references/design/design-storybook.md', 'd2-design/references/design/feedback.md']) {
+    const doc = fs.readFileSync(path.join(skills, rel), 'utf8');
+    assert.match(doc, /npx storybook build -o \.\.\/\.\.\/\.\.\/\.distillery\/logs\/storybook-static/, rel);
+    assert.doesNotMatch(doc, /npx storybook build(?! -o)/, `${rel}: 出力先を書かないビルドのコマンドを残さない`);
+  }
+  // 担当の書き込み範囲に、この置き場が入っている
+  const tpl = fs.readFileSync(path.join(skills, 'd2-run/references/subagent-template.md'), 'utf8');
+  for (const row of ['③ 画面部品', '① 要求の差分 (画面部品)']) {
+    const line = tpl.split('\n').find((l) => l.startsWith(`| ${row} | \`docs/design/**\``));
+    assert.ok(line && line.includes('`.distillery/logs/storybook-static/**`'), row);
+  }
+});
