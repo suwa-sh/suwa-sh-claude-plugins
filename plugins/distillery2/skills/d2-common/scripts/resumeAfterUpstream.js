@@ -376,7 +376,8 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     // 衝突して main の側を採ったファイルへの人の手直し (止まった原因を人が直す所。段 9 の commit に入れる) だけ
     if (j.done_steps.includes(5)) {
       const runPrefix = `.distillery/runs/${slug}/`;
-      const extra = trackedDirty(root).map((l) => l.slice(3).replace(/^.* -> /, '')).filter((f) => !f.startsWith(runPrefix) && !isRegenerable(f, table) && !(j.conflicts || []).includes(f));
+      const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).out.split('\0').map((f) => f.trim()).filter(Boolean);
+      const extra = [...trackedDirty(root).map((l) => l.slice(3).replace(/^.* -> /, '')), ...untracked].filter((f) => !f.startsWith(runPrefix) && !isRegenerable(f, table) && !(j.conflicts || []).includes(f));
       if (extra.length) throw new Fail(`写し直しの途中で、写し直しが作らない変更が作業ツリーに足されている (commit に混ぜない。人が退避するか戻す。衝突したファイル (処理の記録の conflicts) への手直しは残してよい): ${extra.join(', ')}`);
     }
   } else {

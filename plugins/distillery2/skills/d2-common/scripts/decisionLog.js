@@ -243,6 +243,14 @@ function readPending(root) {
   let v;
   try { v = JSON.parse(text); } catch (e) { throw new Error(`答え待ちの控えが壊れている: ${file} (${e.message})。確認ページ (同じフォルダの html) の答えを人に確かめ、控えを消してから page-open で控え直す`); }
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`答え待ちの控えが壊れている: ${file} (オブジェクトでない)。確認ページの答えを人に確かめ、控えを消してから page-open で控え直す`);
+  const str = (k) => typeof v[k] === 'string' && v[k] !== '';
+  const missing = [
+    ...['stage', 'file', 'answers_to'].filter((k) => !str(k)),
+    ...(Array.isArray(v.asks) && v.asks.length && v.asks.every((a) => typeof a === 'string' && a) ? [] : ['asks']),
+    ...(v.run == null || str('run') ? [] : ['run']),
+    ...(v.branch == null || str('branch') ? [] : ['branch']),
+  ];
+  if (missing.length) throw new Error(`答え待ちの控えが壊れている: ${file} (欄が無いか形が違う: ${missing.join(', ')})。確認ページの答えを人に確かめ、控えを消してから page-open で控え直す`);
   return v;
 }
 

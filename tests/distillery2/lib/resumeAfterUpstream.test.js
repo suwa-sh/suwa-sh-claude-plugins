@@ -432,6 +432,15 @@ test('付け替えの後で止まっている間に、写し直しが作らな�
   assert.equal(out.resumes, 1, '戻せば続きから終わる');
 });
 
+test('付け替えの後で止まっている間に、未追跡のファイルが足されても、commit に混ぜずに止まる', () => {
+  const { root, tmp } = makeRepo();
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 6 }), /で止めた/);
+  w(root, 'docs/draft.md', '下書き\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /写し直しが作らない変更[^\n]*docs\/draft\.md/);
+  fs.rmSync(path.join(root, 'docs/draft.md'));
+  assert.equal(R.resume(root, SLUG, { table: table(tmp) }).resumes, 1, '退避すれば続きから終わる');
+});
+
 test('処理の記録が読めない (書く途中で壊れた) ときは、新しい写し直しとして始めずに止まる', () => {
   const { root, tmp } = makeRepo();
   assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 3 }), /で止めた/);

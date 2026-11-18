@@ -319,6 +319,11 @@ test('答え待ちの控えが壊れていたら「控えなし」にせず止�
   assert.throws(() => D.readPending(root), /答え待ちの控えが壊れている/);
   fs.writeFileSync(path.join(dir, 'pending.json'), '[]');
   assert.throws(() => D.readPending(root), /答え待ちの控えが壊れている/);
+  fs.writeFileSync(path.join(dir, 'pending.json'), '{}');
+  assert.throws(() => D.readPending(root), /欄が無いか形が違う: stage, file, answers_to, asks/);
+  fs.writeFileSync(path.join(dir, 'pending.json'), JSON.stringify({ stage: 'decide', file: 'a.html', answers_to: '.distillery/decisions.jsonl', asks: ['page:decide:approve'], run: null }));
+  assert.equal(D.readPending(root).stage, 'decide', 'branch の無い古い控えは読める');
+  fs.writeFileSync(path.join(dir, 'pending.json'), '{}');
   const r = require('node:child_process').spawnSync('node', [path.join(SCRIPTS, 'nextAction.js'), root], { encoding: 'utf8' });
   assert.equal(r.status, 2, '自動選択は、壊れた控えを見たら次の行動を返さずに止まる');
   assert.equal(JSON.parse(r.stdout.trim().split('\n').pop()).action, 'error');
