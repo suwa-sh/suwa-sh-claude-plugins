@@ -65,3 +65,31 @@ test('引数の誤りと、無い commit は exit 2', () => {
   assert.equal(run(root, '--base', 'no-such-ref').code, 2);
   assert.equal(run(root, '--base', 'HEAD; rm -rf x').code, 2);
 });
+
+// ---- 0.5.0: 決定の直しが生む基盤の作業は、基盤への課題になっていなければ受理しない ----
+
+test('決定の直しの結果 (--result) に基盤の作業 (foundation_work) があるのに、引き継ぎファイルに対応する基盤への課題が無ければ exit 1。欄が無い結果も受理しない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adrdiff-result-'));
+  const w = (name, obj) => { const f = path.join(root, name); fs.writeFileSync(f, JSON.stringify(obj)); return f; };
+  const check = (result, handoff) => {
+    const r = spawnSync(process.execPath, [script, '--result', w('result.json', result), '--handoff', w('handoff.json', handoff)], { encoding: 'utf8' });
+    return { code: r.status, json: JSON.parse(r.stdout.trim().split('\n').pop()) };
+  };
+  const issue = (id, target_step) => ({ id, target_step, title: 't', detail: 'd', evidence: 'e', recommended_fix: 'f' });
+  const handoff = (issues) => ({ schema_version: 'distillery2.handoff/v1', step: 'decide', asks: [], upstream_issues: issues });
+  const applied = (foundation_work) => ({ status: 'applied', targets: ['docs/adr/0015-machine-checks.md'], reason: 'r', ...(foundation_work === undefined ? {} : { foundation_work }) });
+  // 実地確認の形: lint の規則と道具の版の固定を決定に書いたが、基盤への課題にしなかった (実行設定の欄には出ないので、実行設定の差の検査も拾わない)
+  const missing = check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([]));
+  assert.equal(missing.code, 1);
+  assert.match(missing.json.errors.join('\n'), /biome-rules/);
+  assert.equal(check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([issue('biome-rules', 'requirements')])).code, 1, '戻し先が基盤でない課題は数えない');
+  const ok = check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([issue('biome-rules', 'foundation')]));
+  assert.equal(ok.code, 0, JSON.stringify(ok.json));
+  assert.equal(check(applied([]), handoff([])).code, 0, '基盤の作業が無いと明示した結果は通る');
+  const noField = check(applied(undefined), handoff([]));
+  assert.equal(noField.code, 1);
+  assert.match(noField.json.errors.join('\n'), /foundation_work/);
+  assert.equal(check(applied([{ what: '', issue: 'x' }]), handoff([issue('x', 'foundation')])).code, 1, '作業の中身が要る');
+  assert.equal(check({ status: 'blocked', reason: 'r', reason_kind: 'scope' }, handoff([])).code, 0, '止まった結果には求めない');
+  assert.equal(spawnSync(process.execPath, [script, '--result', path.join(root, 'none.json'), '--handoff', path.join(root, 'handoff.json')], { encoding: 'utf8' }).status, 2);
+});

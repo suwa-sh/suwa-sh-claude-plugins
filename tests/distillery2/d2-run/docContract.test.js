@@ -361,7 +361,11 @@ test('0.1.28 / 0.2.0: 決定の差分: 結果ファイルで分岐し、reason_k
   const t = read('skills/d2-decide/references/feedback.md');
   assert.match(t, /`reason_kind: plugin`/);
   assert.match(t, /`reason_kind: scope`/);
-  assert.match(t, /"reason_kind": "plugin" \| "scope"\}` \(`reason_kind` は `blocked` のとき必須\)/);
+  assert.match(t, /"reason_kind": "plugin" \| "scope"\}` \(`reason_kind` は `blocked` のとき必須。`foundation_work` は `applied` のとき必須\)/);
+  // 0.5.0: 決定に合わせて基盤で要る作業は、結果ファイルの foundation_work と基盤への課題の両方に書かせ、進行役が機械で確かめる (報告文では判断しない)
+  assert.match(t, /"foundation_work": \[\{"what": "\.\.\.", "issue": "<引き継ぎファイルの課題の id>"\}\]/);
+  assert.match(t, /報告の本文にだけ「基盤で直す」と書かない/);
+  assert.match(dd, /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js --result <結果ファイル> --handoff <その担当の引き継ぎファイル>` が exit 0/);
   assert.match(t, /\.distillery\/logs\/decide-<issue>\.result\.json/, '結果ファイルは還流のバッチの外');
   assert.match(read('skills/d2-run/references/troubleshooting.md'), /受理の検査[\s\S]*1 つの sh にまとめたものが同じ症状で止まった/);
 });

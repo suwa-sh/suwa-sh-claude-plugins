@@ -124,10 +124,24 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 - `status: applied`
 - `targets`: 足した ADR のファイル名と、置き換えた旧 ADR。表を直したら `docs/nfr/nfr-grade.yaml`
 - `reason`: 1 行
+- `foundation_work`: この決定に合わせて基盤で要る作業の一覧 (下の「基盤で要る作業」)。無ければ空の配列 `[]`
 
-結果ファイルは JSON 1 つ: `{"status": "applied" | "blocked", "targets": [...], "reason": "...", "reason_kind": "plugin" | "scope"}` (`reason_kind` は `blocked` のとき必須)。
+結果ファイルは JSON 1 つ: `{"status": "applied" | "blocked", "targets": [...], "reason": "...", "foundation_work": [{"what": "...", "issue": "<引き継ぎファイルの課題の id>"}], "reason_kind": "plugin" | "scope"}` (`reason_kind` は `blocked` のとき必須。`foundation_work` は `applied` のとき必須)。
 d2-run は、このファイルで分岐する。
-受理は `validateAdr.js` で行う (報告文では判断しない)。
+受理は `validateAdr.js` と `checkAdrDiff.js --result` で行う (報告文では判断しない)。
+
+#### 基盤で要る作業
+
+足した決定に合わせて、基盤の成果物 (道具の設定・版の固定・CI の定義・hook・骨格・テストの土台など) を直す必要があれば、作業ごとに次の 2 つを書く。
+
+| 書く場所 | 書くこと |
+|---|---|
+| 引き継ぎファイルの `upstream_issues` | 戻し先 `foundation` の課題 (直すファイルと直す内容を、推奨の直し方に書く) |
+| 結果ファイルの `foundation_work` | `what` (作業の要点) と `issue` (上の課題の `id`) |
+
+実行設定 (`.distillery/config.yaml`) の欄が変わる分は、進行役が機械で見つけて課題にするので、ここに書かなくてよい。
+実行設定に出ない作業 (lint の規則、道具の版の固定など) は、ここに書かないと基盤の直しが始まらない。
+報告の本文にだけ「基盤で直す」と書かない (進行役は、報告文では判断しない)。
 
 ## mode=feedback: 読むもの
 
