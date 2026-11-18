@@ -63,8 +63,8 @@ human-html-review には、このパスを出力先として渡す。
 | 順 | すること |
 |---|---|
 | 1 | 起動の指示か人の発言から、`pending_page.asks` の問いごとの答えを読む。答えが届いていない問いがあれば、確認ページのパスを示し直して止まる (確認ページを作り直さない) |
-| 2 | 答えを、問いごとに `<D> add (--run <run> \| --root .) ... --by human` で記録する (推奨と同じ答えでも `human`) |
-| 3 | `<D> page-close --root .` で控えを閉じる (記録の足りない問いがあれば exit 1) |
+| 2 | 答えを、問いごとに `<D> add (--run <run> \| --root .) ... --by human` で記録する (推奨と同じ答えでも `human`)。書く場所は 1 つ: `pending_page.run` があればその機能の記録 (`--run <pending_page.run>`)、無ければルートの記録 (`--root .`)。`pending_page.answers_to` が、その記録のパスである |
+| 3 | `<D> page-close --root . --co-author "<attribution の値>"` で控えを閉じる (記録の足りない問いがあれば exit 1。別の場所に書いた答えは数えない)。上流で止めた機能の確認ページなら、答えを書いた機能の記録を feature に commit する (結果の `committed`。件名 `impl(<slug>): answers`)。作業ツリーが clean に戻るので、自動選択が返す `switch-main` でそのまま切り替えられる |
 | 4 | 答えに従って、その段の手順の、確認ページの次から続ける。承認なら commit へ進む。直す点があるか、推奨と違う答えで成果物の直しが要るなら、その段の担当を、直す点を添えて派遣し直す |
 | 5 | commit の後、自動選択をもう一度呼ぶ |
 
@@ -101,7 +101,9 @@ human-html-review には、このパスを出力先として渡す。
    - `issues`: 下の「前のステップの課題」(`issues.plugin` (回避できない) と `issues.plugin_noted` (担当がリポの中で回避した) は「プラグインの不具合」)
    - `needs_info[]`: auto は人に返す。recommend は進行役が推奨を作って仮置きする (上の表)
    - `plugin_findings[]`: 「プラグインの不具合」
-3. 記録の置き場: 機能の中は `<run>/handoff/`・`<run>/decisions.jsonl` (feature の commit に入る)。上流の段は `.distillery/handoff/`・`.distillery/decisions.jsonl` (その段の commit に `git add` で入れる)
+3. 記録の置き場: 機能の中は `<run>/handoff/`・`<run>/decisions.jsonl` (feature の commit に入る)。上流の段は `.distillery/handoff/`・`.distillery/decisions.jsonl` (その段の commit に `git add` で入れる)。
+   feature の branch の上では、ルートの記録 (`--root .`) に書かない (`<D> add` と `<D> add-handoff` が exit 1 で拒む。機能を上流で止めた後の答えも、その機能の記録に書く)。
+   確認ページも、feature の上では `--run` を付けて控える (付けないと `page-open` が exit 1)
 
 ## 前のステップの課題
 

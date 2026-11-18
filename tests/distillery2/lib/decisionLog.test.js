@@ -163,7 +163,7 @@ test('page-open を同じ秒に開き直しても、開き直す前の答えで�
   fs.writeFileSync(page, '<html></html>');
   const ask = 'page:review:approve';
   const open1 = D.pageOpen({ root, run, stage: 'review', file: page, asks: [ask] });
-  assert.deepEqual(open1.opened.log_lines, { '.distillery/decisions.jsonl': 0, '.distillery/runs/book-room/decisions.jsonl': 0 });
+  assert.deepEqual(open1.opened.log_lines, { '.distillery/runs/book-room/decisions.jsonl': 0 });
   // 1 回目のページへの答え。開き直した後の控えと同じ秒 (どちらも秒の単位) になるように、時刻は控えから写す
   const sameSecond = (file, at) => fs.appendFileSync(file, `${JSON.stringify({ at, id: ask, answer: '承認', by: 'human' })}\n`);
   // 中身を直して、同じ問いの ID で開き直す
@@ -173,10 +173,101 @@ test('page-open を同じ秒に開き直しても、開き直す前の答えで�
   sameSecond(path.join(run, 'decisions.jsonl'), future);
   sameSecond(path.join(root, '.distillery/decisions.jsonl'), future);
   const open2 = D.pageOpen({ root, run, stage: 'review', file: page2, asks: [ask] });
-  assert.deepEqual(open2.opened.log_lines, { '.distillery/decisions.jsonl': 1, '.distillery/runs/book-room/decisions.jsonl': 1 });
+  assert.deepEqual(open2.opened.log_lines, { '.distillery/runs/book-room/decisions.jsonl': 1 });
   assert.ok(future >= open2.opened.opened_at, '前の答えの時刻が、開き直した時刻以後 (時刻では区別できない状況)');
   assert.deepEqual(D.pageStatus({ root }).missing, [ask], '開き直す前の答えは数えない');
   assert.throws(() => D.pageClose({ root }), /答えが記録されていない問いがある/);
   D.add({ run, page: ask, question: 'この内容で進めてよいか', answer: '承認', by: 'human' });
   assert.equal(D.pageClose({ root }).closed, 'review');
+});
+
+// ---- 0.5.0: 確認ページの答えを書く場所は 1 つ (言語が混ざる構成の実地確認) ----
+
+function gitRepo() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-git-'));
+  const g = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  g('init', '-q', '-b', 'main');
+  g('config', 'user.email', 't@example.com');
+  g('config', 'user.name', 't');
+  fs.writeFileSync(path.join(root, '.gitignore'), '.distillery/logs/\n');
+  fs.mkdirSync(path.join(root, '.distillery'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.distillery/decisions.jsonl'), `${JSON.stringify({ at: '2020-01-01T00:00:00Z', id: 'page:decide:approve', answer: '承認', by: 'human' })}\n`);
+  g('add', '-A'); g('commit', '-q', '-m', 'base');
+  return { root, g };
+}
+function pageAt(root, name) {
+  const page = path.join(root, '.distillery/logs/reviews', name);
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  return page;
+}
+
+test('答えを書く場所は 1 つ: 控えに run があればその機能の記録、無ければルートの記録。別の場所に書いた答えでは閉じない', () => {
+  const { root } = gitRepo();
+  const run = path.join(root, '.distillery/runs/book-room');
+  fs.mkdirSync(run, { recursive: true });
+  const open = D.pageOpen({ root, run, stage: 'review', file: pageAt(root, 'book-room-review-1.html'), asks: ['page:review:approve'] });
+  assert.equal(open.opened.answers_to, '.distillery/runs/book-room/decisions.jsonl', '控えが、答えを書く記録を持つ');
+  D.add({ root, page: 'page:review:approve', question: 'q', answer: '進める', by: 'human' });
+  assert.throws(() => D.pageClose({ root }), /答えが記録されていない問いがある[^\n]*\.distillery\/runs\/book-room\/decisions\.jsonl/, 'ルートの記録に書いた答えは数えない (書く場所を返す)');
+  D.add({ run, page: 'page:review:approve', question: 'q', answer: '進める', by: 'human' });
+  assert.equal(D.pageClose({ root }).closed, 'review');
+  const open2 = D.pageOpen({ root, stage: 'decide', file: pageAt(root, 'decide-1.html'), asks: ['page:decide:approve'] });
+  assert.equal(open2.opened.answers_to, '.distillery/decisions.jsonl');
+});
+
+test('機能を止めた後の確認ページ: 答えを機能の記録に書いて閉じると、その記録が feature に commit され、作業ツリーが clean になって branch を切り替えられる', () => {
+  const { root, g } = gitRepo();
+  const rs = require(path.join(SCRIPTS, 'lib/runState'));
+  const base = g('rev-parse', 'HEAD');
+  // 止まっている間に main のルートの記録が進む (上流の直しの答え)。feature の側と中身が違うので、未 commit の変更を持ったままでは切り替えられない
+  g('switch', '-q', '-c', 'feature/book-room');
+  const run = rs.openRun(root, 'book-room');
+  rs.appendEvent(run, 'branch_started', { base_branch: 'main', base_head: base, feature_branch: 'feature/book-room' });
+  D.add({ run, page: 'page:scenario:approve', question: 'q', answer: '承認', by: 'recommended' });
+  rs.appendEvent(run, 'blocked_on_upstream', { issues: [{ id: 'i1', target: 'foundation' }] });
+  g('add', '-A'); g('commit', '-q', '-m', 'impl(book-room): verify (blocked)');
+  D.pageOpen({ root, run, stage: 'verify', file: pageAt(root, 'book-room-verify-1.html'), asks: ['page:upstream:i1'] });
+  // 次の起動: 答えを記録して閉じる
+  D.add({ run, page: 'page:upstream:i1', question: '上流への課題をどうするか', answer: '上流を直す', by: 'human' });
+  assert.notEqual(g('status', '--porcelain', '--untracked-files=no'), '', '記録しただけでは追跡済みの変更が残る');
+  const closed = D.pageClose({ root, coAuthor: 'Claude <noreply@example.com>' });
+  assert.equal(closed.closed, 'verify');
+  assert.match(closed.committed, /^[0-9a-f]{40}$/);
+  assert.equal(g('status', '--porcelain', '--untracked-files=all'), '', '作業ツリーが clean');
+  assert.equal(g('log', '-1', '--format=%s'), 'impl(book-room): answers', '件名は機能の commit の形 (取り込みの件名の検査が通る)');
+  assert.match(g('log', '-1', '--format=%b'), /Co-Authored-By: Claude <noreply@example\.com>/);
+  assert.deepEqual(g('show', '--name-only', '--format=', 'HEAD').split('\n'), ['.distillery/runs/book-room/decisions.jsonl']);
+  g('switch', '-q', 'main');
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+});
+
+test('進行中の機能の確認ページを閉じても commit しない (段の commit に入る)', () => {
+  const { root, g } = gitRepo();
+  const rs = require(path.join(SCRIPTS, 'lib/runState'));
+  g('switch', '-q', '-c', 'feature/book-room');
+  const run = rs.openRun(root, 'book-room');
+  rs.appendEvent(run, 'branch_started', { base_head: g('rev-parse', 'main') });
+  g('add', '-A'); g('commit', '-q', '-m', 'impl(book-room): scenario');
+  const tip = g('rev-parse', 'HEAD');
+  D.pageOpen({ root, run, stage: 'scenario', file: pageAt(root, 'book-room-scenario-1.html'), asks: ['page:scenario:approve'] });
+  D.add({ run, page: 'page:scenario:approve', question: 'q', answer: '承認', by: 'human' });
+  const closed = D.pageClose({ root });
+  assert.equal(closed.committed, undefined);
+  assert.equal(g('rev-parse', 'HEAD'), tip);
+});
+
+test('feature の branch の上では、ルートの記録に書かない (main の側の記録と食い違い、載せ直しで衝突する)。機能の記録か、branch を移ってから書く', () => {
+  const { root, g } = gitRepo();
+  g('switch', '-q', '-c', 'feature/book-room');
+  const bad = cli('add', '--root', root, '--page', 'page:upstream:i1', '--question', 'q', '--answer', '上流を直す', '--by', 'human');
+  assert.equal(bad.code, 1);
+  assert.match(bad.json.error, /feature の branch の上では、ルートの記録に書かない/);
+  assert.equal(g('status', '--porcelain'), '');
+  const page = pageAt(root, 'book-room-verify-1.html');
+  const open = cli('page-open', '--root', root, '--stage', 'verify', '--file', page, '--ask', 'page:upstream:i1');
+  assert.equal(open.code, 1, 'feature の上の確認ページは --run が要る');
+  assert.match(open.json.error, /--run/);
+  g('switch', '-q', 'main');
+  assert.equal(cli('add', '--root', root, '--page', 'page:upstream:i1', '--question', 'q', '--answer', '上流を直す', '--by', 'human').code, 0);
 });

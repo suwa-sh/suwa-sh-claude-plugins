@@ -160,6 +160,7 @@ main マージの done の commit と 4 の間で止まると、feature が残�
 - remote `origin` があれば、main を push するたびに続けて `git push origin 'refs/distillery2/*:refs/distillery2/*'` で控えの ref (`paused/`・`pre-squash/`・`legacy/`) も push する (既定の push に乗らず、手元にしか残らないため。`delivery: local` のときだけ。`pr` のときは main も控えの ref も push しない)
 - 入口は 2 つ: 上流で止めた機能 (止めた課題がすべて main から消えた) と、main が進んだ機能 (`--reason main-advanced`。`delivery: pr` で、取り込む前にほかの取り込みで main が進んだとき。止めた課題が無くても回せる)。処理の中身は同じで、`resumed_after_upstream` に `reason: main_advanced` が残る。
   main が進んだだけで衝突が無ければ、続きの段は `deliver` (main マージの done だけを退避する。載せ直すと commit の ID が変わるので、main マージをやり直して作り直す)
+- 上流の段の決めたことの記録 (`.distillery/decisions.jsonl`。追記だけ) を両方が足していたら、衝突に数えず、main の行の後に機能の側の行を残す (担当の書き込み範囲に無いので、差分を渡さない)
 - 統合できなかったファイルは main の側を採り、機能側の差分を `<run>/resume/<n>/` に残す (担当が反映するか、理由を付けて取り下げる)。機能の run の記録 (`.distillery/runs/<slug>/`) が衝突したら写し直さずに止まる
 - 写し直しの途中で main が進んだら、付け替えの前なら新しい main で作り直し、付け替えの後なら止まる (人が main に commit したときだけ起きる)
 - 処理の記録は `.distillery/logs/resume-<slug>.json` (git 管理外)。途中で止まったら同じコマンドで続きから終わる (付け替えの後に人が直してよいのは、処理の記録の `conflicts` のファイルだけ。続きの commit に入る)。写し直しは 1 つの機能で 3 回まで (超えたら exit 3。人に返す)

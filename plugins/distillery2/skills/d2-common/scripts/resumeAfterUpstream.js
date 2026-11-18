@@ -22,7 +22,8 @@
  * 写し直しの段 (処理の記録 .distillery/logs/resume-<slug>.json に段ごとに残し、途中で止まったら最初の終わっていない段から続ける):
  *   2 古い feature を refs/distillery2/paused/<slug>/<ts> に控える
  *   3 git merge-tree --write-tree --name-only -z --merge-base <有効な base_head> <main_sha> feature/<slug>
- *   4 一時の index に tree を読み、衝突したパスと作り直せる生成物を main の側に置き換えて write-tree (衝突の印が残れば止まる)
+ *   4 一時の index に tree を読み、衝突したパスと作り直せる生成物を main の側に置き換えて write-tree (衝突の印が残れば止まる)。
+ *     上流の段の決めたことの記録 (.distillery/decisions.jsonl。追記だけ) が衝突したら、衝突に数えず、両方の行を残す
  *   5 commit-tree -p <main_sha> → feature を付け替える (main が進んでいたら main_sha を更新して 3 から) → feature に切り替える
  *   6 衝突したパスごとに機能側の差分を <run>/resume/<n>/ に保存する
  *   7 生成物を作り直す (機能が変えていた生成物だけ)。衝突したファイルを入力にする生成物の作り直しが落ちたら、止めずに出力を main の側へ戻して進む
@@ -55,6 +56,8 @@ const SUBJECT_RECORDS = (slug) => `impl(${slug}): resume records`;
 // 写し直しの理由 (処理の記録と resumed_after_upstream に残す)。upstream = 上流で止めた課題が消えた / main_advanced = 取り込む前に main が進んだ (0.5.0)
 const REASON_UPSTREAM = 'upstream';
 const REASON_MAIN = 'main_advanced';
+// 追記だけの記録 (行の順に意味が無い JSON Lines)。両方が足していたら、main の行の後に、機能の側だけにある行を足す
+const APPEND_ONLY = ['.distillery/decisions.jsonl'];
 
 // 作り直せる生成物の表は lib/generators.js が正本 (一括チェックの generate と同じ表)。
 // 表に入るのは distillery2 が作るものだけ。契約テスト・移行ファイル・契約からのコードは担当が書くファイルなので、
@@ -173,7 +176,9 @@ function step3(ctx, j) {
   const inRun = m.conflicts.filter((p) => p.startsWith(runPrefix));
   if (inRun.length) throw new Fail(`機能の run の記録が main 側と衝突した (main が進行中の run を変えている。写し直さずに止める): ${inRun.join(', ')}`);
   j.merge_tree = m.tree;
-  j.conflict_groups = m.groups.filter((g) => !g.paths.every((p) => isRegenerable(p, ctx.table)));
+  // 追記だけの記録は、衝突に数えず 4 で両方の行を残す (担当の書き込み範囲に無いので、差分を渡す相手がいない)
+  j.merged_logs = m.conflicts.filter((p) => APPEND_ONLY.includes(p));
+  j.conflict_groups = m.groups.filter((g) => !g.paths.every((p) => isRegenerable(p, ctx.table) || APPEND_ONLY.includes(p)));
   j.conflicts = [...new Set(j.conflict_groups.flatMap((g) => g.paths))].sort();
   j.regenerable_conflicts = m.conflicts.filter((p) => isRegenerable(p, ctx.table));
 }
@@ -191,6 +196,14 @@ function step4(ctx, j) {
       const m = mainEntries.get(p);
       if (m) git(ctx.root, ['update-index', '--add', '--cacheinfo', `${m.mode},${m.sha},${p}`], { env });
       else git(ctx.root, ['update-index', '--force-remove', '--', p], { env });
+    }
+    for (const p of j.merged_logs || []) {
+      const lines = (rev) => (showAt(ctx.root, rev, p) || '').split('\n').filter(Boolean);
+      const mainLines = lines(j.main_sha);
+      const seen = new Set(mainLines);
+      const merged = [...mainLines, ...lines(j.old_head).filter((l) => !seen.has(l))];
+      const blob = git(ctx.root, ['hash-object', '-w', '--stdin'], { input: `${merged.join('\n')}\n` }).out;
+      git(ctx.root, ['update-index', '--add', '--cacheinfo', `100644,${blob},${p}`], { env });
     }
     j.tree = git(ctx.root, ['write-tree'], { env }).out;
   } finally { fs.rmSync(path.dirname(idx), { recursive: true, force: true }); }

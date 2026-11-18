@@ -1138,7 +1138,11 @@ test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まる�
   assert.match(p, /`<D> page-open --root \. \[--run <run>\] --stage <段> --file <確認ページ> --ask <問いの ID>/);
   assert.match(p, /\| 要求・決定 \(commit の前\) \| `requirements` \/ `decide` に `uncommitted: true` が付く \|/);
   assert.match(p, /`pending_page` があるときは、その段の担当を派遣し直さない/);
-  assert.match(p, /`<D> page-close --root \.` で控えを閉じる/);
+  assert.match(p, /`<D> page-close --root \. --co-author "<attribution の値>"` で控えを閉じる/);
+  // 答えを書く場所は 1 つ。上流で止めた機能の確認ページは、閉じるときに答えの記録を feature に commit する (作業ツリーを clean に戻す)
+  assert.match(p, /書く場所は 1 つ: `pending_page\.run` があればその機能の記録 \(`--run <pending_page\.run>`\)、無ければルートの記録 \(`--root \.`\)/);
+  assert.match(p, /上流で止めた機能の確認ページなら、答えを書いた機能の記録を feature に commit する \(結果の `committed`。件名 `impl\(<slug>\): answers`\)/);
+  assert.match(raw('skills/d2-run/references/routing.md'), /feature の branch の上では、ルートの記録 \(`--root \.`\) に書かない/);
   assert.match(p, /commit の後、自動選択をもう一度呼ぶ/);
   // 段ごとの手順から、この節へ案内する
   for (const f of ['stage-requirements.md', 'stage-decide.md', 'stage-foundation.md', 'stage-uc.md', 'review.md']) {

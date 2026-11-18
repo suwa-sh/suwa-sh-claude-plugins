@@ -573,3 +573,16 @@ test('conflicts に載っていないファイルへの手直しは、今まで�
   w(root, 'apps/backend/src/b.ts', 'human edit\n');
   assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), (e) => /写し直しが作らない変更/.test(e.message) && /b\.ts/.test(e.message) && !/a\.ts/.test(e.message));
 });
+
+test('上流の段の決めたことの記録 (.distillery/decisions.jsonl。追記だけ) を両方が足していても衝突に数えない: main の行の後に機能の側の行を残す (担当に渡す差分を作らない)', () => {
+  const line = (id) => `${JSON.stringify({ at: '2026-11-18T00:00:00Z', id, answer: 'x', by: 'human' })}\n`;
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, '.distillery/decisions.jsonl', line('page:workaround:feature-side')),
+    mainEdit: (r) => w(r, '.distillery/decisions.jsonl', line('page:upstream:i1') + line('page:foundation:approve')),
+  });
+  const out = R.resume(root, SLUG, { table: table(tmp) });
+  assert.deepEqual(out.conflicts, []);
+  assert.deepEqual(out.diffs, []);
+  assert.equal(rd(root, '.distillery/decisions.jsonl'), line('page:upstream:i1') + line('page:foundation:approve') + line('page:workaround:feature-side'));
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '');
+});
