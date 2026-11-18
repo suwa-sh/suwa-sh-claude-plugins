@@ -286,3 +286,12 @@ test('run --diff-base: 結果の JSON に postponed と in_scope が載る (--di
   assert.deepEqual([plain.out.in_scope, plain.out.postponed], [2, []]);
   assert.equal('diff_base' in plain.out, false);
 });
+
+test('summarize: 重さの欄が無い (読めない) 指摘は、差分に関わらなくても後回しにしない (file-drafts --postponed が拒む番号を、後回しと言わない)', () => {
+  const { summarize } = require('../../../plugins/distillery2/skills/d2-common/scripts/reviewStep');
+  const finding = (n, sev) => [`### 指摘 ${n}`, '- **perspective**: P1', '- **対象**: docs/adr/0001-old.md', ...(sev ? [`- **severity**: ${sev}`] : []), '- **diff_related**: no', '- **claim**: c', ''].join('\n');
+  const md = ['| P1 | 観点 | CONCERN | 指摘 1, 2 | x |', '', finding(1, null), finding(2, 'medium'), finding(3, 'High かもしれない')].join('\n');
+  const s = summarize(md, { changed: ['docs/adr/new.md'] });
+  assert.deepEqual(s.postponed, ['指摘 2']);
+  assert.equal(s.in_scope, 2);
+});

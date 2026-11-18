@@ -357,3 +357,58 @@ test('取り込み直しも symlink を辿らない: 取り込み先の同じパ
   assert.deepEqual(r4.symlinks, ['取り込み先: .imported.yaml']);
   assert.equal(fs.readFileSync(target, 'utf8'), before);
 });
+
+test('取り込み元の src/ や tokens/ がフォルダごと symlink で見本の外を指していても、その下のファイルを取り込まない', () => {
+  // tokens/ (ルート直下) が外のフォルダを指す
+  const cwd = uiRepo();
+  writeFile(path.join(cwd, 'private/secret.json'), '{"token":"x"}\n');
+  fs.symlinkSync(path.join(cwd, 'private'), path.join(cwd, 'design/tokens'));
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.symlinks, ['取り込み元: tokens/secret.json']);
+  assert.equal(fs.existsSync(path.join(cwd, 'packages/ui/tokens/secret.json')), false);
+  // src/ が外のフォルダを指す
+  const cwd2 = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-srclink-'));
+  writeFile(path.join(cwd2, 'elsewhere/components/Button.tsx'), 'export const Button = () => null;\n');
+  fs.mkdirSync(path.join(cwd2, 'design'));
+  fs.symlinkSync(path.join(cwd2, 'elsewhere'), path.join(cwd2, 'design/src'));
+  const r2 = run({ from: 'design', cwd: cwd2 });
+  assert.equal(r2.code, 1);
+  assert.match(r2.symlinks[0], /取り込み元の src が、symlink で別の場所を指している/);
+  assert.equal(fs.existsSync(path.join(cwd2, 'packages/ui/components/Button.tsx')), false);
+});
+
+test('置き場そのもの (packages/ui) や途中のフォルダ、取り込み元の src/ が symlink で別の場所を指していれば、取り込みも --adopt も --list-added も、読まず・書かずに止まる', () => {
+  // packages/ui が外のフォルダを指す
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-uilink-'));
+  writeFile(path.join(cwd, 'design/src/components/Button.tsx'), 'export const Button = () => null;\n');
+  fs.mkdirSync(path.join(cwd, 'elsewhere'));
+  fs.mkdirSync(path.join(cwd, 'packages'));
+  fs.symlinkSync(path.join(cwd, 'elsewhere'), path.join(cwd, 'packages/ui'));
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 1);
+  assert.match(r.symlinks[0], /packages\/ui が、symlink で別の場所を指している/);
+  assert.deepEqual(fs.readdirSync(path.join(cwd, 'elsewhere')), [], '置き場の外へ書かない');
+  writeFile(path.join(cwd, 'elsewhere/.imported.yaml'), 'files: []\n');
+  writeFile(path.join(cwd, 'elsewhere/secret.txt'), 'token\n');
+  assert.deepEqual(UI.scanAdded(cwd), { added: [], symlinks: ['.'] });
+  // 途中のフォルダ (packages) が外を指す
+  const cwd2 = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-pkglink-'));
+  writeFile(path.join(cwd2, 'design/src/components/Button.tsx'), 'export const Button = () => null;\n');
+  fs.mkdirSync(path.join(cwd2, 'elsewhere'));
+  fs.symlinkSync(path.join(cwd2, 'elsewhere'), path.join(cwd2, 'packages'));
+  const r2 = run({ from: 'design', cwd: cwd2 });
+  assert.equal(r2.code, 1);
+  assert.deepEqual(fs.readdirSync(path.join(cwd2, 'elsewhere')).filter((n) => n !== 'ui'), []);
+  assert.deepEqual(fs.existsSync(path.join(cwd2, 'elsewhere/ui')) ? fs.readdirSync(path.join(cwd2, 'elsewhere/ui')) : [], [], '部品を書いていない');
+  // --adopt: 見本の src/ が外のフォルダを指す
+  const cwd3 = uiRepo();
+  writeFile(path.join(cwd3, 'packages/ui/components/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  fs.renameSync(path.join(cwd3, 'design/src'), path.join(cwd3, 'moved-src'));
+  fs.symlinkSync(path.join(cwd3, 'moved-src'), path.join(cwd3, 'design/src'));
+  const a = UI.adopt({ from: 'design', cwd: cwd3 });
+  assert.equal(a.code, 1);
+  assert.match(a.error, /取り込み元の src が、symlink で別の場所を指している/);
+  assert.equal(fs.existsSync(path.join(cwd3, 'moved-src/components/DateRange.tsx')), false);
+  assert.equal(run({ from: 'design', cwd: cwd3 }).code, 1, '取り込みも同じに止まる');
+});

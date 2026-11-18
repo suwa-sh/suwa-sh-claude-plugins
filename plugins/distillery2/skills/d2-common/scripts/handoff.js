@@ -301,7 +301,7 @@ function main(argv) {
     }
     if (opt.postponed) {
       // 後回しにできるのは、重さが medium 以下と読める指摘だけ (reviewStep.js の summarize と同じ線。番号の取り違えで、重い指摘が次の機能まで扱われなくなるのを防ぐ)
-      const sev = Object.fromEntries(text.split(/^### 指摘 /m).slice(1).map((b) => [(b.match(/^(\d+)/) || [, '?'])[1], ((b.match(/\*\*severity\*\*:\s*([^\n]*)/) || [, ''])[1]).trim().toLowerCase()]));
+      const sev = Object.fromEntries(text.split(/^### 指摘 /m).slice(1).map((b) => [(b.match(/^(\d+)/) || [, '?'])[1], (b.match(/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/) || [, ''])[1]]));
       const heavy = sub.upstream_issues.map((u) => u.id.slice(1)).filter((n) => !POSTPONABLE.has(sev[n]));
       if (heavy.length) throw new Fail(`--postponed を付けられない指摘がある (重さが high / critical か、読めない): ${heavy.map((n) => `${n} (${sev[n] || 'severity なし'})`).join(', ')}。後回しにせず、この直しの中で扱う`, 2);
     }

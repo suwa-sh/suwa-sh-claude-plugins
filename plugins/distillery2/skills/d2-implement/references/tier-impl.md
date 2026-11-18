@@ -55,7 +55,7 @@
    - 既にある部品そのもののふるまい・見た目・引数を変えないと解けないときだけ、引き継ぎファイルの `upstream_issues` に戻し先 `foundation` で書く
    - 足した部品の単体テストは、自ティアの単体テストの置き場 (`<tier-dir>/<unit-tests>`) に書く (ゲートが回すのは、そこだけである)
    - 足した部品を AssumptionRecord に書く (何が足りず、何を足したか。ファイルのパス)。`docs/design/**` (画面部品の見本と `screens.yaml`) は触らない (見本へは、次に画面部品を直すときに進行役が写す)
-   - 進行役が、全ティアの受理の後に、既にあるファイルが変わっていないことを確かめる (`checkScaffoldChanges.js --ui`)
+   - 進行役が、全ティアの受理の後に、既にあるファイルが変わっていないことを確かめる (`checkScaffoldChanges.js --ui --base <base_head>`)
 4. ゲートは自ティアに限定して check-only で回す: `format_check` / `lint` / `build` / `unit` (`.distillery/config.yaml` の自ティアの commands。`build` が無い古い config は `typecheck`。設定に無いコマンドは回さない) と、依存方向の `commands.arch_test` (リポ全体を読むだけ。自ティアの違反を直す)。
    どのコマンドも、リポのルートで回す (ティアのフォルダへ移動しない)。
    検査のコマンドは、ファイルを書き換えない (check-only)。

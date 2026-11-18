@@ -58,6 +58,7 @@ const listedPaths = (manifest) => new Set(((manifest && Array.isArray(manifest.f
  */
 function scanAdded(cwd) {
   const uiDir = path.resolve(cwd, UI_DIR);
+  if (uiDirProblem(cwd)) return { added: [], symlinks: ['.'] };
   const manifest = fs.existsSync(uiDir) ? readManifest(uiDir) : null;
   if (!manifest) return { added: [], symlinks: [] };
   const base = fs.realpathSync(uiDir);
@@ -85,6 +86,23 @@ function scanAdded(cwd) {
 /** 機能が足した部品 (通常のファイルだけ)。symlink は入らない (scanAdded の symlinks) */
 function addedFiles(cwd) { return scanAdded(cwd).added; }
 
+/**
+ * 置き場そのもの (と、リポのルートからそこまでのフォルダ) が symlink で別の場所を指していれば、その理由を返す。問題が無ければ null。
+ * 置き場の中のファイルだけを確かめても、置き場ごと外を指していれば、読み書きはすべて外になる
+ */
+function uiDirProblem(cwd) {
+  const uiDir = path.resolve(cwd, UI_DIR);
+  if (!fs.existsSync(uiDir)) { try { fs.lstatSync(uiDir); return `${UI_DIR} が、先の無い symlink`; } catch { return null; } }
+  const want = path.join(fs.realpathSync(cwd), UI_DIR);
+  return fs.realpathSync(uiDir) === want ? null : `${UI_DIR} が、symlink で別の場所を指している`;
+}
+/** 取り込み元の取り込むフォルダ (src/ か、取り込み元のルート) が、取り込み元のルートの外を指していれば、その理由を返す */
+function sourceDirProblem(fromRoot, srcDir) {
+  const base = fs.realpathSync(fromRoot);
+  const real = fs.realpathSync(srcDir);
+  return real === base || real === path.join(base, path.relative(fromRoot, srcDir)) ? null : `取り込み元の ${path.relative(fromRoot, srcDir) || '.'} が、symlink で別の場所を指している`;
+}
+
 /** 取り込み元のうち、取り込むファイルを置くフォルダ (src/ があれば src/) */
 function sourceDir(cwd, from) {
   const fromRoot = path.resolve(cwd, from);
@@ -98,8 +116,10 @@ function sourceDir(cwd, from) {
  * 足した部品に symlink があれば、何も写さずに止まる (symlinks)。見本の側の写し先が通常のファイルでない (symlink など) ときも、その先へ書かずに conflicts に入れる
  */
 function adopt(o) {
-  const { srcDir } = sourceDir(o.cwd, o.from);
+  const { fromRoot, srcDir } = sourceDir(o.cwd, o.from);
   if (!fs.existsSync(srcDir)) return { code: 1, adopted: [], conflicts: [], error: `source not found: ${srcDir}` };
+  const srcProblem = sourceDirProblem(fromRoot, srcDir);
+  if (srcProblem) return { code: 1, adopted: [], conflicts: [], error: srcProblem };
   const uiDir = path.resolve(o.cwd, UI_DIR);
   const todo = [];
   const conflicts = [];
@@ -138,7 +158,12 @@ function run(o) {
   const { fromRoot, hasSrc, srcDir } = sourceDir(o.cwd, o.from);
   if (!fs.existsSync(srcDir)) { console.error(`source not found: ${srcDir}`); return { code: 1 }; }
   const uiDir = path.resolve(o.cwd, UI_DIR);
+  const before = uiDirProblem(o.cwd) || sourceDirProblem(fromRoot, srcDir);
+  if (before) return { code: 1, symlinks: [before] };
   fs.mkdirSync(uiDir, { recursive: true });
+  // 作った後にも確かめる (途中のフォルダ packages が symlink だと、作る前には分からない)
+  const after = uiDirProblem(o.cwd);
+  if (after) return { code: 1, symlinks: [after] };
   const manifestPath = path.join(uiDir, MANIFEST);
   const prev = readManifest(uiDir);
 
@@ -163,6 +188,8 @@ function run(o) {
   // 途中のフォルダが置き場の外へ出るものがあれば、何も書かずに止まる
   {
     const uiBase = fs.realpathSync(uiDir);
+    // 取り込み元の境界: src/ と tokens/ が symlink でなければ、取り込み元のルートの実体。symlink なら、その下のファイルはすべて境界の外になる
+    const fromBase = fs.realpathSync(fromRoot);
     const bad = [];
     const outside = (dst) => {
       let st = null;
@@ -175,7 +202,9 @@ function run(o) {
     };
     for (const { abs, rel } of tasks) {
       const key = rel.split(path.sep).join('/');
-      if (fs.lstatSync(abs).isSymbolicLink()) bad.push(`取り込み元: ${key}`);
+      // 取り込み元は、通常のファイルで、実体が取り込み元のフォルダの中にあること (src/ や tokens/ のフォルダごと symlink で外を指す形も通さない)
+      const sst = fs.lstatSync(abs);
+      if (sst.isSymbolicLink() || !sst.isFile() || !fs.realpathSync(abs).startsWith(fromBase + path.sep)) bad.push(`取り込み元: ${key}`);
       else if (outside(path.join(uiDir, rel))) bad.push(`取り込み先: ${key}`);
     }
     for (const own of [MANIFEST, 'package.json', ENTRY_CSS]) if (outside(path.join(uiDir, own))) bad.push(`取り込み先: ${own}`);
@@ -305,6 +334,7 @@ function main(argv) {
     const a = adopt(o);
     console.log(JSON.stringify(a));
     if (a.symlinks && a.symlinks.length) console.error(SYMLINK_MSG(a.symlinks));
+    if (a.error) console.error(`importUi: ${a.error} (何も写していない)`);
     if (a.conflicts.length) console.error(`importUi: 画面部品の見本に、機能が足した部品と同じパスで違う中身がある (写していない): ${a.conflicts.join(', ')}。どちらを残すかを決めて、中身をそろえてから回し直す`);
     return a.code;
   }

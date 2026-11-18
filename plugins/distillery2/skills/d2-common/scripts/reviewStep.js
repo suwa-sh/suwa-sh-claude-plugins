@@ -196,7 +196,7 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 /**
  * 結果の md から観点の判定・指摘の数・high / critical の指摘番号を読む。
  * changed (この直しで変わったファイル。--diff-base のとき) を渡すと、後回しにする指摘 (postponed) を決める:
- * レビュアーが diff_related: no と書き、対象が変わったファイルを指さず、重さが high / critical でない指摘。
+ * レビュアーが diff_related: no と書き、対象が変わったファイルを指さず、重さが medium / low / nit と読めた指摘。
  * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
  */
 function summarize(md, { changed = null } = {}) {
@@ -214,7 +214,8 @@ function summarize(md, { changed = null } = {}) {
     const related = (b.match(/\*\*diff_related\*\*:\s*(yes|no)\b/) || [])[1];
     const target = (b.match(/\*\*対象\*\*:\s*([^\n]*)/) || [, ''])[1];
     const touches = Boolean(changed) && changed.some((f) => target.includes(f));
-    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && !heavy;
+    // 重さが読めない指摘は、後回しにしない (handoff.js の --postponed が拒むのと同じ線。集計が後回しと言った番号は、そのまま起票できる)
+    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && Boolean(sev) && !heavy;
     if (later) postponed.push(`指摘 ${n[1]}`);
     const p = (b.match(/\*\*perspective\*\*:\s*(P\d+)/) || [])[1];
     if (p) (byPerspective[p] = byPerspective[p] || []).push(later);
