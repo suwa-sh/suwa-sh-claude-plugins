@@ -25,9 +25,9 @@ flowchart LR
   st_foundation["③ 基盤"]
   st_uc_all["④ UC の縦切り"]
   st_startup["起動時の移行 (UC の外。0.1.x の残りを片付ける)"]
-  st_requirements -->|"要求・文書の入口と課題ファイル"| st_decide
-  st_requirements -->|"要求・画面・実行の記録・文書の入口と課題ファイル"| st_foundation
-  st_requirements -->|"要求・画面・実行の記録・文書の入口と課題ファイル"| st_uc_all
+  st_requirements -->|"要求・決定 (NFR・ADR)・文書の入口と課題ファイル"| st_decide
+  st_requirements -->|"要求・決定 (NFR・ADR)・画面・実行の記録・文書の入口と課題ファイル"| st_foundation
+  st_requirements -->|"要求・決定 (NFR・ADR)・画面・実行の記録・文書の入口と課題ファイル"| st_uc_all
   st_requirements -->|"実行の記録・文書の入口と課題ファイル"| st_startup
   st_decide -->|"決定 (NFR・ADR)・基盤の設定・実行の記録・文書の入口と課題ファイル"| st_foundation
   st_decide -->|"決定 (NFR・ADR)・基盤の設定・実行の記録・文書の入口と課題ファイル"| st_uc_all
@@ -39,9 +39,9 @@ flowchart LR
 
 | 書く段階 | 読む段階 | 受け渡すファイル群 | 受け渡すファイル |
 |---|---|---|---|
-| ① 要求 | ② 決定 | 要求、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ① 要求 | ③ 基盤 | 要求、画面、実行の記録、文書の入口と課題ファイル | RDRA モデル、UC 一覧 / デザインシステム (Storybook アプリ)、画面部品 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ① 要求 | ④ UC の縦切り | 要求、画面、実行の記録、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / デザインシステム (Storybook アプリ)、画面部品 / 実行の記録 (events / done / 退避した done)、やり直した UC の前の run (runState.js reopen が移す。0.1.35)、ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ① 要求 | ② 決定 | 要求、決定 (NFR・ADR)、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / ADR / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ① 要求 | ③ 基盤 | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ① 要求 | ④ UC の縦切り | 要求、決定 (NFR・ADR)、画面、実行の記録、文書の入口と課題ファイル | 要求 (USDM)、RDRA モデル、UC 一覧 / ADR / デザインシステム (Storybook アプリ)、画面部品 / 実行の記録 (events / done / 退避した done)、やり直した UC の前の run (runState.js reopen が移す。0.1.35)、ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ① 要求 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | ③ 基盤 | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | 非機能要求グレード表、ADR / 開発ルール / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ② 決定 | ④ UC の縦切り | 決定 (NFR・ADR)、基盤の設定、実行の記録、文書の入口と課題ファイル | ADR / 開発ルール、依存方向の検査設定 / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
@@ -54,10 +54,10 @@ flowchart LR
 
 | 書く段階 | 読む段階 | 受け渡すファイル群 | 受け渡すファイル |
 |---|---|---|---|
-| ② 決定 | ① 要求 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ② 決定 | ① 要求 | 決定 (NFR・ADR)、文書の入口と課題ファイル | ADR / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ③ 基盤 | ① 要求 | 画面、文書の入口と課題ファイル | デザインシステム (Storybook アプリ) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ③ 基盤 | ② 決定 | 基盤の設定、契約、ティアの実装、文書の入口と課題ファイル | 依存方向の検査設定、実行設定、qlty 設定 (基盤の担当が書く) / 契約カタログ / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| ④ UC の縦切り | ① 要求 | 要求、実行の記録、文書の入口と課題ファイル | UC 一覧 / 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| ④ UC の縦切り | ① 要求 | 要求、決定 (NFR・ADR)、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | ② 決定 | 要求、決定 (NFR・ADR)、基盤の設定、ティアの実装、文書の入口と課題ファイル | UC 一覧 / ADR / 依存方向の検査設定 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | ④ UC の縦切り | ③ 基盤 | 要求、決定 (NFR・ADR)、基盤の設定、テスト基盤、契約、シナリオと step、ティアの実装、実行の記録、文書の入口と課題ファイル | UC 一覧 / ADR / 開発ルール、機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)、コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) / シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) / 契約の分割ファイル、UC ごとの契約の索引、契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)、DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations) / UC シナリオ、step 定義 / ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める) / ゲートの記録 / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ① 要求 | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
@@ -183,11 +183,12 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  p_run_req_diff["要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)<br/>importUi.js / validateScreens.js / runGates.js / genUseCases.js / runState.js"]
+  p_run_req_diff["要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)<br/>importUi.js / validateScreens.js / runGates.js / genUseCases.js / runState.js / genAdrIndex.js"]
   s_feedback_docs[("課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)<br/>docs/feedback/**")]
   s_run_events[("実行の記録 (events / done / 退避した done)<br/>#lt;run#gt;/events.jsonl")]
   s_use_cases[("UC 一覧<br/>docs/requirements/use-cases.yaml")]
   s_design[("デザインシステム (Storybook アプリ)<br/>docs/design/**")]
+  s_adr[("ADR<br/>docs/adr/*.md")]
   s_ui[("画面部品<br/>packages/ui/**")]
   s_reports[("ゲートの記録<br/>#lt;run#gt;/reports/**")]
   s_run_archive[("やり直した UC の前の run (runState.js reopen が移す。0.1.35)<br/>.distillery/archive/runs/#lt;slug#gt;/**")]
@@ -195,17 +196,19 @@ flowchart LR
   s_run_events --> p_run_req_diff
   s_use_cases --> p_run_req_diff
   s_design --> p_run_req_diff
+  s_adr --> p_run_req_diff
   p_run_req_diff --> s_feedback_docs
   p_run_req_diff --> s_use_cases
   p_run_req_diff --> s_run_events
   p_run_req_diff --> s_ui
   p_run_req_diff --> s_reports
   p_run_req_diff --> s_run_archive
+  p_run_req_diff --> s_adr
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/feedback/**`<br>`<run>/events.jsonl`<br>`docs/requirements/use-cases.yaml`<br>`docs/design/**` | `docs/feedback/**`<br>`docs/requirements/use-cases.yaml`<br>`<run>/events.jsonl`<br>`packages/ui/**`<br>`<run>/reports/**`<br>`.distillery/archive/runs/<slug>/**` |
+| `docs/feedback/**`<br>`<run>/events.jsonl`<br>`docs/requirements/use-cases.yaml`<br>`docs/design/**`<br>`docs/adr/*.md` | `docs/feedback/**`<br>`docs/requirements/use-cases.yaml`<br>`<run>/events.jsonl`<br>`packages/ui/**`<br>`<run>/reports/**`<br>`.distillery/archive/runs/<slug>/**`<br>`docs/adr/*.md` |
 
 #### 要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)
 
@@ -1361,7 +1364,7 @@ flowchart LR
 | UC 一覧 | 要求 | `docs/requirements/use-cases.yaml` | 生成 | 要求の整理、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、d2-run (④)、main マージ (squash して main へ取り込む) | 品質特性と設計の決定、デザインシステムの生成、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、契約の差分、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、文書の入口の更新 (④)、main マージ (squash して main へ取り込む)、決定の差分の ADR、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | 要求の確認材料 | 要求 | `docs/requirements/_review-summary.md` | 生成 | 要求の整理 | d2-run (① ②) |
 | 非機能要求グレード表 | 決定 (NFR・ADR) | `docs/nfr/**` | 生成 | 品質特性と設計の決定、決定の差分の ADR | デザインシステムの生成、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
-| ADR | 決定 (NFR・ADR) | `docs/adr/*.md` | 生成 | 品質特性と設計の決定、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 契約の骨格、デザインシステムの生成、基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| ADR | 決定 (NFR・ADR) | `docs/adr/*.md` | 生成 | 品質特性と設計の決定、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 契約の骨格、デザインシステムの生成、基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | C4 図 (決定から) | 決定 (NFR・ADR) | `docs/adr/architecture.md` | 生成 (最終成果物) | 契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | — |
 | 決定の確認材料 | 決定 (NFR・ADR) | `docs/adr/_review-summary.md` | 生成 | 品質特性と設計の決定 | d2-run (① ②) |
 | 開発ルール | 基盤の設定 | `docs/rules/**` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、ティアの実装、結合、独立検証、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |

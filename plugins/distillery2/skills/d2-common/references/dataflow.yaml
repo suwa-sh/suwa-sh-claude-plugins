@@ -748,10 +748,10 @@ processes:
     stage: requirements
     kind: orchestrator
     actor: d2-run
-    scripts: [importUi.js, validateScreens.js, runGates.js, genUseCases.js, runState.js]
+    scripts: [importUi.js, validateScreens.js, runGates.js, genUseCases.js, runState.js, genAdrIndex.js]
     run_table_row: "① の要求の差分の取り込み"
-    reads: [feedback-docs, run-events, use-cases, design]
-    writes: [feedback-docs, use-cases, run-events, ui, reports, run-archive]
+    reads: [feedback-docs, run-events, use-cases, design, adr]
+    writes: [feedback-docs, use-cases, run-events, ui, reports, run-archive, adr]
   - id: design.feedback
     name: 要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)
     skill: d2-design
