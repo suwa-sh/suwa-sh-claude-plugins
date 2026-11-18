@@ -115,7 +115,7 @@ sub `d2-implement mode=scaffold`。
 
 **実装が既にあるとき** (`<run>/invalidated/` に tier の done の退避 `*_tier.done.yaml` がある。巻き戻し・写し直しで、実装を終えた後に scenario か contract へ戻った run。開き直した UC の run (stage-requirements.md「やり直し」) も、コードが main にあるので同じに扱う):
 
-- 派遣文に `実装が既にある。この段より前で変わったファイル: <git diff --name-only <前回の scaffold の done の commit>..HEAD -- features contracts の一覧>` を添える (前回の scaffold の commit は `git log -1 --format=%H --grep "^impl(<slug>): scaffold"`。開き直した UC は `<base_head>..HEAD`)
+- 派遣文に `実装が既にある。この段より前で変わったファイル: <git diff --name-only <前回の scaffold の done の commit>..HEAD -- features contracts の一覧>` を添える (前回の scaffold の commit は `node <skills>/d2-common/scripts/lib/runState.js scaffold-base <run>` の `commit`。載せ直した後は、載せ直しの前の feature の控えから引く (載せ直しは機能の commit を 1 つにまとめるので、今の branch の履歴には無い)。足場の commit が無い run (開き直した UC) は `<base_head>` が返る)
 - red は、変わった振る舞いを実装するティアにだけ求める。担当の報告の「red を書いたティア」で `runGates.js --uc <slug> --tiers <そのティア> --only unit --expect-red unit` を回す
 - 担当が「red を書いたティア: なし」(変わった振る舞いが無い。説明文だけの変更など) と報告したら、`--expect-red` を回さずに `runGates.js --uc <slug> --tiers <関与ティア> --only unit` が exit 0 (既存のテストが緑のまま) を確かめ、done に `red_tiers: []` を書く
 - 既存の非テストファイルを変えていないことは同じに確かめる (契約の変更で既存の実装が合わなくなった分は、tier の段が直す)

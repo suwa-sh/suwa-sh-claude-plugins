@@ -47,3 +47,50 @@ test('要求の直しの後は決定の記録の索引が古くなる (basis が
   assert.match(doc, /`node <skills>\/d2-decide\/scripts\/genAdrIndex\.js docs\/adr docs\/adr\/index\.md requirements=docs\/requirements` → `git add -- docs\/adr\/index\.md` → `req: feedback \(adr index\)` で commit/);
   assert.match(doc, /受理: `node <skills>\/d2-decide\/scripts\/genAdrIndex\.js docs\/adr docs\/adr\/index\.md requirements=docs\/requirements --check` が exit 0 \(exit 1 のまま main へ確定しない\)/);
 });
+
+test('足場のやり直しの基準の commit (runState.js scaffold-base): 載せ直しで機能の commit が 1 つにまとまった後も、控えの ref から前回の足場の commit を引く', () => {
+  const rs = require(path.join(SKILLS, 'd2-common/scripts/lib/runState'));
+  const R = require(path.join(SKILLS, 'd2-common/scripts/resumeAfterUpstream'));
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', 'use_cases:\n  - slug: book-room\n    status: planned\n');
+  w(root, 'docs/README.md', 'README\n');
+  const base = commitAll(root, 'base');
+  g(root, 'switch', '-q', '-c', 'feature/book-room');
+  const run = rs.openRun(root, 'book-room');
+  rs.appendEvent(run, 'branch_started', { base_branch: 'main', base_head: base, feature_branch: 'feature/book-room' });
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  rs.markDone(run, 'scenario');
+  commitAll(root, 'impl(book-room): scenario');
+  rs.markDone(run, 'contract');
+  commitAll(root, 'impl(book-room): contract');
+  w(root, 'features/step_definitions/book-room.steps.js', '// steps\n');
+  rs.markDone(run, 'scaffold');
+  const scaffold = commitAll(root, 'impl(book-room): scaffold');
+  const cli = () => JSON.parse(node(root, 'd2-common/scripts/lib/runState.js', 'scaffold-base', run).stdout);
+  assert.deepEqual(cli(), { commit: scaffold, source: 'branch' }, '載せ直しの前は、今の branch の履歴から');
+  // 実装まで進めてから、上流の課題で止める → 上流の直し → 載せ直し
+  w(root, 'apps/backend/src/a.go', 'package a\n');
+  rs.markDone(run, 'tier');
+  rs.appendEvent(run, 'blocked_on_upstream', { issues: [{ id: 'i1', target: 'requirements' }] });
+  commitAll(root, 'impl(book-room): tier (blocked)');
+  g(root, 'switch', '-q', 'main');
+  w(root, 'docs/requirements/requirements.yaml', 'requirements: []\n');
+  commitAll(root, 'req: feedback');
+  const out = R.resume(root, 'book-room', { table: [] });
+  assert.equal(out.from_stage, 'scenario');
+  assert.equal(g(root, 'log', '--format=%s', '--fixed-strings', '--grep', 'impl(book-room): scaffold', 'HEAD'), '', '載せ直した後の branch の履歴には、足場の commit が無い');
+  const r = cli();
+  assert.equal(r.commit, scaffold);
+  assert.equal(r.source, 'paused_ref');
+  assert.equal(r.ref, out.paused_ref);
+  // 足場の commit がどこにも無い run (開き直した機能など) は、有効な分岐元を返す
+  const fresh = repo();
+  const b2 = commitAll(fresh, 'base');
+  const run2 = rs.openRun(fresh, 'x');
+  rs.appendEvent(run2, 'branch_started', { base_head: b2 });
+  assert.deepEqual(JSON.parse(node(fresh, 'd2-common/scripts/lib/runState.js', 'scaffold-base', run2).stdout), { commit: b2, source: 'base_head' });
+
+  const doc = raw('skills/d2-run/references/stage-uc.md');
+  assert.match(doc, /前回の scaffold の commit は `node <skills>\/d2-common\/scripts\/lib\/runState\.js scaffold-base <run>` の `commit`/);
+  assert.doesNotMatch(doc, /git log -1 --format=%H --grep "\^impl\(<slug>\): scaffold"/, '載せ直しの後に引けない引き方を残さない');
+});
