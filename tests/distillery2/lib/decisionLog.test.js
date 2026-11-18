@@ -115,7 +115,10 @@ test('page-open → page-close: 控えた問いすべてに、控えた後の答
   // 控える前に記録された答えは、この確認ページの答えではない
   const log = path.join(root, '.distillery/decisions.jsonl');
   fs.writeFileSync(log, `${JSON.stringify({ at: '2020-01-01T00:00:00Z', id: 'page:decide:approve', answer: '承認', by: 'human' })}\n`);
-  const open = cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'page:decide:approve', '--ask', 'handoff:decide:retention');
+  const hf = path.join(root, '.distillery/handoff/decide-1.json');
+  fs.mkdirSync(path.dirname(hf), { recursive: true });
+  fs.writeFileSync(hf, JSON.stringify({ schema_version: 'distillery2.handoff/v1', step: 'decide', upstream_issues: [], asks: [{ id: 'retention', kind: 'unknown_fact', question: '保存期間', options: [{ label: '1 年', impact: 'a' }, { label: '5 年', impact: 'b' }], recommended: '1 年' }] }));
+  const open = cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'page:decide:approve', '--ask', 'handoff:decide:retention', '--handoff', hf);
   assert.equal(open.code, 0, JSON.stringify(open.json));
   assert.equal(open.json.opened.file, '.distillery/logs/reviews/decide-20261118T000000Z.html');
   assert.deepEqual(open.json.opened.asks, ['page:decide:approve', 'handoff:decide:retention']);
@@ -270,4 +273,39 @@ test('feature の branch の上では、ルートの記録に書かない (main 
   assert.match(open.json.error, /--run/);
   g('switch', '-q', 'main');
   assert.equal(cli('add', '--root', root, '--page', 'page:upstream:i1', '--question', 'q', '--answer', '上流を直す', '--by', 'human').code, 0);
+});
+
+// ---- 0.5.0: page-open は、記録が作らない問いの ID を控えない ----
+
+test('page-open: 記録のスクリプトが作らない問いの ID を拒む。引き継ぎファイルの問いは --handoff で渡したファイルの段と問いに照らす (閉じられない控えを作らない)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-dlog-'));
+  const page = path.join(root, '.distillery/logs/reviews/decide-20261118T000000Z.html');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<html></html>');
+  // 反証の担当の引き継ぎファイル (段は refute)。記録の ID は handoff:refute:<問い>
+  const h = path.join(root, '.distillery/handoff/refute-decide-1.json');
+  fs.mkdirSync(path.dirname(h), { recursive: true });
+  fs.writeFileSync(h, JSON.stringify({ schema_version: 'distillery2.handoff/v1', step: 'refute', upstream_issues: [], asks: [{ id: 'retention', kind: 'unknown_fact', question: '保存期間', options: [{ label: '1 年', impact: 'a' }, { label: '5 年', impact: 'b' }], recommended: '1 年' }] }));
+  const open = (...asks) => cli('page-open', '--root', root, '--stage', 'decide', '--file', page, ...asks.flatMap((a) => ['--ask', a]), '--handoff', h);
+  const wrongStep = open('page:decide:approve', 'handoff:decide:retention');
+  assert.equal(wrongStep.code, 1);
+  assert.match(wrongStep.json.error, /handoff:decide:retention/);
+  assert.match(wrongStep.json.error, /handoff:refute:retention/, '渡された引き継ぎファイルから作れる ID を返す');
+  assert.deepEqual(cli('page-status', '--root', root).json, { pending: null }, '控えを作らない');
+  assert.equal(open('retention').code, 1, '形の無い ID');
+  assert.equal(open('page:Decide').code, 1, 'page: の形でない');
+  const noFile = cli('page-open', '--root', root, '--stage', 'decide', '--file', page, '--ask', 'handoff:refute:retention');
+  assert.equal(noFile.code, 1, '引き継ぎファイルの問いは --handoff が要る');
+  assert.match(noFile.json.error, /--handoff/);
+  const ok = open('page:decide:approve', 'handoff:refute:retention', 'page:refute:decide:3');
+  assert.equal(ok.code, 0, JSON.stringify(ok.json));
+  // 控えた ID のまま記録でき、閉じられる
+  D.add({ root, page: 'page:decide:approve', question: 'q', answer: '承認', by: 'human' });
+  D.add({ root, page: 'page:refute:decide:3', question: 'q', answer: '直す', by: 'human' });
+  const added = D.add({ root, handoff: h, ask: 'retention', answer: '1 年', by: 'human' });
+  assert.equal(added.added, 'handoff:refute:retention');
+  assert.equal(cli('page-close', '--root', root).code, 0);
+  // 振り分けの結果が、控えに渡す ID を返す
+  const H = require(path.join(SCRIPTS, 'handoff'));
+  assert.deepEqual(H.route(JSON.parse(fs.readFileSync(h, 'utf8')), 'auto').to_human, [{ id: 'retention', reason: 'unknown_fact', log_id: 'handoff:refute:retention' }]);
 });

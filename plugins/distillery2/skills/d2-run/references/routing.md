@@ -41,7 +41,7 @@ human-html-review には、このパスを出力先として渡す。
 | 順 | すること |
 |---|---|
 | 1 | 確認ページを置き場に作る |
-| 2 | `<D> page-open --root . [--run <run>] --stage <段> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]` で、答え待ちを控える。確認ページに載せた、人に返す問いの ID をすべて並べる (機能の中は `--run` も付ける。置き場が違うと exit 1) |
+| 2 | `<D> page-open --root . [--run <run>] --stage <段> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]` で、答え待ちを控える。確認ページに載せた、人に返す問いの ID をすべて並べる (機能の中は `--run` も付ける。置き場が違うと exit 1)。引き継ぎファイルの問いは、`route` の `to_human[].log_id` (`handoff:<その引き継ぎファイルの step>:<問いの id>`) をそのまま渡し、そのファイルを `--handoff <引き継ぎファイル>` で添える (問いを載せたファイルの数だけ並べる)。記録が作らない ID (段の名前を読み替えた ID など) は exit 1 で、控えを作らない |
 | 3 | 確認ページの URL とパスを報告して止まる |
 
 次の起動では、自動選択が、止まった段をもう一度返す。
@@ -96,7 +96,7 @@ human-html-review には、このパスを出力先として渡す。
 2. `<H> route <handoff> --mode <mode>`:
    - `decide[]` と引き継ぎファイルの `decisions[]` (担当が自分で決めたこと) は、`<D> add-handoff (--run <run> | --root .) --handoff <handoff> --mode <mode>` の 1 回でまとめて記録する (機能の中は `--run`、上流の段は `--root .`。検証役は `--handoff <findings> --findings`。`unknown_fact` は自動で仮置きになる。回し直しても重ねない)。
      記録の ID は、問いが `handoff:<段>:<問いの id>`、決めたことが `<run>:<引き継ぎファイルの名前>:D<n>` (同じ `D<n>` が一覧まで残る)。結果の `to_human` / `make_recommendation` / `issues` / `needs_info` / `plugin_findings` は `route` と同じ
-   - `to_human[]`: 人に返す問いとして、この段の確認ページに載せる (確認ページの無い段なら、この問いだけの確認ページを出して止まる)。recommend では出ない (推奨の無い問いは `make_recommendation[]` に、事実の問いは仮置きで `decide[]` に入る)
+   - `to_human[]`: 人に返す問いとして、この段の確認ページに載せる (記録と控えに使う問いの ID は `log_id`。自分で組み立てない) (確認ページの無い段なら、この問いだけの確認ページを出して止まる)。recommend では出ない (推奨の無い問いは `make_recommendation[]` に、事実の問いは仮置きで `decide[]` に入る)
    - `make_recommendation[]` (recommend だけ): 問いの選択肢から推奨を 1 つ選び、理由を添えて `<D> add ... --handoff <handoff> --ask <id> --answer "<選んだ案>" --by recommended --provisional`
    - `issues`: 下の「前のステップの課題」(`issues.plugin` (回避できない) と `issues.plugin_noted` (担当がリポの中で回避した) は「プラグインの不具合」)
    - `needs_info[]`: auto は人に返す。recommend は進行役が推奨を作って仮置きする (上の表)

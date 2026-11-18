@@ -17,7 +17,10 @@
  *     引き継ぎファイル 1 つ分をまとめて記録する (推奨で決める問いと、担当が決めたこと)。人に返す問いと進行役が推奨を作る問いは記録せずに返す。回し直して安全
  *   node decisionLog.js list --root <repo> [--since <ISO 時刻>] [--format json|md]
  *     list は上流・すべての run に加えて、上流で止めた feature/* の run の記録を git show で読む (where に paused:feature/<slug>。0.3.0)
- *   node decisionLog.js page-open --root <repo> [--run <runDir>] --stage <段の名前> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...]
+ *   node decisionLog.js page-open --root <repo> [--run <runDir>] --stage <段の名前> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...] [--handoff <引き継ぎファイル> ...]
+ *     問いの ID は、記録 (add) が作る ID だけを受け付ける (ほかは exit 1。記録と合わない ID を控えると、答えを記録しても閉じられない):
+ *     確認ページの問いは page:<step>:<question>、引き継ぎファイルの問いは handoff:<そのファイルの step>:<問いの id>。
+ *     引き継ぎファイルの問いを並べるときは、そのファイルを --handoff で渡す (検証役の findings は step が verify)
  *     人に返して止まる前に、答え待ちの確認ページを控える (.distillery/logs/reviews/pending.json。git 管理外)。
  *     控えには、開いたときの branch (branch。nextAction.js が、控えが指す段を返すのに使う) と、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
  *     (時刻は秒の単位なので、同じ秒に開き直すと、開き直す前の答えを時刻では区別できない)。
@@ -49,13 +52,15 @@ function logPath({ run, root }) {
 
 function parseArgs(argv) {
   const o = {};
-  const names = { '--decision': 'decision', '--run': 'run', '--root': 'root', '--handoff': 'handoff', '--ask': 'ask', '--answer': 'answer', '--by': 'by', '--page': 'page', '--question': 'question', '--recommended': 'recommended', '--since': 'since', '--format': 'format', '--mode': 'mode', '--stage': 'stage', '--file': 'file', '--co-author': 'coAuthor' };
+  const names = { '--decision': 'decision', '--run': 'run', '--root': 'root', '--ask': 'ask', '--answer': 'answer', '--by': 'by', '--page': 'page', '--question': 'question', '--recommended': 'recommended', '--since': 'since', '--format': 'format', '--mode': 'mode', '--stage': 'stage', '--file': 'file', '--co-author': 'coAuthor' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--provisional') o.provisional = true;
     else if (a === '--findings') o.findings = true;
     // --ask は page-open で並べられる (asks)。add は最後の 1 つ (ask) を使う
     else if (a === '--ask') { o.ask = argv[++i]; (o.asks = o.asks || []).push(o.ask); }
+    // --handoff は page-open で並べられる (handoffs)。add は最後の 1 つ (handoff) を使う
+    else if (a === '--handoff') { o.handoff = argv[++i]; (o.handoffs = o.handoffs || []).push(o.handoff); }
     else if (names[a]) o[names[a]] = argv[++i];
     else throw new Fail(`不明な引数: ${a}`);
   }
@@ -234,6 +239,34 @@ function readPending(root) {
   try { return JSON.parse(fs.readFileSync(pendingPath(root), 'utf8')); } catch { return null; }
 }
 
+/** 引き継ぎファイルの問いの、記録の ID (entryOf が作る形と同じ: handoff:<step>:<問いの id>。検証役の findings は step が verify) */
+function handoffAskIds(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  const data = (file.endsWith('.json') ? JSON.parse(text) : parseYaml(text)) || {};
+  const step = data.step || (Array.isArray(data.findings) ? 'verify' : '?');
+  return (data.asks || []).filter((a) => a && a.id).map((a) => `handoff:${step}:${a.id}`);
+}
+
+/** 控える問いの ID が、記録 (add) の作る ID かを確かめる。合わない ID を控えると、答えを記録しても page-close が閉じられない */
+function checkAskIds(asks, handoffFiles) {
+  const known = new Set();
+  for (const f of handoffFiles) {
+    if (!fs.existsSync(f)) throw new Fail(`--handoff の引き継ぎファイルが無い: ${f}`);
+    for (const id of handoffAskIds(f)) known.add(id);
+  }
+  const bad = [];
+  for (const id of asks) {
+    if (/^page:[a-z0-9-]+:.+$/.test(id)) continue;
+    if (/^handoff:/.test(id)) {
+      if (!handoffFiles.length) bad.push(`${id} (引き継ぎファイルの問いは、そのファイルを --handoff で渡す)`);
+      else if (!known.has(id)) bad.push(`${id} (渡された引き継ぎファイルの問いではない)`);
+      continue;
+    }
+    bad.push(`${id} (page:<step>:<question> か handoff:<step>:<問いの id> の形ではない)`);
+  }
+  if (bad.length) throw new Fail(`記録が作らない問いの ID がある: ${bad.join(' / ')}${known.size ? `。渡された引き継ぎファイルの問いの ID: ${[...known].join(', ')}` : ''}`, 1);
+}
+
 /** 人に返して止まる前に、答え待ちの確認ページを控える */
 function pageOpen(o) {
   if (!o.root) throw new Fail('--root が要る');
@@ -241,6 +274,7 @@ function pageOpen(o) {
   if (!o.file) throw new Fail('--file (確認ページ) が要る');
   const asks = [...new Set((o.asks || []).filter(Boolean))];
   if (!asks.length) throw new Fail('--ask (人に返す問いの ID) が 1 つ以上要る');
+  checkAskIds(asks, o.handoffs || (o.handoff ? [o.handoff] : []));
   const rel = relPath(o.root, o.file);
   const dir = `${REVIEWS_REL.split(path.sep).join('/')}/`;
   if (!rel.startsWith(dir)) throw new Fail(`確認ページは ${dir} の下に置く (git 管理外。ほかの場所に置くと、次の段の commit に混ざる): ${rel}`, 1);

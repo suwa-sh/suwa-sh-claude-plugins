@@ -5,7 +5,7 @@
  * Usage:
  *   node handoff.js validate <handoff.yaml> [--report <報告のファイル>]   # 形の検査。JSON 1 行 {ok, errors[], asks, upstream_issues, refutations, decisions}
  *     --report: 報告の本文の「決めたこと」の D<n> と引き継ぎファイルの decisions が 1 対 1 で、見出しの下に D<n> で始まらない行が無いこと (0.3.0)
- *   node handoff.js route <handoff.yaml> --mode auto|recommend      # 問いの振り分け。JSON 1 行 {decide[], to_human[], issues{in_feature[], upstream[], plugin[], plugin_noted[]}, needs_info[]}。plugin_noted は workaround (リポの中で回避した) のある plugin の課題で、止めない
+ *   node handoff.js route <handoff.yaml> --mode auto|recommend      # 問いの振り分け (to_human[] と make_recommendation[] の log_id は、記録と確認ページの控えに使う問いの ID)。JSON 1 行 {decide[], to_human[], issues{in_feature[], upstream[], plugin[], plugin_noted[]}, needs_info[]}。plugin_noted は workaround (リポの中で回避した) のある plugin の課題で、止めない
  *   node handoff.js file-drafts <handoff.yaml> --run <runDir>       # 前のステップの課題を <run>/issues/ の下書きにする (機能の中)
  *   node handoff.js file-drafts <handoff.yaml> --root <repo>        # 上流の段 (run が無い): docs/feedback/ に課題ファイルを直接書く
  *   node handoff.js file-drafts <round<n>.md> --review --target <戻し先> --run <runDir>   # 処理していないレビューの指摘を下書きにする (上流で止める前。0.3.0)
@@ -89,10 +89,12 @@ function route(data, mode) {
   const decide = [];
   const toHuman = [];
   const makeRecommendation = [];
+  // log_id: 決めたことの記録 (decisionLog.js) がこの問いに付ける ID。確認ページの控え (page-open --ask) には、これをそのまま渡す
+  const logId = (a) => `handoff:${data.step || '?'}:${a.id}`;
   for (const a of data.asks || []) {
     // 推奨の無い問い: auto は人へ。recommend は進行役が推奨を作って仮置きする (0.3.0。止まるのは上限超えとプラグインの不具合だけ)
-    if (a.recommended === null || a.recommended === undefined) (mode === 'recommend' ? makeRecommendation : toHuman).push({ id: a.id, reason: 'no_recommendation' });
-    else if (a.kind === 'unknown_fact' && mode === 'auto') toHuman.push({ id: a.id, reason: 'unknown_fact' });
+    if (a.recommended === null || a.recommended === undefined) (mode === 'recommend' ? makeRecommendation : toHuman).push({ id: a.id, reason: 'no_recommendation', log_id: logId(a) });
+    else if (a.kind === 'unknown_fact' && mode === 'auto') toHuman.push({ id: a.id, reason: 'unknown_fact', log_id: logId(a) });
     else decide.push({ id: a.id, answer: a.recommended, provisional: a.kind === 'unknown_fact' });
   }
   // plugin: 止める (リポの中で回避できない)。plugin_noted: リポの中で回避したので止めずに報告する (0.3.0)
