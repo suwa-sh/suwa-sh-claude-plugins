@@ -2,6 +2,7 @@
  * changedFiles.js — 機能の変更ファイルを引き、ティアごとに分ける純関数群
  *
  *   - changedFilesFromGit: `git diff --name-only <base>..HEAD` (日本語のパスをそのまま返す)
+ *   - changedFilesOfRun  : run の記録の有効な分岐元 (最後の載せ直しの base_head、無ければ branch_started の base_head) から引く
  *   - groupChangedFiles  : 変更ファイルを、ティアのフォルダ (実行設定の tiers[].dir) ごとに分ける
  *   - cmpStr / sortUnique: コードポイント順の比較と、重複を除いた昇順 (決定論のため localeCompare は使わない)
  *
@@ -55,4 +56,14 @@ function changedFilesFromGit(cwd, baseHead) {
   }
 }
 
-module.exports = { cmpStr, sortUnique, groupChangedFiles, changedFilesFromGit };
+/**
+ * 機能の変更ファイルを、run の記録 (events) の有効な分岐元から引く。
+ * 有効な分岐元は、最後の載せ直し (resumed_after_upstream) の base_head、無ければ branch_started の base_head
+ * (載せ直した機能を最初の分岐元から引くと、止まっている間の上流の直しが混ざるか、分岐元が辿れずに 0 件になる)
+ */
+function changedFilesOfRun(cwd, events) {
+  const { effectiveBaseHead } = require('../../d2-common/scripts/lib/runState');
+  return changedFilesFromGit(cwd, effectiveBaseHead(events || []));
+}
+
+module.exports = { cmpStr, sortUnique, groupChangedFiles, changedFilesFromGit, changedFilesOfRun };
