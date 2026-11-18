@@ -114,7 +114,9 @@ test('システムコンテキスト図は graph で、アクター (社内/社�
   assert.match(md, /sys\["図書館システム"\]:::system/);
   assert.match(md, /ext_1\["メール配信サービス"\]:::external/);
   assert.match(md, /actor_1 -->\|利用する\| sys/);
-  assert.match(md, /sys -->\|連携する\| ext_1/);
+  // 外の仕組みとの線は向きを持たない (呼ぶ向きは、要求からも契約からも機械で引けない。外の仕組みが API を呼ぶ構成で、矢印が逆にならない)
+  assert.match(md, /sys ---\|連携する\| ext_1/);
+  assert.doesNotMatch(md, /sys -->\|[^|]*\| ext_\d|ext_\d+ -->/);
   assert.match(md, /classDef actor /);
 });
 

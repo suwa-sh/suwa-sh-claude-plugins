@@ -12,13 +12,14 @@
  * - tier ファイルは ADR tiers[] に現れた kind だけ生成する (宣言が無ければ全 kind)。
  * - 開発ルールは、決定の記録の rules と、どの言語・どの構成でも同じひな形だけから作る (0.5.0)。
  *   言語や道具に固有の文は、ひな形にもこのスクリプトにも持たない。言語に固有の決まりは、決定の担当が決定の記録の rules に書く。
+ * - 共通ルールの取り込みの決まりは、決定の記録の取り込みの方式 (delivery: pr | local。無ければ pr) で文が変わる。
  * - 出力は決定論 (2 回実行して同一)。先頭に basis ヘッダを付ける。
  * - 未知の scope は exit 1 で停止する (推測で振り分けない)。
  * - --check: 書かずに、生成物が無いか古ければ exit 1 (basis の行も比べる。生成物を commit する前に回す)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadAdrs, isAccepted, collectTiers, TIER_KINDS } = require('./adr');
+const { loadAdrs, isAccepted, collectTiers, collectDelivery, TIER_KINDS } = require('./adr');
 const { collectChecks, repoArchSelection } = require('./checks');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 
@@ -154,9 +155,23 @@ function renderFileTable(targets) {
   return targets.filter((n) => n !== 'index.md').sort((a, b) => order(a) - order(b) || (a < b ? -1 : a > b ? 1 : 0)).map((n) => `| [${n}](${n}) | ${label(n)} |`).join('\n');
 }
 
+// 取り込みの決まり (共通ルールの「取り込みと配備」)。取り込みの方式 (決定の記録の delivery) で文が変わる。
+// 手元で取り込むリポに「PR を作り、CI が通ってから」と書くと、決定の記録と開発ルールが食い違う
+const DELIVERY_RULES = {
+  pr: [
+    '- **ブランチは GitHub flow**: 機能ごとに作業ブランチを切り、PR を作り、CI (一括チェック `node scripts/check.mjs --mode ci`) が通ってから main に取り込む。main へ直接 push しない。',
+    '  取り込みの方式は `.distillery/config.yaml` の `delivery` が正 (`pr` が既定。`local` は GitHub に置かない題材で、手元で main を早送りする)。',
+  ].join('\n'),
+  local: [
+    '- **取り込みは手元で行う**: 機能ごとに作業ブランチを切り、ゲートと一括チェック (`node scripts/check.mjs --mode ci`) が通ってから、手元で main を早送りして取り込む。PR は作らない。',
+    '  取り込みの方式は `.distillery/config.yaml` の `delivery` が正 (このリポは `local`: GitHub に置かない題材。`pr` に変えるのは決定の記録)。',
+  ].join('\n'),
+};
+
 function renderFile(templateBody, rules, basisLine, targets = [], adrRel = '../adr', opts = {}) {
-  // opts: { archNote (「依存の向き」の表の前置き) }
-  let body = templateBody.replace(/\s+$/, '').replace('<!-- rules:files -->', renderFileTable(targets));
+  // opts: { archNote (「依存の向き」の表の前置き), delivery (取り込みの方式。無ければ pr) }
+  let body = templateBody.replace(/\s+$/, '').replace('<!-- rules:files -->', renderFileTable(targets))
+    .replace('<!-- rules:delivery -->', DELIVERY_RULES[opts.delivery] || DELIVERY_RULES.pr);
   if (rules && rules.length) {
     body += '\n\n' + renderDecisionRules(rules, adrRel, opts.archNote || ARCH_NOTE_DEFAULT);
   }
@@ -176,6 +191,7 @@ function run(o) {
   const kinds = presentKinds(adrs);
   const tiers = collectTiers(adrs).tiers;
   const note = archNote(adrs, tiers);
+  const delivery = collectDelivery(adrs);
   const targets = ['index.md', 'common.md', 'testing.md', ...kinds.map(k => `tier-${k}.md`)];
   if (!o.check) fs.mkdirSync(outDir, { recursive: true });
   const written = [], skipped = [], stale = [];
@@ -191,7 +207,7 @@ function run(o) {
     }
     const tpl = fs.readFileSync(tplPath, 'utf8');
     const adrRel = (path.relative(outDir, adrDir) || '.').split(path.sep).join('/');
-    const content = renderFile(tpl, byScope[name], basisLine, targets, adrRel, { archNote: note });
+    const content = renderFile(tpl, byScope[name], basisLine, targets, adrRel, { archNote: note, delivery });
     if (o.check) {
       if (!fs.existsSync(outFile) || fs.readFileSync(outFile, 'utf8') !== content) stale.push(name);
       continue;
