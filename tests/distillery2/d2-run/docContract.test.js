@@ -1265,3 +1265,17 @@ test('後回しの課題: 上流の直しのレビューは、その直しの差
   assert.match(read('skills/d2-common/scripts/reviewStep.js'), /a === '--diff-base'/);
   assert.match(read('skills/d2-common/scripts/handoff.js'), /rest\[i\] === '--postponed'/);
 });
+
+test('機能の最初の点検は、受入基準と決定の食い違いを拾う (決まっているかだけでなく)。戻し先の決め方がある。要求と決定のレビューの観点にも同じ突き合わせがある', () => {
+  const pre = read('skills/d2-implement/references/precheck.md');
+  assert.match(pre, /\*\*受入基準 1 つずつを、決定の記録 \(ADR の rules\)・開発ルール・基盤の決めごとと突き合わせる\*\*。「決まっているか」だけでなく、「食い違っていないか」を見る:/);
+  assert.match(pre, /受入基準どおりに作ると rules を破る、rules どおりに作ると受入基準を満たせない、の組を探す/);
+  assert.match(pre, /- 受入基準を直す \([^)]*\) → `requirements`/);
+  assert.match(pre, /- 決定を直す \([^)]*\) → `decide`/);
+  assert.match(pre, /- どちらとも決められない → `decide` に書き、`recommended_fix` に両方の直し方と、推奨する側を書く/);
+  // 進め方の番号は変えていない (ほかの文が番号で指す)
+  assert.match(pre, /^8\. 戻し先が `plugin`/m);
+  const points = require(path.join(PLUGIN, 'skills/d2-common/scripts/reviewStep.js')).loadPoints();
+  assert.match(points.requirements.find((x) => x.id === 'P5').look, /受入基準 1 つずつがそれらと食い違っていないか/);
+  assert.match(points.decide.find((x) => x.id === 'P1').look, /ADR の rules が、受入基準 1 つずつと食い違っていないか/);
+});

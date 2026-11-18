@@ -34,7 +34,7 @@ test('run: 起動 → 待ち → 回収を 1 回で行い、観点の判定・�
   const r = run(['run', '--point', 'requirements', '--target', 'docs/requirements/', '--out', 'reviews/requirements', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'], { FAKE_LOG: log });
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out.status, 'reviewed');
-  assert.deepEqual(r.out.perspectives, { P1: 'FAIL', P2: 'CONCERN', P3: 'PASS', P4: 'PASS' });
+  assert.deepEqual(r.out.perspectives, { P1: 'FAIL', P2: 'CONCERN', P3: 'PASS', P4: 'PASS', P5: 'PASS' });
   assert.equal(r.out.findings, 2);
   assert.deepEqual(r.out.high_or_critical, ['指摘 1']);
   assert.equal(r.out.has_fail, true);
