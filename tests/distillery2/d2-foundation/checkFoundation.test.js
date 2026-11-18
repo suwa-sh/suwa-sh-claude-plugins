@@ -23,6 +23,9 @@ const rm = (root, rel) => fs.rmSync(path.join(root, rel), { recursive: true, for
 const CI_OK = ['name: ci', 'on:', '  pull_request:', 'jobs:', '  check:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '      - uses: actions/setup-node@v4', '      - run: npm ci', '      - run: node scripts/check.mjs --mode ci', ''].join('\n');
 const TAP_OK = ['TAP version 13', '# Subtest: stock_movements', '    ok 1 - stock_movements: 列 quantity は integer で NOT NULL', '    1..1', 'ok 1 - stock_movements',
   '# Subtest: stock-receive', '    not ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive # TODO 実装の後で外す', '1..2', ''].join('\n');
+const CONVENTIONS_OK = ['# 基盤の決めごと', '', '## F1 未実装の入口のふるまい', '', '- 決めたこと: 入口のスタブは、標準エラーに not implemented と書いて終了コード 1 で終わる', '- 理由: 決定の記録に無く、いちばん小さい形にした',
+  '- 頼る段: scaffold, tier', '- 根拠のファイル: `tool/bin/stock.sh`', '', '## F2 契約テストの保留の外し方', '', '- 決めたこと: 要素のまとまりの TODO の印を消すと外れる', '- 理由: 道具の保留の印が、まとまりの単位で付く',
+  '- 頼る段: tier', '- 根拠のファイル: tool/test/contract/stock-receive.test.mjs', ''].join('\n');
 const scenarios = (n) => JSON.stringify([{ name: '基盤の見本', elements: Array.from({ length: n }, (_, i) => ({ name: `見本 ${i + 1}`, steps: [{ result: { status: 'passed' } }] })) }]);
 
 /** 実行設定 (行の並び)。opts で、落ちる場合の形を作る */
@@ -104,6 +107,7 @@ function makeRepo(opts = {}) {
   put(root, 'tool/test/contract/stock-receive.test.mjs', '// コマンドの契約テスト (保留)\n');
   put(root, 'tool/migrations/0001_create_stock_movements.sql', 'CREATE TABLE stock_movements ();\n');
   put(root, '.github/workflows/ci.yml', CI_OK);
+  if (opts.conventions !== false) put(root, 'docs/foundation/conventions.md', opts.conventions || CONVENTIONS_OK);
   put(root, 'unit.tap', 'TAP version 13\nok 1 - 入口のスタブ\n1..1\n');
   put(root, 'contract.tap', TAP_OK);
   put(root, 'uc-bdd.json', scenarios(2));
@@ -472,4 +476,43 @@ test('CI: 一括チェックの呼び出しに数えるのは、それだけを�
   }
   // 受理の検査の読み手は、PR の取り込みと同じもの
   assert.equal(C.checkCalls, W.checkCalls);
+});
+
+test('基盤の決めごと: 文書が無い・欄が欠ける・頼る段の値が違う・根拠のファイルが無い、のどれでも落とす。担当が書く文書なので、範囲の検査には掛からない', () => {
+  const none = makeRepo({ conventions: false });
+  const a = none.run(['--only', 'conventions']);
+  assert.equal(a.code, 1);
+  assert.match(a.by.conventions.reason, /基盤の決めごとの文書が無い: docs\/foundation\/conventions\.md/);
+  const ok = makeRepo();
+  const b = ok.run(['--only', 'scope,conventions']);
+  assert.equal(b.code, 0, JSON.stringify(b.json));
+  assert.equal(b.by.scope.status, 'pass', '担当が docs/foundation/ に書いても、範囲の誤りにしない');
+  assert.deepEqual(b.by.conventions.details.entries, [{ id: 'F1', title: '未実装の入口のふるまい', stages: ['scaffold', 'tier'] }, { id: 'F2', title: '契約テストの保留の外し方', stages: ['tier'] }]);
+  assert.equal(C.protectedKind('docs/foundation/conventions.md', []), null);
+  assert.equal(C.protectedKind('docs/other/x.md', []), '文書', 'docs/ のほかの場所は今までどおり');
+  const bad = makeRepo({ conventions: ['# 基盤の決めごと', '', '## F1 入口', '', '- 決めたこと: スタブは 1 で終わる', '- 頼る段: tier, deploy', '- 根拠のファイル: tool/bin/none.sh', '', '## 見出しだけ', '', '## F1 重なり', '', '- 決めたこと: x', '- 理由: y', '- 頼る段: tier', '- 根拠のファイル: tool/bin/stock.sh', ''].join('\n') });
+  const c = bad.run(['--only', 'conventions']);
+  assert.equal(c.code, 1);
+  const errors = c.by.conventions.details.errors.join('\n');
+  assert.match(errors, /F1: 欄「理由」が無いか空/);
+  assert.match(errors, /F1: 頼る段に書けない値: deploy/);
+  assert.match(errors, /F1: 根拠のファイルが無い: tool\/bin\/none\.sh/);
+  assert.match(errors, /見出しが「## F<n> <題>」の形でない: ## 見出しだけ/);
+  assert.match(errors, /F1: 見出しの ID が重なっている/);
+});
+
+test('基盤の決めごと: --handoff を渡すと、担当が決めたことのうち後の段が頼るものが、文書の見出しを指していることを照合する', () => {
+  const r = makeRepo();
+  const handoff = (decisions) => { put(r.root, '.distillery/handoff/foundation-1.yaml', JSON.stringify({ schema_version: 'distillery2.handoff/v1', step: 'foundation', asks: [], upstream_issues: [], decisions })); return ['--only', 'conventions', '--handoff', '.distillery/handoff/foundation-1.yaml']; };
+  const d = (id, convention) => ({ id, topic: 't', choice: 'c', reason: 'r', ...(convention === undefined ? {} : { convention }) });
+  const ok = r.run(handoff([d('D1', 'F1'), d('D2', 'none'), d('D3', 'F2')]));
+  assert.equal(ok.code, 0, JSON.stringify(ok.json));
+  assert.deepEqual(ok.by.conventions.details.referenced, ['F1', 'F2']);
+  assert.deepEqual(ok.by.conventions.details.handoffs, ['.distillery/handoff/foundation-1.yaml']);
+  const bad = r.run(handoff([d('D1', 'F9'), d('D2')]));
+  assert.equal(bad.code, 1);
+  assert.match(bad.by.conventions.reason, /decisions の D1: convention の F9 が文書の見出しに無い/);
+  assert.match(bad.by.conventions.reason, /decisions の D2: convention が無い/);
+  // 引き継ぎファイルが無いのは、検査できない誤り (黙って通さない)
+  assert.equal(r.run(['--only', 'conventions', '--handoff', 'none.yaml']).code, 2);
 });

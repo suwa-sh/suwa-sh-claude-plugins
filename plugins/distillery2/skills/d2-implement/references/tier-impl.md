@@ -6,13 +6,14 @@
 パスの `<tier-dir>` (自ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<contract-tests>` (契約テストのファイルの glob)・`<migrations>` (移行ファイルの glob) は、
 `<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
 **言語ごとの書き方は、決定の記録が決め、開発ルールに出る** (レイヤの置き場と読み込みの書き方、単体テスト、契約から作るコードの使い方、テストが自ティアを動かす口)。
-この手順書は、どの言語でも同じ決まりだけを書く。開発ルールに無いことは、既にあるコード (基盤の骨格、前の機能の実装) に合わせる。
+この手順書は、どの言語でも同じ決まりだけを書く。開発ルールに無いことは、基盤の決めごとの文書と、既にあるコード (基盤の骨格、前の機能の実装) に合わせる。
 
 ## 読むもの (read-set。これ以外は読まない)
 
 | 種類 | パス |
 |---|---|
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` (`docs/rules/index.md` から辿る) |
+| 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が、決定の記録に無い細部を決めて作ったことの記録。`頼る段` に tier がある件に従う: 未実装の入口のふるまい、契約テストの保留の外し方など) |
 | シナリオ | `features/<業務>/<slug>.feature` (自ティアが担う step を知る) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
 | 要求 | `docs/requirements/use-cases.yaml` の該当行、`requirements.yaml` の spec_ids、RDRA の `条件.tsv` / `状態.tsv` の該当行 |

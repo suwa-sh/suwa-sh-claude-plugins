@@ -226,3 +226,14 @@ test('file-drafts --root --skip-noted: 点検で上流の課題と混ざると�
   assert.deepEqual(out.noted, ['tmpl'], 'CLI の --skip-noted');
 });
 
+test('validate: 基盤の担当 (step: foundation) の決めたことには convention (基盤の決めごとの文書の見出しの ID か none) が要る。ほかの段は書けない (反証して直す派遣は拒まない)', () => {
+  const d = (convention) => ({ id: 'D1', topic: '未実装の入口のふるまい', choice: '終了コード 1', reason: '決定の記録に無い', ...(convention === undefined ? {} : { convention }) });
+  const h = (step, convention) => ({ schema_version: 'distillery2.handoff/v1', step, asks: [], upstream_issues: [], decisions: [d(convention)] });
+  assert.deepEqual(H.validate(h('foundation', 'F1')), []);
+  assert.deepEqual(H.validate(h('foundation', 'none')), []);
+  assert.match(H.validate(h('foundation')).join('\n'), /decisions\[0\]\.convention: 基盤の担当の決めたことには要る/);
+  assert.match(H.validate(h('foundation', '入口')).join('\n'), /convention/);
+  assert.deepEqual(H.validate(h('tier')), []);
+  assert.match(H.validate(h('tier', 'F1')).join('\n'), /convention: 基盤の担当だけが書く \(step: tier\)/);
+  assert.deepEqual(H.validate(h('refute', 'F1')), []);
+});

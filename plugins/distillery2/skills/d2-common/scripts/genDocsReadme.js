@@ -34,7 +34,7 @@ const BEGIN = '<!-- distillery2:begin -->';
 const END = '<!-- distillery2:end -->';
 const NOTE = '<!-- この間は distillery2 (genDocsReadme.js) が生成する。手で書くものはこのブロックの外に置く -->';
 /** distillery2 が作るディレクトリ (docs/ 直下)。これ以外は「distillery2 以外の文書」 */
-const KNOWN_DIRS = ['input', 'requirements', 'nfr', 'adr', 'rules', 'design', 'as-built', 'feedback'];
+const KNOWN_DIRS = ['input', 'requirements', 'nfr', 'adr', 'rules', 'foundation', 'design', 'as-built', 'feedback'];
 const FEEDBACK_KINDS = [['requirement', '要求'], ['rule', 'ルール'], ['contract', '契約'], ['plugin', 'プラグイン']];
 // プラグインへ持ち帰る課題 (還流で「直す場所がプラグイン側」と分かった課題。0.1.28)。還流の対象でなく、プラグインを直した人が消す
 const PLUGIN_KIND = 'plugin';
@@ -208,7 +208,7 @@ function build(ctx) {
   // 「決めること」に挙げたものは、無くても「未生成」と書く (どこにあるはずかを読者が探さなくて済むように)
   const c4 = ref(D('adr', 'architecture.md'), 'C4 図') || (ctx.adrs.length ? 'C4 図: 未生成 (d2-decide の `genArchitectureDoc.js` で `adr/architecture.md` に生成)' : null);
   stage('② 決定', '非機能グレード、ADR、C4 図', [ref(D('nfr', 'nfr-grade.md'), '非機能グレード表'), ref(D('adr', 'index.md'), 'ADR 一覧'), c4, ref(D('adr', '_review-summary.md'), '確認材料')], [ref(D('nfr', 'nfr-grade.yaml'), 'nfr-grade.yaml'), ref(D('adr'), 'adr/*.md の front matter')]);
-  stage('③ 基盤', '開発ルール、契約、テスト基盤、画面部品', [ref(D('rules', 'index.md'), '開発ルール'), ref(D('design', '_review-summary.md'), '画面設計 (流れ・状態・部品の役割)')], [ref(path.resolve(ctx.cwd, 'contracts', 'contracts.json'), 'contracts/'), ref(path.resolve(ctx.cwd, '.distillery', 'config.yaml'), '.distillery/config.yaml'), ref(D('design', 'screens.yaml'), 'screens.yaml')]);
+  stage('③ 基盤', '開発ルール、契約、テスト基盤、画面部品', [ref(D('rules', 'index.md'), '開発ルール'), ref(D('foundation', 'conventions.md'), '基盤の決めごと'), ref(D('design', '_review-summary.md'), '画面設計 (流れ・状態・部品の役割)')], [ref(path.resolve(ctx.cwd, 'contracts', 'contracts.json'), 'contracts/'), ref(path.resolve(ctx.cwd, '.distillery', 'config.yaml'), '.distillery/config.yaml'), ref(D('design', 'screens.yaml'), 'screens.yaml')]);
   stage('④ UC', 'シナリオ、契約差分、実装、as-built', [ref(D('as-built', '_system', 'index.md'), 'as-built 一覧')], [...ctx.scenarioDirs.map((d) => ref(path.resolve(ctx.cwd, d), `${d}/`)), ref(D('as-built', '_system', 'traceability-index.json'), '追跡表')]);
   out.push('');
 
@@ -360,6 +360,7 @@ function build(ctx) {
   if (ctx.nfr) decided.push(`- 非機能: ${ref(D('nfr', 'nfr-grade.md'), '非機能グレード表') || ref(D('nfr', 'nfr-grade.yaml'), 'nfr-grade.yaml')} (モデルシステム ${mdEscape(ctx.nfrModel || '-')}、重要項目 ${ctx.nfrImportant} / ${ctx.nfrCount})。性能テストの閾値の出典`);
   if (present(D('adr', 'architecture.md'))) decided.push(`- 構成: ${ref(D('adr', 'architecture.md'), 'C4 図')} (決めたもの)。実態は ${ref(D('as-built', '_system', 'dependency-graph.md'), '依存グラフ') || 'as-built の依存グラフ'}`);
   if (present(D('rules', 'index.md'))) decided.push(`- 開発ルール: ${ref(D('rules', 'index.md'), '目次')}。実装時は common + 自ティア + testing だけ読む (生成物。直したい変更は ADR へ)`);
+  if (present(D('foundation', 'conventions.md'))) decided.push(`- 基盤の決めごと: ${ref(D('foundation', 'conventions.md'), 'conventions.md')}。基盤の担当が、決定の記録に無い細部を決めて作ったことの記録 (機能の担当が頼る。手で書く文書)`);
   for (const l of decided) out.push(l);
   if (decided.length) out.push('');
 

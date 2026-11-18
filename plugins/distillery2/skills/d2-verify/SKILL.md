@@ -86,6 +86,7 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 | シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く) |
 | 要求 | `docs/requirements/requirements.yaml` の該当 spec_ids、`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` |
+| 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が決めて作ったことの記録。ここで決まっていることは、仕様に照合先がある扱いにする) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json` (と rdb-slice.yaml) |
 | 画面 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story |
 | 実装 | `git diff --name-only <base_head>..HEAD` の変更ファイルと、commit 前の変更 (呼び出し側が一覧を渡す)。自ティアのフォルダ `<tier-dir>/`。変更前との差分 (呼び出し側が渡す差分ファイル。git を使わずに、変更前のコードと比べる材料にする) |

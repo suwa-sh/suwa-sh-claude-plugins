@@ -171,7 +171,10 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   // 受理: 入口の文書を作り直してから、受理の検査を回す
   const acc = s3.slice(s3.indexOf('## 受理の検査 (手順 5)'));
   assert.ok(acc.indexOf('genDocsReadme.js --cwd .') < acc.indexOf('checkFoundation.js --base'), '入口の文書を作り直してから検査する');
-  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --cwd \.` が exit 0/);
+  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd \.` が exit 0/);
+  // 担当が決めたことのうち後の段が頼るものは、決定への課題にせず、基盤の決めごとの文書に記録させる (受理の検査が照合する)
+  assert.match(acc, /\| 基盤の決めごとの文書 \(`docs\/foundation\/conventions\.md`\) があり、形が合う。担当が決めたこと \(引き継ぎファイルの `decisions`\) のうち後の段が頼るものが、文書に載っている \| 基盤の担当 \|/);
+  assert.match(acc, /基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない/);
   assert.match(acc, /`runGates\.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る/);
   assert.match(acc, /一括チェックが、絞らずに回して通る \(`node scripts\/check\.mjs --mode ci`\)/);
   assert.match(acc, /本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。/);
@@ -184,7 +187,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.match(fnd, /\| 表の契約テスト \| \*\*通る\*\* \|/);
   assert.match(fnd, /\| コマンド・operation・メッセージの契約テスト \| \*\*中身を全部書いて、保留にする\*\* \|/);
   assert.match(fnd, /保留は、\*\*要素のまとまり \(外側\) に付ける\*\*。/);
-  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 引き継ぎファイルの `upstream_issues` \(戻し先 `decide`\)。/);
+  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 基盤の決めごとの文書 `docs\/foundation\/conventions\.md` \(上の「基盤の決めごと」\)。決定への課題にしない \|/);
   assert.doesNotMatch(fnd, /genSkeleton|genTestSupport|genCi\b|genQlty|installTierPackages|phase=|\| F\d \|/);
   const accDoc = read('skills/d2-foundation/references/acceptance.md');
   for (const id of require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js')).CHECK_IDS) assert.ok(accDoc.includes(`| \`${id}\` |`), `受理の検査の項目 ${id} が文書にある`);

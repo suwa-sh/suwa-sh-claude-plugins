@@ -15,6 +15,7 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 - `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`
 - 既にある契約テスト (`<tier-dir>/<contract-tests>`。書き方を合わせる)
 - `docs/rules/testing.md` と自ティアの `docs/rules/tier-<kind>.md`、`.distillery/config.yaml` (tiers と commands)
+- `docs/foundation/conventions.md` (基盤の決めごと。`頼る段` に scaffold がある件。step から使う部品の呼び方、契約テストの保留の付け方など)
 
 ## 書くもの
 

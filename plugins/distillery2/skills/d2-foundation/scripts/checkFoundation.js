@@ -8,11 +8,13 @@
  * 進行役は、この検査が通ってから基盤を commit する。機械で確かめにくい条件 (本番のコードにテスト用の分岐が無い、など) は、
  * 進行役の受理の手順 (d2-foundation/references/acceptance.md の「目で確かめる項目」) が持つ。
  *
- *   node checkFoundation.js --base <rev> [--cwd <repo>] [--sample <slug>] [--config .distillery/config.yaml] [--only <項目,項目>]
+ *   node checkFoundation.js --base <rev> [--cwd <repo>] [--sample <slug>] [--config .distillery/config.yaml] [--only <項目,項目>] [--handoff <基盤の担当の引き継ぎファイル> ...]
  *
  *   --base    担当を派遣する前の commit。この commit から作業ツリーまでの変更を、担当の変更として範囲を確かめる (必須)
  *   --sample  見本のシナリオのタグ @uc:<slug> の slug (既定 foundation-sample)。ゲートは、このタグでシナリオを選んで回す
  *   --only    項目を絞る (差し戻しの後の確かめ直し用)。絞った結果は partial: true で、受理には使えない
+ *   --handoff 基盤の担当の引き継ぎファイル (担当を派遣したときは必ず渡す)。決めたこと (decisions) のうち後の段が頼るものが、
+ *             基盤の決めごとの文書に載っていることを照合する (conventions の項目)
  *
  * 結果は JSON で標準出力に出し、同じものを .distillery/runs/<sample>/reports/foundation.json に書く (git の管理外)。
  *   { ok, partial, base, sample, checks: [{ id, title, status: pass | fail | skipped, reason, details }] }
@@ -20,6 +22,9 @@
  *
  * 項目 (安い順。どれかが落ちても、残りを回す):
  *   scope               担当の変更が、distillery2 が作るファイル (決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook・依存の向きの検査) に及んでいない
+ *                       (docs/ の下で担当が書いてよいのは、基盤の決めごとの文書 docs/foundation/ だけ)
+ *   conventions         基盤の決めごとの文書 (docs/foundation/conventions.md) があり、形が合う (1 件ごとに 決めたこと・理由・頼る段・根拠のファイル。根拠のファイルが在る)。
+ *                       --handoff を渡すと、引き継ぎファイルの decisions[].convention が、文書の見出しか none であることも確かめる
  *   gitignore           .gitignore の distillery2 の管理ブロック (始まりの行から終わりの印まで) が最新で、
  *                       管理ブロックが管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルが無い
  *   commands            実行設定に、ゲートが回すコマンドがそろっている (単体・契約・シナリオ・受入・秘密情報。テストは {report} に書く)
@@ -48,6 +53,7 @@ const { generatorsFor, matches } = require('../../d2-common/scripts/lib/generato
 const { deliveryMode } = require('../../d2-common/scripts/lib/delivery');
 const { unitTestGlobs, contractTestGlobs } = require('../../d2-common/scripts/checkScaffoldChanges');
 const { worktreeTree } = require('../../d2-common/scripts/runGates');
+const conventions = require('../../d2-common/scripts/lib/conventions');
 const gitignore = require('./genGitignore');
 
 const SKILLS = path.resolve(__dirname, '..', '..');
@@ -60,6 +66,7 @@ const TAIL = 2000;
 
 const CHECKS = [
   ['scope', '担当の変更が、distillery2 が作るファイルに及んでいない'],
+  ['conventions', '基盤の決めごとの文書があり、後の段が頼る決めごとが載っている'],
   ['gitignore', '.gitignore の管理ブロックが最新 (実行の記録の置き場が git の管理外)'],
   ['commands', '実行設定に、ゲートが回すコマンドがそろっている'],
   ['unit_test_files', 'ティアごとに、単体テストのファイルが 1 つ以上ある'],
@@ -76,13 +83,14 @@ const CHECK_IDS = CHECKS.map(([id]) => id);
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const o = { cwd: process.cwd(), base: null, sample: DEFAULT_SAMPLE, config: '.distillery/config.yaml', only: null };
+  const o = { cwd: process.cwd(), base: null, sample: DEFAULT_SAMPLE, config: '.distillery/config.yaml', only: null, handoffs: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--cwd') o.cwd = path.resolve(next());
     else if (a === '--base') o.base = next();
     else if (a === '--sample') o.sample = next();
     else if (a === '--config') o.config = next();
+    else if (a === '--handoff') o.handoffs.push(next());
     else if (a === '--only') o.only = String(next() || '').split(',').map((s) => s.trim()).filter(Boolean);
     else throw new UsageError(`不明な引数: ${a}`);
   }
@@ -121,10 +129,12 @@ function changedSince(root, base) {
 
 /**
  * 担当が変えてはいけないファイル (distillery2 が作る・進行役が直すもの) か。当たれば、何のファイルかを返す。
- * 入口の文書 (docs/README.md) と課題の一覧は、進行役が受理の中で作り直すので入れない。
+ * 入口の文書 (docs/README.md) と課題の一覧は、進行役が受理の中で作り直すので入れない。基盤の決めごとの文書 (docs/foundation/) は担当が書くので入れない。
  */
 function protectedKind(p, generators) {
   if (p === 'docs/README.md' || p.startsWith('docs/feedback/')) return null;
+  // 基盤の決めごとの文書は、担当が書く (distillery2 のスクリプトは作り直さない)
+  if (p.startsWith(`${path.posix.dirname(conventions.CONVENTIONS_REL)}/`)) return null;
   if (p.startsWith('docs/adr/')) return '決定の記録';
   if (p.startsWith('docs/requirements/')) return '要求';
   if (p.startsWith('docs/rules/')) return '開発ルール';
@@ -141,6 +151,21 @@ function checkScope(ctx) {
   const hits = ctx.changed.map((p) => ({ path: p, kind: protectedKind(p, ctx.generators) })).filter((h) => h.kind);
   const details = { changed: ctx.changed.length, violations: hits };
   if (hits.length) return fail(`担当が変えてはいけないファイルが変わっている (直す必要があれば、担当が引き継ぎファイルに書き、進行役が上流へ戻す): ${hits.map((h) => `${h.path} (${h.kind})`).join(', ')}`, details);
+  return pass(details);
+}
+
+/** 引き継ぎファイルを読む (YAML か JSON)。読めなければ、検査できない誤り */
+function loadHandoff(root, rel) {
+  const f = path.resolve(root, rel);
+  if (!fs.existsSync(f)) throw new UsageError(`--handoff の引き継ぎファイルが無い: ${rel}`);
+  const text = fs.readFileSync(f, 'utf8');
+  try { return f.endsWith('.json') ? JSON.parse(text) : parseYaml(text); } catch (e) { throw new UsageError(`--handoff の引き継ぎファイルを読めない: ${rel}: ${e.message}`); }
+}
+
+function checkConventions(ctx) {
+  const r = conventions.check(ctx.root, { handoffs: ctx.handoffs });
+  const details = { file: conventions.CONVENTIONS_REL, entries: r.entries.map((e) => ({ id: e.id, title: e.title, stages: e.stages })), handoffs: ctx.handoffRels, referenced: r.referenced };
+  if (r.errors.length) return fail(`基盤の決めごとの文書が条件を満たさない (担当が書く。書き方は d2-foundation の SKILL.md「基盤の決めごと」): ${r.errors.join(' / ')}`, { ...details, errors: r.errors });
   return pass(details);
 }
 
@@ -334,11 +359,13 @@ function run(o) {
   let config;
   try { config = parseYaml(fs.readFileSync(configPath, 'utf8')) || {}; } catch (e) { throw new UsageError(`実行設定を読めない: ${e.message}`); }
   const { tree, files: changed } = changedSince(root, o.base);
-  const ctx = { root, config, configRel: o.config, sample: o.sample, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)) };
+  const handoffRels = o.handoffs || [];
+  const ctx = { root, config, configRel: o.config, sample: o.sample, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)), handoffRels, handoffs: handoffRels.map((h) => loadHandoff(root, h)) };
   const want = (id) => !o.only || o.only.includes(id);
   const results = {};
   const put = (id, fn) => { if (want(id)) { try { results[id] = fn(); } catch (e) { if (e instanceof UsageError) throw e; results[id] = fail(`検査の途中で誤り: ${e.message}`); } } };
   put('scope', () => checkScope(ctx));
+  put('conventions', () => checkConventions(ctx));
   put('gitignore', () => checkGitignore(ctx));
   put('commands', () => checkCommands(ctx));
   put('unit_test_files', () => checkTestFiles(ctx, 'unit'));
@@ -359,7 +386,7 @@ function run(o) {
 
 function main(argv) {
   let o;
-  try { o = parseArgs(argv); } catch (e) { console.error(e.message); console.error('Usage: checkFoundation.js --base <rev> [--cwd <repo>] [--sample <slug>] [--config <path>] [--only <項目,項目>]'); return 2; }
+  try { o = parseArgs(argv); } catch (e) { console.error(e.message); console.error('Usage: checkFoundation.js --base <rev> [--cwd <repo>] [--sample <slug>] [--config <path>] [--only <項目,項目>] [--handoff <引き継ぎファイル> ...]'); return 2; }
   let out;
   try { out = run(o); } catch (e) {
     if (e instanceof UsageError) { console.error(`checkFoundation: ${e.message}`); return 2; }

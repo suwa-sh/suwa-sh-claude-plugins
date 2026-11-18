@@ -72,6 +72,10 @@ function validate(data) {
     if (!d || typeof d !== 'object') continue;
     if (seen.has(`decision:${d.id}`)) errors.push(`$.decisions[${i}].id: 重複 ${d.id}`);
     seen.add(`decision:${d.id}`);
+    // 基盤の担当は、決めたことごとに「後の段が頼るか」を書く (頼るものは基盤の決めごとの文書に載せ、その見出しを指す。照合は checkFoundation.js --handoff)
+    if (data.step === 'foundation' && d.convention == null) errors.push(`$.decisions[${i}].convention: 基盤の担当の決めたことには要る (後の段が頼る決めごとなら、基盤の決めごとの文書の見出しの ID (F<n>)。頼らないなら none)`);
+    // 反証して直す派遣 (step: refute) は、基盤の担当のこともあるので拒まない
+    if (!['foundation', 'refute'].includes(data.step) && d.convention != null) errors.push(`$.decisions[${i}].convention: 基盤の担当だけが書く (step: ${data.step})`);
   }
   for (const [i, u] of (Array.isArray(data.upstream_issues) ? data.upstream_issues : []).entries()) {
     if (!u || typeof u !== 'object') continue;

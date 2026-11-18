@@ -63,7 +63,8 @@
         "id": { "type": "string", "pattern": "^D[0-9]+$" },
         "topic": { "type": "string", "minLength": 1 },
         "choice": { "type": "string", "minLength": 1 },
-        "reason": { "type": "string", "minLength": 1 }
+        "reason": { "type": "string", "minLength": 1 },
+        "convention": { "type": "string", "pattern": "^(F[0-9]+|none)$", "description": "基盤の担当 (step: foundation) だけが書く。後の段が頼る決めごとなら、基盤の決めごとの文書 (docs/foundation/conventions.md) の見出しの ID。頼らない (道具の中身) なら none" }
       }
     },
     "resume_diff": {

@@ -233,7 +233,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
    契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
    基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す
-3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は、この差分で最後に commit した commit) で、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
+3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は、この差分で最後に commit した commit。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
    基盤のレビューは main の側だけを見るので、既に課題にしたことと、止めている機能が直し済みのことを、既知として渡す (渡さないと同じ指摘が出直し、main の側だけを直して、止めている機能の載せ直しで衝突する):
    - `--known`: `docs/feedback/*.md` の課題ファイルをすべて (`README.md` は除く。この差分で直している課題・回避済みのプラグイン宛の課題・機能へ持ち越した課題を含む)
    - `--known-note`: 上流で止めている機能 (`feature/<slug>`) ごとに `git diff --name-only main...feature/<slug> -- contracts` を回し、1 件でもあれば `--known-note "止めている機能 <slug> が、契約を変えている (載せ直しで main に載る。main の側に無いことを指摘しない): <ファイルの一覧>"` を 1 つ渡す

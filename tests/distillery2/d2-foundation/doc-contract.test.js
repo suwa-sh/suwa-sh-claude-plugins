@@ -35,3 +35,40 @@ test('rule templates: testing.md uses 4 layers, no tier BDD as a layer', () => {
   for (const layer of ['受入', 'UC BDD', '契約', '単体']) assert.ok(testing.includes(layer), `missing layer ${layer}`);
   assert.ok(!/ティア BDD/.test(testing) && !/tier BDD/.test(testing), 'tier BDD present as a layer');
 });
+
+test('基盤の決めごと: 決定の記録に無い細部は担当が決めて文書に記録し、決定へ返すのは食い違いと判断が分かれるものだけ。線の正本は handoff.md の 1 か所で、後の段が文書を読む', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(SKILL, '..', rel), 'utf8');
+  // 担当の手順書: 文書の置き場と形、引き継ぎファイルとの対応、直すときは同じ文書を直す
+  assert.match(skillMd, /\| 10 \| 基盤の決めごとの文書 \| — \| [^|]*`docs\/foundation\/conventions\.md` に記録する/);
+  assert.match(skillMd, /## 基盤の決めごと\n/);
+  assert.match(skillMd, /\| 後の段が頼る \([^|]*\) \| 決めて作り、文書に 1 件として記録する。課題にしない \|/);
+  assert.match(skillMd, /- 引き継ぎファイルの `decisions` の各件に `convention` を書く: 文書に記録した件は、その見出しの ID \(`F1`\)。後の段が頼らない件は `none`/);
+  assert.match(skillMd, /\*\*同じ文書の該当の件を直す\*\* \(追記だけにしない。古い決めごとを残さない。無くなった決めごとは件ごと消す\)/);
+  assert.match(skillMd, /checkFoundation\.js --base <派遣文に添えてある commit> --handoff <自分の引き継ぎファイル> --cwd <repo>/);
+  assert.doesNotMatch(skillMd, /進行役が、決定の差分で開発ルールへ戻す/, '後の段が頼る決めごとを、すべて決定への課題にする文は消えた');
+  const build = read('d2-foundation/references/build-items.md');
+  assert.match(build, /左の列の項目が決定の記録に無いときは、いちばん小さい作りで進め、基盤の決めごとの文書に記録する \(決定への課題にしない\)。/);
+  assert.doesNotMatch(build, /引き継ぎファイルの `upstream_issues` に戻し先 `decide` で書く。\n機能の担当が同じ所で迷わないように/);
+  // 線の正本
+  const handoff = read('d2-common/references/handoff.md');
+  const line = handoff.slice(handoff.indexOf('## 基盤の担当が決定へ返す線'), handoff.indexOf('## 反証して直す派遣のとき'));
+  assert.match(line, /1\. \*\*食い違う\*\*: 決定の記録・開発ルール・契約・実行設定のどれかと両立しない/);
+  for (const k of ['利用者に見えるふるまいが変わる', '認可・秘密情報・データの持ち方に関わる', '費用がかかる道具やサービスを足す', '後から変えると、既にある機能を作り直すことになる']) assert.ok(line.includes(`   - ${k}`), k);
+  assert.match(line, /どちらにも当たらないものは、決めて作る。後の段が頼るものは、基盤の決めごとの文書 \(`docs\/foundation\/conventions\.md`\) に記録する \(課題にしない\)。/);
+  assert.match(line, /この文書で決まっていることを「決まっていない」と扱わない/);
+  // 後の段が読む (読むものの節は、入出力の正本とも照合される)
+  for (const rel of ['d2-implement/references/precheck.md', 'd2-implement/references/scaffold.md', 'd2-implement/references/tier-impl.md', 'd2-implement/references/integrate.md', 'd2-verify/SKILL.md', 'd2-verify/references/viewpoints.md']) {
+    assert.ok(read(rel).includes('`docs/foundation/conventions.md`'), `${rel} が基盤の決めごとの文書を読む`);
+  }
+  assert.match(read('d2-implement/references/precheck.md'), /基盤の決めごとの文書で決まっていることは、決まっているものとして扱う \(ADR に無いことを理由に課題にしない\)。/);
+  const points = read('d2-common/references/review-points.md');
+  assert.match(points, /\{id: P4, name: 基盤の決めごと, look: [^}]*この文書で決まっている細部は「ADR に無い」ことを理由に指摘しない\}/);
+  assert.match(points, /\{id: P3, name: 決めずに残した点, look: [^}]*そこで決まっている細部は決定の不足として指摘しない\}/);
+  // 文書の形の例が、検査の読み手 (lib/conventions.js) で読める
+  const conv = require(path.resolve(SKILL, '../d2-common/scripts/lib/conventions.js'));
+  const example = /```markdown\n([\s\S]*?)```/.exec(skillMd.slice(skillMd.indexOf('## 基盤の決めごと')))[1];
+  const parsed = conv.parse(example);
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.entries.map((e) => [e.id, e.stages]), [['F1', ['scaffold', 'tier']]]);
+  assert.match(skillMd, new RegExp(conv.STAGES.map((x) => `\`${x}\``).join(' / ')), '頼る段に書ける値の一覧が、検査と同じ');
+});

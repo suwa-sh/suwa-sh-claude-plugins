@@ -9,7 +9,7 @@
 
 - `.distillery/config.yaml` (ティアと能力)
 - `docs/requirements/use-cases.yaml` の UC の行 (`spec_ids`・`tiers`・`tiers_hint`。点検するティアは派遣文の `tier=` が正である。`tiers_hint` は要求の段の推定で、ティアの種類 (frontend / backend など) を書く。`tiers` は契約から決めたティアの id で、開き直した UC などに付く)、`docs/requirements/requirements.yaml` の該当する仕様と受入基準、`docs/requirements/rdra/**` (情報・状態・条件)
-- `docs/adr/*.md` (決定と front matter の rules)、`docs/rules/**` (開発ルール)
+- `docs/adr/*.md` (決定と front matter の rules)、`docs/rules/**` (開発ルール)、`docs/foundation/conventions.md` (基盤の決めごと。基盤の担当が、決定の記録に無い細部を決めて作ったことの記録)
 - `contracts/**` (骨格: 共通のコンポーネント・エラーの型・既にある operation)
 - 手順書: `<skills>/d2-common/references/handoff.md` (引き継ぎファイルの書き方と「前のステップの課題にする線」)
 - 画面を持つティアなら `docs/design/screens.yaml` と `packages/ui/**`
@@ -21,7 +21,8 @@
 ## 進め方
 
 1. UC の受入基準を 1 つずつ見て、自ティアで実装するのに要る決めごとを挙げる: データの持ち方・認可・同時の更新 (二重の登録など)・状態の遷移・エラーの返し方・期限や上限の値・画面の部品・外部とのやり取り
-2. それぞれが要求 (受入基準・業務ルール)・決定 (ADR の rules)・開発ルール・契約の骨格・画面部品のどこかで決まっているかを確かめる。
+2. それぞれが要求 (受入基準・業務ルール)・決定 (ADR の rules)・開発ルール・基盤の決めごと・契約の骨格・画面部品のどこかで決まっているかを確かめる。
+   基盤の決めごとの文書で決まっていることは、決まっているものとして扱う (ADR に無いことを理由に課題にしない)。
    あわせて、この UC が使う**すでにある画面部品と契約の骨格が、受入基準どおりに振る舞うか**を読んで確かめる (部品の props と描くもの、骨格のエラーの型。押せてはいけないボタンが押せる・文言が受入基準と違う、など)
 3. 決まっていない・食い違うもののうち、`<skills>/d2-common/references/handoff.md` の「前のステップの課題にする線」に当たるものを引き継ぎファイルの `upstream_issues` に書く。戻し先は `requirements` / `decide` / `foundation` と、distillery2 の側の不具合の `plugin` (8) だけ
    (機能の中 (`scenario` / `contract` / `implementation`) の課題は書かない。まだ作っていないので、その段の担当が決める)

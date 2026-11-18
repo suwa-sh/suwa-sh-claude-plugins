@@ -208,6 +208,11 @@ stores:
       - "docs/rules/tier-<kind>.md"
       - "docs/rules/testing.md"
       - "docs/rules/index.md"
+  - id: conventions
+    name: 基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)
+    group: settings
+    path: "docs/foundation/conventions.md"
+    origin: produced
   - id: depcruise-config
     name: 依存方向の検査設定
     group: settings
@@ -582,17 +587,19 @@ processes:
       - "`features/support/**`"
       - "`.github/workflows/**`"
       - "`.qlty/qlty.toml`"
+      - "`docs/foundation/conventions.md` (基盤の決めごと。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るものを記録する)"
       - "`.gitignore` (管理ブロックの外にだけ行を足す)"
       - "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)"
       - "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)"
       - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
     reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui]
-    writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
-    allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, docs-readme, reports]
+    writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, conventions, docs-readme, reports]
+    allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, conventions, docs-readme, reports]
     scripts: [checkFoundation.js, genDocsReadme.js, breakCopy.js]
     notes:
       - "見本のシナリオだけ"
       - "管理ブロックの外にだけ行を足す"
+      - "基盤の決めごと。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るものを記録する"
       - "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない"
       - "自分で確かめる checkFoundation.js が書く。slug は foundation-sample"
       - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
@@ -608,7 +615,7 @@ processes:
       - "なし (読むだけ。書くのは引き継ぎファイルだけ)"
     write_set:
       - "なし (読むだけ。書くのは引き継ぎファイルだけ)"
-    reads: [config, use-cases, req-usdm, req-rdra, adr, rules, contracts-src, design, ui]
+    reads: [config, use-cases, req-usdm, req-rdra, adr, rules, conventions, contracts-src, design, ui]
     writes: []
     allowed_writes: []
   - id: implement.scenario
@@ -649,7 +656,7 @@ processes:
       - "`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)"
       - "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)"
       - "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
-    reads: [feature, acceptance, steps, features-support, contract-slice, contract-tests, rules, config]
+    reads: [feature, acceptance, steps, features-support, contract-slice, contract-tests, rules, conventions, config]
     writes: [steps, tier-src, contract-tests, reports]
     allowed_writes: [steps, tier-src, contract-tests, reports]
     scripts: [runGates.js]
@@ -669,7 +676,7 @@ processes:
       - "`<tier-dir>/**`"
       - "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
       - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
-    reads: [rules, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
+    reads: [rules, conventions, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations]
     allowed_writes: [tier-src, migrations, assumptions]
     notes:
@@ -686,7 +693,7 @@ processes:
       - "`features/step_definitions/**`"
       - "`features/support/**`"
       - "`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
-    reads: [feature, steps, features-support, rules, contract-slice, tier-src, use-cases, config]
+    reads: [feature, steps, features-support, rules, conventions, contract-slice, tier-src, use-cases, config]
     writes: [steps, features-support, reports]
     allowed_writes: [steps, features-support, reports]
     scripts: [runGates.js]
@@ -701,7 +708,7 @@ processes:
     template_row: "④ verify"
     write_set:
       - "`<run>/attempt-<n>/findings.<tier>.yaml`"
-    reads: [reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
+    reads: [reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
     writes: [findings]
     allowed_writes: [findings]
   - id: asbuilt
@@ -832,7 +839,7 @@ processes:
     actor: d2-run
     scripts: [checkFoundation.js, runGates.js, deliverPr.js]
     run_table_row: "③ の checkFoundation.js"
-    reads: [config, contracts-src, tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, check-script, githooks, reports]
+    reads: [config, contracts-src, tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, check-script, githooks, conventions, handoff-upstream, reports]
     writes: [reports]
   - id: run.foundation.docs-readme
     name: 文書の入口の更新 (③)

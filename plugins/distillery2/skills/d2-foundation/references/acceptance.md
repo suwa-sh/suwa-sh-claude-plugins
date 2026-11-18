@@ -7,13 +7,14 @@
 ## 受理の検査
 
 ```
-node <skills>/d2-foundation/scripts/checkFoundation.js --base <担当を派遣する前の commit> --cwd <repo>
+node <skills>/d2-foundation/scripts/checkFoundation.js --base <担当を派遣する前の commit> --handoff <基盤の担当の引き継ぎファイル> --cwd <repo>
 ```
 
 | 引数 | 意味 |
 |---|---|
 | `--base <rev>` | 担当を派遣する前の commit (必須)。この commit から作業ツリーまでの変更を、担当の変更として範囲を確かめる。担当が commit していても、していなくても同じに働く |
 | `--sample <slug>` | 見本のシナリオのタグ `@uc:<slug>` の slug。書かなければ `foundation-sample` |
+| `--handoff <引き継ぎファイル>` | 基盤の担当の引き継ぎファイル。担当を派遣したときは必ず渡す (担当を派遣しなかった基盤の差分では渡さない)。`decisions` の各件の `convention` を、基盤の決めごとの文書と照合する |
 | `--only <項目,項目>` | 項目を絞る。差し戻しの後に、落ちた項目だけを確かめ直すときに使う。絞った結果は `partial: true` になり、受理には使えない |
 
 回す前に済ませること:
@@ -42,7 +43,8 @@ node <skills>/d2-foundation/scripts/checkFoundation.js --base <担当を派遣�
 
 | 項目 (`id`) | 確かめること | 落ちたときに見る所 |
 |---|---|---|
-| `scope` | 担当の変更が、distillery2 が作るファイルに及んでいない。対象は、決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook・依存の向きの検査の生成物。入口の文書と課題の一覧は、進行役が作り直すので数えない | `details.violations` (ファイルと種類)。担当が直したかった内容は、引き継ぎファイルに書かせて上流へ戻す |
+| `scope` | 担当の変更が、distillery2 が作るファイルに及んでいない。対象は、決定の記録・要求・契約・開発ルール・実行設定・一括チェックと hook・依存の向きの検査の生成物。入口の文書と課題の一覧は、進行役が作り直すので数えない。基盤の決めごとの文書 (`docs/foundation/`) は担当が書くので数えない | `details.violations` (ファイルと種類)。担当が直したかった内容は、引き継ぎファイルに書かせて上流へ戻す |
+| `conventions` | 基盤の決めごとの文書 (`docs/foundation/conventions.md`) があり、形が合う: 1 件ごとに見出し `## F<n> <題>` と、`決めたこと`・`理由`・`頼る段`・`根拠のファイル` の 4 欄があり、根拠のファイルが在る。`--handoff` を渡すと、引き継ぎファイルの `decisions` の各件の `convention` が、文書の見出しの ID か `none` である | `details.errors`。文書は担当が直す |
 | `gitignore` | `.gitignore` の distillery2 の管理ブロック (始まりの行から終わりの印まで) が最新である。管理ブロックが管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルが無い | 管理ブロックは `node <skills>/d2-foundation/scripts/genGitignore.js --cwd <repo>` で直す。追跡しているファイル (`details.tracked`) は `git rm --cached` で追跡を外す |
 | `commands` | 実行設定に、ゲートが回すコマンドがそろっている: ティアごとの単体テストと単体テストの glob、契約を提供するティアの契約テスト、機能のシナリオ、受入、秘密情報の検出。テストのコマンドは `{report}` に書く | `details.problems`。足りないのは決定の記録の書き漏れなので、戻し先は決定。`details.not_run` は、決定が回さないと決めた観点 (誤りではない) |
 | `unit_test_files` | ティアごとに、単体テストの glob に当たるファイルが 1 つ以上ある | `details.tiers` の glob と件数 |
@@ -91,7 +93,7 @@ node <skills>/d2-common/scripts/runGates.js --uc <sample> --contract-elements al
 | 7 | CI の定義が、決定の記録の準備のとおりである | CI の定義と、実行設定の `ci.setup` を見比べる。手順が同じ順にあり、テスト用の DB の接続先が、準備と一括チェックに同じ値で渡る。検査のコマンドを CI の定義に直接並べていない。権限が読み取りだけである |
 | 8 | clone した人に hook が入る | 写しを clone し、決定の記録が決めた依存の導入を回すと、`git config core.hooksPath` が `.githooks` になる |
 | 9 | 見本のシナリオが、機能を実装した後も成り立つ | 見本のシナリオを読む。未実装のふるまいそのものを期待に書いていない |
-| 10 | 担当が決めたことのうち、後の段が頼るものが、上流へ戻る流れに乗っている | 担当の報告の「決めたこと」と引き継ぎファイルを読む。step から使う部品の呼び方、未実装の入口のふるまい、保留の外し方が、決定の記録か開発ルールにあるか、引き継ぎファイルの `upstream_issues` にある |
+| 10 | 担当が決めたことのうち、後の段が頼るものが、基盤の決めごとの文書に載っている。決定へ返すものが、文書に紛れていない | 担当の報告の「決めたこと」と、文書 (`docs/foundation/conventions.md`) を読む。step から使う部品の呼び方、未実装の入口のふるまい、保留の外し方が、決定の記録か開発ルールか文書にある。`convention: none` の件に、後の段が頼るものが無い。文書の件に、決定へ返す線 (`<skills>/d2-common/references/handoff.md` の「基盤の担当が決定へ返す線」) に当たるものが無い (あれば、担当に差し戻して課題にさせる) |
 
 整形の検査には既知の穴がある (整形器が構文を読めないファイルは、指摘なしで通る)。
 見方は、トラブルシューティングの索引 (`<skills>/d2-common/references/troubleshooting.md`) から辿る進行役の項目「qlty の整形の検査が、整形器の読めないファイルを指摘なしで通す」にある。
