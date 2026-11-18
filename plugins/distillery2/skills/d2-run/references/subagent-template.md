@@ -66,7 +66,7 @@
 <!-- distillery2:dispatch-write-sets:begin -->
 | 段階 | write-set |
 |---|---|
-| ① 要求 | `docs/requirements/**` |
+| ① 要求 | `docs/requirements/**`、`0_RDRAZeroOne/**`、`1_RDRA/**` |
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
 | ③ 契約骨格 | `contracts/**` |
 | ③ 画面部品 | `docs/design/**`、`.distillery/logs/storybook-static/**` |

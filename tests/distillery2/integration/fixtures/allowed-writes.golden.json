@@ -2,13 +2,23 @@
   "requirements": {
     "template_row": "① 要求",
     "write_set": [
-      "`docs/requirements/**`"
+      "`docs/requirements/**`",
+      "`0_RDRAZeroOne/**`",
+      "`1_RDRA/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "requirements-dir",
         "path": "docs/requirements/**"
+      },
+      {
+        "id": "rdra-work-phases",
+        "path": "0_RDRAZeroOne/**"
+      },
+      {
+        "id": "rdra-work-merged",
+        "path": "1_RDRA/**"
       }
     ]
   },

@@ -150,6 +150,18 @@ stores:
     path: "docs/requirements/**"
     origin: produced
     scope_only: true
+  - id: rdra-work-phases
+    name: RDRA のフルビルドの一時フォルダ (段ごとの中間出力。要求の担当が最後に消す)
+    group: requirements
+    path: "0_RDRAZeroOne/**"
+    origin: produced
+    scope_only: true
+  - id: rdra-work-merged
+    name: RDRA のフルビルドの一時フォルダ (統合した出力。要求の担当が docs/requirements/rdra/ へ移して消す)
+    group: requirements
+    path: "1_RDRA/**"
+    origin: produced
+    scope_only: true
   # ---- ② 決定 ----
   - id: nfr
     name: 非機能要求グレード表
@@ -512,9 +524,11 @@ processes:
     template_row: "① 要求"
     write_set:
       - "`docs/requirements/**`"
+      - "`0_RDRAZeroOne/**`"
+      - "`1_RDRA/**`"
     reads: [request-text, feedback-docs]
     writes: [req-usdm, req-rdra, use-cases, req-review]
-    allowed_writes: [requirements-dir]
+    allowed_writes: [requirements-dir, rdra-work-phases, rdra-work-merged]
   # ================= ② 決定 =================
   - id: decide
     name: 品質特性と設計の決定

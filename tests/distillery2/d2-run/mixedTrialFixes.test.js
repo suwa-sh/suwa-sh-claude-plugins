@@ -94,3 +94,12 @@ test('足場のやり直しの基準の commit (runState.js scaffold-base): 載�
   assert.match(doc, /前回の scaffold の commit は `node <skills>\/d2-common\/scripts\/lib\/runState\.js scaffold-base <run>` の `commit`/);
   assert.doesNotMatch(doc, /git log -1 --format=%H --grep "\^impl\(<slug>\): scaffold"/, '載せ直しの後に引けない引き方を残さない');
 });
+
+test('要求の担当の書き込み範囲に、RDRA のフルビルドの一時フォルダ (リポのルートの直下の 0_RDRAZeroOne/ と 1_RDRA/) が入っている', () => {
+  const tpl = raw('skills/d2-run/references/subagent-template.md');
+  const row = tpl.split('\n').find((l) => l.startsWith('| ① 要求 | `docs/requirements/**`'));
+  assert.ok(row, '派遣ごとの書き込み範囲に ① 要求の行がある');
+  for (const p of ['`0_RDRAZeroOne/**`', '`1_RDRA/**`']) assert.ok(row.includes(p), p);
+  // 手順書が一時フォルダを作る場所と同じ (リポのルートの直下)
+  assert.match(raw('skills/d2-requirements/references/rdra/rdra-initial-build.md'), /rm -rf 0_RDRAZeroOne\/\nrm -rf 1_RDRA\//);
+});
