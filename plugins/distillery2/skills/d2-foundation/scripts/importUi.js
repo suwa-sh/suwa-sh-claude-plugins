@@ -159,6 +159,29 @@ function run(o) {
     }
   }
 
+  // symlink を辿らない: 取り込み元の symlink (見本の外を読む)、取り込み先と自分で書くファイルの symlink・通常のファイルでないもの (置き場の外を読み書きする)、
+  // 途中のフォルダが置き場の外へ出るものがあれば、何も書かずに止まる
+  {
+    const uiBase = fs.realpathSync(uiDir);
+    const bad = [];
+    const outside = (dst) => {
+      let st = null;
+      try { st = fs.lstatSync(dst); } catch { st = null; }
+      if (st) return !st.isFile() || !fs.realpathSync(dst).startsWith(uiBase + path.sep);
+      let parent = path.dirname(dst);
+      while (!fs.existsSync(parent)) parent = path.dirname(parent);
+      const real = fs.realpathSync(parent);
+      return real !== uiBase && !real.startsWith(uiBase + path.sep);
+    };
+    for (const { abs, rel } of tasks) {
+      const key = rel.split(path.sep).join('/');
+      if (fs.lstatSync(abs).isSymbolicLink()) bad.push(`取り込み元: ${key}`);
+      else if (outside(path.join(uiDir, rel))) bad.push(`取り込み先: ${key}`);
+    }
+    for (const own of [MANIFEST, 'package.json', ENTRY_CSS]) if (outside(path.join(uiDir, own))) bad.push(`取り込み先: ${own}`);
+    if (bad.length) return { code: 1, symlinks: bad };
+  }
+
   // 機能が足した部品 (前回の一覧に無いのに、置き場に在るファイル) と同じパスに、取り込み元が違う中身を持つなら、何も書かずに止まる
   if (prev) {
     const listed = listedPaths(prev);
@@ -286,6 +309,7 @@ function main(argv) {
     return a.code;
   }
   const r = run(o);
+  if (r.symlinks) console.error(`importUi: symlink か、通常のファイルでないものがある (辿らない。何も書いていない): ${r.symlinks.join(', ')}。通常のファイルに置き換えてから回し直す`);
   if (r.collisions) console.error(`importUi: 取り込み元が、機能が足した部品 (取り込みの一覧に無いファイル) と同じパスに違う中身を持つ (何も書いていない): ${r.collisions.join(', ')}。機能が足した部品を見本へ写す (--adopt) か、どちらを残すかを決めて中身をそろえてから回し直す`);
   if (r.code === 0) console.log(`importUi: ${r.count} files → packages/ui${r.removed.length ? ` (removed ${r.removed.length}: ${r.removed.join(', ')})` : ''} css: ${r.css} format: ${r.format}`);
   return r.code;

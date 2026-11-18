@@ -56,7 +56,11 @@ function parse(text) {
     const stages = splitList(fields['頼る段']);
     const unknown = stages.filter((s) => !STAGES.includes(s));
     if (unknown.length) errors.push(`${id}: 頼る段に書けない値: ${unknown.join(', ')} (書けるのは ${STAGES.join(' / ')})`);
-    entries.push({ id, title, fields, stages, files: splitList(fields['根拠のファイル']) });
+    const files = splitList(fields['根拠のファイル']);
+    // 区切りの記号だけの欄 (「,」など) は、文字はあっても項目が無い
+    if (fields['頼る段'] && !stages.length) errors.push(`${id}: 頼る段に項目が無い (1 つ以上書く)`);
+    if (fields['根拠のファイル'] && !files.length) errors.push(`${id}: 根拠のファイルに項目が無い (1 つ以上書く)`);
+    entries.push({ id, title, fields, stages, files });
   }
   return { entries, errors };
 }

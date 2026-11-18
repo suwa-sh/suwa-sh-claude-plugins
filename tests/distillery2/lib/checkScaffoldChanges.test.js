@@ -319,3 +319,24 @@ test('--migrations と足場の検査も、種類の変更 (通常のファイ�
   assert.equal(a.status, 1, a.stdout + a.stderr);
   assert.deepEqual(a.stdout.trim().split('\n'), ['tool/migrations/0002_link.sql']);
 });
+
+test('--ui: 共通の画面部品の置き場を丸ごと消しても通らない (置き場が無いことを「画面部品を持たない構成」と取り違えない)', () => {
+  const { root, git, write } = repo('tiers:\n  - id: frontend\n    dir: apps/frontend\n    kind: frontend\n    commands:\n      unit: vitest\n    unit_tests:\n      - src/**/*.test.tsx\n');
+  write('packages/ui/.imported.yaml', 'files:\n  - path: components/Button.tsx\n');
+  write('packages/ui/components/Button.tsx', 'export const Button = () => null;\n');
+  write('apps/frontend/src/App.tsx', 'x\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'main');
+  const base = git('rev-parse', 'HEAD').trim();
+  // 未 commit の削除
+  fs.rmSync(path.join(root, 'packages/ui'), { recursive: true, force: true });
+  const a = run(root, ['--ui', '--base', base]);
+  assert.equal(a.status, 1, a.stdout + a.stderr);
+  assert.deepEqual(a.stdout.trim().split('\n'), ['packages/ui/.imported.yaml', 'packages/ui/components/Button.tsx']);
+  // commit 済みの削除
+  git('add', '-A');
+  git('commit', '-q', '-m', 'feature: remove ui');
+  const b = run(root, ['--ui', '--base', base]);
+  assert.equal(b.status, 1, b.stdout + b.stderr);
+  assert.match(b.stderr, /既にあるファイルが 2 件、変わったか消えている/);
+});

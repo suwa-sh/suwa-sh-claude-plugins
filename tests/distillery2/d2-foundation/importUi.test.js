@@ -311,3 +311,49 @@ test('機能が足した部品に symlink があれば、誤りにして止め�
   assert.deepEqual(b.conflicts, ['components/DateRange.tsx']);
   assert.equal(fs.readFileSync(path.join(cwd, 'victim.txt'), 'utf8'), 'keep\n');
 });
+
+test('取り込み直しも symlink を辿らない: 取り込み先の同じパスが symlink なら、その先 (置き場の外) を読まず・書かずに止まる。取り込み元の symlink と、取り込みが自分で書くファイルの symlink も同じ', () => {
+  // 取り込み先が symlink (中身が取り込み元と同じでも、その先へ書かない)
+  const cwd = uiRepo();
+  const outside = path.join(cwd, 'outside.txt');
+  fs.writeFileSync(outside, 'export const Extra = () => null;\n');
+  writeFile(path.join(cwd, 'design/src/components/Extra.tsx'), 'export const Extra = () => 1;\n');
+  fs.symlinkSync(outside, path.join(cwd, 'packages/ui/components/Extra.tsx'));
+  writeFile(path.join(cwd, 'design/src/components/Button.tsx'), 'export const Button = () => 1;\n');
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.symlinks, ['取り込み先: components/Extra.tsx']);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'export const Extra = () => null;\n', '置き場の外のファイルを書き換えない');
+  assert.equal(fs.readFileSync(path.join(cwd, 'packages/ui/components/Button.tsx'), 'utf8'), 'export const Button = () => null;\n', '止まったときは、ほかのファイルも書かない');
+  // 中身が同じ symlink でも通さない
+  fs.writeFileSync(outside, 'export const Extra = () => 1;\n');
+  assert.equal(run({ from: 'design', cwd }).code, 1);
+  // 途中のフォルダが symlink で置き場の外へ出る
+  const cwd2 = uiRepo();
+  fs.mkdirSync(path.join(cwd2, 'elsewhere'));
+  fs.symlinkSync(path.join(cwd2, 'elsewhere'), path.join(cwd2, 'packages/ui/extra'));
+  writeFile(path.join(cwd2, 'design/src/extra/New.tsx'), 'export const New = () => null;\n');
+  const r2 = run({ from: 'design', cwd: cwd2 });
+  assert.equal(r2.code, 1);
+  assert.deepEqual(r2.symlinks, ['取り込み先: extra/New.tsx']);
+  assert.deepEqual(fs.readdirSync(path.join(cwd2, 'elsewhere')), []);
+  // 取り込み元の symlink (見本の外を読まない)
+  const cwd3 = uiRepo();
+  fs.writeFileSync(path.join(cwd3, 'secret.txt'), 'token\n');
+  fs.symlinkSync(path.join(cwd3, 'secret.txt'), path.join(cwd3, 'design/src/components/Secret.tsx'));
+  const r3 = run({ from: 'design', cwd: cwd3 });
+  assert.equal(r3.code, 1);
+  assert.deepEqual(r3.symlinks, ['取り込み元: components/Secret.tsx']);
+  assert.equal(fs.existsSync(path.join(cwd3, 'packages/ui/components/Secret.tsx')), false);
+  // 取り込みが自分で書くファイル (取り込みの一覧) が symlink
+  const cwd4 = uiRepo();
+  const target = path.join(cwd4, 'manifest-outside.yaml');
+  fs.renameSync(path.join(cwd4, 'packages/ui/.imported.yaml'), target);
+  fs.symlinkSync(target, path.join(cwd4, 'packages/ui/.imported.yaml'));
+  const before = fs.readFileSync(target, 'utf8');
+  writeFile(path.join(cwd4, 'design/src/components/Button.tsx'), 'export const Button = () => 3;\n');
+  const r4 = run({ from: 'design', cwd: cwd4 });
+  assert.equal(r4.code, 1);
+  assert.deepEqual(r4.symlinks, ['取り込み先: .imported.yaml']);
+  assert.equal(fs.readFileSync(target, 'utf8'), before);
+});

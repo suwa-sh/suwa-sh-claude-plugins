@@ -516,3 +516,12 @@ test('基盤の決めごと: --handoff を渡すと、担当が決めたこと�
   // 引き継ぎファイルが無いのは、検査できない誤り (黙って通さない)
   assert.equal(r.run(['--only', 'conventions', '--handoff', 'none.yaml']).code, 2);
 });
+
+test('基盤の決めごと: 頼る段と根拠のファイルが区切りの記号だけ (項目が 1 つも無い) なら落とす', () => {
+  const Conv = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/conventions');
+  const doc = (stages, files) => ['# 基盤の決めごと', '', '## F1 入口', '', '- 決めたこと: x', '- 理由: y', `- 頼る段: ${stages}`, `- 根拠のファイル: ${files}`, ''].join('\n');
+  const empty = Conv.parse(doc(',', '、')).errors.join('\n');
+  assert.match(empty, /F1: 頼る段に項目が無い/);
+  assert.match(empty, /F1: 根拠のファイルに項目が無い/);
+  assert.deepEqual(Conv.parse(doc('tier', '`a.sh`')).errors, []);
+});

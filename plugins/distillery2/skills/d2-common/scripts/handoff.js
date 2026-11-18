@@ -117,6 +117,9 @@ function route(data, mode) {
   return { decide, to_human: toHuman, make_recommendation: makeRecommendation, issues, needs_info: needsInfo, plugin_findings: plugin };
 }
 
+/** 後回しにできる指摘の重さ */
+const POSTPONABLE = new Set(['medium', 'low', 'nit']);
+
 /** レビューの結果 (round<n>.md の「### 指摘 N」) を前のステップの課題にする (上流で止める前に、処理していない指摘を下書きに残す) */
 function reviewToHandoff(md, target, point, { postponed = false } = {}) {
   const field = (b, k) => { const m = b.match(new RegExp(`\\*\\*${k}\\*\\*:\\s*([^\\n]*(?:\\n(?!- \\*\\*)[^\\n#]+)*)`)); return m ? m[1].trim() : ''; };
@@ -295,6 +298,12 @@ function main(argv) {
       const missing = opt.findingNos.filter((n) => !sub.upstream_issues.some((u) => u.id === `R${n}`));
       if (missing.length) throw new Fail(`--finding の指摘がレビューの結果に無い: ${missing.join(', ')} (ある指摘: ${sub.upstream_issues.map((u) => u.id.slice(1)).join(', ') || 'なし'})`, 2);
       sub.upstream_issues = sub.upstream_issues.filter((u) => opt.findingNos.includes(u.id.slice(1)));
+    }
+    if (opt.postponed) {
+      // 後回しにできるのは、重さが medium 以下と読める指摘だけ (reviewStep.js の summarize と同じ線。番号の取り違えで、重い指摘が次の機能まで扱われなくなるのを防ぐ)
+      const sev = Object.fromEntries(text.split(/^### 指摘 /m).slice(1).map((b) => [(b.match(/^(\d+)/) || [, '?'])[1], ((b.match(/\*\*severity\*\*:\s*([^\n]*)/) || [, ''])[1]).trim().toLowerCase()]));
+      const heavy = sub.upstream_issues.map((u) => u.id.slice(1)).filter((n) => !POSTPONABLE.has(sev[n]));
+      if (heavy.length) throw new Fail(`--postponed を付けられない指摘がある (重さが high / critical か、読めない): ${heavy.map((n) => `${n} (${sev[n] || 'severity なし'})`).join(', ')}。後回しにせず、この直しの中で扱う`, 2);
     }
     if (opt.uc) for (const u of sub.upstream_issues) u.uc = opt.uc;
     // レビューの指摘は 1 件ずつ別の課題 (切り詰めた題名が同じでも重ねない。同じ回の 2 度目は名前で重ねない)

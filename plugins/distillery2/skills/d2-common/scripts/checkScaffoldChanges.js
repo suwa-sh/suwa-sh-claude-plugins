@@ -237,7 +237,11 @@ function main(argv) {
     if (o.ui) {
       if (!o.base && !o.filesFrom) { console.error('checkScaffoldChanges: --ui には --base <土台の commit> が要る'); return 2; }
       const dir = uiDir();
-      if (!o.filesFrom && !fs.existsSync(path.join(o.cwd, dir))) { console.log(`ok: 共通の画面部品の置き場が無い (${dir}。画面部品を持たない構成)`); return 0; }
+      // 置き場が無いのは、画面部品を持たない構成か、機能が置き場ごと消したかのどちらか。土台の commit に置き場のファイルが無いときだけ、確かめるものが無い
+      if (!o.filesFrom && !fs.existsSync(path.join(o.cwd, dir))) {
+        const had = execFileSync('git', ['-c', 'core.quotepath=off', 'ls-tree', '-r', '--name-only', String(o.base).trim(), '--', dir], { cwd: o.cwd, encoding: 'utf8' }).trim();
+        if (!had) { console.log(`ok: 共通の画面部品の置き場が無い (${dir}。画面部品を持たない構成)`); return 0; }
+      }
       const list = o.filesFrom
         ? (o.filesFrom === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(o.cwd, o.filesFrom), 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean)
         : changedSince(o.cwd, o.base);

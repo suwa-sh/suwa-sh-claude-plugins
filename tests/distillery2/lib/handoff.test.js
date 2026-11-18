@@ -271,3 +271,21 @@ test('file-drafts --review --postponed: この直しの差分に関わらない�
   assert.throws(() => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'contract', '--root', root, '--uc', 'x']), /--postponed は上流の段/);
   assert.throws(() => H.main(['file-drafts', path.join(root, 'h.yaml'), '--postponed', '--root', root]), /--postponed は --review/);
 });
+
+test('file-drafts --review --postponed: 重さが high / critical の指摘と、重さの読めない指摘は後回しにできない (番号の取り違えで、重い指摘が次の機能まで扱われなくなるのを防ぐ)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-postponed-heavy-'));
+  const dir = path.join(root, '.distillery/reviews/decide/1');
+  fs.mkdirSync(dir, { recursive: true });
+  const md = path.join(dir, 'round1.md');
+  const finding = (n, sev) => [`### 指摘 ${n}`, '- **perspective**: P1', '- **対象**: docs/adr/0001-a.md', ...(sev ? [`- **severity**: ${sev}`] : []), '- **diff_related**: no', `- **claim**: 指摘 ${n} の中身`, '- **evidence**: e', '- **why_raised**: w', ''];
+  fs.writeFileSync(md, [...finding(1, 'high'), ...finding(2, 'critical'), ...finding(3, null), ...finding(4, 'low')].join('\n'));
+  const postpone = (...nos) => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'decide', '--root', root, ...nos.flatMap((n) => ['--finding', String(n)])]);
+  assert.throws(() => postpone(1), /--postponed を付けられない指摘がある.*1 \(high\)/);
+  assert.throws(() => postpone(2, 4), /2 \(critical\)/);
+  assert.throws(() => postpone(3), /3 \(severity なし\)/);
+  assert.throws(() => postpone(), /1 \(high\), 2 \(critical\), 3 \(severity なし\)/, '番号を絞らないときも、全件を確かめる');
+  assert.equal(fs.existsSync(path.join(root, 'docs/feedback')), false, '拒んだときは、課題ファイルを書かない');
+  assert.equal(postpone(4).code, 0);
+  // 印を付けない今までの形は、重さで拒まない
+  assert.equal(H.main(['file-drafts', md, '--review', '--target', 'decide', '--root', root, '--finding', '1']).code, 0);
+});
