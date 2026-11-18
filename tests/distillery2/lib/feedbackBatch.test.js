@@ -448,3 +448,68 @@ test('workaround: commit していない workaround: true (書き換えた後に
   assert.equal(git(r.root, 'status', '--porcelain'), '');
   assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'commit 済みの回避は拒む');
 });
+
+// ---- 後回しの課題 (上流の直しのレビューで出た、その直しの差分に関わらない指摘) ----
+test('scan: 後回しの課題 (postponed) は、上流の差分のきっかけ (upstream・requirement) に入れず、postponed に出す。印を外すと上流の課題に戻る', () => {
+  const r = makeRepo({ issues: {
+    '20261119_000000_review-decide_a': { kind: 'rule', target_step: 'decide', postponed: true, chain: 'root-1', chain_depth: 9 },
+    '20261119_000001_review-requirements_b': { kind: 'requirement', target_step: 'requirements', postponed: true },
+    '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' },
+    '20261119_000003_review-foundation_d': { kind: 'foundation', target_step: 'foundation', postponed: 'kept' },
+  } });
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.upstream, { requirements: [], decide: [], foundation: ['20261119_000002_tier_c'] });
+  assert.deepEqual(s.requirement, []);
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step, x.kept]), [['20261119_000000_review-decide_a', 'decide', false], ['20261119_000001_review-requirements_b', 'requirements', false], ['20261119_000003_review-foundation_d', 'foundation', true]]);
+  assert.deepEqual(s.limit_reached, [], '後回しの間は、連鎖の上限にも数えない');
+});
+
+test('take-postponed: 上流の一時の branch で、後回しの印を外して上流の課題に戻し、機能の入口で扱った控えを書く。main の上では拒む', () => {
+  const r = makeRepo({ issues: {
+    '20261119_000000_review-decide_a': { kind: 'rule', target_step: 'decide', postponed: true },
+    '20261119_000003_review-foundation_d': { kind: 'foundation', target_step: 'foundation', postponed: 'kept' },
+    '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' },
+  } });
+  const onMain = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(onMain.code, 1);
+  assert.match(onMain.json.error, /上流の一時の branch \(upstream\/\*\) の上で回す/);
+  git(r.root, 'switch', '-q', '-c', 'upstream/20261119_000000_review-decide_a');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(t.code, 0, JSON.stringify(t.json));
+  assert.deepEqual(t.json.taken, ['20261119_000000_review-decide_a', '20261119_000003_review-foundation_d']);
+  assert.equal(t.json.marker, '.distillery/postponed/book-room.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')), { uc: 'book-room', issues: t.json.taken });
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.postponed, []);
+  assert.deepEqual(s.upstream.decide, ['20261119_000000_review-decide_a']);
+  assert.deepEqual(s.upstream.foundation, ['20261119_000002_tier_c', '20261119_000003_review-foundation_d']);
+  assert.doesNotMatch(fs.readFileSync(path.join(r.root, 'docs/feedback/20261119_000000_review-decide_a.md'), 'utf8'), /postponed/);
+  // 回し直しても同じ (印はもう無い。控えは、取り上げた課題を足し合わせて残す)
+  const again = r.fb('take-postponed', '--uc', 'book-room');
+  assert.deepEqual(again.json.taken, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')).issues, t.json.taken);
+  // --uc が無い (機能がもう無いときの、まとめての直し) は控えを書かない
+  const r2 = makeRepo({ issues: { p1: { kind: 'rule', target_step: 'decide', postponed: true } } });
+  git(r2.root, 'switch', '-q', '-c', 'upstream/p1');
+  const t2 = r2.fb('take-postponed');
+  assert.deepEqual([t2.json.taken, t2.json.marker], [['p1'], null]);
+  assert.equal(r2.fb('take-postponed', '--uc', 'Bad Slug').code, 2);
+});
+
+test('keep-postponed: 残った後回しの課題に「最後のまとめに載せて終える」印 (postponed: kept) を付けて、課題ファイルだけを commit する。もう無ければ何もしない', () => {
+  const r = makeRepo({ issues: {
+    p1: { kind: 'rule', target_step: 'decide', postponed: true },
+    p2: { kind: 'foundation', target_step: 'foundation', postponed: true },
+    other: { kind: 'plugin', workaround: true },
+  } });
+  r.w('unrelated.txt', 'x\n');
+  git(r.root, 'add', 'unrelated.txt');
+  const k = r.fb('keep-postponed', '--co-author', 'Claude <noreply@anthropic.com>');
+  assert.equal(k.code, 0, JSON.stringify(k.json));
+  assert.deepEqual(k.json.kept, ['p1', 'p2']);
+  assert.match(git(r.root, 'log', '-1', '--format=%B'), /^feedback: keep postponed\n\nFeedback-Postponed-Kept: docs\/feedback\/p1\.md\nFeedback-Postponed-Kept: docs\/feedback\/p2\.md\nCo-Authored-By: Claude <noreply@anthropic\.com>/);
+  assert.deepEqual(git(r.root, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['docs/feedback/p1.md', 'docs/feedback/p2.md'], 'ほかの staged の変化は混ぜない');
+  assert.deepEqual(r.fb('scan').json.postponed.map((x) => [x.id, x.kept]), [['p1', true], ['p2', true]]);
+  const again = r.fb('keep-postponed');
+  assert.deepEqual(again.json, { kept: [] });
+});

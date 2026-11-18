@@ -1018,7 +1018,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /上流の課題が 0 件なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /上流の課題が 0 件で、ここで直す後回しの課題も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -1226,4 +1226,42 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
   const bi = raw('skills/d2-foundation/references/build-items.md');
   assert.match(bi, /`node <skills>\/d2-foundation\/scripts\/breakCopy\.js --name <名前> --cwd <repo>` で写しを作る/);
   assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
+});
+
+test('後回しの課題: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは後回しにして、次に機能へ入るときにまとめて直す (分け方はスクリプトが決める)', () => {
+  const sec = routingSection('### 後回しの課題 (上流の直しのレビュー)');
+  assert.match(sec, /上流の直し \(要求・決定・基盤の差分\) のレビューでは、\*\*その直しの差分に関わる指摘だけ\*\*を、その branch の中で扱う。/);
+  assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は対象外である/);
+  assert.match(sec, /「後回し」は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
+  assert.match(sec, /\| 1 \| 上流の差分のレビューは、`--diff-base main` を付けて回す/);
+  assert.match(sec, /\| 2 \| 結果の `postponed` が、後回しにする指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘は、差分に関わらなくても後回しにしない \|/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\] --chain-from <直している課題ファイル>`/);
+  assert.match(sec, /\| 6 \| 確認ページには、後回しにした指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
+  assert.match(sec, /\| 自動選択 \| 後回しの課題だけを理由に、上流の差分を始めない/);
+  assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す \|/);
+  assert.match(sec, /\| まとめて直した後のレビューで、また後回しが出た \(`uc` の `postponed` が `due: false`\) \| その機能は待たずに始める。/);
+  assert.match(sec, /人に 1 回だけ聞く \(`page:postponed:left`。/);
+  assert.match(sec, /`FB keep-postponed --co-author "<attribution の値>"`/);
+  // 上流の差分の 3 つの手順が、レビューに --diff-base を付ける
+  const up = routingSection('## 上流の差分');
+  assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は後回しにする/);
+  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は後回しにする。「後回しの課題」\) → 確認ページ/);
+  assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
+  // 機能の最初の点検: 後回しの課題を既知として渡し、点検の課題と同じ branch で直す
+  const pre = routingSection('## 機能の最初の点検');
+  assert.match(pre, /自動選択の結果の `postponed` が `due: true` なら、派遣文に `既知の課題 \(後回しの課題。/);
+  assert.match(pre, /`due: true` なら `FB take-postponed --uc <slug>` を回し/);
+  assert.match(pre, /`git add -A -- docs \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
+  assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);
+  assert.match(read('skills/d2-implement/references/precheck.md'), /派遣文の「既知の課題」と同じことは、課題に書かない/);
+  // 問いの ID と、進行役の入口からの参照
+  assert.match(routingSection('### 確認ページの問いの ID と推奨'), /\| 残った後回しの課題をどうするか \(機能がもう無いとき\) \| `page:postponed:left` \| 1 回の上流の差分でまとめて直す \|/);
+  assert.match(read(SKILL), /`uc` と `none` の `postponed` は routing\.md「後回しの課題」/);
+  assert.match(read('skills/d2-run/references/issues.md'), /- `postponed: true` \(後回しの課題\)/);
+  // スクリプトの口が、手順書の書き方と合う
+  const fbSrc = read('skills/d2-common/scripts/feedbackBatch.js');
+  assert.match(fbSrc, /'take-postponed': \(\) => cmdTakePostponed/);
+  assert.match(fbSrc, /'keep-postponed': \(\) => cmdKeepPostponed/);
+  assert.match(read('skills/d2-common/scripts/reviewStep.js'), /a === '--diff-base'/);
+  assert.match(read('skills/d2-common/scripts/handoff.js'), /rest\[i\] === '--postponed'/);
 });

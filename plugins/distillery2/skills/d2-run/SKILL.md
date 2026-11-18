@@ -80,7 +80,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | `requirements-diff` / `decide-diff` / `foundation-diff` | stage-requirements.md「要求の差分」/ routing.md「上流の差分」 |
 | `reopen` | `node runState.js reopen <リポのルート> <uc> --from <from> --issue <docs/feedback/<id>.md> ...` を `impl(<uc>): reopen` で commit して、その UC の ④ (exit 3 は人に返す) |
 | `uc` | その UC の ④ (`reopened: true` は stage-requirements.md「やり直し」) |
-| `delivered` / `refuse` / `none` | 報告して終わる (`delivered` で `notes.uncovered_done` に入っていれば stage-requirements.md「やり直し」。`refuse` は `pending` か `waiting_on` を添える。`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる) |
+| `delivered` / `refuse` / `none` | 報告して終わる (`delivered` で `notes.uncovered_done` に入っていれば stage-requirements.md「やり直し」。`refuse` は `pending` か `waiting_on` を添える。`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる。`uc` と `none` の `postponed` は routing.md「後回しの課題」) |
 
 `delivery: pr` のときは、表と手順書の「main の上で commit する」「main へ確定する」「push する」を、pr-delivery.md の PR の手順に読み替える (main へ直接 push しない)。
 
@@ -174,12 +174,12 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | [references/review.md](references/review.md) | review 段階の前 | 人レビューの材料、問いの順、回答の扱い |
 | [references/main-merge.md](references/main-merge.md) | deliver 段階の前 | main マージの手順、再開、旧形式の run |
 | [references/issues.md](references/issues.md) | 課題ファイルを扱うとき | 課題ファイルの置き場所、形、消し方 |
-| [references/routing.md](references/routing.md) | 人に返すか迷うとき、担当を受理するとき、課題を振り分けるとき | モード・人に返すとき・引き継ぎファイル・前のステップの課題・上流の差分・縦横レビュー |
+| [references/routing.md](references/routing.md) | 人に返すか迷うとき、担当を受理するとき、課題を振り分けるとき | モード・人に返すとき・引き継ぎファイル・課題・上流の差分・縦横レビュー |
 | [references/subagent-template.md](references/subagent-template.md) | 派遣する前 | 派遣の変数と write-set |
 | [references/run-state.md](references/run-state.md) | 実行状態を読み書きするとき | events / done / attempt |
 | [references/git-delivery.md](references/git-delivery.md) | git を操作する前 | branch / squash / main への取り込み / worktree / trailer |
 | [references/pr-delivery.md](references/pr-delivery.md) | main へ取り込む前、自動選択が `pr` を返したとき | PR での取り込み (`delivery: pr`)、CI の待ち、main が進んだときの載せ直し、`local` との違い |
 | [references/direct-io.md](references/direct-io.md) | 入出力を確かめるとき | d2-run が直接読み書きするもの (処理ごと) |
-| [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境 (headless の許可、npm、補助スクリプト) で踏んだ問題と回避策 |
+| [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境で踏んだ問題と回避策 |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を読むとき | `.distillery/config.yaml` |
 

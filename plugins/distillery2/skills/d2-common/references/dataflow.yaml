@@ -466,6 +466,11 @@ stores:
     group: records
     path: ".distillery/handoff/**"
     origin: produced
+  - id: postponed-handled
+    name: 機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)
+    group: records
+    path: ".distillery/postponed/**"
+    origin: produced
   - id: decisions-run
     name: 決めたことの記録 (機能の中)
     group: records
@@ -1043,8 +1048,17 @@ processes:
     actor: d2-run
     scripts: [nextAction.js]
     run_table_row: "起動時の nextAction.js"
-    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages]
+    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages, postponed-handled]
     writes: []
+  - id: run.postponed
+    name: 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)
+    stage: startup
+    kind: script
+    actor: d2-run
+    scripts: [feedbackBatch.js]
+    run_table_row: "起動時の feedbackBatch.js (後回しの課題)"
+    reads: [feedback-docs]
+    writes: [feedback-docs, postponed-handled]
   # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
   - id: run.deliver-pr
     name: PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)

@@ -237,3 +237,29 @@ test('validate: 基盤の担当 (step: foundation) の決めたことには conv
   assert.match(H.validate(h('tier', 'F1')).join('\n'), /convention: 基盤の担当だけが書く \(step: tier\)/);
   assert.deepEqual(H.validate(h('refute', 'F1')), []);
 });
+
+test('file-drafts --review --postponed: この直しの差分に関わらない指摘を、後回しの印 (postponed: true) を付けた課題ファイルにする。上流の段 (--root) で、戻し先が上流のときだけ', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-postponed-'));
+  const dir = path.join(root, '.distillery/reviews/decide/1');
+  fs.mkdirSync(dir, { recursive: true });
+  const md = path.join(dir, 'round1.md');
+  fs.writeFileSync(md, ['### 指摘 1', '- **perspective**: P1', '- **対象**: docs/nfr/nfr-grade.yaml:3', '- **severity**: medium', '- **diff_related**: no', '- **claim**: 性能の根拠が古い', '- **evidence**: 表の値', '- **why_raised**: 影響', '- **suggested_fix**: 根拠を直す', '',
+    '### 指摘 2', '- **perspective**: P2', '- **対象**: docs/adr/0002-auth.md', '- **severity**: medium', '- **diff_related**: yes', '- **claim**: 認証の rules が足りない', '- **evidence**: e', '- **why_raised**: w', ''].join('\n'));
+  const r = H.main(['file-drafts', md, '--review', '--postponed', '--target', 'decide', '--root', root, '--finding', '1']);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.equal(r.out.written.length, 1);
+  const text = fs.readFileSync(r.out.written[0], 'utf8');
+  const fm = parseYaml(/^---\n([\s\S]*?)\n---/.exec(text)[1]);
+  assert.equal(fm.postponed, true);
+  assert.equal(fm.target_step, 'decide');
+  assert.equal(fm.status, 'open');
+  assert.match(text, /この直しの差分に関わらない指摘なので、後回しにした/);
+  assert.doesNotMatch(text, /機能を止めたので下書きに残した/);
+  // 印の無い今までの形は変わらない
+  const plain = H.main(['file-drafts', md, '--review', '--target', 'foundation', '--root', root, '--finding', '2']);
+  assert.equal('postponed' in parseYaml(/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(plain.out.written[0], 'utf8'))[1]), false);
+  // 機能の中 (--run) と、機能の中を戻し先にする指摘は、後回しにできない
+  assert.throws(() => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'decide', '--run', path.join(root, '.distillery/runs/x')]), /--postponed は上流の段/);
+  assert.throws(() => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'contract', '--root', root, '--uc', 'x']), /--postponed は上流の段/);
+  assert.throws(() => H.main(['file-drafts', path.join(root, 'h.yaml'), '--postponed', '--root', root]), /--postponed は --review/);
+});

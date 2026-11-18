@@ -28,6 +28,10 @@
  *   10 プラグインの課題  scan の plugin_blocking (回避していないプラグイン宛の課題) が残る  → plugin-blocked (人に返す。新しい機能も開き直しも始めない)
  *   11 開き直し          scan の reopen_targets の先頭  → reopen
  *   12 次の機能          scan の reopened の先頭、無ければ use-cases.yaml で status が done でなく、上流で止めた feature の無い最初の UC  → uc。無ければ none
+ * 後回しの課題 (課題ファイルの postponed。上流の直しのレビューで出た、その直しの差分に関わらない指摘) は、9 の上流の課題に数えない (それだけを理由に上流の差分を始めない)。
+ *   uc には postponed: {due, issues} を添える。due: true なら、進行役が機能の最初の点検の課題と一緒に、1 つの上流の branch でまとめて直す。
+ *   その機能の入口で扱った控え (.distillery/postponed/<slug>.json。feedbackBatch.js take-postponed が書く) があれば due: false (直しのレビューでまた出た後回しで、その機能を待たせない)。
+ *   none には postponed: {ask, issues} を添える。ask: true なら、人に 1 回だけ聞く (1 回の上流の差分で直すか、最後のまとめに載せて終えるか)。「載せて終える」印 (postponed: kept) だけなら ask: false
  * 名指し (--uc / --stage) は 1・2 の後に、3・4・6 に当たるもの (進行中・途中・写し直し待ち) が名指しと別にあれば refuse を返す。
  * --uc では、途中の上流の直しは拒まず continue-upstream (for_uc 付き) を返す。名指しした UC が上流の課題の反映待ちなら 5〜9 へ進み、
  * 選べる上流の差分があればそれを返し、無ければ refuse を返す (進行役は同じ名指しのまま呼び直せる)
@@ -47,7 +51,7 @@ const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
 const delivery = require('./lib/delivery');
-const { cmdScan } = require('./feedbackBatch');
+const { cmdScan, listFeedback, postponedMarker } = require('./feedbackBatch');
 const { readPending } = require('./decisionLog');
 
 function git(root, args) {
@@ -143,6 +147,20 @@ function dirtyOn(root, branch) {
   return git(root, ['status', '--porcelain', '--untracked-files=all']).out !== '';
 }
 
+/** 後回しの課題 (上流を戻し先にするもの)。今の作業ツリーの課題ファイルから読む */
+function postponedIssues(root) {
+  return listFeedback(root).filter((x) => x.postponed && ['requirements', 'decide', 'foundation'].includes(x.target_step));
+}
+
+/** uc に添える後回しの課題 ({due, issues})。無ければ何も添えない。due は、この機能の入口でまだ扱っていないこと */
+function withPostponed(root, action) {
+  const list = postponedIssues(root);
+  if (!list.length) return action;
+  const marker = postponedMarker(action.slug);
+  const handled = existsAt(root, 'main', marker) || fs.existsSync(path.join(root, marker));
+  return { ...action, postponed: { due: !handled, issues: list.map((x) => x.id) } };
+}
+
 function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {
   const root = path.resolve(rootArg);
   // 0 取り込み待ちの PR (ほかのどの判定より先)
@@ -206,7 +224,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
         const known = useCases(root).find((u) => u && u.slug === uc);
         if (!known) return { action: 'refuse', reason: 'UC 一覧に無い', slug: uc };
         if (String(known.status) === 'done' && !(f && f.state === 'active')) return { action: 'delivered', slug: uc };
-        return { action: f ? 'continue-feature' : 'uc', slug: uc };
+        return f ? { action: 'continue-feature', slug: uc } : withPostponed(root, { action: 'uc', slug: uc });
       }
     }
   }
@@ -248,10 +266,12 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // 11 開き直し
   if (scan.reopen_targets.length) return { action: 'reopen', target: scan.reopen_targets[0], notes };
   // 12 次の機能
-  if (scan.reopened.length) return { action: 'uc', slug: scan.reopened[0], reopened: true, notes };
+  if (scan.reopened.length) return withPostponed(root, { action: 'uc', slug: scan.reopened[0], reopened: true, notes });
   const paused = new Set(fs_.filter((f) => f.state === 'paused').map((f) => f.slug));
   const next = useCases(root).find((u) => u && u.slug && String(u.status) !== 'done' && !paused.has(u.slug));
-  if (next) return { action: 'uc', slug: next.slug, notes };
+  if (next) return withPostponed(root, { action: 'uc', slug: next.slug, notes });
+  // 機能がもう無い: 残った後回しの課題は、人に 1 回だけ聞く (載せて終えると決めた印が全件に付いていれば聞かない)
+  if (scan.postponed.length) return { action: 'none', notes, postponed: { ask: scan.postponed.some((x) => !x.kept), issues: scan.postponed.map((x) => x.id) } };
   return { action: 'none', notes };
 }
 
