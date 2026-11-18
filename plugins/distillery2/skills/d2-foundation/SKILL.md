@@ -145,7 +145,7 @@ node <skills>/d2-foundation/scripts/checkFoundation.js --base <派遣文に添�
 ```
 
 - 見出しは `## F<n> <題>`。件を消しても番号を詰め直さない
-- `頼る段` は、その決めごとに従う段を `precheck` / `scenario` / `contract` / `scaffold` / `tier` / `integrate` / `verify` から選んで並べる
+- `頼る段` は、その決めごとに従う段を `precheck` / `scaffold` / `tier` / `integrate` / `verify` から選んで並べる (この文書を読む段)
 - `根拠のファイル` は、その決めごとを実装しているファイル (リポのルートからのパス。在ること)
 - 引き継ぎファイルの `decisions` の各件に `convention` を書く: 文書に記録した件は、その見出しの ID (`F1`)。後の段が頼らない件は `none`
 - 差し戻しと基盤の差分で作りを変えたら、**同じ文書の該当の件を直す** (追記だけにしない。古い決めごとを残さない。無くなった決めごとは件ごと消す)

@@ -304,7 +304,8 @@ function main(argv) {
     const abs = path.resolve(file);
     const digest = crypto.createHash('sha256').update(text).digest('hex').slice(0, 8);
     const baseName = `${path.basename(path.dirname(path.dirname(abs)))}-${path.basename(path.dirname(abs))}-${path.basename(abs, '.md')}-${digest}`;
-    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, byTitle: false, baseName }) }, code: 0 };
+    // 後回しの課題は、直している課題の連鎖に数えない (次の機能の入口で、新しい直しとして始める。数えると、機能をまたいで深さが増え続け、連鎖の上限で止まる)
+    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, ...(opt.postponed ? { chainFrom: null } : {}), byTitle: false, baseName }) }, code: 0 };
   }
   const data = load(file);
   if (opt.findings) {

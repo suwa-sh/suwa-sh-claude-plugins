@@ -255,6 +255,14 @@ test('file-drafts --review --postponed: この直しの差分に関わらない�
   assert.equal(fm.status, 'open');
   assert.match(text, /この直しの差分に関わらない指摘なので、後回しにした/);
   assert.doesNotMatch(text, /機能を止めたので下書きに残した/);
+  // 連鎖の深さには数えない (--chain-from を渡しても書かない)
+  fs.mkdirSync(path.join(root, 'docs/feedback'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'docs/feedback/cause.md'), '---\nkind: rule\ntarget_step: decide\ntitle: 元の課題\nchain: root-x\nchain_depth: 3\n---\n\n本文\n');
+  const md2 = path.join(dir, 'round2.md');
+  fs.writeFileSync(md2, `${fs.readFileSync(md, 'utf8')}\n(2 ラウンド目)\n`);
+  const chained = H.main(['file-drafts', md2, '--review', '--postponed', '--target', 'requirements', '--root', root, '--finding', '2', '--chain-from', path.join(root, 'docs/feedback/cause.md')]);
+  const cfm = parseYaml(/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(chained.out.written[0], 'utf8'))[1]);
+  assert.deepEqual([cfm.postponed, 'chain' in cfm, 'chain_depth' in cfm], [true, false, false]);
   // 印の無い今までの形は変わらない
   const plain = H.main(['file-drafts', md, '--review', '--target', 'foundation', '--root', root, '--finding', '2']);
   assert.equal('postponed' in parseYaml(/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(plain.out.written[0], 'utf8'))[1]), false);

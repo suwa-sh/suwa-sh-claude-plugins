@@ -23,8 +23,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const CONVENTIONS_REL = 'docs/foundation/conventions.md';
-/** 頼る段に書ける値 (機能の最初の点検・機能の各段・検証) */
-const STAGES = ['precheck', 'scenario', 'contract', 'scaffold', 'tier', 'integrate', 'verify'];
+/** 頼る段に書ける値 (この文書を読む段: 機能の最初の点検・足場・ティアの実装・結合・検証) */
+const STAGES = ['precheck', 'scaffold', 'tier', 'integrate', 'verify'];
 const FIELDS = ['決めたこと', '理由', '頼る段', '根拠のファイル'];
 const ID_RE = /^F[0-9]+$/;
 

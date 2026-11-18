@@ -315,7 +315,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 |---|---|
 | 1 | 上流の差分のレビューは、`--diff-base main` を付けて回す (`reviewStep.js run ... --diff-base main`)。依頼文に、この直しで変わったファイルと、指摘ごとの `diff_related` の欄が載る。同じモデルで代わりにレビューしたときは、`reviewStep.js summarize <round<k>.md> --diff-base main` で同じ集計を出す |
 | 2 | 結果の `postponed` が、後回しにする指摘である。スクリプトが決める (進行役が選ばない): レビュアーが差分に関わらないと書き、指摘の対象がこの直しで変わったファイルを指さず、重さが high / critical でないもの。重い指摘は、差分に関わらなくても後回しにしない |
-| 3 | `postponed` の指摘を、`<H> file-drafts <round<k>.md> --review --postponed --target <そのレビューの場所の段> --root . --finding <指摘の番号> [--finding ...] --chain-from <直している課題ファイル>` で課題ファイルにする (`postponed: true` が付く。その段の commit に入れる) |
+| 3 | `postponed` の指摘を、`<H> file-drafts <round<k>.md> --review --postponed --target <そのレビューの場所の段> --root . --finding <指摘の番号> [--finding ...]` で課題ファイルにする (`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない) |
 | 4 | 残りの指摘 (結果の `in_scope` 件) だけを、今までどおり「反証して直す」で扱う。派遣文に `扱わない指摘 (後回しにした): 指摘 <番号>, ...` を添え、引き継ぎファイルの `refutations` は残りの全件で受理する。`in_scope` が 0 なら派遣しない |
 | 5 | 2 ラウンド目の条件は、結果の `has_fail` (後回しの指摘だけによる FAIL を数えない) と `high_or_critical` で見る |
 | 6 | 確認ページには、後回しにした指摘の件数と題名だけを載せる (問いにしない。1 件ずつ聞かない) |

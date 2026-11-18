@@ -1235,7 +1235,7 @@ test('後回しの課題: 上流の直しのレビューは、その直しの差
   assert.match(sec, /「後回し」は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
   assert.match(sec, /\| 1 \| 上流の差分のレビューは、`--diff-base main` を付けて回す/);
   assert.match(sec, /\| 2 \| 結果の `postponed` が、後回しにする指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘は、差分に関わらなくても後回しにしない \|/);
-  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\] --chain-from <直している課題ファイル>`/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で課題ファイルにする \(`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
   assert.match(sec, /\| 6 \| 確認ページには、後回しにした指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
   assert.match(sec, /\| 自動選択 \| 後回しの課題だけを理由に、上流の差分を始めない/);
   assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す \|/);
