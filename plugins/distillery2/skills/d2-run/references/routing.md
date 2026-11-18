@@ -276,7 +276,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 1. `resume` は clean な main の上で、`finish-resume` (途中で止まった写し直し) は今いる branch のまま (付け替えの後は feature にいて、作り直しの途中の変更が残っていてよい)、`node <skills>/d2-common/scripts/resumeAfterUpstream.js run <root> <slug> --co-author "<attribution の値>"` (JSON 1 行。処理の記録と git の状態を突き合わせて続きから終える。main に切り替えない)。
    止めたときの feature の変更を新しい main の上へ 3 方向で統合して 1 commit にし、feature をその commit に付け替えて切り替え、続きの段 (`from_stage`) 以降の done とレビューの置き場を退避し、`resumed_after_upstream` を記録して commit する。
-   統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・契約テスト・開発ルール・アーキテスト・README) は作り直す (`regenerated`)。
+   統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・開発ルール・アーキテスト・README) は作り直す (`regenerated`)。
    衝突したファイルを入力にする生成物 (契約の入口が衝突したときの契約のまとめなど) の作り直しが落ちても止まらない: 出力を main の側に戻して進み、`regenerate_failed` (`[{id, error}]`) に載せる。
    `regenerate_failed` があれば、4 の差分を渡す担当の派遣文に「差分を反映した後に、その生成物を作り直す」と `error` を添える
 2. exit 3 (写し直しが 3 回) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)。
