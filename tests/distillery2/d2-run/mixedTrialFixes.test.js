@@ -103,3 +103,14 @@ test('要求の担当の書き込み範囲に、RDRA のフルビルドの一時
   // 手順書が一時フォルダを作る場所と同じ (リポのルートの直下)
   assert.match(raw('skills/d2-requirements/references/rdra/rdra-initial-build.md'), /rm -rf 0_RDRAZeroOne\/\nrm -rf 1_RDRA\//);
 });
+
+test('決定の段の受理の検査と確認ページを作る人、決定の直しの中の反証と要求への課題の扱いが、手順書にある', () => {
+  const decide = raw('skills/d2-run/references/stage-decide.md');
+  assert.match(decide, /受理の検査 \(1 コマンドずつ。[^)]*\): `node <skills>\/d2-decide\/scripts\/validateAdr\.js docs\/adr` が exit 0、`node <skills>\/d2-decide\/scripts\/validateNfrGrade\.js docs\/nfr\/nfr-grade\.yaml` が exit 0/);
+  const routing = raw('skills/d2-run/references/routing.md');
+  assert.match(routing, /確認ページは、進行役が自分で作る \(進行役が human-html-review を呼ぶ\)。派遣表に無い担当を立てて任せない/);
+  assert.match(routing, /\| `page:refute:<場所>:<指摘の番号>` \(`<場所>` はレビューの場所の名前/);
+  assert.match(routing, /決定の差分の反証して直すは、sub `d2-decide mode=feedback issue=<指摘された決定の記録を足した課題ファイル。/);
+  assert.match(routing, /戻し先が requirements の指摘と、担当が引き継ぎファイルで返した要求への課題は、この branch では直さない/);
+  assert.match(raw('skills/d2-common/references/review-points.md'), /\| 決定 \(決定の差分の中\) \| — \| `d2-decide mode=feedback issue=/);
+});
