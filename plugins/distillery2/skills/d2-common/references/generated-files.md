@@ -25,6 +25,7 @@ distillery2 のスクリプトが作るファイルは、対象リポが選ん�
 | `docs/nfr/nfr-grade.md` | 非機能グレード表 (表示用) |
 | `docs/requirements/requirements.md`、`docs/requirements/rdra/**` | 要求の表示用の文書と、RDRA のモデル |
 | `docs/as-built/**` | 実装の記録 |
+| `packages/ui/**` | 画面部品の取り込み先 (`importUi.js` が `docs/design/storybook-app/` から写す。画面部品を持つリポだけに在る)。直すのは取り込み元で、取り込み先は取り込み直しで上書きされる |
 
 ## 外し方の決まり
 
