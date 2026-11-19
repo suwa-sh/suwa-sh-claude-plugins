@@ -98,8 +98,9 @@
 | 実行設定に、ゲートが回すコマンドがそろっている | 決定 (前のステップの課題) |
 | 単体テスト・契約テスト・移行ファイルが、決めた置き場にある | 基盤の担当 |
 | commit のときの hook が入っている | 進行役が `genCheck.js` で直す |
-| CI の定義が PR で起動し、一括チェックを絞らずに呼ぶ。`delivery: pr` なら `deliverPr.js check --require-ci` も通る (GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main) | 基盤の担当。`deliverPr.js` の exit 3 と 4 は人に返す (pr-delivery.md「前提」) |
+| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ (履歴の一部だけの取り方では、生成物の鮮度の検査が CI で必ず落ちる)。`delivery: pr` なら `deliverPr.js check --require-ci` も通る (GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main) | 基盤の担当。`deliverPr.js` の exit 3 と 4 は人に返す (pr-delivery.md「前提」) |
 | ゲートが、基盤の受理の厳しさで通る (`runGates.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る) | 基盤の担当 |
+| 見本の step 定義のファイルが、実行設定の step 定義の置き場にあり、シナリオの道具がそれを読んでいる (実行設定の置き場と、道具の設定が読むファイルの形が食い違っていない) | 基盤の担当。置き場そのものを変えるなら決定 (`testing.scenarios.steps`) |
 | 一括チェックが、絞らずに回して通る (`node scripts/check.mjs --mode ci`) | 基盤の担当 |
 | 検査の後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている) | 基盤の担当 |
 

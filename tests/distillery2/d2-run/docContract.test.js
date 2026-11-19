@@ -1338,3 +1338,9 @@ test('機能の中の細目: 実装の途中の巻き戻し・2 ラウンド目�
   // 2 ラウンド目に出直した needs_info は、1 ラウンド目の問いにまとめる
   assert.match(read('skills/d2-run/references/routing.md'), /1 ラウンド目の反証で `needs_info` になり、まだ答えの無い指摘が、2 ラウンド目にまた出たときも、反証に回さない: 1 ラウンド目の問い \(`page:refute:<場所>:<1 ラウンド目の指摘の番号>`\) 1 つにまとめ/);
 });
+
+test('基盤の受理の検査の表 (進行役の手順書) に、全履歴の取り出しと、見本の step 定義の置き場が載っている (実地確認 T1 問題 1・5)', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  assert.match(f, /\| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ/);
+  assert.match(f, /\| 見本の step 定義のファイルが、実行設定の step 定義の置き場にあり、シナリオの道具がそれを読んでいる [^|]*\| 基盤の担当。置き場そのものを変えるなら決定 \(`testing\.scenarios\.steps`\) \|/);
+});

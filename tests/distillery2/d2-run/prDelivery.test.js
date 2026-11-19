@@ -124,7 +124,7 @@ test('上流の直し・基盤・課題だけ・main の上で作る commit も�
 test('基盤の受理: pr のとき、GitHub の CLI・認証・リポと、CI が PR で起動すること (on: pull_request) を確かめる。基盤は作業ブランチで commit して PR で取り込む', () => {
   const f = read(`${RUN}/references/stage-foundation.md`);
   // 受理の検査 (checkFoundation.js) が、CI の定義を読み、pr のときは deliverPr.js check --require-ci も回す
-  assert.match(f, /\| CI の定義が PR で起動し、一括チェックを絞らずに呼ぶ。`delivery: pr` なら `deliverPr\.js check --require-ci` も通る \(GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main\) \| 基盤の担当。`deliverPr\.js` の exit 3 と 4 は人に返す \(pr-delivery\.md「前提」\) \|/);
+  assert.match(f, /\| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ [^|]*`delivery: pr` なら `deliverPr\.js check --require-ci` も通る \(GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main\) \| 基盤の担当。`deliverPr\.js` の exit 3 と 4 は人に返す \(pr-delivery\.md「前提」\) \|/);
   const check = fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js'), 'utf8');
   assert.match(check, /\[DELIVER_PR, 'check', ctx\.root, '--require-ci'\]/);
   assert.match(f, /\| `pr` \(既定\) \| 手順 4 の最初の commit の前に `git switch -c foundation\/bootstrap`/);
