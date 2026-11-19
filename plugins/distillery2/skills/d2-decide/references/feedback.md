@@ -133,6 +133,8 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 - `reason`: 1 行
 - `foundation_work`: この決定に合わせて基盤で要る作業の一覧 (下の「基盤で要る作業」)。無ければ空の配列 `[]`
 
+道具の版を足す・変える決定では、段階②と同じに、手元の版を `localTools.js` で集めて比べる ([scripts.md](scripts.md) の「手元の道具の版」)。
+
 結果ファイルは JSON のオブジェクト 1 つである。d2-run は、このファイルで分岐する。
 
 | 欄 | 値 | 要るとき |

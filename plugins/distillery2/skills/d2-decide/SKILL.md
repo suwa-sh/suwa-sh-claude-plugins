@@ -140,6 +140,7 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 | 言語 / FW が未定のとき | 「未定」と明記した ADR を書く。ベンダーニュートラルにし、特定サービス名を使わない |
 | 根拠にしないもの | このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める。骨格とテストの土台は、基盤の担当が決定の記録に従って作る |
 | 後の段が頼る細目 | [required-decisions.md](references/required-decisions.md) の「後の段が頼る細目」を、該当する領域の ADR の `rules[]` に先に書く (書かないと、担当が決めて、後から決定の直しが連なる) |
+| 道具の版 | 版を決める前に、手元の版を `localTools.js` で集める。手元と違う版を決めたら、理由を ADR と要約に書く ([scripts.md](references/scripts.md) の「手元の道具の版」) |
 | 検査のコマンド | 言語ごとの既定は無い。どのティアも、機械チェックの ADR に全観点のコマンド・テストのファイルの glob・テスト用の DB・CI の準備を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
 
 題は、開発ルールの要点の表と `docs/README.md` にそのまま出る。
@@ -200,7 +201,7 @@ d2-run が、human-html-review で人に提示する材料になる。
 
 - NFR 表のハイライト (重要メトリクスと、確信度が低い項目)
 - 各 ADR を「決定」と「却下した案」の対で、平易な言葉で説明する。内部 ID や専門ジャーゴンを本文に出さない
-- `confidence: low` の決定を「確認してほしいこと」として明示する
+- `confidence: low` の決定と、手元と違う版を決めた道具 (手元の版・決めた版・理由) を「確認してほしいこと」として明示する
 - **ブランド方針の由来** (`ui.brand.source`) を書く。`inferred` (RDRA から推論・低確信) のときは、色とフォントを「確認してほしいこと」に含める。`brand skill` のときは、その旨を記す
 
 `confidence: low` の決定や確認してほしいことは、選択肢と推奨を、引き継ぎファイルの `asks` にも書く。
@@ -213,6 +214,7 @@ d2-run が、human-html-review で人に提示する材料になる。
 - 生成した `docs/nfr/nfr-grade.yaml` と ADR 群のパス、ADR 件数
 - 覆った決定領域の一覧 (「不要」とした領域も明記する)
 - `confidence: low` の決定と、確認推奨項目 (上位数件)
+- 手元と違う版を決めた道具 (`localTools.js` の `differs`。無ければ「なし」)
 - 検証スクリプトがすべて PASS したこと
 
 mode=feedback の報告は [references/feedback.md](references/feedback.md) にある。
