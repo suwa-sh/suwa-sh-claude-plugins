@@ -251,6 +251,10 @@ function withFailureLogs(root, st) {
   const rel = path.relative(root, file).split(path.sep).join('/');
   try {
     const dir = path.dirname(file);
+    // 作る前に、今ある一番近い親のフォルダの実体がリポの中のその場所であることを確かめる (途中が symlink なら、その先にフォルダを作らない)
+    let parent = dir;
+    while (!fs.existsSync(parent)) parent = path.dirname(parent);
+    if (fs.realpathSync(parent) !== path.join(fs.realpathSync(root), path.relative(root, parent))) throw new Error('置き場の親が symlink');
     fs.mkdirSync(dir, { recursive: true });
     // 置き場が symlink でリポの外を指していたら書かない。ファイルは一時ファイルに書いてから置き換える (同じ名前の symlink があっても、指す先には書かない)
     if (!failureDirInRepo(root, file)) throw new Error('置き場が symlink');

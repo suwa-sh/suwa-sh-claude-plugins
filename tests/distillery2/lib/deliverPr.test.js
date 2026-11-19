@@ -811,3 +811,19 @@ test('CI のログ: CI が落ちていないときに前の失敗のファイル
   assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_passed');
   assert.equal(fs.readFileSync(path.join(outside, 'upstream__i1.json'), 'utf8'), 'keep\n');
 });
+
+test('CI のログ: 置き場の親 (.distillery/logs) が symlink で外を指していたら、その先にフォルダも作らない', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; s.logs = { 'job:130001': CI_LOG }; });
+  // 今ある記録 (開いた PR の控えなど) は中身ごと外へ移し、置き場の親を外への symlink にする
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'd2pr-outside-parent-')), 'logs');
+  fs.renameSync(path.join(r.root, '.distillery/logs'), outside);
+  fs.symlinkSync(outside, path.join(r.root, '.distillery/logs'));
+  const out = r.run('status', r.root).json.prs[0];
+  assert.equal(out.state, 'ci_failed');
+  assert.ok(out.checks.failing[0].log_tail);
+  assert.equal('failure_file' in out, false);
+  assert.equal(fs.existsSync(path.join(outside, 'ci-failure')), false);
+});

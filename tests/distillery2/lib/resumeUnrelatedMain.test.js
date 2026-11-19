@@ -30,7 +30,8 @@ function commitAll(root, msg) { g(root, 'add', '-A'); g(root, 'commit', '-q', '-
  * 実装の記録まで済み、PR を開いた後の機能 (契約を変え、実装の記録が基準に契約の commit を持つ) と、その後に 1 commit 進んだ main。
  * mainEdit で、main の側の変更を決める
  */
-function makeRepo(mainEdit, { priorResumes = 0 } = {}) {
+function makeRepo(mainEdit, opts = {}) { return makeRepoWith(null, mainEdit, opts); }
+function makeRepoWith(baseEdit, mainEdit, { priorResumes = 0 } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-unrelated-'));
   g(root, 'init', '-q', '-b', 'main');
   g(root, 'config', 'user.email', 't@example.com');
@@ -41,6 +42,7 @@ function makeRepo(mainEdit, { priorResumes = 0 } = {}) {
   w(root, 'docs/adr/0001-x.md', '# x\n');
   w(root, 'contracts/cli/cli-commands.yaml', 'commands: []\n');
   w(root, 'stock/src/main.sh', 'echo base\n');
+  if (baseEdit) baseEdit(root);
   const base = commitAll(root, 'base');
   g(root, 'switch', '-q', '-c', `feature/${SLUG}`);
   const run = rs.openRun(root, SLUG);
@@ -135,4 +137,25 @@ test('回数の上限に達しているとき、main が上流 (決定の記録)
   assert.equal(cli.status, 3, cli.stdout);
   assert.equal(JSON.parse(cli.stdout).limit_reached, true);
   assert.equal(g(heavy.root, 'rev-parse', `feature/${SLUG}`), heavy.delivered, '何も変えない');
+});
+
+test('機能の一覧の、この機能の行 (受入基準の割り当て) を main が変えたら、シナリオからやり直し、回数に数える。status だけ・ほかの機能の行だけの変更では戻さない', () => {
+  const UCS = (acc, status = 'planned', other = 'planned') => `use_cases:\n  - slug: ${SLUG}\n    name: 入庫を記録する\n    status: ${status}\n    acceptance_ids: [${acc}]\n  - slug: other\n    name: ほか\n    status: ${other}\n    acceptance_ids: [AC-9]\n`;
+  const make = (mainEdit, opts) => {
+    const r0 = makeRepoWith((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1')), mainEdit, opts);
+    return r0;
+  };
+  // 受入基準の割り当てが変わった
+  const moved = make((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1, AC-2')));
+  const out = R.resume(moved.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ from_stage: out.from_stage, counted: out.counted }, { from_stage: 'scenario', counted: true });
+  assert.equal(rs.status(moved.run).stages.review, 'pending');
+  // ほかの機能の status だけが変わった (取り込みのたびに起きる): 取り込みだけをやり直す
+  const same = make((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1', 'planned', 'done')));
+  const out2 = R.resume(same.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ from_stage: out2.from_stage, counted: out2.counted }, { from_stage: 'deliver', counted: false });
+  // 上限に達していれば、入口で人に返す
+  const heavy = make((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1, AC-2')), { priorResumes: 3 });
+  const cli = spawnSync(process.execPath, [SCRIPT, 'run', heavy.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });
+  assert.equal(cli.status, 3, cli.stdout);
 });

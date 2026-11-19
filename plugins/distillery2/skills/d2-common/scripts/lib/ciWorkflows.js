@@ -57,10 +57,13 @@ function stepCall(step) {
 /** job が、条件なしで動き、落ちたら CI を落とす job か */
 const jobCounts = (job) => isObject(job) && Array.isArray(job.steps) && !has(job, 'if') && !has(job, 'continue-on-error');
 
-/** リポを取り出す手順 (uses が actions/checkout)。with.repository のあるもの (別のリポを取り出す手順) は数えない */
+/**
+ * リポを取り出す手順 (uses が actions/checkout)。with.repository のあるもの (別のリポを取り出す手順) と、
+ * with.path のあるもの (作業場所のルートでない場所へ取り出す手順。一括チェックはルートで回る) は数えない
+ */
 const CHECKOUT_RE = /^actions\/checkout@/;
 const isOwnCheckout = (step) => isObject(step) && typeof step.uses === 'string' && CHECKOUT_RE.test(step.uses.trim())
-  && !(isObject(step.with) && has(step.with, 'repository'));
+  && !(isObject(step.with) && (has(step.with, 'repository') || has(step.with, 'path')));
 
 /**
  * 一括チェックの呼び出しの前で、リポを全履歴で取り出しているか。

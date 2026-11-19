@@ -129,3 +129,13 @@ test('一括チェック: 浅い clone で生成物の鮮度が落ちたら、�
   assert.doesNotMatch(full.stdout, /浅い clone/);
   assert.doesNotMatch(full.stdout, /FAIL \[generate\] (rules|adr-index)/);
 });
+
+test('別の場所 (with.path) へ全履歴で取り出していても、一括チェックを回すルートの取り出しが浅ければ落とす', () => {
+  const CI = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/ciWorkflows');
+  const doc = (steps) => ({ name: 'ci', on: { pull_request: null }, jobs: { check: { 'runs-on': 'ubuntu-latest', steps: [...steps, { run: 'node scripts/check.mjs --mode ci' }] } } });
+  const shallowRoot = CI.checkCalls(doc([{ uses: 'actions/checkout@v4' }, { uses: 'actions/checkout@v4', with: { 'fetch-depth': 0, path: 'other' } }]));
+  assert.equal(shallowRoot.shallow.length, 1);
+  assert.match(shallowRoot.shallow[0].reason, /fetch-depth が無い/);
+  const fullRoot = CI.checkCalls(doc([{ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } }, { uses: 'actions/checkout@v4', with: { path: 'other' } }]));
+  assert.deepEqual(fullRoot.shallow, []);
+});

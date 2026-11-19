@@ -17,6 +17,7 @@
  *     古くなった生成物は、基にした上流 (要求・決定・契約) の内容が、載せ直しの前後で変わったものだけ (commit の ID が変わっただけでは古いとしない。
  *     載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダの commit の ID は必ず変わる)。
  *     古くなった生成物があれば (基にした要求・決定・契約の内容が main で変わった)、実装がその変更に合うかを確かめ直すので、実装の記録でも続きの段は tier (人レビューの承認も退避する)。
+ *     機能の一覧 (use-cases.yaml) の、この機能の行 (status と tiers を除く) を main が変えていたら、続きの段は scenario (仕様・受入基準の割り当てが変わった)。
  *     衝突しなくても、機能が変えたファイルを main も変えていたら (overlap)、組み合わせた結果を確かめ直すので、続きの段は verify より後にならない (検証と人レビューをやり直す)。
  *     衝突が無く、機能が変えたファイルに main の差分が掛からない載せ直し (counted: false) は、写し直しの回数に数えない (上限に達していても回せる)。
  *     完了の記録 (deliver の done) は退避されるので、載せ直した後の commit の ID で作り直す。途中で止まった続きは --reason を付けなくても同じ理由で終わる
@@ -213,12 +214,32 @@ function overlapOf(ctx, base, mainSha, featureHead) {
 /** 生成物の基準 (basis) に出る上流のフォルダ */
 const UPSTREAM_DIRS = { requirements: 'docs/requirements', adr: 'docs/adr', contracts: 'contracts' };
 
+/**
+ * 機能の一覧 (docs/requirements/use-cases.yaml) の、この機能の行を main が変えたか (分岐元と main を比べる)。
+ * 一覧は基準 (basis) の比較から外してある (取り込みのたびに status が書き換わる) ので、ここで行の単位で見る。
+ * status (取り込みで変わる) と tiers (機能の契約の段が書き戻す) は比べない。仕様・受入基準の割り当てなど、ほかの欄が変われば true。
+ * 読めないとき・行が片方にしか無いときも true (分からないものは、変わったものとして扱う)。どちらにも一覧が無ければ false
+ */
+function ucEntryMoved(ctx, base, mainSha) {
+  const { parseYaml } = require('./lib/yaml');
+  const entry = (rev) => {
+    const text = showAt(ctx.root, rev, 'docs/requirements/use-cases.yaml');
+    if (text === null) return null;
+    const doc = parseYaml(text);
+    const uc = ((doc && doc.use_cases) || []).find((u) => u && u.slug === ctx.slug);
+    if (!uc) return null;
+    const { status, tiers, ...rest } = uc;
+    return JSON.stringify(rest, Object.keys(rest).sort());
+  };
+  try { return entry(base) !== entry(mainSha); } catch { return true; }
+}
+
 /** 入口の前に (何も変えずに)、この載せ直しが回数に数えるものかを見る。衝突の有無は merge-tree で読む (ref と作業ツリーは変えない) */
 function wouldCount(ctx, base, mainSha, featureHead) {
   const r = git(ctx.root, ['merge-tree', '--write-tree', '--name-only', '-z', '--merge-base', base, mainSha, featureHead], { allowFail: true, raw: true });
   if (r.status !== 0 && r.status !== 1) return true;
   const conflicts = parseMergeTree(r.out).conflicts.filter((p) => !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p));
-  if (conflicts.length || overlapOf(ctx, base, mainSha, featureHead).length) return true;
+  if (conflicts.length || overlapOf(ctx, base, mainSha, featureHead).length || ucEntryMoved(ctx, base, mainSha)) return true;
   // main が上流 (要求・決定・契約) の内容を変えていたら、機能の生成物が古くなって実装まで戻ることがある (8 の判定)。
   // 入口では生成物ごとの基準までは読まない: 上流のどれかが変わっていれば、数えるものとして扱う (上限に達していれば人に返す)
   return Object.entries(UPSTREAM_DIRS).some(([name, dir]) => !git(ctx.root, ['diff', '--quiet', base, mainSha, '--', dir, ...excludeSpecs(dir, name)], { allowFail: true }).ok);
@@ -344,11 +365,14 @@ function step8(ctx, j) {
     if (r && r.entries.some((e) => e.stale && contentMoved(e.name))) stale.push(p);
   }
   j.stale = stale;
-  // 上流の内容が変わって古くなった生成物がある載せ直しは、回数に数える (実装まで戻るやり直し)
-  if (stale.length) j.counted = true;
+  // 機能の一覧の、この機能の行 (仕様・受入基準の割り当てなど) を main が変えていたら、シナリオからやり直す (一覧は basis の比較の外なので、ここで見る)
+  j.uc_entry_moved = ucEntryMoved(ctx, j.base_head, j.main_sha);
+  // 上流の内容が変わって古くなった生成物がある載せ直し・機能の行が変わった載せ直しは、回数に数える (前の段まで戻るやり直し)
+  if (stale.length || j.uc_entry_moved) j.counted = true;
   const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths)), ...stale.map((p) => stageOfStale(p, ctx.tiers, ctx.layout, ctx.contractPaths))];
   // 衝突しなくても、機能が変えたファイルを main も変えていたら、組み合わせた結果は検証も人レビューもまだ見ていない: 検証からやり直す
   if ((j.overlap || []).length) candidates.push('verify');
+  if (j.uc_entry_moved) candidates.push('scenario');
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
   // main が進んだだけ (衝突も古い生成物も無く、全段が済んでいる) なら、main マージだけをやり直す
   j.from_stage = earliest(candidates) || (j.reason === REASON_MAIN ? 'deliver' : 'tier');
