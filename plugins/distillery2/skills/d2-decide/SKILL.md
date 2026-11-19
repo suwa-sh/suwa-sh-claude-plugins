@@ -68,6 +68,7 @@ node <skills>/d2-common/scripts/lib/basis.js stamp requirements=docs/requirement
 `docs/requirements/rdra/*.tsv` (全ファイル)、`docs/requirements/requirements.yaml`、`docs/requirements/use-cases.yaml` を読む。
 次のことを把握する。
 これが、NFR 推論と ADR の判断材料になる。
+要求の「構成の前提」の仕様 (言語・実行環境・取り込みの方式・道具の版など) は、決定の制約として扱う。違う決定をするなら、理由を ADR に書く。
 
 - アクター種別 (社内 / 社外)
 - 状態遷移の数
