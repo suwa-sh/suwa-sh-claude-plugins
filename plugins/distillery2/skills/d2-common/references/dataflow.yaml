@@ -650,7 +650,7 @@ processes:
     template_row: "④ contract"
     write_set:
       - "`contracts/**`"
-    reads: [use-cases, feature, req-rdra, contracts-src]
+    reads: [use-cases, feature, req-rdra, contracts-src, adr, rules, conventions]
     writes: [contracts-src, uc-index, contract-slice]
     allowed_writes: [contracts-src]
   - id: implement.scaffold

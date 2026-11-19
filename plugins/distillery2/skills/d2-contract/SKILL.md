@@ -78,7 +78,7 @@ contracts/
 
 | 順 | すること | 内容 |
 |---|---|---|
-| 1 | 読む | `docs/requirements/use-cases.yaml` の該当行、`features/<業務>/<slug>.feature`、RDRA の関連する条件/状態行 |
+| 1 | 読む | `docs/requirements/use-cases.yaml` の該当行、`features/<業務>/<slug>.feature`、RDRA の関連する条件/状態行、決定の記録 (`docs/adr/*.md` の `rules`)・開発ルール (`docs/rules/**`)・基盤の決めごと (`docs/foundation/conventions.md`) |
 | 2 | 契約を編集する | この UC が提供/利用する operation、message、table、コマンドを分割ファイルに足す。触るのは分割ファイル (`openapi/` `asyncapi/` `db/domains/` `cli/`) だけである |
 | 3 | examples を書く | requestBody と、各 2xx/4xx response に example を付ける。コマンドには、起動するコマンドと、終了コードごとの例を付ける。下の「examples の書き方」に従う |
 | 4 | uc-index を更新する | `uc-index.yaml` の該当 `slug` に `operations` / `messages` / `tables` / `commands` を書く |
@@ -95,6 +95,10 @@ contracts/
 | コマンド | `cli/` の分割ファイルの `commands` に、コマンドの名前、提供するティア (`tier`)、終了コード、引数とオプション、標準入力・標準出力・標準エラーの決まりを足す |
 
 やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい。
+
+契約に書く値は、決定の記録の `rules` と突き合わせて書く (誤りの種類と範囲・終了コードや状態コード・文言の決まり・項目や引数の読み方)。
+`rules` が決めた場合分けは、契約に落とさずに全部書く。`rules` と違う値が要る (シナリオが、`rules` と違うふるまいを求めている) ときは、契約を書かずに、引き継ぎファイルの `upstream_issues` に決定への課題として書く (`evidence` に、シナリオの行と `rules` の文の両方)。
+`rules` が決めていない細部を契約で決めたら、引き継ぎファイルの `decisions` に書く。
 
 書き込むのは `contracts/**` だけである。契約テスト (提供するティアの下)・移行ファイル・契約から作るコードには書かない。
 契約を変えると、既にある契約テストが契約と合わなくなることがある。直すのは、機能の担当 (d2-implement の scaffold と tier) である。

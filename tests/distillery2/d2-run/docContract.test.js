@@ -1288,3 +1288,21 @@ test('機能の最初の点検は、受入基準と決定の食い違いを拾�
   assert.match(points.requirements.find((x) => x.id === 'P5').look, /受入基準 1 つずつがそれらと食い違っていないか/);
   assert.match(points.decide.find((x) => x.id === 'P1').look, /ADR の rules が、受入基準 1 つずつと食い違っていないか/);
 });
+
+test('決定と契約の食い違い: 契約の担当は決定の記録を読んで契約を書き、契約のレビューと機能の最初の点検が、rules との食い違いを見る (実地確認 T1 問題 10)', () => {
+  // 契約の担当 (mode=uc) が、決定の記録・開発ルール・基盤の決めごとを読む (読まないと、rules が決めた誤りの範囲を契約が落とす)
+  const contract = read('skills/d2-contract/SKILL.md');
+  assert.match(contract, /\| 1 \| 読む \| [^|]*決定の記録 \(`docs\/adr\/\*\.md` の `rules`\)・開発ルール \(`docs\/rules\/\*\*`\)・基盤の決めごと \(`docs\/foundation\/conventions\.md`\) \|/);
+  assert.match(contract, /契約に書く値は、決定の記録の `rules` と突き合わせて書く/);
+  assert.match(contract, /`rules` と違う値が要る[^\n]*契約を書かずに、引き継ぎファイルの `upstream_issues` に決定への課題として書く/);
+  // 契約のレビューの観点 (5 つのまま。1 つ目に決定との照合を足す)
+  const points = read('skills/d2-common/references/review-points.md');
+  const contractPoints = points.split('\ncontract:\n')[1].split('\nimplementation:')[0].trim().split('\n');
+  assert.equal(contractPoints.length, 5, '観点は 1 か所 5 つ以内');
+  assert.match(contractPoints[0], /id: P1, name: シナリオ・決定との縦の整合, look: [^}]*契約が、決定の記録 \(docs\/adr の rules\)・開発ルール \(docs\/rules\)・基盤の決めごと \(docs\/foundation\/conventions\.md\) と食い違っていないか/);
+  // 機能の最初の点検: 既にある契約 (骨格と、main に入っている要素) を rules と突き合わせる。この UC がこれから足す契約は見ない
+  const pre = read('skills/d2-implement/references/precheck.md');
+  assert.match(pre, /\*\*既にある契約を、決定の記録の rules と突き合わせる\*\*/);
+  assert.match(pre, /戻し先は、契約の骨格 \(共通のコンポーネント・エラーの型\) を直すなら `foundation`、ほかは `decide`/);
+  assert.match(pre, /この UC がこれから足す契約は、まだ無いので見ない/);
+});
