@@ -1323,3 +1323,18 @@ test('基盤の確認ページ: 上流への課題が残っていても基盤を
   assert.match(f, /\| 4 \| 取り込んだ後の自動選択が、上流の差分 \(決定の差分・要求の差分\) を選ぶ。/);
   assert.match(read('skills/d2-run/references/routing.md'), /人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/);
 });
+
+test('機能の中の細目: 実装の途中の巻き戻し・2 ラウンド目に出直した needs_info・段の完了の記録の形・前提の判定の検査の引数 (実地確認 T1 問題 14)', () => {
+  const uc = read('skills/d2-run/references/stage-uc.md');
+  // 巻き戻し: tier を done にする前に戻した run も「実装が既にある」
+  assert.match(uc, /\*\*実装が既にあるとき\*\* \(`<run>\/invalidated\/` に、足場か tier の done の退避 `\*_scaffold\.done\.yaml`・`\*_tier\.done\.yaml` がある。/);
+  assert.match(uc, /ティアの実装の途中 \(tier を done にする前\) で巻き戻した run も入る/);
+  assert.match(read('skills/d2-implement/references/scaffold.md'), /足場を 1 度終えた後に scenario か contract へ戻った。実装は、終わっていることも途中のこともある/);
+  // 段の完了の記録: data を渡す段は 3 つだけ
+  assert.match(uc, /段の完了の記録 \(`runState\.js done <run> <段>`\) に data を渡すのは、手順書が形を書いている段だけである: scenario [^\n]*scaffold [^\n]*deliver/);
+  assert.match(uc, /ほかの段 \(contract・tier・contract-gate・integrate・verify・review・asbuilt\) は、data なしで `node runState\.js done <run> <段>` とする/);
+  // 前提の判定の検査: 引数を全部書く
+  assert.match(uc, /validateAssumptions\.js verdicts <run>\/attempt-<n>\/findings\.<tier>\.yaml --assumptions <run>\/attempt-<n>\/assumptions\.<tier>\.yaml --uc <slug> --tier <tier> --attempt <n>` が exit 0/);
+  // 2 ラウンド目に出直した needs_info は、1 ラウンド目の問いにまとめる
+  assert.match(read('skills/d2-run/references/routing.md'), /1 ラウンド目の反証で `needs_info` になり、まだ答えの無い指摘が、2 ラウンド目にまた出たときも、反証に回さない: 1 ラウンド目の問い \(`page:refute:<場所>:<1 ラウンド目の指摘の番号>`\) 1 つにまとめ/);
+});
