@@ -413,15 +413,16 @@ flowchart LR
   g_settings[("基盤の設定<br/>開発ルール・実行設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI の定義 (基盤の担当が書く)・qlty 設定 (基盤の担当が書く)・.gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_contracts[("契約<br/>契約カタログ・契約の分割ファイル・UC ごとの契約の索引・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
+  g_run[("実行の記録<br/>PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す)・ゲートの記録")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
   g_docs[("文書の入口と課題ファイル<br/>文書の入口")]
-  g_run[("実行の記録<br/>ゲートの記録")]
   g_decisions --> p_foundation
   g_settings --> p_foundation
   g_contracts --> p_foundation
   g_design --> p_foundation
+  g_run --> p_foundation
   p_foundation --> g_code
   p_foundation --> g_contracts
   p_foundation --> g_scenarios
@@ -433,7 +434,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**` | `<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/foundation/conventions.md`<br>`docs/README.md`<br>`<run>/reports/**` |
+| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`.distillery/logs/ci-failure/**` | `<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/foundation/conventions.md`<br>`docs/README.md`<br>`<run>/reports/**` |
 
 #### d2-run (③)
 
@@ -968,16 +969,18 @@ flowchart LR
   s_ci[("CI の定義 (基盤の担当が書く)<br/>.github/workflows/**")]
   s_pr_records[("PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)<br/>.distillery/logs/pr/**")]
   s_pr_status[("PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)<br/>.distillery/logs/pr-status.json")]
+  s_pr_ci_failure[("PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す)<br/>.distillery/logs/ci-failure/**")]
   s_config --> p_run_deliver_pr
   s_ci --> p_run_deliver_pr
   s_pr_records --> p_run_deliver_pr
   p_run_deliver_pr --> s_pr_records
   p_run_deliver_pr --> s_pr_status
+  p_run_deliver_pr --> s_pr_ci_failure
 ```
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`.github/workflows/**`<br>`.distillery/logs/pr/**` | `.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json` |
+| `.distillery/config.yaml`<br>`.github/workflows/**`<br>`.distillery/logs/pr/**` | `.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json`<br>`.distillery/logs/ci-failure/**` |
 
 #### 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり)
 
@@ -1468,3 +1471,4 @@ flowchart LR
 | 写し直しの処理の記録 (gitignore。途中で止まったら続きから行う) | 実行の記録 | `.distillery/logs/resume-<slug>.json` | 生成 | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 次に何をするかを決める (起動時の自動選択。読むだけ)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) |
 | PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit) | 実行の記録 | `.distillery/logs/pr/**` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) |
 | PR の状態の照合の結果 (gitignore。次の作業の判定に渡す) | 実行の記録 | `.distillery/logs/pr-status.json` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ) |
+| PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す) | 実行の記録 | `.distillery/logs/ci-failure/**` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) |

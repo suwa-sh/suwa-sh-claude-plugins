@@ -523,6 +523,11 @@ stores:
     group: run
     path: ".distillery/logs/pr-status.json"
     origin: produced
+  - id: pr-ci-failure
+    name: PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す)
+    group: run
+    path: ".distillery/logs/ci-failure/**"
+    origin: produced
 
 processes:
   # ================= ① 要求 =================
@@ -597,7 +602,7 @@ processes:
       - "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)"
       - "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)"
       - "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
-    reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui]
+    reads: [adr, rules, contracts-catalog, contracts-src, uc-index, config, check-script, githooks, design, ui, pr-ci-failure]
     writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, conventions, docs-readme, reports]
     allowed_writes: [tier-src, contract-tests, migrations, feature, steps, features-support, ci, qlty-config, gitignore, conventions, docs-readme, reports]
     scripts: [checkFoundation.js, genDocsReadme.js, breakCopy.js]
@@ -1068,7 +1073,7 @@ processes:
     scripts: [deliverPr.js]
     run_table_row: "PR での取り込みの deliverPr.js"
     reads: [config, ci, pr-records]
-    writes: [pr-records, pr-status]
+    writes: [pr-records, pr-status, pr-ci-failure]
   - id: run.resume
     name: 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)
     parent: run.uc
