@@ -525,3 +525,16 @@ test('基盤の決めごと: 頼る段と根拠のファイルが区切りの記
   assert.match(empty, /F1: 根拠のファイルに項目が無い/);
   assert.deepEqual(Conv.parse(doc('tier', '`a.sh`')).errors, []);
 });
+
+test('基盤の決めごと: 根拠にフォルダは書けない (実装のファイルが消えても、親のフォルダを根拠にして通ることが無い)', () => {
+  const Conv = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/conventions');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-conv-dir-'));
+  fs.mkdirSync(path.join(root, 'docs/foundation'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'tool/bin'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'tool/bin/stock.sh'), '#!/bin/sh\n');
+  const doc = (files) => ['# 基盤の決めごと', '', '## F1 入口', '', '- 決めたこと: x', '- 理由: y', '- 頼る段: tier', `- 根拠のファイル: ${files}`, ''].join('\n');
+  fs.writeFileSync(path.join(root, 'docs/foundation/conventions.md'), doc('`tool/bin`'));
+  assert.match(Conv.check(root).errors.join('\n'), /F1: 根拠はファイルで書く.*tool\/bin/);
+  fs.writeFileSync(path.join(root, 'docs/foundation/conventions.md'), doc('`tool/bin/stock.sh`'));
+  assert.deepEqual(Conv.check(root).errors, []);
+});

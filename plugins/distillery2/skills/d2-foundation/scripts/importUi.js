@@ -96,11 +96,23 @@ function uiDirProblem(cwd) {
   const want = path.join(fs.realpathSync(cwd), UI_DIR);
   return fs.realpathSync(uiDir) === want ? null : `${UI_DIR} が、symlink で別の場所を指している`;
 }
-/** 取り込み元の取り込むフォルダ (src/ か、取り込み元のルート) が、取り込み元のルートの外を指していれば、その理由を返す */
-function sourceDirProblem(fromRoot, srcDir) {
+/**
+ * 取り込み元が symlink で別の場所を指していれば、その理由を返す。問題が無ければ null。列挙・読み取り・書き込みの前に確かめる:
+ * - 取り込み元のルート (リポの中のパスで渡されたとき。リポのルートからそこまでのフォルダを含む)
+ * - 取り込むフォルダ (src/)
+ * - ルート直下の tokens/ (src/ の外から取り込むフォルダ)
+ */
+function sourceDirProblem(cwd, fromRoot, srcDir) {
   const base = fs.realpathSync(fromRoot);
+  const rel = path.relative(cwd, fromRoot);
+  const inRepo = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  if (inRepo && base !== path.join(fs.realpathSync(cwd), rel)) return `取り込み元 (${rel.split(path.sep).join('/')}) が、symlink で別の場所を指している`;
   const real = fs.realpathSync(srcDir);
-  return real === base || real === path.join(base, path.relative(fromRoot, srcDir)) ? null : `取り込み元の ${path.relative(fromRoot, srcDir) || '.'} が、symlink で別の場所を指している`;
+  if (real !== base && real !== path.join(base, path.relative(fromRoot, srcDir))) return `取り込み元の ${path.relative(fromRoot, srcDir) || '.'} が、symlink で別の場所を指している`;
+  let tokens = null;
+  try { tokens = fs.lstatSync(path.join(fromRoot, 'tokens')); } catch { tokens = null; }
+  if (tokens && tokens.isSymbolicLink()) return '取り込み元の tokens が、symlink で別の場所を指している';
+  return null;
 }
 
 /** 取り込み元のうち、取り込むファイルを置くフォルダ (src/ があれば src/) */
@@ -118,7 +130,7 @@ function sourceDir(cwd, from) {
 function adopt(o) {
   const { fromRoot, srcDir } = sourceDir(o.cwd, o.from);
   if (!fs.existsSync(srcDir)) return { code: 1, adopted: [], conflicts: [], error: `source not found: ${srcDir}` };
-  const srcProblem = sourceDirProblem(fromRoot, srcDir);
+  const srcProblem = sourceDirProblem(o.cwd, fromRoot, srcDir);
   if (srcProblem) return { code: 1, adopted: [], conflicts: [], error: srcProblem };
   const uiDir = path.resolve(o.cwd, UI_DIR);
   const todo = [];
@@ -129,16 +141,15 @@ function adopt(o) {
   for (const rel of scan.added) {
     const buf = fs.readFileSync(path.join(uiDir, rel));
     const dst = path.join(srcDir, rel);
+    // 写し先の親のフォルダが、見本の外へ出ていないこと (途中のフォルダが symlink なら、読まない・書かない)。写し先が在っても無くても、先に確かめる
+    let parent = path.dirname(dst);
+    while (!fs.existsSync(parent)) parent = path.dirname(parent);
+    const real = fs.realpathSync(parent);
+    if (real !== srcBase && !real.startsWith(srcBase + path.sep)) { conflicts.push(rel); continue; }
     let st = null;
     try { st = fs.lstatSync(dst); } catch { st = null; }
-    if (!st) {
-      // 写し先の親のフォルダが、見本の外へ出ていないこと (親が symlink なら書かない)
-      let parent = path.dirname(dst);
-      while (!fs.existsSync(parent)) parent = path.dirname(parent);
-      const real = fs.realpathSync(parent);
-      if (real !== srcBase && !real.startsWith(srcBase + path.sep)) conflicts.push(rel);
-      else todo.push({ rel, buf, dst });
-    } else if (!st.isFile() || !fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
+    if (!st) todo.push({ rel, buf, dst });
+    else if (!st.isFile() || !fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
   }
   if (conflicts.length) return { code: 1, adopted: [], conflicts };
   for (const t of todo) { fs.mkdirSync(path.dirname(t.dst), { recursive: true }); fs.writeFileSync(t.dst, t.buf); }
@@ -158,7 +169,7 @@ function run(o) {
   const { fromRoot, hasSrc, srcDir } = sourceDir(o.cwd, o.from);
   if (!fs.existsSync(srcDir)) { console.error(`source not found: ${srcDir}`); return { code: 1 }; }
   const uiDir = path.resolve(o.cwd, UI_DIR);
-  const before = uiDirProblem(o.cwd) || sourceDirProblem(fromRoot, srcDir);
+  const before = uiDirProblem(o.cwd) || sourceDirProblem(o.cwd, fromRoot, srcDir);
   if (before) return { code: 1, symlinks: [before] };
   fs.mkdirSync(uiDir, { recursive: true });
   // 作った後にも確かめる (途中のフォルダ packages が symlink だと、作る前には分からない)

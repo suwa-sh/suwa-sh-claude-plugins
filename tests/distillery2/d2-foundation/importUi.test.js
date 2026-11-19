@@ -365,7 +365,7 @@ test('取り込み元の src/ や tokens/ がフォルダごと symlink で見�
   fs.symlinkSync(path.join(cwd, 'private'), path.join(cwd, 'design/tokens'));
   const r = run({ from: 'design', cwd });
   assert.equal(r.code, 1);
-  assert.deepEqual(r.symlinks, ['取り込み元: tokens/secret.json']);
+  assert.match(r.symlinks[0], /取り込み元の tokens が、symlink で別の場所を指している/);
   assert.equal(fs.existsSync(path.join(cwd, 'packages/ui/tokens/secret.json')), false);
   // src/ が外のフォルダを指す
   const cwd2 = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-srclink-'));
@@ -411,4 +411,33 @@ test('置き場そのもの (packages/ui) や途中のフォルダ、取り込�
   assert.match(a.error, /取り込み元の src が、symlink で別の場所を指している/);
   assert.equal(fs.existsSync(path.join(cwd3, 'moved-src/components/DateRange.tsx')), false);
   assert.equal(run({ from: 'design', cwd: cwd3 }).code, 1, '取り込みも同じに止まる');
+});
+
+test('取り込み元のルートそのものが symlink、tokens/ が空のフォルダへの symlink、--adopt の写し先の途中のフォルダが symlink のどれでも、読まず・書かずに止まる', () => {
+  // 取り込み元のルート (リポの中のパス) が外を指す
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-rootlink-'));
+  writeFile(path.join(cwd, 'elsewhere/src/components/Button.tsx'), 'export const Button = () => null;\n');
+  fs.symlinkSync(path.join(cwd, 'elsewhere'), path.join(cwd, 'design'));
+  const r = run({ from: 'design', cwd });
+  assert.equal(r.code, 1);
+  assert.match(r.symlinks[0], /取り込み元 \(design\) が、symlink で別の場所を指している/);
+  assert.equal(fs.existsSync(path.join(cwd, 'packages/ui')), false);
+  const a = UI.adopt({ from: 'design', cwd });
+  assert.equal(a.code, 1);
+  assert.match(a.error, /取り込み元 \(design\)/);
+  // tokens/ が空のフォルダへの symlink (列挙するファイルが無くても拒む)
+  const cwd2 = uiRepo();
+  fs.mkdirSync(path.join(cwd2, 'empty'));
+  fs.symlinkSync(path.join(cwd2, 'empty'), path.join(cwd2, 'design/tokens'));
+  const r2 = run({ from: 'design', cwd: cwd2 });
+  assert.equal(r2.code, 1);
+  assert.match(r2.symlinks[0], /取り込み元の tokens/);
+  // --adopt: 写し先の途中のフォルダが外を指し、同じ名前のファイルが先に在る (中身が同じでも、読んで「写し済み」にしない)
+  const cwd3 = uiRepo();
+  writeFile(path.join(cwd3, 'packages/ui/extra/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  writeFile(path.join(cwd3, 'outside/DateRange.tsx'), 'export const DateRange = () => null;\n');
+  fs.symlinkSync(path.join(cwd3, 'outside'), path.join(cwd3, 'design/src/extra'));
+  const a3 = UI.adopt({ from: 'design', cwd: cwd3 });
+  assert.equal(a3.code, 1);
+  assert.deepEqual(a3.conflicts, ['extra/DateRange.tsx']);
 });

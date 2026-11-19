@@ -78,6 +78,7 @@ function check(root, { handoffs = [] } = {}) {
       const abs = path.resolve(root, f);
       if (path.isAbsolute(f) || !abs.startsWith(path.resolve(root) + path.sep)) errors.push(`${e.id}: 根拠のファイルは、リポのルートからの相対パスで書く: ${f}`);
       else if (!fs.existsSync(abs)) errors.push(`${e.id}: 根拠のファイルが無い: ${f} (作りを変えたなら、この件を直すか消す)`);
+      else if (!fs.statSync(abs).isFile()) errors.push(`${e.id}: 根拠はファイルで書く (フォルダは書けない。決めごとを実装しているファイルを挙げる): ${f}`);
     }
   }
   const ids = new Set(entries.map((e) => e.id));
