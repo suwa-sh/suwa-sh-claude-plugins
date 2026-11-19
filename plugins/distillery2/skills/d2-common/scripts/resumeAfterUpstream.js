@@ -16,7 +16,8 @@
  *     続きの段は、衝突したパスと古くなった生成物の段・まだ終わっていない段の最も早いもの。どれも無ければ deliver (main マージをやり直す。ゲートは main マージ 1 が全段を回し直す)。
  *     古くなった生成物は、基にした上流 (要求・決定・契約) の内容が、載せ直しの前後で変わったものだけ (commit の ID が変わっただけでは古いとしない。
  *     載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダの commit の ID は必ず変わる)。
- *     古くなったのが実装の記録 (docs/as-built/) だけなら、続きの段は asbuilt (実装の記録の作り直しと main マージのやり直し。人レビューの承認は退避しない)。
+ *     古くなった生成物があれば (基にした要求・決定・契約の内容が main で変わった)、実装がその変更に合うかを確かめ直すので、実装の記録でも続きの段は tier (人レビューの承認も退避する)。
+ *     衝突しなくても、機能が変えたファイルを main も変えていたら (overlap)、組み合わせた結果を確かめ直すので、続きの段は verify より後にならない (検証と人レビューをやり直す)。
  *     衝突が無く、機能が変えたファイルに main の差分が掛からない載せ直し (counted: false) は、写し直しの回数に数えない (上限に達していても回せる)。
  *     完了の記録 (deliver の done) は退避されるので、載せ直した後の commit の ID で作り直す。途中で止まった続きは --reason を付けなくても同じ理由で終わる
  *   node resumeAfterUpstream.js check-diffs <runDir> --handoff <引き継ぎファイル> [--handoff ...] [--stage scenario|contract|tier|integrate] [--tier <id>]
@@ -120,14 +121,13 @@ function stageOfPath(p, tiers = null, layout = null, contractPaths = null) {
   if (isStepPath(layout, p)) return 'integrate';
   return 'tier';
 }
-/** 実装の記録 (as-built) の置き場。実装の記録の段 (asbuilt) が作り直す */
-const ASBUILT_RE = /^docs\/as-built\//;
 /**
- * 古くなった生成物のパス → 作り直す段。実装の記録は asbuilt (実装・検証・人レビューの後の段。コードは変わっていないので、前の段へは戻さない)。
- * ほかは、そのパスを書く段 (stageOfPath)
+ * 古くなった生成物のパス → 続きの段。そのパスを書く段 (stageOfPath) と同じ。実装の記録 (docs/as-built/) も tier になる:
+ * 古いと判定するのは、基にした上流 (要求・決定・契約) の内容が main で変わったときだけで、実装がその変更に合うかは確かめ直すまで分からない
+ * (実装の記録だけを作り直して、前の実装と人レビューの承認のまま取り込まない)
  */
 function stageOfStale(p, tiers = null, layout = null, contractPaths = null) {
-  return ASBUILT_RE.test(p) ? 'asbuilt' : stageOfPath(p, tiers, layout, contractPaths);
+  return stageOfPath(p, tiers, layout, contractPaths);
 }
 function earliest(stages) {
   const idx = stages.filter(Boolean).map((s) => runState.STAGES.indexOf(s)).filter((i) => i >= 0);
@@ -338,7 +338,11 @@ function step8(ctx, j) {
     if (r && r.entries.some((e) => e.stale && contentMoved(e.name))) stale.push(p);
   }
   j.stale = stale;
+  // 上流の内容が変わって古くなった生成物がある載せ直しは、回数に数える (実装まで戻るやり直し)
+  if (stale.length) j.counted = true;
   const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths)), ...stale.map((p) => stageOfStale(p, ctx.tiers, ctx.layout, ctx.contractPaths))];
+  // 衝突しなくても、機能が変えたファイルを main も変えていたら、組み合わせた結果は検証も人レビューもまだ見ていない: 検証からやり直す
+  if ((j.overlap || []).length) candidates.push('verify');
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
   // main が進んだだけ (衝突も古い生成物も無く、全段が済んでいる) なら、main マージだけをやり直す
   j.from_stage = earliest(candidates) || (j.reason === REASON_MAIN ? 'deliver' : 'tier');

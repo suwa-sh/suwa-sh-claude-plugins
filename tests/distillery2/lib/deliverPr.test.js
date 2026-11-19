@@ -745,3 +745,55 @@ test('CI のログ: 落ちた CI が多いときは 3 件まで取る。1 件の
   assert.match(failing[3].log_note, /3 件を超えた/);
   assert.equal(r.gh().calls.filter((c) => c[0] === 'run').length, 3);
 });
+
+test('CI のログ: 形で分かる秘密らしい値は伏せてから返す・書く (URL の中のパスワード、名前に続く値、よくある鍵の形)', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  const log = [
+    'check\tstep\tconnecting to postgres://stock:s3cr3t-pw@db.internal:5432/stock',
+    'check\tstep\tDB_PASSWORD=hunter2hunter2',
+    'check\tstep\t"api_key": "abcd1234efgh5678"',
+    'check\tstep\tAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
+    'check\tstep\tusing ghp_' + 'a'.repeat(36),
+    'check\tstep\t  FAIL [test] unit',
+    '',
+  ].join('\n');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; s.logs = { 'job:130001': log }; });
+  const out = r.run('status', r.root).json.prs[0];
+  const tail = out.checks.failing[0].log_tail;
+  for (const secret of ['s3cr3t-pw', 'hunter2hunter2', 'abcd1234efgh5678', 'eyJhbGciOiJIUzI1NiJ9', 'ghp_aaaa']) assert.ok(!tail.includes(secret), secret);
+  assert.match(tail, /postgres:\/\/<伏せた値>@db\.internal:5432\/stock/);
+  assert.match(tail, /DB_PASSWORD=<伏せた値>/);
+  assert.match(tail, /FAIL \[test\] unit/, '秘密でない行はそのまま');
+  const file = fs.readFileSync(path.join(r.root, out.failure_file), 'utf8');
+  for (const secret of ['s3cr3t-pw', 'hunter2hunter2', 'abcd1234efgh5678', 'ghp_aaaa']) assert.ok(!file.includes(secret), secret);
+});
+
+test('CI のログ: 置き場が symlink でリポの外を指す・同じ名前の symlink がある、のどちらでも、指す先には書かない (結果の JSON には載る)', () => {
+  // 置き場のフォルダが外を指す
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; s.logs = { 'job:130001': CI_LOG }; });
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'd2pr-outside-'));
+  fs.mkdirSync(path.join(r.root, '.distillery/logs'), { recursive: true });
+  fs.rmSync(path.join(r.root, '.distillery/logs/ci-failure'), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(r.root, '.distillery/logs/ci-failure'));
+  const out = r.run('status', r.root).json.prs[0];
+  assert.equal(out.state, 'ci_failed');
+  assert.ok(out.checks.failing[0].log_tail);
+  assert.equal('failure_file' in out, false);
+  assert.deepEqual(fs.readdirSync(outside), []);
+  // ファイルと同じ名前の symlink が外のファイルを指す: 指す先は変えず、symlink を通常のファイルに置き換える
+  fs.rmSync(path.join(r.root, '.distillery/logs/ci-failure'));
+  fs.mkdirSync(path.join(r.root, '.distillery/logs/ci-failure'));
+  const victim = path.join(outside, 'victim.txt');
+  fs.writeFileSync(victim, 'keep\n');
+  const file = path.join(r.root, '.distillery/logs/ci-failure/upstream__i1.json');
+  fs.symlinkSync(victim, file);
+  const out2 = r.run('status', r.root).json.prs[0];
+  assert.equal(out2.failure_file, '.distillery/logs/ci-failure/upstream__i1.json');
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n');
+  assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
+});

@@ -3,7 +3,8 @@
 // 原因: 載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダ (契約) を最後に変えた commit の ID が変わる。
 // 実装の記録 (as-built) は基準に契約の commit の ID を持つので、ID だけで比べると必ず古く見え、そのパスが実装の段 (tier) に振られていた。
 //  - 古いかどうかは、上流のフォルダの内容が載せ直しの前後で変わったかで決める
-//  - 実装の記録だけが古いなら、続きの段は asbuilt (人レビューの承認を退避しない)
+//  - 上流の内容が変わって古くなったら、実装の記録だけでも実装の段まで戻す (人レビューの承認も退避する)
+//  - 衝突しなくても、機能が変えたファイルを main も変えていたら、検証からやり直す
 //  - 衝突が無く、機能が変えたファイルに main の差分が掛からない載せ直しは、回数に数えない
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -73,18 +74,19 @@ test('main の変更が関係の無いファイルだけなら、実装の記録
   assert.equal(st.base_head, r.main, '数えない載せ直しでも、分岐元は新しい main になる');
 });
 
-test('main が決定の記録を変えたら、それを基準に持つ実装の記録は古い。続きの段は asbuilt で、実装・検証・人レビューは済んだまま', () => {
+test('main が決定の記録を変えたら、それを基準に持つ実装の記録は古い。実装が新しい決定に合うかを確かめ直すので、続きの段は tier で、人レビューの承認も退避する。回数に数える', () => {
   const r = makeRepo((root) => w(root, 'docs/adr/0002-y.md', '# y\n'));
   const out = R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE });
-  assert.deepEqual({ from_stage: out.from_stage, stale: out.stale, counted: out.counted }, { from_stage: 'asbuilt', stale: [ASBUILT], counted: false });
+  assert.deepEqual({ from_stage: out.from_stage, stale: out.stale, counted: out.counted }, { from_stage: 'tier', stale: [ASBUILT], counted: true });
   const st = rs.status(r.run);
-  assert.deepEqual({ next: st.next_stage, tier: st.stages.tier, verify: st.stages.verify, review: st.stages.review, asbuilt: st.stages.asbuilt, deliver: st.stages.deliver },
-    { next: 'asbuilt', tier: 'done', verify: 'done', review: 'done', asbuilt: 'pending', deliver: 'pending' });
+  assert.deepEqual({ next: st.next_stage, contract: st.stages.contract, tier: st.stages.tier, verify: st.stages.verify, review: st.stages.review, asbuilt: st.stages.asbuilt },
+    { next: 'tier', contract: 'done', tier: 'pending', verify: 'pending', review: 'pending', asbuilt: 'pending' });
+  assert.equal(st.resumes, 1);
 });
 
-test('古くなった生成物の段: 実装の記録は asbuilt、ほかはそのパスを書く段', () => {
-  assert.equal(R.stageOfStale(ASBUILT), 'asbuilt');
-  assert.equal(R.stageOfStale('docs/as-built/_system/trace.md'), 'asbuilt');
+test('古くなった生成物の段: そのパスを書く段 (実装の記録も tier。記録だけを作り直して取り込まない)', () => {
+  assert.equal(R.stageOfStale(ASBUILT), 'tier');
+  assert.equal(R.stageOfStale('docs/as-built/_system/trace.md'), 'tier');
   assert.equal(R.stageOfStale('contracts/cli/cli-commands.yaml'), 'contract');
   assert.equal(R.stageOfStale('stock/src/in.sh'), 'tier');
   // 衝突したパスの段は変えない (差分を受け持つ担当の決め方)
@@ -97,6 +99,10 @@ test('機能が変えたファイルを main も変えていたら (衝突しな
   assert.deepEqual({ counted: out.counted, overlap: out.overlap, conflicts: out.conflicts, resumes: out.resumes }, { counted: true, overlap: ['stock/src/in.sh'], conflicts: [], resumes: 1 });
   assert.equal('counted' in lastResume(r), false);
   assert.equal(rs.status(r.run).resumes, 1);
+  // 組み合わせた結果は、検証も人レビューもまだ見ていない: 検証からやり直す (実装は済んだまま)
+  const st = rs.status(r.run);
+  assert.deepEqual({ from_stage: out.from_stage, next: st.next_stage, tier: st.stages.tier, verify: st.stages.verify, review: st.stages.review },
+    { from_stage: 'verify', next: 'verify', tier: 'done', verify: 'pending', review: 'pending' });
 });
 
 test('回数の上限に達していても、数えない載せ直しは回せる。数える載せ直し (衝突・同じファイルの変更) は exit 3 で人に返す', () => {

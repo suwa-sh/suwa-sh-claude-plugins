@@ -82,3 +82,12 @@ test('スクリプトは、言語や道具の名前の一覧を持たない (名
   const src = fs.readFileSync(SCRIPT, 'utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l) && !/Usage:/.test(l)).join('\n');
   assert.doesNotMatch(src, /\b(psql|postgres|python|golang|ruby|java|cargo|bats|npm)\b/i);
 });
+
+test('道具の名前に + を使える (g++ など)。パスの区切りは今までどおり拒む', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = require('node:path').resolve(__dirname, '../../../plugins/distillery2/skills/d2-decide/scripts/localTools.js');
+  const ok = spawnSync(process.execPath, [script, '--tool', 'd2-no-such-tool++'], { encoding: 'utf8' });
+  assert.notEqual(ok.status, 2, ok.stderr);
+  const bad = spawnSync(process.execPath, [script, '--tool', '../bin/sh'], { encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+});

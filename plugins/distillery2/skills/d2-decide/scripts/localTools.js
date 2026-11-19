@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const VERSION_RE = /^\d+(?:\.\d+)*$/;
 const TRIES = [['--version'], ['-V'], ['version']];
 const TIMEOUT_MS = 5000;
@@ -38,7 +38,7 @@ function parseArgs(argv) {
     const spec = argv[++i];
     if (!spec) throw new UsageError('--tool に値が要る');
     const [name, rest, ...extra] = String(spec).split('@');
-    if (extra.length || !NAME_RE.test(name)) throw new UsageError(`--tool は <名前>[@<決める版>[+]] (名前は英数字と . _ - だけ): ${spec}`);
+    if (extra.length || !NAME_RE.test(name)) throw new UsageError(`--tool は <名前>[@<決める版>[+]] (名前は英数字と . _ + - だけ): ${spec}`);
     let decided = null, atLeast = false;
     if (rest !== undefined) {
       atLeast = rest.endsWith('+');
