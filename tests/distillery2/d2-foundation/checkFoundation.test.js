@@ -107,6 +107,8 @@ function makeRepo(opts = {}) {
   put(root, 'tool/test/contract/stock-receive.test.mjs', '// コマンドの契約テスト (保留)\n');
   put(root, 'tool/migrations/0001_create_stock_movements.sql', 'CREATE TABLE stock_movements ();\n');
   put(root, '.github/workflows/ci.yml', CI_OK);
+  // 見本の step 定義: 実行設定の step 定義の置き場 (この設定は testing が無いので、既定の features/step_definitions/<slug>.steps.ts)
+  put(root, opts.sampleSteps || 'features/step_definitions/foundation-sample.steps.ts', '// 見本の step 定義\n');
   if (opts.conventions !== false) put(root, 'docs/foundation/conventions.md', opts.conventions || CONVENTIONS_OK);
   put(root, 'unit.tap', 'TAP version 13\nok 1 - 入口のスタブ\n1..1\n');
   put(root, 'contract.tap', TAP_OK);
@@ -560,4 +562,57 @@ test('CI: 一括チェックを呼ぶ job が、リポを全履歴で取り出�
     assert.match(out.by.ci.reason, re);
     assert.equal(out.by.ci.details.shallow.length, 1);
   }
+});
+
+test('見本の step 定義: 実行設定の step 定義の置き場に無ければ落とす (拡張子だけが違うファイルを、別の場所にあるものとして示す。実地確認 T1 問題 5)', () => {
+  const ok = makeRepo();
+  const pass = ok.run(['--only', 'sample_steps']);
+  assert.equal(pass.by.sample_steps.status, 'pass', JSON.stringify(pass.by.sample_steps));
+  assert.deepEqual([pass.by.sample_steps.details.expected, pass.by.sample_steps.details.exists, pass.by.sample_steps.details.loaded], ['features/step_definitions/foundation-sample.steps.ts', true, null]);
+  assert.match(pass.by.sample_steps.details.note, /ゲートを回していない/);
+  // シナリオの道具の設定は .mjs だけを読み、担当は見本を .mjs で置いた。実行設定の置き場は既定の .ts のまま
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/foundation-sample.steps.mjs' });
+  const out = r.run(['--only', 'sample_steps']);
+  assert.equal(out.code, 1);
+  assert.match(out.by.sample_steps.reason, /見本の step 定義のファイルが、実行設定の step 定義の置き場に無い: features\/step_definitions\/foundation-sample\.steps\.ts \(置き場のひな形は features\/step_definitions\/<slug>\.steps\.ts/);
+  assert.match(out.by.sample_steps.reason, /別の場所に見本の step 定義らしいファイルがある: features\/step_definitions\/foundation-sample\.steps\.mjs/);
+  assert.match(out.by.sample_steps.reason, /決定の記録の testing\.scenarios\.steps を直す \(戻し先は決定\)/);
+  assert.deepEqual(out.by.sample_steps.details.candidates, ['features/step_definitions/foundation-sample.steps.mjs']);
+  // 実行設定が置き場を決めていれば、そのひな形で見る (拡張子や道具の名前は決め打ちしない)
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    steps: features/step_definitions/<slug>.steps.mjs\n');
+  const fixed = r.run(['--only', 'sample_steps']);
+  assert.equal(fixed.by.sample_steps.status, 'pass', JSON.stringify(fixed.by.sample_steps));
+  assert.equal(fixed.by.sample_steps.details.expected, 'features/step_definitions/foundation-sample.steps.mjs');
+  // ほかの言語の step 定義の置き場でも同じ
+  const py = makeRepo({ sampleSteps: 'tests/bdd/steps/foundation-sample_steps.py' });
+  fs.appendFileSync(path.join(py.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    steps: tests/bdd/steps/<slug>_steps.py\n');
+  assert.equal(py.run(['--only', 'sample_steps']).by.sample_steps.status, 'pass');
+});
+
+test('見本の step 定義: ゲートを回したら、シナリオの道具がそのファイルを読んだことを、レポートの step の定義の場所で確かめる。場所を持たないレポートでは、ファイルがあることだけで通す', () => {
+  const withLocations = (root, file) => {
+    const doc = [{ name: '基盤の見本', elements: [1, 2].map((i) => ({ name: `見本 ${i}`, steps: [{ name: '空の DB を用意する', match: { location: `${file}:${i + 3}` }, result: { status: 'passed' } }] })) }];
+    put(root, 'uc-bdd.json', JSON.stringify(doc));
+  };
+  const r = makeRepo();
+  // 場所を持たないレポート (代役の既定): 確かめられない
+  const plain = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(plain.by.sample_steps.status, 'pass', JSON.stringify(plain.by));
+  assert.equal(plain.by.sample_steps.details.loaded, null);
+  assert.match(plain.by.sample_steps.details.note, /確かめられない形/);
+  // 見本の step が、置き場のファイルの定義で動いた (相対パスでも絶対パスでも)
+  for (const file of ['features/step_definitions/foundation-sample.steps.ts', path.join(r.root, 'features/step_definitions/foundation-sample.steps.ts')]) {
+    withLocations(r.root, file);
+    const out = r.run(['--only', 'gates,sample_steps']);
+    assert.equal(out.by.sample_steps.status, 'pass', JSON.stringify(out.by.sample_steps));
+    assert.deepEqual([out.by.sample_steps.details.loaded, out.by.sample_steps.details.step_files], [true, ['features/step_definitions/foundation-sample.steps.ts']]);
+  }
+  // 置き場にファイルはあるが、道具は別のファイルの定義で動いた (置き場のファイルを読んでいない)
+  put(r.root, 'features/support/steps.mjs', '// 実際に読まれている step 定義\n');
+  withLocations(r.root, 'features/support/steps.mjs');
+  const out = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(out.code, 1);
+  assert.equal(out.by.gates.status, 'pass');
+  assert.match(out.by.sample_steps.reason, /シナリオの道具が、見本の step 定義のファイル \(features\/step_definitions\/foundation-sample\.steps\.ts\) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: features\/support\/steps\.mjs/);
+  assert.equal(out.by.sample_steps.details.loaded, false);
 });

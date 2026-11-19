@@ -41,6 +41,10 @@
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
  *                       契約は全要素に、保留でもテストがあること。表の契約テストは通っていること。見本のシナリオが 1 本以上回ること)
+ *   sample_steps        見本の step 定義のファイルが、実行設定の step 定義の置き場 (testing.scenarios.steps の <slug> に見本の slug を入れたパス) にある。
+ *                       ゲートを回したときは、シナリオの道具がそのファイルを読んだことも確かめる (機能のシナリオのレポートが、step ごとに定義の場所を持つ形のときだけ。
+ *                       持たない形なら確かめられないので、ファイルがあることだけで通す)。実行設定の置き場と、シナリオの道具の設定が読むファイルの形の食い違いを、
+ *                       最初の機能のシナリオの段より前に見つける
  *   full_check          一括チェックを絞らずに回して通る (node scripts/check.mjs --mode ci。CI が回すものと同じ。
  *                       シナリオと受入は、ゲートと同じコマンドを、機能のシナリオの置き場にあるタグ @uc:<slug> ごとに回す。基盤の時点では見本のシナリオだけ。タグが 1 つも無ければ落ちる)
  *   clean_tree          ゲートと一括チェックを回した後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている)
@@ -50,7 +54,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, globToRe } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, globToRe, stepFilePath, templateGlob } = require('../../d2-common/scripts/lib/scenarios');
 const { generatorsFor, matches } = require('../../d2-common/scripts/lib/generators');
 const { deliveryMode } = require('../../d2-common/scripts/lib/delivery');
 const { unitTestGlobs, contractTestGlobs } = require('../../d2-common/scripts/checkScaffoldChanges');
@@ -77,6 +81,7 @@ const CHECKS = [
   ['hook', 'commit のときの hook が入っている'],
   ['ci', 'CI が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ'],
   ['gates', 'ゲートが、基盤の受理の厳しさで通る'],
+  ['sample_steps', '見本の step 定義のファイルが、実行設定の step 定義の置き場にあり、シナリオの道具が読んでいる'],
   ['full_check', '一括チェックが、絞らずに回して通る'],
   ['clean_tree', '検査の後で、作業ツリーに新しい変更が出ていない'],
 ];
@@ -340,6 +345,51 @@ function checkGates(ctx) {
   return pass(details);
 }
 
+/**
+ * 機能のシナリオのレポートから、step ごとの定義の場所 (ファイル) を集める。
+ * 読むのは「feature の配列 → elements[].steps[].match.location」の形 (step ごとに定義の場所を持つレポート) だけ。ほかの形・読めないレポートは null (確かめられない)
+ */
+function stepLocations(root, reportFile) {
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(reportFile, 'utf8')); } catch { return null; }
+  if (!Array.isArray(doc)) return null;
+  let realRoot = root;
+  try { realRoot = fs.realpathSync(root); } catch { /* そのまま */ }
+  const files = new Set();
+  for (const feature of doc) for (const el of (feature && Array.isArray(feature.elements) ? feature.elements : [])) for (const step of (el && Array.isArray(el.steps) ? el.steps : [])) {
+    const loc = step && step.match && typeof step.match.location === 'string' ? step.match.location : null;
+    if (!loc) continue;
+    let file = loc.replace(/^file:\/\//, '').replace(/(?::\d+){1,2}$/, '');
+    if (path.isAbsolute(file)) file = [root, realRoot].map((r) => path.relative(r, file)).find((r) => !r.startsWith('..')) || file;
+    files.add(norm(file));
+  }
+  return files.size ? [...files].sort() : null;
+}
+
+function checkSampleSteps(ctx, gatesRan) {
+  const layout = scenariosOf(ctx.config);
+  const expected = stepFilePath(layout, ctx.sample);
+  const details = { template: layout.steps, expected, exists: ctx.files.includes(expected), loaded: null };
+  if (!details.exists) {
+    // 近い名前のファイル (拡張子や置き場だけが違うもの) を添える
+    const anyStep = globToRe(templateGlob(layout.steps));
+    const base = path.posix.basename(expected).split('.')[0];
+    details.candidates = ctx.files.filter((p) => !anyStep.test(p) && path.posix.basename(p).split('.')[0] === base && !globToRe(templateGlob(layout.uc)).test(p)).slice(0, 10);
+    return fail(`見本の step 定義のファイルが、実行設定の step 定義の置き場に無い: ${expected} (置き場のひな形は ${layout.steps}。機能の担当は、この形のパスに step 定義を書く)。`
+      + `${details.candidates.length ? `別の場所に見本の step 定義らしいファイルがある: ${details.candidates.join(', ')}。` : ''}`
+      + '実行設定の置き場と、シナリオの道具の設定が読むファイルの形が食い違っていないかを確かめる。担当が合わせられるなら、見本の step 定義を置き場に置き、シナリオの道具の設定がその形のファイルを読むようにする。'
+      + '置き場そのものを変える必要があれば、決定の記録の testing.scenarios.steps を直す (戻し先は決定)', details);
+  }
+  if (!gatesRan) return pass({ ...details, note: 'ゲートを回していないので、シナリオの道具がこのファイルを読むことは確かめていない' });
+  const locations = stepLocations(ctx.root, path.join(ctx.root, '.distillery', 'runs', ctx.sample, 'reports', 'uc-bdd.json'));
+  if (!locations) return pass({ ...details, note: '機能のシナリオのレポートに、step ごとの定義の場所が無い (確かめられない形)。ファイルがあることだけを確かめた' });
+  details.loaded = locations.includes(expected);
+  details.step_files = locations;
+  if (!details.loaded) return fail(`シナリオの道具が、見本の step 定義のファイル (${expected}) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: ${locations.join(', ')}。`
+    + '見本のシナリオの step のうち 1 つ以上を、このファイルで定義し、シナリオの道具の設定がこの置き場の形のファイルを読むようにする', details);
+  return pass(details);
+}
+
 function checkFull(ctx) {
   if (!fs.existsSync(path.join(ctx.root, 'scripts', 'check.mjs'))) return fail('scripts/check.mjs が無い (node <skills>/d2-foundation/scripts/genCheck.js --cwd . が作る)');
   const r = spawnSync(process.execPath, ['scripts/check.mjs', '--mode', 'ci'], { cwd: ctx.root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: 'true', D2_SKILLS: SKILLS } });
@@ -380,6 +430,7 @@ function run(o) {
   put('hook', () => checkHook(ctx));
   put('ci', () => checkCi(ctx));
   put('gates', () => checkGates(ctx));
+  put('sample_steps', () => checkSampleSteps(ctx, Boolean(results.gates)));
   put('full_check', () => checkFull(ctx));
   put('clean_tree', () => checkCleanTree(ctx, ['gates', 'full_check'].filter((id) => results[id])));
   const checks = CHECKS.filter(([id]) => results[id]).map(([id, title]) => ({ id, title, ...results[id] }));
