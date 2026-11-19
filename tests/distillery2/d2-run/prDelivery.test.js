@@ -82,7 +82,11 @@ test('main が進んだとき: 機能は写し直しの新しい入口 (--reason
   const f = section(pr(), '### 機能の作業ブランチ');
   assert.match(f, /1\. clean を確かめて `git switch main` → `git merge --ff-only origin\/main` \(早送りできなければ止まって報告する\)/);
   assert.match(f, /2\. `node <skills>\/d2-common\/scripts\/resumeAfterUpstream\.js run <リポのルート> <slug> --reason main-advanced --co-author "<attribution の値>"`。\n {3}止めた課題が無くても回せる。/);
-  assert.match(f, /衝突が無ければ `deliver` で、main-merge\.md の手順 1 からやり直す \(手順 1 が全段のゲートを回し直す\)/);
+  // 続きの段は 3 通り: 関係の無い変更なら main マージだけ、実装の記録だけが古ければ実装の記録から、衝突や古い契約があればその段から (実地確認 T1 問題 2)
+  assert.match(f, /\| `deliver` \| 衝突が無く、機能の生成物が古くなっていない[^|]*\| main-merge\.md の手順 1 からやり直す \(手順 1 が全段のゲートを回し直す\)。人レビューの承認と実装の記録は、そのまま使う \|/);
+  assert.match(f, /\| `asbuilt` \| 古くなったのが実装の記録 \(`docs\/as-built\/`\) だけ[^|]*\|[^|]*実装・検証・人レビューはやり直さない \|/);
+  assert.match(f, /古いかどうかは、基にした上流 \(要求・決定・契約\) の内容が載せ直しの前後で変わったかで決まる \(commit の ID が変わっただけでは古いとしない\)/);
+  assert.match(f, /結果の `counted` が `false` [^\n]*の載せ直しは、写し直しの回数に数えない。回数の上限に達していても回せる/);
   assert.match(f, /4\. 載せ直すと commit の ID が変わるので、完了の記録は退避されている。もう一度 1 commit にまとめ、完了の記録の commit を作り直し、`open` を回す/);
   assert.match(f, /人の修正の判定: `--since` には、最後の `review_approved` の `head` と、その後の載せ直しの最後の commit[^\n]*のうち新しいほうを使う \(載せ直しで入った main の変更を、人の修正に数えない\)/);
   const o = section(pr(), '### 機能以外の作業ブランチ (上流の直し・基盤・課題だけ・main の上で作る commit)');

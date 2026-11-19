@@ -282,7 +282,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
    統合できなかったファイル (`conflicts`) は main の側を採り、機能側の差分を `diffs` (`<run>/resume/<n>/*.diff`) に残す。作り直せる生成物 (契約の bundle・slice・開発ルール・アーキテスト・README) は作り直す (`regenerated`)。
    衝突したファイルを入力にする生成物 (契約の入口が衝突したときの契約のまとめなど) の作り直しが落ちても止まらない: 出力を main の側に戻して進み、`regenerate_failed` (`[{id, error}]`) に載せる。
    `regenerate_failed` があれば、4 の差分を渡す担当の派遣文に「差分を反映した後に、その生成物を作り直す」と `error` を添える
-2. exit 3 (写し直しが 3 回) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)。
+2. exit 3 (写し直しが 3 回。結果の `counted` が `false` の載せ直しは数えない) は人に返す (`page:limit:<slug>`)。exit 1 は `error` を添えて止まって報告する (処理の記録 `.distillery/logs/resume-<slug>.json` は残す。人が直したら同じコマンドで続く)。
    feature を付け替えた後 (処理の記録の `done_steps` に 5 がある) に人が直してよいのは、処理の記録の `conflicts` に載ったファイルだけ (手直しは続きの commit に入る)。ほかの追跡済みの変更は commit に混ぜずに止まるので、報告にこの範囲を書く
 3. `runState.js status <run>` の `next_stage` (= `from_stage`) から ④ を続ける。`<base_head>` は写し直した先の main になる (`status` の `base_head`)
 4. `diffs` があれば、差分のファイルを書く段の派遣文に差分ファイルの絶対パスを添える (`features/**/*.feature` は scenario、`contracts/**`・`use-cases.yaml`・契約テスト (実行設定の `tiers[].contract_tests`)・移行ファイル (実行設定の `test_db.migrations`) は contract、`features/step_definitions/**`・`features/support/**` は integrate、ほかは tier の担当。ティアはパスの先頭のティアのフォルダ)。

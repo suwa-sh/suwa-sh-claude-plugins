@@ -28,8 +28,13 @@ const SCAN_LINES = 10;
 // 含めると、決定が変わっていないのに ADR を基にした成果物 (契約など) がすべて古く見え、写し直しが契約の段まで戻る (0.3.0 の実地確認で実測)
 const EXCLUDE = { requirements: ['use-cases.yaml'], adr: ['architecture.md', 'index.md'] };
 
+/** 上流のフォルダの、basis の比較から外すファイルの pathspec (lastCommit と、内容で比べる側が同じ範囲を見る) */
+function excludeSpecs(dir, name) {
+  return (EXCLUDE[name] || []).map((f) => `:(exclude)${path.posix.join(String(dir).replace(/\\/g, '/').replace(/\/$/, ''), f)}`);
+}
+
 function lastCommit(dir, cwd = process.cwd(), ref = null, name = null) {
-  const ex = (EXCLUDE[name] || []).map((f) => `:(exclude)${path.posix.join(String(dir).replace(/\\/g, '/').replace(/\/$/, ''), f)}`);
+  const ex = excludeSpecs(dir, name);
   try {
     const out = execFileSync('git', ['log', '-1', '--format=%H', ...(ref ? [ref] : []), '--', dir, ...ex], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return out || null;
@@ -119,4 +124,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { EXCLUDE, isShallow, SHALLOW_NOTE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };
+module.exports = { EXCLUDE, excludeSpecs, isShallow, SHALLOW_NOTE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };

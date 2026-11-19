@@ -104,7 +104,7 @@
 
 - 症状: `state` が `behind`、`merge` か `open` が exit 5 (`reason: rebase_needed`)。CI が通っていても取り込まれない
 - 原因: PR を開いた後に、ほかの取り込みで `origin` の main が進んだ (人が別の PR を取り込んだ・別の作業コピーが取り込んだ)
-- 回避: 手順どおり (pr-delivery.md「main が進んだとき」)。機能は `resumeAfterUpstream.js run <リポのルート> <slug> --reason main-advanced` で載せ直して main マージからやり直す。機能以外は作業ブランチに main を取り込む。
+- 回避: 手順どおり (pr-delivery.md「main が進んだとき」)。機能は `resumeAfterUpstream.js run <リポのルート> <slug> --reason main-advanced` で載せ直し、結果の `from_stage` から続ける (main の変更が機能に関わらなければ `deliver` で、main マージだけをやり直す。人レビューはやり直さない)。機能以外は作業ブランチに main を取り込む。
   どちらも、ゲートを回し直してから push し直し、CI は新しい commit の ID で通ったものだけを認める
 - 手元の main を `origin/main` へ早送りできない (`reason: main_diverged`) ときは、手元の main に `origin` に無い commit がある。進行役は main を書き換えない。人に返す
 

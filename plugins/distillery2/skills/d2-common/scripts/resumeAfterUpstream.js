@@ -8,11 +8,16 @@
  * CLI (結果は JSON 1 行):
  *   node resumeAfterUpstream.js run <root> <slug> [--override-limit] [--co-author "<attribution の値>"]
  *     前提: 作業ツリーが clean、今の branch が main、feature/<slug> の run の最後の止まりが blocked_on_upstream で、その課題ファイルがすべて main から消えている (反映か取り下げ)
- *     出力: {slug, reason, from_stage, conflicts, diffs, regenerated, regenerate_failed, resumes, limit, base_head, from_head, commit}
+ *     出力: {slug, reason, from_stage, conflicts, diffs, regenerated, regenerate_failed, stale, counted, overlap, resumes, limit, base_head, from_head, commit}
+ *       resumes は、回数に数える写し直しの数 (今回を含む)。counted が false の載せ直しは数えない (下の --reason main-advanced)
  *   node resumeAfterUpstream.js run <root> <slug> --reason main-advanced [--override-limit] [--co-author "<attribution の値>"]
  *     main が進んだことを理由にした入口 (0.5.0。PR で取り込む前に、ほかの取り込みで main が進んだとき)。止めた課題が無くても回せる。処理の中身は同じ。
  *     前提: 作業ツリーが clean、今の branch が main、手元の main が feature/<slug> の有効な base_head より先に進んでいる、上流で止めた機能ではない。
  *     続きの段は、衝突したパスと古くなった生成物の段・まだ終わっていない段の最も早いもの。どれも無ければ deliver (main マージをやり直す。ゲートは main マージ 1 が全段を回し直す)。
+ *     古くなった生成物は、基にした上流 (要求・決定・契約) の内容が、載せ直しの前後で変わったものだけ (commit の ID が変わっただけでは古いとしない。
+ *     載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダの commit の ID は必ず変わる)。
+ *     古くなったのが実装の記録 (docs/as-built/) だけなら、続きの段は asbuilt (実装の記録の作り直しと main マージのやり直し。人レビューの承認は退避しない)。
+ *     衝突が無く、機能が変えたファイルに main の差分が掛からない載せ直し (counted: false) は、写し直しの回数に数えない (上限に達していても回せる)。
  *     完了の記録 (deliver の done) は退避されるので、載せ直した後の commit の ID で作り直す。途中で止まった続きは --reason を付けなくても同じ理由で終わる
  *   node resumeAfterUpstream.js check-diffs <runDir> --handoff <引き継ぎファイル> [--handoff ...] [--stage scenario|contract|tier|integrate] [--tier <id>]
  *     最後の写し直しの差分ファイル (統合できなかった機能側の変更) を担当が扱ったかを確かめる。--stage (と --tier) はその段 (とティア) が受け持つ差分だけを見る
@@ -28,7 +33,7 @@
  *   6 衝突したパスごとに機能側の差分を <run>/resume/<n>/ に保存する
  *   7 生成物を作り直す (機能が変えていた生成物だけ)。衝突したファイルを入力にする生成物の作り直しが落ちたら、止めずに出力を main の側へ戻して進む
  *     (regenerate_failed に残す。機能側の入力は差分で担当に渡るので、差分を反映する段が作り直す)
- *   8 続きの段を決める (課題の resume_from・戻し先・止めた段・衝突したパスの段の最も早いもの)
+ *   8 続きの段を決める (課題の resume_from・戻し先・止めた段・衝突したパスの段・古くなった生成物の段の最も早いもの)
  *   9 続きの段以降の done とレビューの置き場を退避し、resumed_after_upstream を記録して commit (main が進んでいたら止まる)
  *
  * 途中で止まったら (exit 1)、人が原因を直して同じコマンドを回すと続きから終わる。付け替えの後 (5 より後) に人が直してよいのは、
@@ -43,7 +48,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const runState = require('./lib/runState');
-const { parseHeader, check: basisCheck } = require('./lib/basis');
+const { parseHeader, check: basisCheck, excludeSpecs } = require('./lib/basis');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
 const STEPS = [2, 3, 4, 5, 6, 7, 8, 9];
@@ -115,6 +120,15 @@ function stageOfPath(p, tiers = null, layout = null, contractPaths = null) {
   if (isStepPath(layout, p)) return 'integrate';
   return 'tier';
 }
+/** 実装の記録 (as-built) の置き場。実装の記録の段 (asbuilt) が作り直す */
+const ASBUILT_RE = /^docs\/as-built\//;
+/**
+ * 古くなった生成物のパス → 作り直す段。実装の記録は asbuilt (実装・検証・人レビューの後の段。コードは変わっていないので、前の段へは戻さない)。
+ * ほかは、そのパスを書く段 (stageOfPath)
+ */
+function stageOfStale(p, tiers = null, layout = null, contractPaths = null) {
+  return ASBUILT_RE.test(p) ? 'asbuilt' : stageOfPath(p, tiers, layout, contractPaths);
+}
 function earliest(stages) {
   const idx = stages.filter(Boolean).map((s) => runState.STAGES.indexOf(s)).filter((i) => i >= 0);
   return idx.length ? runState.STAGES[Math.min(...idx)] : null;
@@ -181,6 +195,27 @@ function step3(ctx, j) {
   j.conflict_groups = m.groups.filter((g) => !g.paths.every((p) => isRegenerable(p, ctx.table) || APPEND_ONLY.includes(p)));
   j.conflicts = [...new Set(j.conflict_groups.flatMap((g) => g.paths))].sort();
   j.regenerable_conflicts = m.conflicts.filter((p) => isRegenerable(p, ctx.table));
+  // 回数に数えるか: main が進んだだけの載せ直しで、衝突が無く、機能が変えたファイルに main の差分が掛からないものは数えない
+  j.overlap = overlapOf(ctx, j.base_head, j.main_sha, j.old_head);
+  j.counted = !(j.reason === REASON_MAIN && !j.conflicts.length && !j.overlap.length);
+}
+
+/**
+ * 機能が変えたファイルのうち、main の側でも変わったもの (分岐元から見て、両方が同じパスを変えた)。
+ * 作り直せる生成物・追記だけの記録は数えない (どちらも、両方が変えるのがふつうで、写し直しが機械で片付ける)
+ */
+function overlapOf(ctx, base, mainSha, featureHead) {
+  const names = (to) => git(ctx.root, ['diff', '--name-only', '--no-renames', '-z', base, to]).out.split('\0').filter(Boolean);
+  const onMain = new Set(names(mainSha));
+  return names(featureHead).filter((p) => onMain.has(p) && !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p)).sort();
+}
+
+/** 入口の前に (何も変えずに)、この載せ直しが回数に数えるものかを見る。衝突の有無は merge-tree で読む (ref と作業ツリーは変えない) */
+function wouldCount(ctx, base, mainSha, featureHead) {
+  const r = git(ctx.root, ['merge-tree', '--write-tree', '--name-only', '-z', '--merge-base', base, mainSha, featureHead], { allowFail: true, raw: true });
+  if (r.status !== 0 && r.status !== 1) return true;
+  const conflicts = parseMergeTree(r.out).conflicts.filter((p) => !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p));
+  return Boolean(conflicts.length || overlapOf(ctx, base, mainSha, featureHead).length);
 }
 
 function step4(ctx, j) {
@@ -287,15 +322,23 @@ function step8(ctx, j) {
   const stale = [];
   const changed = git(ctx.root, ['diff', '--name-only', '-z', j.base_head, j.old_head]).out.split('\0').filter(Boolean);
   const dirs = { requirements: 'docs/requirements', adr: 'docs/adr', contracts: 'contracts' };
+  // 上流のフォルダの内容が、載せ直しの前 (止めたときの feature) と今 (作り直した後の作業ツリー) で変わったか。
+  // commit の ID では比べない: 載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダ (契約など) を最後に変えた commit の ID は必ず変わる。
+  // ID だけで古いとすると、main の変更が関係の無いファイルだけでも、実装の記録 (基準に契約の commit を持つ) が必ず古く見える
+  const moved = {};
+  const contentMoved = (name) => {
+    if (!(name in moved)) moved[name] = dirs[name] ? !git(ctx.root, ['diff', '--quiet', j.old_head, '--', dirs[name], ...excludeSpecs(dirs[name], name)], { allowFail: true }).ok : false;
+    return moved[name];
+  };
   for (const p of changed) {
     const f = path.join(ctx.root, p);
     if (isRegenerable(p, ctx.table) || !fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
     if (!parseHeader(fs.readFileSync(f, 'utf8').split('\n').slice(0, 10).join('\n'))) continue;
     const r = basisCheck(f, dirs, ctx.root);
-    if (r && r.entries.some((e) => e.stale)) stale.push(p);
+    if (r && r.entries.some((e) => e.stale && contentMoved(e.name))) stale.push(p);
   }
   j.stale = stale;
-  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths)), ...stale.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths))];
+  const candidates = [...fromIssues, ...j.conflicts.map((p) => stageOfPath(p, ctx.tiers, ctx.layout, ctx.contractPaths)), ...stale.map((p) => stageOfStale(p, ctx.tiers, ctx.layout, ctx.contractPaths))];
   if (st.next_stage) candidates.push(st.next_stage); // 止めた段 (まだ done でない段) より後からは始めない
   // main が進んだだけ (衝突も古い生成物も無く、全段が済んでいる) なら、main マージだけをやり直す
   j.from_stage = earliest(candidates) || (j.reason === REASON_MAIN ? 'deliver' : 'tier');
@@ -311,6 +354,7 @@ function step9(ctx, j) {
       base_head: j.main_sha, from_head: j.old_head, from_stage: j.from_stage, paused_ref: j.paused_ref,
       issues: j.issues, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), diff_paths: Object.fromEntries(j.diffs.map((d) => [d.diff, d.paths])), regenerated: j.regenerated, stale: j.stale,
       ...((j.regenerate_failed || []).length ? { regenerate_failed: j.regenerate_failed } : {}),
+      ...(j.counted === false ? { counted: false } : {}),
     });
   }
   if (revParse(ctx.root, 'main') !== j.main_sha) throw new Fail(`写し直しの途中で main が進んだ (${j.main_sha} → ${revParse(ctx.root, 'main')})。feature は付け替え済みなので止める: 人が main の変更を確かめる`);
@@ -352,7 +396,7 @@ function reconcile(ctx, j, journal) {
 
 function finish(ctx, j, journal) {
   fs.rmSync(journal, { force: true });
-  return { slug: ctx.slug, reason: j.reason || REASON_UPSTREAM, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, regenerate_failed: j.regenerate_failed || [], stale: j.stale, resumes: j.resume_no, limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
+  return { slug: ctx.slug, reason: j.reason || REASON_UPSTREAM, from_stage: j.from_stage, conflicts: j.conflicts, diffs: j.diffs.map((d) => d.diff), regenerated: j.regenerated, regenerate_failed: j.regenerate_failed || [], stale: j.stale, counted: j.counted !== false, overlap: j.overlap || [], resumes: (j.counted_before || 0) + (j.counted !== false ? 1 : 0), limit: runState.MAX_RESUMES, base_head: j.main_sha, from_head: j.old_head, paused_ref: j.paused_ref, commit: j.final_commit };
 }
 
 /** stopAfter はテスト用: その段を行った直後 (処理の記録に段を足す前) に止まる。途中で落ちた起動を再現する */
@@ -394,8 +438,10 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
     // 入口は 2 つ: 上流で止めた機能 (止めた課題がすべて main から消えた) と、main が進んだ機能 (--reason main-advanced。止めた課題が無くても回せる)
     if (mainAdvanced && paused) throw new Fail(`feature/${slug} は上流で止まっている。止めた課題が main から消えてから、--reason を付けずに写し直す`);
     if (!mainAdvanced && !paused) throw new Fail(`feature/${slug} は上流で止まっていない`);
-    const resumes = events.filter((e) => e.type === 'resumed_after_upstream').length;
-    if (resumes >= runState.MAX_RESUMES && !overrideLimit) throw new Fail(`写し直しが上限 (${runState.MAX_RESUMES} 回) に達した (${resumes} 回)。人に返す`, 3, { limit_reached: true });
+    // 回数: 数えるのは counted が false でない記録だけ。差分の置き場の番号 (resume_no) は、数えない載せ直しも含めた通し番号
+    const total = events.filter((e) => e.type === 'resumed_after_upstream').length;
+    const resumes = runState.countedResumes(events);
+    const limitReached = resumes >= runState.MAX_RESUMES && !overrideLimit;
     const issues = runState.blockedIssues(paused);
     // 回避済みのプラグイン宛の課題 (main に残る) は、止めた課題に数えない
     const left = issues.filter((i) => runState.issueStillBlocks(showAt(root, 'main', `docs/feedback/${i.id}.md`)));
@@ -407,7 +453,9 @@ function resume(rootArg, slug, { overrideLimit = false, coAuthor = null, table =
       if (mainSha === base) throw new Fail(`main は feature/${slug} の分岐元 (${base}) から進んでいない (載せ直すものが無い。手元の main を origin/main へ早送りしてから回す)`);
       if (!git(root, ['merge-base', '--is-ancestor', base, mainSha], { allowFail: true }).ok) throw new Fail(`手元の main (${mainSha}) が feature/${slug} の分岐元 (${base}) の先に無い。人が確かめる`);
     }
-    j = { slug, reason: mainAdvanced ? REASON_MAIN : REASON_UPSTREAM, main_sha: mainSha, old_head: tip, base_head: base, resume_no: resumes + 1, issues, done_steps: [], started_at: new Date().toISOString() };
+    // 上限に達していても、回数に数えない載せ直し (main が進んだだけで、衝突も、機能が変えたファイルへの main の差分も無い) は回せる
+    if (limitReached && !(mainAdvanced && !wouldCount(ctx, base, mainSha, tip))) throw new Fail(`写し直しが上限 (${runState.MAX_RESUMES} 回) に達した (${resumes} 回)。人に返す`, 3, { limit_reached: true });
+    j = { slug, reason: mainAdvanced ? REASON_MAIN : REASON_UPSTREAM, main_sha: mainSha, old_head: tip, base_head: base, resume_no: total + 1, counted_before: resumes, issues, done_steps: [], started_at: new Date().toISOString() };
     writeJournal(journal, j);
   }
   for (;;) {
@@ -542,4 +590,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { resume, checkDiffs, parseMergeTree, stageOfPath, isRegenerable, REGENERABLE, addedLines, journalPath, Fail };
+module.exports = { resume, checkDiffs, parseMergeTree, stageOfPath, stageOfStale, overlapOf, isRegenerable, REGENERABLE, addedLines, journalPath, Fail };

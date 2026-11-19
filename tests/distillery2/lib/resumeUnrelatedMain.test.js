@@ -1,0 +1,124 @@
+'use strict';
+// main が進んだときの載せ直しが、関係の無い変更で実装の段まで戻らないこと (実地確認 T1 の問題 2)。
+// 原因: 載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダ (契約) を最後に変えた commit の ID が変わる。
+// 実装の記録 (as-built) は基準に契約の commit の ID を持つので、ID だけで比べると必ず古く見え、そのパスが実装の段 (tier) に振られていた。
+//  - 古いかどうかは、上流のフォルダの内容が載せ直しの前後で変わったかで決める
+//  - 実装の記録だけが古いなら、続きの段は asbuilt (人レビューの承認を退避しない)
+//  - 衝突が無く、機能が変えたファイルに main の差分が掛からない載せ直しは、回数に数えない
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+
+const PLUGIN = path.resolve(__dirname, '../../../plugins/distillery2/skills');
+const SCRIPT = path.join(PLUGIN, 'd2-common/scripts/resumeAfterUpstream.js');
+const R = require(SCRIPT);
+const rs = require(path.join(PLUGIN, 'd2-common/scripts/lib/runState'));
+
+const SLUG = 'record-stock-in';
+const TABLE = [];
+const ASBUILT = 'docs/as-built/在庫/入庫を記録する/index.md';
+
+function g(root, ...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+function w(root, rel, text) { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+function commitAll(root, msg) { g(root, 'add', '-A'); g(root, 'commit', '-q', '-m', msg); return g(root, 'rev-parse', 'HEAD'); }
+
+/**
+ * 実装の記録まで済み、PR を開いた後の機能 (契約を変え、実装の記録が基準に契約の commit を持つ) と、その後に 1 commit 進んだ main。
+ * mainEdit で、main の側の変更を決める
+ */
+function makeRepo(mainEdit, { priorResumes = 0 } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-unrelated-'));
+  g(root, 'init', '-q', '-b', 'main');
+  g(root, 'config', 'user.email', 't@example.com');
+  g(root, 'config', 'user.name', 't');
+  w(root, '.gitignore', '.distillery/logs/\n');
+  w(root, '.distillery/config.yaml', 'tiers:\n  - id: stock\n    dir: stock\n');
+  w(root, 'docs/requirements/requirements.md', '# 要求\n');
+  w(root, 'docs/adr/0001-x.md', '# x\n');
+  w(root, 'contracts/cli/cli-commands.yaml', 'commands: []\n');
+  w(root, 'stock/src/main.sh', 'echo base\n');
+  const base = commitAll(root, 'base');
+  g(root, 'switch', '-q', '-c', `feature/${SLUG}`);
+  const run = rs.openRun(root, SLUG);
+  rs.appendEvent(run, 'branch_started', { base_branch: 'main', base_head: base, feature_branch: `feature/${SLUG}` });
+  for (let i = 0; i < priorResumes; i++) rs.appendEvent(run, 'resumed_after_upstream', { base_head: base, from_head: base, from_stage: 'tier' });
+  w(root, 'contracts/cli/cli-commands.yaml', 'commands:\n  - name: stock-in\n');
+  const contractCommit = commitAll(root, `impl(${SLUG}): contract`);
+  w(root, 'stock/src/in.sh', 'echo in\n');
+  // 実装の記録: 基準は、要求と決定は分岐元、契約は機能の中の commit
+  w(root, ASBUILT, `---\nbasis: requirements@${base} adr@${base} contracts@${contractCommit}\nuc: 入庫を記録する\n---\n# 入庫を記録する\n`);
+  for (const s of rs.STAGES.slice(0, -1)) rs.markDone(run, s);
+  const squash = commitAll(root, `impl(${SLUG}): asbuilt`);
+  rs.markDone(run, 'deliver', { squash, base_head: base });
+  const delivered = commitAll(root, `impl(${SLUG}): delivered`);
+  g(root, 'switch', '-q', 'main');
+  mainEdit(root);
+  const main = commitAll(root, 'chore: main が進む');
+  return { root, base, run, delivered, main };
+}
+const lastResume = (r) => rs.readEvents(r.run).filter((e) => e.type === 'resumed_after_upstream').pop();
+
+test('main の変更が関係の無いファイルだけなら、実装の記録を古いとせず、完了の記録だけを退避する (人レビューの承認は残る)。回数に数えない', () => {
+  const r = makeRepo((root) => w(root, 'NOTICE.txt', 'notice\n'));
+  const out = R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ from_stage: out.from_stage, stale: out.stale, conflicts: out.conflicts, counted: out.counted, overlap: out.overlap, resumes: out.resumes },
+    { from_stage: 'deliver', stale: [], conflicts: [], counted: false, overlap: [], resumes: 0 });
+  const st = rs.status(r.run);
+  assert.deepEqual({ next: st.next_stage, tier: st.stages.tier, verify: st.stages.verify, review: st.stages.review, asbuilt: st.stages.asbuilt, resumes: st.resumes },
+    { next: 'deliver', tier: 'done', verify: 'done', review: 'done', asbuilt: 'done', resumes: 0 });
+  assert.equal(lastResume(r).counted, false);
+  assert.equal(st.base_head, r.main, '数えない載せ直しでも、分岐元は新しい main になる');
+});
+
+test('main が決定の記録を変えたら、それを基準に持つ実装の記録は古い。続きの段は asbuilt で、実装・検証・人レビューは済んだまま', () => {
+  const r = makeRepo((root) => w(root, 'docs/adr/0002-y.md', '# y\n'));
+  const out = R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ from_stage: out.from_stage, stale: out.stale, counted: out.counted }, { from_stage: 'asbuilt', stale: [ASBUILT], counted: false });
+  const st = rs.status(r.run);
+  assert.deepEqual({ next: st.next_stage, tier: st.stages.tier, verify: st.stages.verify, review: st.stages.review, asbuilt: st.stages.asbuilt, deliver: st.stages.deliver },
+    { next: 'asbuilt', tier: 'done', verify: 'done', review: 'done', asbuilt: 'pending', deliver: 'pending' });
+});
+
+test('古くなった生成物の段: 実装の記録は asbuilt、ほかはそのパスを書く段', () => {
+  assert.equal(R.stageOfStale(ASBUILT), 'asbuilt');
+  assert.equal(R.stageOfStale('docs/as-built/_system/trace.md'), 'asbuilt');
+  assert.equal(R.stageOfStale('contracts/cli/cli-commands.yaml'), 'contract');
+  assert.equal(R.stageOfStale('stock/src/in.sh'), 'tier');
+  // 衝突したパスの段は変えない (差分を受け持つ担当の決め方)
+  assert.equal(R.stageOfPath(ASBUILT), 'tier');
+});
+
+test('機能が変えたファイルを main も変えていたら (衝突しなくても)、回数に数える', () => {
+  const r = makeRepo((root) => w(root, 'stock/src/in.sh', 'echo in\n'));
+  const out = R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ counted: out.counted, overlap: out.overlap, conflicts: out.conflicts, resumes: out.resumes }, { counted: true, overlap: ['stock/src/in.sh'], conflicts: [], resumes: 1 });
+  assert.equal('counted' in lastResume(r), false);
+  assert.equal(rs.status(r.run).resumes, 1);
+});
+
+test('回数の上限に達していても、数えない載せ直しは回せる。数える載せ直し (衝突・同じファイルの変更) は exit 3 で人に返す', () => {
+  const light = makeRepo((root) => w(root, 'NOTICE.txt', 'notice\n'), { priorResumes: 3 });
+  const ok = spawnSync(process.execPath, [SCRIPT, 'run', light.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.deepEqual((({ counted, resumes, limit }) => ({ counted, resumes, limit }))(JSON.parse(ok.stdout)), { counted: false, resumes: 3, limit: 3 });
+  assert.equal(rs.status(light.run).resumes, 3);
+  // 差分の置き場の番号は通し番号 (数えない載せ直しも 1 つ進む)
+  assert.equal(rs.readEvents(light.run).filter((e) => e.type === 'resumed_after_upstream').length, 4);
+
+  for (const edit of [(root) => w(root, 'contracts/cli/cli-commands.yaml', 'commands:\n  - name: other\n'), (root) => w(root, 'stock/src/in.sh', 'echo in\n')]) {
+    const heavy = makeRepo(edit, { priorResumes: 3 });
+    const cli = spawnSync(process.execPath, [SCRIPT, 'run', heavy.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });
+    assert.equal(cli.status, 3, cli.stdout);
+    assert.equal(JSON.parse(cli.stdout).limit_reached, true);
+    assert.equal(g(heavy.root, 'rev-parse', `feature/${SLUG}`), heavy.delivered, '何も変えない');
+    assert.ok(!fs.existsSync(R.journalPath(heavy.root, SLUG)));
+  }
+});
+
+test('上流で止めた機能の写し直しは、今までどおり回数に数える (衝突が無くても)', () => {
+  const events = [{ type: 'resumed_after_upstream' }, { type: 'resumed_after_upstream', reason: 'main_advanced', counted: false }, { type: 'resumed_after_upstream', reason: 'main_advanced' }, { type: 'branch_started' }];
+  assert.equal(rs.countedResumes(events), 2);
+});

@@ -50,7 +50,7 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 - 0.1.25 までの run (還流の done があり main マージの done が無い) は `status` の `legacy_order: true` で次の段階を出さない。d2-run が人に main マージ済みかを聞き、
   main マージ済みなら `node runState.js mark-legacy-delivered <runDir>` で main マージの done (`legacy: true`) を作る。まだなら `invalidate <runDir> feedback` で新しい順に戻す
 
-- 再開は done が無い最初の段階から。`node runState.js status <runDir>` で確認する。`status` は有効な分岐元 `base_head` (最後の `resumed_after_upstream` の `base_head`、無ければ `branch_started` の `base_head`)、上流で止まっているか (`paused`・`paused_issues`)、写し直しの回数 (`resumes`・`resume_limit`) も返す
+- 再開は done が無い最初の段階から。`node runState.js status <runDir>` で確認する。`status` は有効な分岐元 `base_head` (最後の `resumed_after_upstream` の `base_head`、無ければ `branch_started` の `base_head`)、上流で止まっているか (`paused`・`paused_issues`)、写し直しの回数 (`resumes`・`resume_limit`。`counted: false` の載せ直しは数えない) も返す
 - 上流で止めた機能は、止めた課題がすべて main から消えたら `resumeAfterUpstream.js run` が新しい main の上に写し直し、続きの段以降の done とレビューの置き場を退避する (写し直しは 3 回まで)
 - `tier` と `verify` は attempt ごとに繰り返す。tier へ戻るときは `rewind <run> implementation` (tier 以降の done を退避して attempt を進める)。契約・シナリオへ戻るときは `rewind <run> contract | scenario` (tier を終えた後なら、これも attempt を進める)。巻き戻しと as-built からの差し戻しは合わせて 3 回まで (超えると exit 3。人に返す)
 - 後ろの段階をまとめて退避するときは `invalidate <run> <stage> <reason> --from` を使う (その段階と後ろの done をすべて退避する。1 つずつ呼ぶと漏らしやすい)
@@ -83,7 +83,7 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
 | inherited | 開き直しで前の run から done と scenario の承認を引き継いだ。`{from, stages, archive}` (`runState.js reopen --from` が書く。0.2.0) |
 | review_rejected | 人レビューで「実装を直す」。`{rejected_assumptions}` |
 | blocked_on_upstream | 上流 (要求・決定・基盤) の反映待ちで停止した。`{issues: [{id, target, resume_from?}]}` (課題ファイルの名前・戻し先・写し直した後に続ける段)。0.2.0 の `{target, issues: [<パス>]}` も読む。課題ファイルを main に入れ、feature の run に記録して commit する (自動選択が進行中とみなさない) |
-| resumed_after_upstream | 上流を直した後の main の上に写し直した。`{base_head, from_head, from_stage, paused_ref, issues, conflicts, diffs, regenerated, regenerate_failed?, stale}` (`resumeAfterUpstream.js` が書く。これより後の `blocked_on_upstream` が無ければ止まっていない。0.3.0。取り込む前に main が進んだことを理由に載せ直したときは `reason: main_advanced` が付き、`issues` は空。0.5.0) |
+| resumed_after_upstream | 上流を直した後の main の上に写し直した。`{base_head, from_head, from_stage, paused_ref, issues, conflicts, diffs, regenerated, regenerate_failed?, stale}` (`resumeAfterUpstream.js` が書く。これより後の `blocked_on_upstream` が無ければ止まっていない。0.3.0。取り込む前に main が進んだことを理由に載せ直したときは `reason: main_advanced` が付き、`issues` は空。そのうち、衝突が無く、機能が変えたファイルを main が変えていないものには `counted: false` が付き、写し直しの回数に数えない。0.5.0) |
 | reviews_set_aside | 写し直しで続きの段以降のレビューの置き場を `invalidated/` へ移した。`{reason, moved}` (0.3.0) |
 | blocked_on_requirement | (0.1.x の記録。0.2.0 からは blocked_on_upstream) 要求の反映待ちで停止した。`{stage: scenario \| review}`: `review` は人レビューで「要求を直す」を選んだとき、`scenario` はシナリオの検査で他 UC の振る舞いを含む受入基準が残り、要求の課題にしたとき (0.1.32 J1)。どちらも課題ファイルを main に入れ、feature の run に記録して commit する (自動選択が `git show` で読み、進行中とみなさない) |
 
