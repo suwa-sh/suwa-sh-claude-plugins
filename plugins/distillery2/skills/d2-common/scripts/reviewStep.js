@@ -17,7 +17,11 @@
  * --known-note: 課題ファイルの無い既知のこと (上流で止めている機能が持つ、まだ main に載っていない変更など) を、同じ「既知 (報告不要)」に 1 行で載せる。
  * --diff-base <rev>: 上流の直し (要求・決定・基盤の差分) のレビューで渡す。<rev> (直す前の main) との分かれ目から作業ツリーまでに変わったファイルを依頼文に載せ、
  *   指摘ごとに「この直しの差分に関わるか」(diff_related: yes | no) を書かせる。集計は、後回しにする指摘を機械で決める (postponed):
- *   レビュアーが no と書き、指摘の対象が変わったファイルを指さず、重さが high / critical でない指摘だけ。ほかは、この直しの中で扱う (in_scope)。
+ *   レビュアーが no と書き、指摘の対象がこの直しで変わった箇所を指さず、重さが high / critical でない指摘だけ。ほかは、この直しの中で扱う (in_scope)。
+ *   「変わった箇所を指す」の決め方 (ファイルが変わったかではなく、指す行で決める):
+ *     - 対象が、変わったファイルの行を指す (`<パス>:<行>`・`<パス>:<行>-<行>`・`<パス>:<行>,<行>`) → その行が、変わった行の前後 3 行までに入るとき
+ *     - 対象が、変わったファイルを行なしで指す → 指す。ただし、直しのたびに書き換わるファイル (人に見せる要約 _review-summary.md と、
+ *       distillery2 が作り直す生成物 = 索引・開発ルール・入口の文書など。lib/generators.js の出力) は数えない
  *   観点の FAIL (has_fail) は、後回しの指摘だけによるものを数えない。最初の段と機能の中のレビューでは渡さない (全体を見る)
  * runner のロック (同じ workspace の別のジョブ) で起動できないときは、unavailable にせず締め切りまで待って起動し直す (ティアごとのレビューを順に回す)。
  *
@@ -37,6 +41,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
 const { loadTiers } = require('./lib/tierPaths');
+const { isOutput } = require('./lib/generators');
 
 const POINTS_DOC = path.join(__dirname, '..', 'references', 'review-points.md');
 
@@ -95,7 +100,7 @@ function parseArgs(argv) {
     if (!listed.length) throw new Fail(`--targets-file に対象が無い: ${o.targetsFile}${o.prefix ? ` (--prefix ${o.prefix})` : ''}`);
     for (const t of listed) if (!o.targets.includes(t)) o.targets.push(t);
   }
-  if (o.diffBase) o.changed = changedFiles(o.cwd, o.diffBase);
+  if (o.diffBase) { o.changed = changedFiles(o.cwd, o.diffBase); o.hunks = changedHunks(o.cwd, o.diffBase, o.changed); }
   if (!o.point || !o.out || !o.targets.length) throw new Fail('--point と --target (か --targets-file) と --out が要る');
   if (!(Number.isFinite(o.deadline) && o.deadline > 0) || !(Number.isFinite(o.poll) && o.poll > 0)) throw new Fail(`--deadline と --poll は正の数 (秒): ${o.deadline} / ${o.poll}`);
   if (!(Number.isInteger(o.round) && o.round >= 1)) throw new Fail(`--round は 1 以上の整数: ${o.round}`);
@@ -120,6 +125,63 @@ function changedFiles(cwd, rev) {
   return [...new Set(all)].filter((p) => !NOT_DIFF.some((re) => re.test(p))).sort();
 }
 
+/**
+ * この直しで変わった行: ファイル → 変わった後の側の行の範囲 [[始まり, 終わり], ...]。行で表せないファイル (未追跡・削除・バイナリ) は 'all'。
+ * 範囲は git diff -U0 の hunk の見出し (@@ -a,b +c,d @@) から読む。行を消しただけの hunk (d が 0) は、消した位置の前後の行にする
+ */
+function changedHunks(cwd, rev, changed = changedFiles(cwd, rev)) {
+  const git = (args) => spawnSync('git', ['-c', 'core.quotepath=off', ...args], { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const mb = git(['merge-base', rev, 'HEAD']).stdout.trim();
+  const hunks = Object.fromEntries(changed.map((f) => [f, 'all']));
+  let file = null;
+  for (const line of String(git(['diff', '--no-renames', '--no-color', '-U0', mb, '--']).stdout || '').split('\n')) {
+    if (line.startsWith('+++ ')) { file = line.startsWith('+++ b/') ? line.slice(6) : null; if (file && file in hunks) hunks[file] = []; else file = null; continue; }
+    const m = file && /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!m) continue;
+    const start = Number(m[1]);
+    const count = m[2] === undefined ? 1 : Number(m[2]);
+    hunks[file].push(count ? [start, start + count - 1] : [start, start + 1]);
+  }
+  return hunks;
+}
+
+/** 直しのたびに書き換わるファイル (行を指さない指摘では、変わったファイルに数えない): 人に見せる要約と、distillery2 が作り直す生成物 */
+const REVIEW_SUMMARY_RE = /(^|\/)_review-summary\.md$/;
+const alwaysRewritten = (p) => REVIEW_SUMMARY_RE.test(p) || isOutput(p);
+
+/** 変わった行の前後で、同じ箇所とみなす行数 (レビュアーの行番号のずれと、段落の中の隣の行を拾う) */
+const HUNK_MARGIN = 3;
+
+/** 対象の文字列の中で、ファイル f に付いた行の指定 (`f:12`・`f:12-15`・`f:12,30-32`・`f#L12`) を、範囲の一覧で返す。無ければ空 */
+function lineRefs(target, f) {
+  const out = [];
+  for (let i = target.indexOf(f); i >= 0; i = target.indexOf(f, i + 1)) {
+    const m = /^(?::|#L)(\d+(?:\s*[-–〜~]\s*L?\d+)?(?:\s*,\s*\d+(?:\s*[-–〜~]\s*L?\d+)?)*)/.exec(target.slice(i + f.length));
+    if (!m) continue;
+    for (const part of m[1].split(',')) {
+      const [a, b] = part.split(/[-–〜~]/).map((x) => Number(String(x).replace(/\D/g, '')));
+      if (a) out.push([a, b && b >= a ? b : a]);
+    }
+  }
+  return out;
+}
+
+/**
+ * 指摘の対象が、この直しで変わった箇所を指すか。
+ * hunks (changedHunks) が無ければ、ファイルの単位で見る (対象が変わったファイルを指せば、指す)
+ */
+function touchesDiff(target, changed, hunks = null) {
+  return changed.some((f) => {
+    if (!target.includes(f)) return false;
+    if (!hunks) return true;
+    const refs = lineRefs(target, f);
+    if (!refs.length) return !alwaysRewritten(f);
+    const ranges = hunks[f];
+    if (!Array.isArray(ranges)) return true;
+    return refs.some(([a, b]) => ranges.some(([s, e]) => a <= e + HUNK_MARGIN && b >= s - HUNK_MARGIN));
+  });
+}
+
 /** review-refute-loop の依頼文の形 (出力の形を変えると runner の結果の検査に落ちる) */
 function buildPrompt(o, perspectives) {
   const table = ['| # | 観点 | 何を見るか | 報告閾値 |', '|---|------|-----------|---------|', ...perspectives.map((p) => `| ${p.id} | ${p.name} | ${p.look} | medium 以上 |`)].join('\n');
@@ -139,6 +201,7 @@ function buildPrompt(o, perspectives) {
       + '対象の全体を見てよいが、指摘ごとに「この直しの差分に関わるか」を \\`diff_related\\` の欄に書いてください。\n'
       + '- yes: 指摘の対象が上の変わったファイル・節にある。または、この直しが作った食い違い (直した所と、直していない所が合わなくなった)\n'
       + '- no: 直していない所に、この直しの前からある問題 (この直しでは扱わず、後でまとめて直す)\n'
+      + '指摘の「対象」には、ファイルと行を \\`<パス>:<行>\\` の形で書いてください (指した行が、この直しで変わった箇所に入るかを機械で見る。変わったファイルでも、変わっていない行への指摘は no)。\n'
     : '';
   const diffField = o.changed ? '\n- **diff_related**: yes | no (上の【この直しの差分】の基準)' : '';
   const knownBlock = known.length ? `\n【既知 (報告不要)】\n次は課題として記録済みで、別の手順で直す。同じ問題を指摘として出さないでください (観点の判定にも数えない):\n${known.join('\n')}\n` : '';
@@ -196,10 +259,10 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 /**
  * 結果の md から観点の判定・指摘の数・high / critical の指摘番号を読む。
  * changed (この直しで変わったファイル。--diff-base のとき) を渡すと、後回しにする指摘 (postponed) を決める:
- * レビュアーが diff_related: no と書き、対象が変わったファイルを指さず、重さが medium / low / nit と読めた指摘。
+ * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
  * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
  */
-function summarize(md, { changed = null } = {}) {
+function summarize(md, { changed = null, hunks = null } = {}) {
   const perspectives = {};
   for (const m of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) perspectives[m[1]] = m[2];
   const blocks = md.split(/^### 指摘 /m).slice(1);
@@ -213,7 +276,7 @@ function summarize(md, { changed = null } = {}) {
     if (n && heavy) highOrCritical.push(`指摘 ${n[1]}`);
     const related = (b.match(/\*\*diff_related\*\*:\s*(yes|no)\b/) || [])[1];
     const target = (b.match(/\*\*対象\*\*:\s*([^\n]*)/) || [, ''])[1];
-    const touches = Boolean(changed) && changed.some((f) => target.includes(f));
+    const touches = Boolean(changed) && touchesDiff(target, changed, hunks);
     // 重さが読めない指摘は、後回しにしない (handoff.js の --postponed が拒むのと同じ線。集計が後回しと言った番号は、そのまま起票できる)
     const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && Boolean(sev) && !heavy;
     if (later) postponed.push(`指摘 ${n[1]}`);
@@ -327,7 +390,7 @@ function run(o) {
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
   if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
   const md = fs.readFileSync(resultFile, 'utf8');
-  const sum = summarize(md, { changed: o.changed || null });
+  const sum = summarize(md, { changed: o.changed || null, hunks: o.hunks || null });
   const want = (loadPoints()[o.point] || []).map((p) => p.id);
   const missing = want.filter((id) => !sum.perspectives[id]);
   // 指摘ごとに perspective・severity・claim が要る (途中で切れた結果を、読めない指摘のまま受理しない)
@@ -352,7 +415,7 @@ function main(argv) {
     }
     if (!s.file || !fs.existsSync(path.resolve(s.cwd, s.file))) throw new Fail(`レビューの結果が無い: ${s.file}`);
     const md = fs.readFileSync(path.resolve(s.cwd, s.file), 'utf8');
-    return { out: { status: 'reviewed', result: path.relative(s.cwd, path.resolve(s.cwd, s.file)), ...summarize(md, { changed: s.diffBase ? changedFiles(s.cwd, s.diffBase) : null }), ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
+    return { out: { status: 'reviewed', result: path.relative(s.cwd, path.resolve(s.cwd, s.file)), ...summarize(md, s.diffBase ? { changed: changedFiles(s.cwd, s.diffBase), hunks: changedHunks(s.cwd, s.diffBase) } : {}), ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
   }
   const o = parseArgs(rest);
   if (cmd === 'prompt') { const { prompt } = writePrompt(o); return { out: { prompt: path.relative(o.cwd, prompt) }, code: 0 }; }
@@ -366,4 +429,4 @@ if (require.main === module) {
   catch (e) { console.log(JSON.stringify({ status: 'error', error: e.message })); process.exit(e.code || 2); }
 }
 
-module.exports = { loadPoints, buildPrompt, summarize, changedFiles, findRunner, run, main, roundDir, LOCK_RE };
+module.exports = { loadPoints, buildPrompt, summarize, changedFiles, changedHunks, lineRefs, touchesDiff, alwaysRewritten, findRunner, run, main, roundDir, LOCK_RE };
