@@ -29,7 +29,8 @@
  *   11 開き直し          scan の reopen_targets の先頭  → reopen
  *   12 次の機能          scan の reopened の先頭、無ければ use-cases.yaml で status が done でなく、上流で止めた feature の無い最初の UC  → uc。無ければ none
  * 後回しの課題 (課題ファイルの postponed。上流の直しのレビューで出た、その直しの差分に関わらない指摘) は、9 の上流の課題に数えない (それだけを理由に上流の差分を始めない)。
- *   uc には postponed: {due, issues} を添える。due: true なら、進行役が機能の最初の点検の課題と一緒に、1 つの上流の branch でまとめて直す。
+ *   uc には postponed: {due, issues, handled} を添える。issues は、開いたままの後回しの課題 (due に関わらず、機能の最初の点検の担当へ既知の課題として渡す)。
+ *   handled は、その機能の入口で既に扱った課題 (控えに載っているもの。無ければ空)。due: true なら、進行役が機能の最初の点検の課題と一緒に、1 つの上流の branch でまとめて直す。
  *   その機能の入口で扱った控え (.distillery/postponed/<slug>.json。feedbackBatch.js take-postponed が書く) があれば due: false (直しのレビューでまた出た後回しで、その機能を待たせない)。
  *   none には postponed: {ask, issues} を添える。ask: true なら、人に 1 回だけ聞く (1 回の上流の差分で直すか、最後のまとめに載せて終えるか)。「載せて終える」印 (postponed: kept) だけなら ask: false
  * 名指し (--uc / --stage) は 1・2 の後に、3・4・6 に当たるもの (進行中・途中・写し直し待ち) が名指しと別にあれば refuse を返す。
@@ -152,13 +153,24 @@ function postponedIssues(root) {
   return listFeedback(root).filter((x) => x.postponed && ['requirements', 'decide', 'foundation'].includes(x.target_step));
 }
 
-/** uc に添える後回しの課題 ({due, issues})。無ければ何も添えない。due は、この機能の入口でまだ扱っていないこと */
+/** 機能の入口で扱った控えに載っている課題 (作業ツリーの控え。無ければ main の控え。読めなければ空) */
+function handledIssues(root, marker) {
+  let text = null;
+  try { text = fs.readFileSync(path.join(root, marker), 'utf8'); } catch { text = null; }
+  if (text === null) { const r = git(root, ['show', `main:${marker}`]); text = r.ok ? r.out : null; }
+  try { const data = JSON.parse(text); return Array.isArray(data.issues) ? data.issues.map(String) : []; } catch { return []; }
+}
+
+/**
+ * uc に添える後回しの課題 ({due, issues, handled})。開いたままの後回しが無ければ何も添えない。
+ * due は、この機能の入口でまだ扱っていないこと。issues は開いたままの課題 (due: false でも、点検の担当へ既知の課題として渡す)
+ */
 function withPostponed(root, action) {
   const list = postponedIssues(root);
   if (!list.length) return action;
   const marker = postponedMarker(action.slug);
   const handled = existsAt(root, 'main', marker) || fs.existsSync(path.join(root, marker));
-  return { ...action, postponed: { due: !handled, issues: list.map((x) => x.id) } };
+  return { ...action, postponed: { due: !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
 }
 
 function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {

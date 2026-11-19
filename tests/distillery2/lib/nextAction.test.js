@@ -514,9 +514,9 @@ test('後回しの課題だけでは上流の差分を始めない。次の機�
   const a = NA.decide(root);
   assert.equal(a.action, 'uc');
   assert.equal(a.slug, 'view-rooms');
-  assert.deepEqual(a.postponed, { due: true, issues: ['p1', 'p2'] });
+  assert.deepEqual(a.postponed, { due: true, issues: ['p1', 'p2'], handled: [] });
   // 名指しでも同じ
-  assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: true, issues: ['p1', 'p2'] });
+  assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: true, issues: ['p1', 'p2'], handled: [] });
   // 印の無い上流の課題があれば、今までどおり上流の差分が先
   issue(root, 'i1', 'target_step: foundation');
   commitAll(root, 'issue');
@@ -529,12 +529,13 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   w(root, '.distillery/postponed/view-rooms.json', '{"uc":"view-rooms","issues":["p1"]}\n');
   commitAll(root, 'foundation: feedback');
   const a = NA.decide(root);
-  assert.deepEqual([a.action, a.slug, a.postponed], ['uc', 'view-rooms', { due: false, issues: ['p-new'] }]);
+  // 開いたままの新しい後回し (issues) と、この入口で扱い済みのもの (handled) を分けて返す (点検の担当へ、開いたままのものを既知の課題として渡す。実地確認 T1 問題 7)
+  assert.deepEqual([a.action, a.slug, a.postponed], ['uc', 'view-rooms', { due: false, issues: ['p-new'], handled: ['p1'] }]);
   // 次の機能の入口では扱う
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
   commitAll(root, 'delivered');
   const b = NA.decide(root);
-  assert.deepEqual([b.action, b.slug, b.postponed], ['uc', 'book-room', { due: true, issues: ['p-new'] }]);
+  assert.deepEqual([b.action, b.slug, b.postponed], ['uc', 'book-room', { due: true, issues: ['p-new'], handled: [] }]);
   // 後回しの課題が無ければ、欄を付けない
   fs.rmSync(path.join(root, 'docs/feedback'), { recursive: true });
   commitAll(root, 'cleared');

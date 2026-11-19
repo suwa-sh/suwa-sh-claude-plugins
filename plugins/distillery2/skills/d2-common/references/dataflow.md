@@ -413,15 +413,16 @@ flowchart LR
   g_settings[("基盤の設定<br/>開発ルール・実行設定・機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0)・コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる)・CI の定義 (基盤の担当が書く)・qlty 設定 (基盤の担当が書く)・.gitignore (管理ブロックは genGitignore.js、その外の行は基盤の担当)・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_contracts[("契約<br/>契約カタログ・契約の分割ファイル・UC ごとの契約の索引・契約テスト (担当が書く。置き場は実行設定の tiers[].contract_tests)・DB の移行ファイル (担当が書く。足すだけ。置き場は実行設定の test_db.migrations)")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
+  g_run[("実行の記録<br/>PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す)・ゲートの記録")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ・step 定義")]
   g_test_infra[("テスト基盤<br/>シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う)")]
   g_docs[("文書の入口と課題ファイル<br/>文書の入口")]
-  g_run[("実行の記録<br/>ゲートの記録")]
   g_decisions --> p_foundation
   g_settings --> p_foundation
   g_contracts --> p_foundation
   g_design --> p_foundation
+  g_run --> p_foundation
   p_foundation --> g_code
   p_foundation --> g_contracts
   p_foundation --> g_scenarios
@@ -433,7 +434,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**` | `<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/foundation/conventions.md`<br>`docs/README.md`<br>`<run>/reports/**` |
+| `docs/adr/*.md`<br>`docs/rules/**`<br>`contracts/contracts.json`<br>`contracts/**`<br>`contracts/uc-index.yaml`<br>`.distillery/config.yaml`<br>`scripts/check.mjs`<br>`.githooks/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`.distillery/logs/ci-failure/**` | `<tier-dir>/**`<br>`<tier-dir>/<contract-tests>`<br>`<migrations>`<br>`features/<業務>/<slug>.feature`<br>`features/step_definitions/**`<br>`features/support/**`<br>`.github/workflows/**`<br>`.qlty/qlty.toml`<br>`.gitignore`<br>`docs/foundation/conventions.md`<br>`docs/README.md`<br>`<run>/reports/**` |
 
 #### d2-run (③)
 
@@ -626,24 +627,22 @@ flowchart LR
 ```mermaid
 flowchart LR
   p_contract_uc["契約の差分<br/>d2-contract mode=uc"]
-  s_use_cases[("UC 一覧<br/>docs/requirements/use-cases.yaml")]
-  s_feature[("UC シナリオ<br/>features/#lt;業務#gt;/#lt;slug#gt;.feature")]
-  s_req_rdra[("RDRA モデル<br/>docs/requirements/rdra/**")]
-  s_contracts_src[("契約の分割ファイル<br/>contracts/**")]
-  s_uc_index[("UC ごとの契約の索引<br/>contracts/uc-index.yaml")]
-  s_contract_slice[("UC の契約 slice<br/>contracts/generated/slices/#lt;slug#gt;/**")]
-  s_use_cases --> p_contract_uc
-  s_feature --> p_contract_uc
-  s_req_rdra --> p_contract_uc
-  s_contracts_src --> p_contract_uc
-  p_contract_uc --> s_contracts_src
-  p_contract_uc --> s_uc_index
-  p_contract_uc --> s_contract_slice
+  g_requirements[("要求<br/>UC 一覧・RDRA モデル")]
+  g_scenarios[("シナリオと step<br/>UC シナリオ")]
+  g_contracts[("契約<br/>契約の分割ファイル・UC ごとの契約の索引・UC の契約 slice")]
+  g_decisions[("決定 (NFR・ADR)<br/>ADR")]
+  g_settings[("基盤の設定<br/>開発ルール・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
+  g_requirements --> p_contract_uc
+  g_scenarios --> p_contract_uc
+  g_contracts --> p_contract_uc
+  g_decisions --> p_contract_uc
+  g_settings --> p_contract_uc
+  p_contract_uc --> g_contracts
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/requirements/use-cases.yaml`<br>`features/<業務>/<slug>.feature`<br>`docs/requirements/rdra/**`<br>`contracts/**` | `contracts/**`<br>`contracts/uc-index.yaml`<br>`contracts/generated/slices/<slug>/**` |
+| `docs/requirements/use-cases.yaml`<br>`features/<業務>/<slug>.feature`<br>`docs/requirements/rdra/**`<br>`contracts/**`<br>`docs/adr/*.md`<br>`docs/rules/**`<br>`docs/foundation/conventions.md` | `contracts/**`<br>`contracts/uc-index.yaml`<br>`contracts/generated/slices/<slug>/**` |
 
 ### ④ scaffold
 
@@ -881,14 +880,16 @@ flowchart LR
   p_run_postponed["後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)<br/>feedbackBatch.js"]
   s_feedback_docs[("課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)<br/>docs/feedback/**")]
   s_postponed_handled[("機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)<br/>.distillery/postponed/**")]
+  s_decisions_upstream[("決めたことの記録 (上流の段)<br/>.distillery/decisions.jsonl")]
   s_feedback_docs --> p_run_postponed
   p_run_postponed --> s_feedback_docs
   p_run_postponed --> s_postponed_handled
+  p_run_postponed --> s_decisions_upstream
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/feedback/**` | `docs/feedback/**`<br>`.distillery/postponed/**` |
+| `docs/feedback/**` | `docs/feedback/**`<br>`.distillery/postponed/**`<br>`.distillery/decisions.jsonl` |
 
 #### 旧形式の run の課題を課題ファイルにする (起動時の移行)
 
@@ -968,16 +969,18 @@ flowchart LR
   s_ci[("CI の定義 (基盤の担当が書く)<br/>.github/workflows/**")]
   s_pr_records[("PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)<br/>.distillery/logs/pr/**")]
   s_pr_status[("PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)<br/>.distillery/logs/pr-status.json")]
+  s_pr_ci_failure[("PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す)<br/>.distillery/logs/ci-failure/**")]
   s_config --> p_run_deliver_pr
   s_ci --> p_run_deliver_pr
   s_pr_records --> p_run_deliver_pr
   p_run_deliver_pr --> s_pr_records
   p_run_deliver_pr --> s_pr_status
+  p_run_deliver_pr --> s_pr_ci_failure
 ```
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`.github/workflows/**`<br>`.distillery/logs/pr/**` | `.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json` |
+| `.distillery/config.yaml`<br>`.github/workflows/**`<br>`.distillery/logs/pr/**` | `.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json`<br>`.distillery/logs/ci-failure/**` |
 
 #### 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり)
 
@@ -1412,11 +1415,11 @@ flowchart LR
 | UC 一覧 | 要求 | `docs/requirements/use-cases.yaml` | 生成 | 要求の整理、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、d2-run (④)、main マージ (squash して main へ取り込む) | 品質特性と設計の決定、デザインシステムの生成、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、契約の差分、ティアの実装、結合、独立検証、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、要求の差分の画面の見本 (項目のファイル (stories と部品) だけを直す)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、文書の入口の更新 (④)、main マージ (squash して main へ取り込む)、決定の差分の ADR、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | 要求の確認材料 | 要求 | `docs/requirements/_review-summary.md` | 生成 | 要求の整理 | d2-run (① ②) |
 | 非機能要求グレード表 | 決定 (NFR・ADR) | `docs/nfr/**` | 生成 | 品質特性と設計の決定、決定の差分の ADR | デザインシステムの生成、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
-| ADR | 決定 (NFR・ADR) | `docs/adr/*.md` | 生成 | 品質特性と設計の決定、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 契約の骨格、デザインシステムの生成、基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| ADR | 決定 (NFR・ADR) | `docs/adr/*.md` | 生成 | 品質特性と設計の決定、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 契約の骨格、デザインシステムの生成、基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、契約の差分、as-built の抽出と要約、as-built の抽出、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | C4 図 (決定から) | 決定 (NFR・ADR) | `docs/adr/architecture.md` | 生成 (最終成果物) | 契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | — |
 | 決定の確認材料 | 決定 (NFR・ADR) | `docs/adr/_review-summary.md` | 生成 | 品質特性と設計の決定 | d2-run (① ②) |
-| 開発ルール | 基盤の設定 | `docs/rules/**` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、ティアの実装、結合、独立検証、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
-| 基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの) | 基盤の設定 | `docs/foundation/conventions.md` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) | 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、テスト足場の生成、ティアの実装、結合、独立検証、基盤の受理の検査 |
+| 開発ルール | 基盤の設定 | `docs/rules/**` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、契約の差分、テスト足場の生成、ティアの実装、結合、独立検証、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| 基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの) | 基盤の設定 | `docs/foundation/conventions.md` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) | 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、契約の差分、テスト足場の生成、ティアの実装、結合、独立検証、基盤の受理の検査 |
 | 依存方向の検査設定 | 基盤の設定 | `.dependency-cruiser.cjs` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | as-built の抽出と要約、依存グラフの実態、ゲートの実行、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除) |
 | シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) | テスト基盤 | `features/support/**` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、結合 | テスト足場の生成、結合、基盤の受理の検査、ゲートの実行 |
 | 実行設定 | 基盤の設定 | `.distillery/config.yaml` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、結合、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、d2-run (③)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、基盤の受理の検査、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)、文書の入口の更新 (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
@@ -1460,7 +1463,7 @@ flowchart LR
 | 引き継ぎファイル (上流の段: ①②③・上流の差分) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 基盤の受理の検査、引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/postponed/**` | 生成 | 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) | 次に何をするかを決める (起動時の自動選択。読むだけ) |
 | 決めたことの記録 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/decisions.jsonl` | 生成 (最終成果物) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
-| 決めたことの記録 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/decisions.jsonl` | 生成 (最終成果物) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
+| 決めたことの記録 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/decisions.jsonl` | 生成 (最終成果物) | 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/logs/reviews/**` | 生成 (最終成果物) | d2-run (④)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | d2-run (④)、次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 縦・横レビューの依頼文と結果 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/reviews/**` | 生成 (最終成果物) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 縦・横レビューの依頼文と結果 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/reviews/**` | 生成 (最終成果物) | 縦・横レビュー (上流の段: 要求・決定・基盤) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (上流の段: 要求・決定・基盤) |
@@ -1468,3 +1471,4 @@ flowchart LR
 | 写し直しの処理の記録 (gitignore。途中で止まったら続きから行う) | 実行の記録 | `.distillery/logs/resume-<slug>.json` | 生成 | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 次に何をするかを決める (起動時の自動選択。読むだけ)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) |
 | PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit) | 実行の記録 | `.distillery/logs/pr/**` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) |
 | PR の状態の照合の結果 (gitignore。次の作業の判定に渡す) | 実行の記録 | `.distillery/logs/pr-status.json` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 次に何をするかを決める (起動時の自動選択。読むだけ) |
+| PR の CI が落ちたときの、落ちた CI の名前とログの末尾 (gitignore。CI の定義や準備が原因のときに、基盤の担当へ渡す) | 実行の記録 | `.distillery/logs/ci-failure/**` | 生成 | PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) |

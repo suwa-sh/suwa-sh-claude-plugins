@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { loadAdrs, isAccepted, collectTiers, collectDelivery, TIER_KINDS } = require('./adr');
 const { collectChecks, repoArchSelection } = require('./checks');
-const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
+const { stamp, headerLine, isShallow, SHALLOW_NOTE } = require('../../d2-common/scripts/lib/basis');
 
 const DEFAULT_TEMPLATES = path.join(__dirname, '..', 'references', 'rule-templates');
 
@@ -223,6 +223,7 @@ function main(argv) {
   const r = run(o);
   if (o.check) {
     for (const n of r.stale || []) console.log(`STALE ${path.join(o.out, n)}`);
+    if ((r.stale || []).length && isShallow(o.cwd)) console.log(`genRules --check: ${SHALLOW_NOTE}`);
     console.log(`genRules --check: ${(r.stale || []).length ? `${r.stale.length} stale` : 'up to date'}`);
     return r.code;
   }

@@ -57,27 +57,54 @@ function stepCall(step) {
 /** job が、条件なしで動き、落ちたら CI を落とす job か */
 const jobCounts = (job) => isObject(job) && Array.isArray(job.steps) && !has(job, 'if') && !has(job, 'continue-on-error');
 
+/** リポを取り出す手順 (uses が actions/checkout)。with.repository のあるもの (別のリポを取り出す手順) は数えない */
+const CHECKOUT_RE = /^actions\/checkout@/;
+const isOwnCheckout = (step) => isObject(step) && typeof step.uses === 'string' && CHECKOUT_RE.test(step.uses.trim())
+  && !(isObject(step.with) && has(step.with, 'repository'));
+
+/**
+ * 一括チェックの呼び出しの前で、リポを全履歴で取り出しているか。
+ * 生成物の鮮度の検査は、生成物に書いた基準の commit を git の履歴から引いて比べる。CI の既定の取り方 (履歴 1 commit) では必ず食い違う。
+ * 戻り値: null (全履歴で取り出している) か、足りない理由。
+ * 静的に確かめきれる形に限る: 呼び出しの前の、最後の「リポを取り出す手順」が、条件なしで with.fetch-depth: 0 を持つこと
+ */
+function shallowReason(steps, callIndex) {
+  const own = steps.slice(0, callIndex).filter(isOwnCheckout);
+  if (!own.length) return '一括チェックの手順の前に、リポを取り出す手順 (uses: actions/checkout) が無い';
+  const last = own[own.length - 1];
+  if (has(last, 'if')) return 'リポを取り出す手順に if がある';
+  const depth = isObject(last.with) ? last.with['fetch-depth'] : undefined;
+  if (depth === undefined) return 'リポを取り出す手順に with.fetch-depth が無い (既定は履歴 1 commit)';
+  if (String(depth).trim() !== '0') return `リポを取り出す手順の with.fetch-depth が 0 でない (${String(depth)})`;
+  return null;
+}
+
 /**
  * CI の定義 (YAML として読んだもの) の、一括チェックの呼び出し。
- * 戻り値: { calls, narrowed, jobs }
+ * 戻り値: { calls, narrowed, jobs, shallow }
  *   calls は呼び出しの数、narrowed はそのうち --only や --no-codegen で絞ったもの
  *   jobs は、絞らない呼び出しを持つ job の表示名 (job の name。無ければ job の ID)。CI の結果の name の欄と照合する
+ *   shallow は、jobs のうち、呼び出しの前でリポを全履歴で取り出していない job ({ job, reason })
  */
 function checkCalls(doc) {
   let calls = 0, narrowed = 0;
-  const jobs = [];
+  const jobs = [], shallow = [];
   for (const [id, job] of Object.entries(isObject(doc) && isObject(doc.jobs) ? doc.jobs : {})) {
     if (!jobCounts(job)) continue;
-    let full = 0;
-    for (const step of job.steps) {
+    let full = 0, firstFull = -1;
+    job.steps.forEach((step, index) => {
       const call = stepCall(step);
-      if (!call) continue;
+      if (!call) return;
       calls++;
-      if (call.narrowed) narrowed++; else full++;
-    }
-    if (full) jobs.push(typeof job.name === 'string' && job.name.trim() ? job.name.trim() : id);
+      if (call.narrowed) narrowed++; else { full++; if (firstFull < 0) firstFull = index; }
+    });
+    if (!full) continue;
+    const name = typeof job.name === 'string' && job.name.trim() ? job.name.trim() : id;
+    jobs.push(name);
+    const reason = shallowReason(job.steps, firstFull);
+    if (reason) shallow.push({ job: name, reason });
   }
-  return { calls, narrowed, jobs };
+  return { calls, narrowed, jobs, shallow };
 }
 
 /** CI の結果の name が、job の表示名に当たるか。matrix の job は `<表示名> (<値>, ...)` の形で出るので、それも同じ job と見る */
@@ -88,7 +115,7 @@ function isJobCheck(checkName, jobName) {
 
 /**
  * 1 つの CI の定義を読む。
- * 戻り値: { file, name, text, pull_request, calls, narrowed, jobs, full, parse_error? }
+ * 戻り値: { file, name, text, pull_request, calls, narrowed, jobs, shallow, full, parse_error? }
  *   name は、GitHub が CI の結果に付ける定義の名前: 定義の name。無ければ、定義のファイルのパス (リポのルートから)
  *   full は、PR で起動し、一括チェックを絞らずに 1 回以上呼ぶ定義か
  */
@@ -128,4 +155,4 @@ function readWorkflowsAt(root, rev) {
   return out;
 }
 
-module.exports = { WORKFLOWS_DIR, checkCallOf, stepCall, checkCalls, isJobCheck, describeWorkflow, readWorkflows, readWorkflowsAt };
+module.exports = { WORKFLOWS_DIR, checkCallOf, stepCall, checkCalls, shallowReason, isJobCheck, describeWorkflow, readWorkflows, readWorkflowsAt };

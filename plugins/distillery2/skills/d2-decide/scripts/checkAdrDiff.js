@@ -14,11 +14,18 @@
  * <base> より前からある記録が置き換えられるのは、正しい置き換えなので数えない。
  *
  *   node checkAdrDiff.js --result <決定の直しの結果ファイル> --handoff <その担当の引き継ぎファイル>
- *     決定の直しが生む基盤の作業が、基盤への課題になっているかを確かめる (課題ごとの派遣の受理)。
- *     結果ファイル (status: applied) の foundation_work ([{what, issue}]。基盤の作業が無ければ空の配列) の issue がすべて、
+ *     決定の直しの結果ファイルの形と、決定の直しが生む基盤の作業が基盤への課題になっているかを確かめる (課題ごとの派遣の受理。担当も、終える前に同じコマンドで確かめる)。
+ *     結果ファイルの形 (d2-decide/references/feedback.md「手順 7: 結果ファイル」と同じ):
+ *       status          applied | blocked (必須)
+ *       reason          1 行の文 (必須)
+ *       targets         applied のとき必須。足した・書き足した決定の記録と、置き換えた旧い記録、直した非機能グレード表のパスの配列 (1 件以上)
+ *       foundation_work applied のとき必須。[{what, issue}] (基盤の作業が無ければ空の配列)
+ *       reason_kind     blocked のとき必須。plugin | scope
+ *     結果ファイル (status: applied) の foundation_work の issue がすべて、
  *     引き継ぎファイルの upstream_issues に、戻し先 (target_step) が foundation の課題としてあること。
  *     実行設定に出ない基盤の作業 (道具の設定・版の固定など) は、実行設定の差の検査 (configDrift.js) が拾えない。
- *     担当が報告の本文にだけ書くと、基盤の直しが始まらない。出力: JSON 1 行 {ok, errors}
+ *     担当が報告の本文にだけ書くと、基盤の直しが始まらない。出力: JSON 1 行 {ok, errors}。終了コード: 0 よい / 1 形か対応が足りない / 2 ファイルが無い・読めない
+ *   node checkAdrDiff.js --help   使い方を出す (exit 0)
  *
  * 出力: JSON 1 行 {ok, added, violations}
  *   added       <base> から後に足した決定の記録 (リポ相対)
@@ -29,8 +36,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const USAGE = [
+  'Usage:',
+  '  node checkAdrDiff.js <adr-dir> --base <直しを始める前の commit> [--cwd <repo>]',
+  '      この直しで足した決定の記録が、同じ直しの中で置き換えられていないか。出力 {ok, added, violations}。exit 0 よい / 1 置き換えが連なっている / 2 使い方・git の誤り',
+  '  node checkAdrDiff.js --result <決定の直しの結果ファイル> --handoff <その担当の引き継ぎファイル> [--cwd <repo>]',
+  '      結果ファイルの形と、foundation_work の issue が引き継ぎファイルの基盤への課題にあるか。出力 {ok, errors}。exit 0 よい / 1 足りない / 2 ファイルが無い・読めない',
+  '      結果ファイル (JSON): {"status": "applied" | "blocked", "reason": "<1 行>", "targets": ["<パス>", ...], "foundation_work": [{"what": "<作業>", "issue": "<引き継ぎファイルの upstream_issues の id>"}], "reason_kind": "plugin" | "scope"}',
+  '      applied は targets (1 件以上) と foundation_work (無ければ []) が必須。blocked は reason_kind が必須',
+].join('\n');
+
 function parseArgs(argv) {
-  const o = { cwd: process.cwd(), dir: null, base: null, result: null, handoff: null };
+  const o = { cwd: process.cwd(), dir: null, base: null, result: null, handoff: null, help: argv.includes('--help') || argv.includes('-h') };
+  if (o.help) return o;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--cwd') o.cwd = path.resolve(next());
@@ -89,10 +107,19 @@ function checkResult(o) {
   };
   const result = load(path.resolve(o.cwd, o.result), '結果ファイル') || {};
   const handoff = load(path.resolve(o.cwd, o.handoff), '引き継ぎファイル') || {};
-  if (result.status !== 'applied') return { ok: true, errors: [] };
+  // 結果ファイルの形 (手引きの「手順 7: 結果ファイル」と同じ)。進行役は、このファイルで分岐する
   const errors = [];
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  if (typeof result !== 'object' || Array.isArray(result)) return { ok: false, errors: ['結果ファイルは JSON のオブジェクト 1 つにする'] };
+  if (!['applied', 'blocked'].includes(result.status)) return { ok: false, errors: [`結果ファイルの status は applied か blocked: ${JSON.stringify(result.status === undefined ? null : result.status)}`] };
+  if (!text(result.reason)) errors.push('結果ファイルに reason (1 行の文) が無い');
+  if (result.status === 'blocked') {
+    if (!['plugin', 'scope'].includes(result.reason_kind)) errors.push(`結果ファイルの reason_kind は plugin か scope (blocked のとき必須): ${JSON.stringify(result.reason_kind === undefined ? null : result.reason_kind)}`);
+    return { ok: errors.length === 0, errors };
+  }
+  if (!Array.isArray(result.targets) || !result.targets.length || !result.targets.every(text)) errors.push('結果ファイルの targets は、足した・書き足した決定の記録 (と、置き換えた旧い記録・直した非機能グレード表) のパスの配列 (1 件以上)');
   const work = result.foundation_work;
-  if (!Array.isArray(work)) return { ok: false, errors: ['結果ファイルに foundation_work が無い (この決定に合わせて基盤で要る作業の一覧。無ければ空の配列を書く)'] };
+  if (!Array.isArray(work)) return { ok: false, errors: [...errors, '結果ファイルに foundation_work が無い (この決定に合わせて基盤で要る作業の一覧。無ければ空の配列を書く)'] };
   const filed = new Set((handoff.upstream_issues || []).filter((u) => u && u.target_step === 'foundation').map((u) => u.id));
   work.forEach((w, i) => {
     if (!w || !String(w.what || '').trim()) errors.push(`foundation_work[${i}]: what (基盤で要る作業) が要る`);
@@ -104,7 +131,8 @@ function checkResult(o) {
 
 function main(argv) {
   let o;
-  try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
+  try { o = parseArgs(argv); } catch (e) { console.error(e.message); console.error(USAGE); return 2; }
+  if (o.help) { console.log(USAGE); return 0; }
   if (o.result) {
     let c;
     try { c = checkResult(o); } catch (e) { console.error(`checkAdrDiff: ${e.message}`); return 2; }
@@ -120,4 +148,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseArgs, run, fmValue, checkResult };
+module.exports = { parseArgs, run, fmValue, checkResult, USAGE };

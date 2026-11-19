@@ -58,6 +58,17 @@
    承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A && git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`
    (差し戻しで契約の骨格や design をやり直したら、4 から繰り返す)
 
+上流への課題 (基盤の担当・契約の骨格の担当・基盤のレビューが返した、戻し先が決定か要求の課題) が残っているときの順:
+
+| 順 | すること |
+|---|---|
+| 1 | 課題は、手順 6 の引き継ぎファイルの処理で課題ファイルにする (`docs/feedback/`。基盤の commit に入る) |
+| 2 | 確認ページ 1 枚に、基盤の承認の問い (`page:foundation:approve`) と、課題ごとの問い (`page:upstream:<課題>`) を並べる。止まるときの控え (`page-open`) には、承認の問いも課題の問いも入れる (routing.md「確認ページの置き場と、止まった後の再開」) |
+| 3 | **基盤を先に確定する。** 基盤が承認されたら、上流への課題が残っていても、手順 6 の commit をして、`delivery: pr` なら基盤の PR を取り込む。基盤の取り込みを、決定の直しで待たせない (課題は基盤の成果物を壊すものではなく、決定の記録の直しである。基盤の branch の上では、決定の差分を回さない) |
+| 4 | 取り込んだ後の自動選択が、上流の差分 (決定の差分・要求の差分) を選ぶ。決定の直しが実行設定を変えたら、同じ branch のまま基盤の差分が続く (routing.md「上流の差分」) |
+
+この順は、受理の検査が通った基盤に当てはまる (検査が通らない基盤は、確認ページへ進まない)。
+
 順序の理由:
 
 - 実行設定と一括チェックは契約 (`contracts/contracts.json`) を読むので、契約の骨格の後にもう一度作る。
@@ -87,8 +98,9 @@
 | 実行設定に、ゲートが回すコマンドがそろっている | 決定 (前のステップの課題) |
 | 単体テスト・契約テスト・移行ファイルが、決めた置き場にある | 基盤の担当 |
 | commit のときの hook が入っている | 進行役が `genCheck.js` で直す |
-| CI の定義が PR で起動し、一括チェックを絞らずに呼ぶ。`delivery: pr` なら `deliverPr.js check --require-ci` も通る (GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main) | 基盤の担当。`deliverPr.js` の exit 3 と 4 は人に返す (pr-delivery.md「前提」) |
+| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ (履歴の一部だけの取り方では、生成物の鮮度の検査が CI で必ず落ちる)。`delivery: pr` なら `deliverPr.js check --require-ci` も通る (GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main) | 基盤の担当。`deliverPr.js` の exit 3 と 4 は人に返す (pr-delivery.md「前提」) |
 | ゲートが、基盤の受理の厳しさで通る (`runGates.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る) | 基盤の担当 |
+| 見本の step 定義のファイルが、実行設定の step 定義の置き場にあり、シナリオの道具がそれを読んでいる (実行設定の置き場と、道具の設定が読むファイルの形が食い違っていない) | 基盤の担当。置き場そのものを変えるなら決定 (`testing.scenarios.steps`) |
 | 一括チェックが、絞らずに回して通る (`node scripts/check.mjs --mode ci`) | 基盤の担当 |
 | 検査の後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている) | 基盤の担当 |
 

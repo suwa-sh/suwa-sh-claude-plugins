@@ -20,7 +20,7 @@ const g = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'u
 const put = (root, rel, text) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const rm = (root, rel) => fs.rmSync(path.join(root, rel), { recursive: true, force: true });
 
-const CI_OK = ['name: ci', 'on:', '  pull_request:', 'jobs:', '  check:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '      - uses: actions/setup-node@v4', '      - run: npm ci', '      - run: node scripts/check.mjs --mode ci', ''].join('\n');
+const CI_OK = ['name: ci', 'on:', '  pull_request:', 'jobs:', '  check:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0', '      - uses: actions/setup-node@v4', '      - run: npm ci', '      - run: node scripts/check.mjs --mode ci', ''].join('\n');
 const TAP_OK = ['TAP version 13', '# Subtest: stock_movements', '    ok 1 - stock_movements: 列 quantity は integer で NOT NULL', '    1..1', 'ok 1 - stock_movements',
   '# Subtest: stock-receive', '    not ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive # TODO 実装の後で外す', '1..2', ''].join('\n');
 const CONVENTIONS_OK = ['# 基盤の決めごと', '', '## F1 未実装の入口のふるまい', '', '- 決めたこと: 入口のスタブは、標準エラーに not implemented と書いて終了コード 1 で終わる', '- 理由: 決定の記録に無く、いちばん小さい形にした',
@@ -107,6 +107,8 @@ function makeRepo(opts = {}) {
   put(root, 'tool/test/contract/stock-receive.test.mjs', '// コマンドの契約テスト (保留)\n');
   put(root, 'tool/migrations/0001_create_stock_movements.sql', 'CREATE TABLE stock_movements ();\n');
   put(root, '.github/workflows/ci.yml', CI_OK);
+  // 見本の step 定義: 実行設定の step 定義の置き場 (この設定は testing が無いので、既定の features/step_definitions/<slug>.steps.ts)
+  put(root, opts.sampleSteps || 'features/step_definitions/foundation-sample.steps.ts', '// 見本の step 定義\n');
   if (opts.conventions !== false) put(root, 'docs/foundation/conventions.md', opts.conventions || CONVENTIONS_OK);
   put(root, 'unit.tap', 'TAP version 13\nok 1 - 入口のスタブ\n1..1\n');
   put(root, 'contract.tap', TAP_OK);
@@ -415,8 +417,8 @@ test('CI: 定義を YAML として読み、PR で動く job の手順 (steps[].r
     assert.equal(out.by.ci.status, 'pass', `${text}\n${out.by.ci.reason}`);
     assert.deepEqual(out.by.ci.details.workflows, [{ file: '.github/workflows/ci.yml', pull_request: true, calls: 1, narrowed: 0 }]);
   }
-  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1, jobs: ['a'] });
-  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0, jobs: [] });
+  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1, jobs: ['a'], shallow: [{ job: 'a', reason: '一括チェックの手順の前に、リポを取り出す手順 (uses: actions/checkout) が無い' }] });
+  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0, jobs: [], shallow: [] });
 });
 
 test('.gitignore の管理ブロック: 管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルがあれば落とす (外部レビュー 指摘 10)', () => {
@@ -537,4 +539,80 @@ test('基盤の決めごと: 根拠にフォルダは書けない (実装のフ�
   assert.match(Conv.check(root).errors.join('\n'), /F1: 根拠はファイルで書く.*tool\/bin/);
   fs.writeFileSync(path.join(root, 'docs/foundation/conventions.md'), doc('`tool/bin/stock.sh`'));
   assert.deepEqual(Conv.check(root).errors, []);
+});
+
+test('CI: 一括チェックを呼ぶ job が、リポを全履歴で取り出していなければ落とす (履歴 1 commit の取り方では、生成物の鮮度の検査が CI で必ず落ちる。実地確認 T1 問題 1)', () => {
+  const r = makeRepo();
+  const FULL = "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n";
+  assert.ok(CI_OK.includes(FULL));
+  const ok = r.run(['--only', 'ci']);
+  assert.equal(ok.by.ci.status, 'pass');
+  assert.deepEqual(ok.by.ci.details.shallow, []);
+  const cases = [
+    [CI_OK.replace(FULL, '      - uses: actions/checkout@v4\n'), /job check: リポを取り出す手順に with\.fetch-depth が無い \(既定は履歴 1 commit\)/],
+    [CI_OK.replace('fetch-depth: 0', 'fetch-depth: 1'), /with\.fetch-depth が 0 でない \(1\)/],
+    [CI_OK.replace(FULL, '      - run: git clone --depth 1 "$REPO" .\n'), /リポを取り出す手順 \(uses: actions\/checkout\) が無い/],
+    [CI_OK.replace(FULL, "      - uses: actions/checkout@v4\n        if: github.event_name == 'pull_request'\n        with:\n          fetch-depth: 0\n"), /リポを取り出す手順に if がある/],
+  ];
+  for (const [text, re] of cases) {
+    put(r.root, '.github/workflows/ci.yml', text);
+    const out = r.run(['--only', 'ci']);
+    assert.equal(out.code, 1, text);
+    assert.match(out.by.ci.reason, /一括チェックを呼ぶ job が、リポを全履歴で取り出していない .*fetch-depth: 0 を書く/);
+    assert.match(out.by.ci.reason, re);
+    assert.equal(out.by.ci.details.shallow.length, 1);
+  }
+});
+
+test('見本の step 定義: 実行設定の step 定義の置き場に無ければ落とす (拡張子だけが違うファイルを、別の場所にあるものとして示す。実地確認 T1 問題 5)', () => {
+  const ok = makeRepo();
+  const pass = ok.run(['--only', 'sample_steps']);
+  assert.equal(pass.by.sample_steps.status, 'pass', JSON.stringify(pass.by.sample_steps));
+  assert.deepEqual([pass.by.sample_steps.details.expected, pass.by.sample_steps.details.exists, pass.by.sample_steps.details.loaded], ['features/step_definitions/foundation-sample.steps.ts', true, null]);
+  assert.match(pass.by.sample_steps.details.note, /ゲートを回していない/);
+  // シナリオの道具の設定は .mjs だけを読み、担当は見本を .mjs で置いた。実行設定の置き場は既定の .ts のまま
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/foundation-sample.steps.mjs' });
+  const out = r.run(['--only', 'sample_steps']);
+  assert.equal(out.code, 1);
+  assert.match(out.by.sample_steps.reason, /見本の step 定義のファイルが、実行設定の step 定義の置き場に無い: features\/step_definitions\/foundation-sample\.steps\.ts \(置き場のひな形は features\/step_definitions\/<slug>\.steps\.ts/);
+  assert.match(out.by.sample_steps.reason, /別の場所に見本の step 定義らしいファイルがある: features\/step_definitions\/foundation-sample\.steps\.mjs/);
+  assert.match(out.by.sample_steps.reason, /決定の記録の testing\.scenarios\.steps を直す \(戻し先は決定\)/);
+  assert.deepEqual(out.by.sample_steps.details.candidates, ['features/step_definitions/foundation-sample.steps.mjs']);
+  // 実行設定が置き場を決めていれば、そのひな形で見る (拡張子や道具の名前は決め打ちしない)
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    steps: features/step_definitions/<slug>.steps.mjs\n');
+  const fixed = r.run(['--only', 'sample_steps']);
+  assert.equal(fixed.by.sample_steps.status, 'pass', JSON.stringify(fixed.by.sample_steps));
+  assert.equal(fixed.by.sample_steps.details.expected, 'features/step_definitions/foundation-sample.steps.mjs');
+  // ほかの言語の step 定義の置き場でも同じ
+  const py = makeRepo({ sampleSteps: 'tests/bdd/steps/foundation-sample_steps.py' });
+  fs.appendFileSync(path.join(py.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    steps: tests/bdd/steps/<slug>_steps.py\n');
+  assert.equal(py.run(['--only', 'sample_steps']).by.sample_steps.status, 'pass');
+});
+
+test('見本の step 定義: ゲートを回したら、シナリオの道具がそのファイルを読んだことを、レポートの step の定義の場所で確かめる。場所を持たないレポートでは、ファイルがあることだけで通す', () => {
+  const withLocations = (root, file) => {
+    const doc = [{ name: '基盤の見本', elements: [1, 2].map((i) => ({ name: `見本 ${i}`, steps: [{ name: '空の DB を用意する', match: { location: `${file}:${i + 3}` }, result: { status: 'passed' } }] })) }];
+    put(root, 'uc-bdd.json', JSON.stringify(doc));
+  };
+  const r = makeRepo();
+  // 場所を持たないレポート (代役の既定): 確かめられない
+  const plain = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(plain.by.sample_steps.status, 'pass', JSON.stringify(plain.by));
+  assert.equal(plain.by.sample_steps.details.loaded, null);
+  assert.match(plain.by.sample_steps.details.note, /確かめられない形/);
+  // 見本の step が、置き場のファイルの定義で動いた (相対パスでも絶対パスでも)
+  for (const file of ['features/step_definitions/foundation-sample.steps.ts', path.join(r.root, 'features/step_definitions/foundation-sample.steps.ts')]) {
+    withLocations(r.root, file);
+    const out = r.run(['--only', 'gates,sample_steps']);
+    assert.equal(out.by.sample_steps.status, 'pass', JSON.stringify(out.by.sample_steps));
+    assert.deepEqual([out.by.sample_steps.details.loaded, out.by.sample_steps.details.step_files], [true, ['features/step_definitions/foundation-sample.steps.ts']]);
+  }
+  // 置き場にファイルはあるが、道具は別のファイルの定義で動いた (置き場のファイルを読んでいない)
+  put(r.root, 'features/support/steps.mjs', '// 実際に読まれている step 定義\n');
+  withLocations(r.root, 'features/support/steps.mjs');
+  const out = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(out.code, 1);
+  assert.equal(out.by.gates.status, 'pass');
+  assert.match(out.by.sample_steps.reason, /シナリオの道具が、見本の step 定義のファイル \(features\/step_definitions\/foundation-sample\.steps\.ts\) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: features\/support\/steps\.mjs/);
+  assert.equal(out.by.sample_steps.details.loaded, false);
 });

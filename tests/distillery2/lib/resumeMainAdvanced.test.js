@@ -62,7 +62,7 @@ const eventsOf = (root) => rs.readEvents(rs.runDirOf(root, SLUG));
 test('main が進んだ機能 (PR を開いた後): 新しい main の上に載せ直し、完了の記録を退避して main マージからやり直す', () => {
   const r = makeRepo();
   const out = R.resume(r.root, SLUG, { reason: 'main-advanced', table: TABLE, coAuthor: 'Tester <t@example.com>' });
-  assert.deepEqual({ reason: out.reason, from_stage: out.from_stage, conflicts: out.conflicts, base_head: out.base_head, from_head: out.from_head, resumes: out.resumes }, { reason: 'main_advanced', from_stage: 'deliver', conflicts: [], base_head: r.main, from_head: r.delivered, resumes: 1 });
+  assert.deepEqual({ reason: out.reason, from_stage: out.from_stage, conflicts: out.conflicts, base_head: out.base_head, from_head: out.from_head, resumes: out.resumes, counted: out.counted }, { reason: 'main_advanced', from_stage: 'deliver', conflicts: [], base_head: r.main, from_head: r.delivered, resumes: 0, counted: false });
   assert.equal(g(r.root, 'rev-parse', '--abbrev-ref', 'HEAD'), `feature/${SLUG}`);
   // 履歴: 新しい main の上に merge でない commit だけが載り、件名はすべて impl(<slug>): (件名の検査と、1 commit にまとめ直す操作がそのまま通る)
   const log = g(r.root, 'log', '--format=%P%x09%s', `${r.main}..feature/${SLUG}`).split('\n');
@@ -138,8 +138,8 @@ test('途中で止まった載せ直しは、--reason を付けずに回して�
   assert.ok(!fs.existsSync(R.journalPath(r.root, SLUG)));
 });
 
-test('載せ直しも写し直しの回数に数える (3 回まで。超えたら exit 3 で人に返す)', () => {
-  const r = makeRepo();
+test('衝突のある載せ直しは写し直しの回数に数える (3 回まで。超えたら exit 3 で人に返す。衝突も同じファイルの変更も無い載せ直しは数えない: resumeUnrelatedMain.test.js)', () => {
+  const r = makeRepo({ mainEdit: (root) => w(root, 'apps/backend/src/a.ts', lines(10).replace('line 3', 'line 3 (main)')) });
   g(r.root, 'switch', '-q', `feature/${SLUG}`);
   for (let i = 0; i < 3; i++) rs.appendEvent(r.run, 'resumed_after_upstream', { reason: 'main_advanced', base_head: r.base, from_head: r.base, from_stage: 'deliver' });
   commitAll(r.root, `impl(${SLUG}): resume records`);

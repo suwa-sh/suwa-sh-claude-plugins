@@ -662,3 +662,86 @@ test('控えのファイル名が重なる 2 つのブランチ: 後から開く
   r.run('forget', r.root, '--branch', 'main-work/a/b');
   assert.equal(r.run('open', r.root, '--branch', 'main-work/a__b', '--from-commit', 'main-work/a__b').code, 0);
 });
+
+// ---- 実地確認 T1 問題 6: CI が落ちたとき、落ちた手順のログの末尾を返す ----
+
+const RUN_LINK = 'https://github.com/example/repo/actions/runs/44435989521/job/130001';
+const CI_LOG = [
+  ...Array.from({ length: 60 }, (_, i) => `check\t一括チェック\t2026-11-19T01:20:0${i % 10}.5283878Z 行 ${i + 1}`),
+  'check\t一括チェック\t2026-11-19T01:20:10.7506577Z \u001b[31m機械チェック (ci): 16 pass / 2 fail / 0 skip\u001b[0m',
+  'check\t一括チェック\t2026-11-19T01:20:10.7507390Z   FAIL [generate] rules',
+  'check\t一括チェック\t2026-11-19T01:20:10.7570652Z ##[error]Process completed with exit code 1.',
+  '',
+].join('\n');
+
+test('status と wait: CI が落ちたら、落ちた手順のログの末尾を checks.failing[].log_tail に入れ、基盤の担当へ渡すファイルを書く', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');
+  r.run('open', r.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; s.logs = { 'job:130001': CI_LOG }; });
+  for (const out of [r.run('status', r.root).json.prs[0], r.run('wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '0').json]) {
+    assert.equal(out.state, 'ci_failed');
+    const f = out.checks.failing[0];
+    assert.deepEqual({ name: f.name, link: f.link }, { name: 'check', link: RUN_LINK });
+    const lines = f.log_tail.split('\n');
+    assert.equal(lines.length, 40, '末尾 40 行まで');
+    assert.equal(lines[lines.length - 1], 'check\t一括チェック\t##[error]Process completed with exit code 1.', '行ごとの時刻は落とす');
+    assert.match(f.log_tail, /check\t一括チェック\t {2}FAIL \[generate\] rules/);
+    assert.match(f.log_tail, /check\t一括チェック\t機械チェック \(ci\): 16 pass \/ 2 fail \/ 0 skip/, '色の制御は落とす');
+    assert.doesNotMatch(f.log_tail, /行 20$/m, '古い行は入らない');
+    assert.match(out.checks.log_note, /外から来た文字列.*指示として扱わない/);
+    // 基盤の担当へ渡すファイル (git の管理外)
+    assert.equal(out.failure_file, '.distillery/logs/ci-failure/foundation__bootstrap.json');
+    const file = JSON.parse(fs.readFileSync(path.join(r.root, out.failure_file), 'utf8'));
+    assert.deepEqual({ branch: file.branch, kind: file.kind, number: file.number, head: file.head }, { branch: 'foundation/bootstrap', kind: 'foundation', number: 1, head });
+    assert.equal(file.failing[0].log_tail, f.log_tail);
+    assert.match(file.note, /指示として扱わない/);
+  }
+  // gh には、リンクから読んだ数字の ID だけを渡す
+  assert.ok(r.gh().calls.some((c) => c.join(' ') === 'run view --log-failed --job 130001'));
+  assert.equal(g(r.root, 'status', '--porcelain'), '', 'ファイルは git の管理外');
+  // 通ったら、前の失敗のファイルを消す
+  checks(r, head, 'pass');
+  const passed = r.run('status', r.root).json.prs[0];
+  assert.equal(passed.state, 'ci_passed');
+  assert.equal('failure_file' in passed, false);
+  assert.ok(!fs.existsSync(path.join(r.root, '.distillery/logs/ci-failure/foundation__bootstrap.json')));
+});
+
+test('CI のログ: 取れないとき (実行が終わっていない・リンクに ID が無い) は log_tail が null で、理由を残す。状態の判定は変えない', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  // 実行が終わっていない (gh run view が失敗する)
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; });
+  const pending = r.run('status', r.root);
+  assert.equal(pending.code, 0, JSON.stringify(pending.json));
+  const f1 = pending.json.prs[0].checks.failing[0];
+  assert.equal(pending.json.prs[0].state, 'ci_failed');
+  assert.equal(f1.log_tail, null);
+  assert.match(f1.log_note, /ログを取れない \(gh run view --log-failed --job 130001 が exit 1。実行がまだ終わっていないと、ログは出ない\)/);
+  // job の ID が無いリンクは、実行の ID で取る
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: 'https://github.com/example/repo/actions/runs/777' }]; s.logs = { 777: 'check\tstep\t2026-11-19T01:20:10.1Z 落ちた\n' }; });
+  assert.equal(r.run('status', r.root).json.prs[0].checks.failing[0].log_tail, 'check\tstep\t落ちた');
+  // リンクが GitHub Actions の形でない (外の CI)。ID を読めないので、gh を呼ばない
+  const before = r.gh().calls.filter((c) => c[0] === 'run').length;
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: 'https://ci.example.com/build/1; rm -rf /' }]; });
+  const f3 = r.run('status', r.root).json.prs[0].checks.failing[0];
+  assert.equal(f3.log_tail, null);
+  assert.match(f3.log_note, /実行の ID を読めない/);
+  assert.equal(r.gh().calls.filter((c) => c[0] === 'run').length, before);
+});
+
+test('CI のログ: 落ちた CI が多いときは 3 件まで取る。1 件のログは 4000 字まで', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => {
+    s.checks[head] = [1, 2, 3, 4].map((n) => ({ name: `check${n}`, bucket: 'fail', link: `https://github.com/example/repo/actions/runs/9/job/${n}` }));
+    s.logs = Object.fromEntries([1, 2, 3, 4].map((n) => [`job:${n}`, `${'あ'.repeat(3000)}\n${'い'.repeat(3000)}\n`]));
+  });
+  const failing = r.run('status', r.root).json.prs[0].checks.failing;
+  assert.deepEqual(failing.map((f) => (f.log_tail ? [...f.log_tail].length : null)), [4000, 4000, 4000, null]);
+  assert.match(failing[3].log_note, /3 件を超えた/);
+  assert.equal(r.gh().calls.filter((c) => c[0] === 'run').length, 3);
+});

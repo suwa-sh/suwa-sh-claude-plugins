@@ -220,6 +220,10 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
 - `testing` (step 定義の言語とシナリオの置き場) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
   `accepted` かつ `scope` に `testing` を含む ADR は、`testing` に `steps` か `scenarios.steps` のどちらかを**必須**とする
   (step 定義の置き場を、ティアの言語から推し量らない)。
+  step 定義の置き場は `scenarios.steps` に書く。`steps` (言語) だけで済ませてよいのは、step 定義のファイルの置き場と拡張子が、既定
+  (`features/step_definitions/<slug>.steps.ts` か `.js`) とちょうど同じになるときだけである。シナリオの道具が読むファイルの拡張子が違う構成
+  (モジュールの形式で拡張子が変わる、ほかの言語の step 定義、など) では、必ず `scenarios.steps` に実際のパスのひな形を書く。
+  基盤の担当は、この置き場に見本の step 定義を置き、シナリオの道具の設定をこの形に合わせる (基盤の受理の検査が、置き場と道具の食い違いを落とす)。
   欄は `steps` / `scenarios` だけで、知らない欄と知らない値は誤りになる。`drivers` と `db` は 0.5.0 で外した (書くと誤りになる。
   シナリオが対象を動かす口は決定の本文と rules に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く)。
   `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、

@@ -90,11 +90,18 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 旧 ADR の本文と旧 `rules[]` は変えない (決定の履歴を残す)。
 既存の ADR を、それ以外で変えない。
 
-### 手順 5 の後: main マージ済みの UC への波及
+### 手順 5 の後: 機能への波及 (main マージ済みの UC と、作りかけの UC)
 
-足した ADR に合わせて、main マージ済みの UC (`docs/requirements/use-cases.yaml` の `status: done`) のシナリオ・契約・実装を直す必要があるかを、ADR の `rules[]` と UC の一覧から判断する。
-直す必要がある UC は、UC ごとに引き継ぎファイルの `upstream_issues` に書く (戻し先は `scenario` / `contract` / `implementation` のうち直し始める段。`uc` にその UC の slug)。
-進行役が課題ファイルにし、次の自動選択がその UC をその段から開き直す。
+足した ADR に合わせて、機能のシナリオ・契約・実装を直す必要があるかを、ADR の `rules[]` と UC の一覧から判断する。
+見る UC は 2 種類ある。
+
+| UC | 見分け方 | 書いた課題の、その後 |
+|---|---|---|
+| main マージ済みの UC | `docs/requirements/use-cases.yaml` の `status: done` | 進行役が課題ファイルにし、次の自動選択がその UC をその段から開き直す |
+| 作りかけの UC (この課題で上流に止めている機能) | 課題ファイルの front matter の `from_uc` | 進行役が課題ファイルにし、その機能を写し直した後に、戻し先の段の担当へ渡す (機能へ運ぶ課題)。その機能の中で直る |
+
+直す必要がある UC は、UC ごとに引き継ぎファイルの `upstream_issues` に書く (戻し先 `target_step` は `scenario` / `contract` / `implementation` のうち直し始める段。`uc` にその UC の slug。`uc` が無いと、進行役は課題ファイルにできない)。
+契約 (`contracts/**`) とシナリオは、この派遣では直さない (書き込みの範囲の外。決定に合わせた直しは、機能の担当が行う)。
 書かなかった UC は、開き直しの推奨にならない (決定が変わっただけでは作り直さない)。
 
 ### 手順 6: 検証、索引、要約への追記
@@ -126,9 +133,27 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 - `reason`: 1 行
 - `foundation_work`: この決定に合わせて基盤で要る作業の一覧 (下の「基盤で要る作業」)。無ければ空の配列 `[]`
 
-結果ファイルは JSON 1 つ: `{"status": "applied" | "blocked", "targets": [...], "reason": "...", "foundation_work": [{"what": "...", "issue": "<引き継ぎファイルの課題の id>"}], "reason_kind": "plugin" | "scope"}` (`reason_kind` は `blocked` のとき必須。`foundation_work` は `applied` のとき必須)。
-d2-run は、このファイルで分岐する。
-受理は `validateAdr.js` と `checkAdrDiff.js --result` で行う (報告文では判断しない)。
+道具の版を足す・変える決定では、段階②と同じに、手元の版を `localTools.js` で集めて比べる ([scripts.md](scripts.md) の「手元の道具の版」)。
+
+結果ファイルは JSON のオブジェクト 1 つである。d2-run は、このファイルで分岐する。
+
+| 欄 | 値 | 要るとき |
+|---|---|---|
+| `status` | `applied` (直した) か `blocked` (止まった) | 必ず |
+| `reason` | 1 行の文 | 必ず |
+| `targets` | パスの配列 (1 件以上): 足した・書き足した ADR、置き換えた旧 ADR、直した `docs/nfr/nfr-grade.yaml` | `applied` |
+| `foundation_work` | `[{"what": "<作業の要点>", "issue": "<引き継ぎファイルの upstream_issues の id>"}]`。基盤で要る作業が無ければ空の配列 `[]` | `applied` |
+| `reason_kind` | `plugin` か `scope` (手順 2 の表) | `blocked` |
+
+例: `{"status": "applied", "targets": ["docs/adr/0016-x.md", "docs/adr/0013-y.md"], "reason": "…", "foundation_work": [{"what": "…", "issue": "ci-timeout"}]}`
+
+受理は、次の 3 つで行う (報告文では判断しない)。終える前に、担当も同じコマンドで確かめる。使い方はここに書いたものが全部である (スクリプトの中を読まない。`node <skills>/d2-decide/scripts/checkAdrDiff.js --help` でも同じ使い方が出る)。
+
+| コマンド | 確かめること | 出力と終了コード |
+|---|---|---|
+| `node <skills>/d2-decide/scripts/validateAdr.js docs/adr` | ADR の形 | exit 0 で PASS |
+| `node <skills>/d2-decide/scripts/checkAdrDiff.js docs/adr --base <派遣文の「直しを始める前の commit」>` | この直しで足した ADR が、同じ直しの中で置き換えられていない | `{ok, added, violations}`。exit 0 よい / 1 置き換えが連なっている |
+| `node <skills>/d2-decide/scripts/checkAdrDiff.js --result <結果ファイル> --handoff <自分の引き継ぎファイル>` | 結果ファイルの形 (上の表) と、`foundation_work` の `issue` がすべて、引き継ぎファイルの `upstream_issues` に戻し先 `foundation` の課題としてあること | `{ok, errors}`。exit 0 よい / 1 足りない (`errors` を直す) / 2 ファイルが無い・読めない |
 
 #### 基盤で要る作業
 

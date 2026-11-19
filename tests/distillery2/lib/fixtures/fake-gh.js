@@ -6,6 +6,7 @@
 //     prs: [{number, branch, base, state, title, body, head, mergeCommit}],
 //     checks: { '<commit の ID>': [{name, bucket, state, workflow}] },
 //     afterChecks: {branch, sha}   // pr checks に答えた直後に origin のブランチを動かす (結果を読む間に PR の先頭が変わる場面)
+//     logs: { '<実行の ID>' | 'job:<job の ID>': '<落ちた手順のログ>' }   // run view --log-failed の答え (無ければ、実行が終わっていない扱いで失敗)
 //     calls: [[...引数]] }
 // PR の先頭 (headRefOid) は、開いている間は origin のブランチの先頭をその都度読む (GitHub と同じ)。
 const fs = require('node:fs');
@@ -31,6 +32,14 @@ if (a === 'auth' && b === 'status') { if (st.auth === false) fail('You are not l
 if (a === 'repo' && b === 'view') { if (st.repo === false) fail('none of the git remotes configured for this repository point to a known GitHub host'); ok({ nameWithOwner: 'example/repo', mergeCommitAllowed: st.mergeCommitAllowed !== false }); }
 if (st.auth === false) fail('To get started with GitHub CLI, please run:  gh auth login', 4);
 if (st.repo === false) fail('none of the git remotes configured for this repository point to a known GitHub host');
+if (a === 'run' && b === 'view') {
+  if (!args.includes('--log-failed')) fail('fake gh: run view は --log-failed だけを受け付ける', 2);
+  const job = opt('--job');
+  const key = job ? `job:${job}` : args[2];
+  const log = (st.logs || {})[key];
+  if (log === undefined) fail(`run ${key} is still in progress; logs will be available when it is complete`);
+  ok(log);
+}
 if (a !== 'pr') fail(`fake gh: 知らないコマンド: ${args.join(' ')}`, 2);
 
 if (b === 'list') {
@@ -54,7 +63,7 @@ if (b === 'checks') {
   if (st.afterChecks) { g('update-ref', `refs/heads/${st.afterChecks.branch}`, st.afterChecks.sha); delete st.afterChecks; }
   if (!rows || !rows.length) fail(`no checks reported on the '${pr.branch}' branch`);
   save();
-  process.stdout.write(JSON.stringify(rows.map((r) => ({ name: r.name, bucket: r.bucket, state: r.state || r.bucket.toUpperCase(), workflow: r.workflow || 'ci', link: `${url(pr.number)}/checks` }))) + '\n');
+  process.stdout.write(JSON.stringify(rows.map((r) => ({ name: r.name, bucket: r.bucket, state: r.state || r.bucket.toUpperCase(), workflow: r.workflow || 'ci', link: r.link || `${url(pr.number)}/checks` }))) + '\n');
   process.exit(rows.some((r) => ['fail', 'cancel'].includes(r.bucket)) ? 1 : rows.some((r) => r.bucket === 'pending') ? 8 : 0);
 }
 if (b === 'merge') {

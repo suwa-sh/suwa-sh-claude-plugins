@@ -561,3 +561,81 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
 });
+
+// ---- 実地確認 T1 問題 4: 入っているプラグインの版が lock と違えば使わない ----
+
+/** 入っているプラグインの代役: skills の下に、鮮度の検査が呼ぶスクリプトの代わり (呼ばれたことを used-installed.log に残して通る) を置き、installed_plugins.json に載せる */
+function fakeInstalled(root, gitCommitSha, { asArray = true } = {}) {
+  const installPath = path.join(root, '.claude', 'plugins', 'cache', 'm', 'distillery2', '0.4.0');
+  for (const rel of ['d2-foundation/scripts/genCheck.js', 'd2-common/scripts/genDocsReadme.js']) {
+    w(installPath, `skills/${rel}`, `require('fs').appendFileSync(${JSON.stringify(path.join(root, 'used-installed.log'))}, ${JSON.stringify(rel)} + '\\n');\n`);
+  }
+  const entry = { scope: 'user', installPath, version: '0.4.0', gitCommitSha };
+  w(root, '.claude/plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'distillery2@suwa-sh-claude-plugins': asArray ? [entry] : entry } }));
+  fs.appendFileSync(path.join(root, '.gitignore'), '.claude/\nused-installed.log\n');
+  return installPath;
+}
+const LOCK_COMMIT = 'a'.repeat(40);
+const OTHER_COMMIT = 'b'.repeat(40);
+/** lock を、決まった commit と、取れない repo (通信しない) に書き換える */
+const setLock = (root, commit = LOCK_COMMIT) => w(root, '.distillery/distillery2.lock.json', JSON.stringify({ repo: path.join(root, 'no-such-plugin-repo'), path: 'plugins/distillery2/skills', ...(commit ? { commit } : {}) }) + '\n');
+const usedInstalled = (root) => fs.existsSync(path.join(root, 'used-installed.log'));
+
+test('generate: 入っているプラグインの commit が lock と同じなら、それを使う (D2_SKILLS なし)', () => {
+  for (const asArray of [true, false]) {
+    const root = repo();
+    setLock(root);
+    fakeInstalled(root, LOCK_COMMIT, { asArray });
+    const r = check(root, ['--mode', 'ci', '--only', 'generate']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(usedInstalled(root));
+  }
+});
+
+test('generate (ci): 入っているプラグインの commit が lock と違えば使わず、lock の commit を取りに行く。取れなければ理由を付けて落とす', () => {
+  const root = repo();
+  setLock(root);
+  fakeInstalled(root, OTHER_COMMIT);
+  const r = check(root, ['--mode', 'ci', '--only', 'generate']);
+  assert.equal(r.status, 1, r.stdout);
+  assert.ok(!usedInstalled(root), '別の版の生成器で鮮度を比べない');
+  assert.match(r.stdout, new RegExp(`プラグインの commit ${LOCK_COMMIT} を .* から取れない`));
+});
+
+test('generate (ci): lock の commit の写しが .distillery/logs/d2-plugin/<commit>/ にあれば、入っている別の版ではなく、それを使う', () => {
+  const root = repo();
+  setLock(root);
+  fakeInstalled(root, OTHER_COMMIT);
+  fs.mkdirSync(path.join(root, '.distillery/logs/d2-plugin', LOCK_COMMIT, 'plugins/distillery2'), { recursive: true });
+  fs.symlinkSync(SKILLS, path.join(root, '.distillery/logs/d2-plugin', LOCK_COMMIT, 'plugins/distillery2/skills'));
+  const r = check(root, ['--mode', 'ci', '--only', 'generate']);
+  assert.ok(!usedInstalled(root));
+  assert.match(r.stdout, /\[generate\] check-script: 'node' '[^']*\.distillery\/logs\/d2-plugin\/a{40}\/plugins\/distillery2\/skills\/d2-foundation\/scripts\/genCheck\.js'/);
+  assert.doesNotMatch(r.stdout, /取れない/);
+});
+
+test('generate (hook): 入っているプラグインの版が lock と違えば「確かめられない」で通し、理由に版の違いを出す', () => {
+  const root = repo();
+  setLock(root);
+  fakeInstalled(root, OTHER_COMMIT);
+  w(root, 'docs/notes.md', '# notes 2\n');
+  g(root, 'add', '-A');
+  const r = check(root, ['--mode', 'hook', '--only', 'generate']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!usedInstalled(root));
+  assert.match(r.stdout, new RegExp(`skip \\(distillery2 のスクリプトが見つからない。入っているプラグインの版 \\(${OTHER_COMMIT}\\) が、一括チェックを作ったときの版 .* と違う。同じ版の場所を D2_SKILLS で渡す\\)`));
+});
+
+test('generate: D2_SKILLS を明示したら、入っている版や lock より優先する。lock に commit が無ければ、入っているものを使う (比べられない)', () => {
+  const root = repo();
+  setLock(root);
+  fakeInstalled(root, OTHER_COMMIT);
+  spawnSync(process.execPath, [path.join(SKILLS, 'd2-common/scripts/genDocsReadme.js'), '--cwd', root], { encoding: 'utf8' });
+  const explicit = check(root, ['--mode', 'ci', '--only', 'generate'], { D2_SKILLS: SKILLS });
+  assert.equal(explicit.status, 0, explicit.stdout + explicit.stderr);
+  assert.ok(!usedInstalled(root));
+  setLock(root, null);
+  const noCommit = check(root, ['--mode', 'ci', '--only', 'generate']);
+  assert.equal(noCommit.status, 0, noCommit.stdout + noCommit.stderr);
+  assert.ok(usedInstalled(root));
+});

@@ -14,7 +14,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
-run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried` にこの UC があれば routing.md のとおり `carried_issues` を記録して戻し先の段の派遣文に添える。
+run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried` にこの UC があれば routing.md「上流で止めるとき」の末尾の段落のとおり `carried_issues` を記録して (`{"issues": <その UC の items>}` を `--data-file` で渡す) 戻し先の段の派遣文に添える。
 
 ## 全段に共通の決まり
 
@@ -22,6 +22,7 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 - 各段の担当を受理するたびに引き継ぎファイルを処理する (routing.md)
 - 前のステップの課題で巻き戻したら、巻き戻しの commit (routing.md「前のステップの課題」) をしてから、`runState.js status` の `next_stage` から続ける
 - `runState.js status` の `deferred_issues` (巻き戻さずに先送りした課題で、その段がまだ done でないもの) は、その段の派遣文に添える
+- 段の完了の記録 (`runState.js done <run> <段>`) に data を渡すのは、手順書が形を書いている段だけである: scenario (`{"feature": "<path>"}`)、scaffold (実装が既にあるときの `{"red_tiers": [...]}`)、deliver (`{"squash", "base_head"}`)。ほかの段 (contract・tier・contract-gate・integrate・verify・review・asbuilt) は、data なしで `node runState.js done <run> <段>` とする。段の結果 (指摘の件数・ゲートの結果・レビューの回数) は、その段の記録 (findings・`reports/gates.json`・レビューの結果・events) が持つ。done に書き写さない (スクリプトが done の中身を読むのは deliver だけで、ほかの段は、段が終わったことだけを見る)
 - `runState.js done` / `event` の data は argv の JSON で渡す。長い JSON (日本語の一覧など) は `.distillery/logs/<name>.json` に書いて `--data-file <ファイル>` で渡す (argv と排他)
 - 要求の差分で残った作業は ④ に持ち込まない (要求の差分が種類ごとの宛先に流す)
 
@@ -114,7 +115,7 @@ sub `d2-implement mode=scaffold`。
 - 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>/d2-common/scripts/checkScaffoldChanges.js` が exit 0 (subagent-template.md「受理時の検査」)
 - `runGates.js --uc <slug> --tiers <関与ティア> --only unit --expect-red unit` が exit 0、dry-run で undefined step 0
 
-**実装が既にあるとき** (`<run>/invalidated/` に tier の done の退避 `*_tier.done.yaml` がある。巻き戻し・写し直しで、実装を終えた後に scenario か contract へ戻った run。開き直した UC の run (stage-requirements.md「やり直し」) も、コードが main にあるので同じに扱う):
+**実装が既にあるとき** (`<run>/invalidated/` に、足場か tier の done の退避 `*_scaffold.done.yaml`・`*_tier.done.yaml` がある。巻き戻し・写し直しで、足場を 1 度終えた後に scenario か contract へ戻った run。ティアの実装の途中 (tier を done にする前) で巻き戻した run も入る: step 定義と red のテストが既にあり、実装が一部ある。開き直した UC の run (stage-requirements.md「やり直し」) も、コードが main にあるので同じに扱う):
 
 - 派遣文に `実装が既にある。この段より前で変わったファイル: <git diff --name-only <前回の scaffold の done の commit>..HEAD -- features contracts の一覧>` を添える (前回の scaffold の commit は `node <skills>/d2-common/scripts/lib/runState.js scaffold-base <run>` の `commit`。載せ直した後は、載せ直しの前の feature の控えから引く (載せ直しは機能の commit を 1 つにまとめるので、今の branch の履歴には無い)。足場の commit が無い run (開き直した UC) は `<base_head>` が返る)
 - red は、変わった振る舞いを実装するティアにだけ求める。担当の報告の「red を書いたティア」で `runGates.js --uc <slug> --tiers <そのティア> --only unit --expect-red unit` を回す
@@ -191,7 +192,7 @@ sub が「結線の変更は不要」と判断し、integrate.md の完了条件
 
 受理時の作業:
 
-- 受理時に `validateAssumptions.js verdicts` (前に、そのティアの `validateAssumptions.js record` が ok であること。verdicts は record の sha256 と照らす)
+- 受理時に、ティアごとに `node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <run>/attempt-<n>/findings.<tier>.yaml --assumptions <run>/attempt-<n>/assumptions.<tier>.yaml --uc <slug> --tier <tier> --attempt <n>` が exit 0 (引数は全部要る。前に、そのティアの `validateAssumptions.js record` が ok であること。verdicts は record の sha256 と照らす)
 - 報告 1 行目の `model: <ID>` が models_resolved.verifier と違えば models_resolved を記録し直す
 - blocker があれば `rewind <run> implementation` で該当ティアを tier に戻す (回数の上限は rewind が数える)
 - findings の `upstream_issues` と `asks` も routing.md で振り分ける

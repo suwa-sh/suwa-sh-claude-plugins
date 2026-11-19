@@ -134,6 +134,24 @@
 
 ## CI の定義
 
+### CI だけで、生成物の鮮度の検査 (`[generate] rules`・`[generate] adr-index` など) が落ちる
+
+- 症状: 手元のゲートと一括チェックは通るのに、PR の CI で `[generate]` の項目が STALE で落ちる。ログに「浅い clone」の文が出る
+- 原因: 生成物は、基準の commit の ID を git の履歴から引いて持つ。CI がリポを履歴の一部だけ (既定は 1 commit) で取り出すと、引ける commit が変わり、必ず食い違う
+- 回避: 一括チェックを呼ぶ job の、リポを取り出す手順 (`uses: actions/checkout`) の `with` に `fetch-depth: 0` を書く。受理の検査の `ci` は、これが無い定義を落とす
+
+### CI が、一括チェックのためのプラグインを取れない (`プラグインの commit <ID> を … から取れない`)
+
+- 症状: CI の `[generate]` の項目が、どれも「distillery2 のスクリプトが見つからない」で落ちる
+- 原因: 一括チェックは、作ったときのプラグインの commit (`.distillery/distillery2.lock.json`) を、プラグインの公開のリポから取る。公開されていない commit (手元の作業中の版) で一括チェックを作ると、CI は取れない
+- 回避: 公開済みの版のプラグインで一括チェックを作り直して commit する (`node <skills>/d2-foundation/scripts/genCheck.js --cwd .`)。公開済みの版なら起きない
+
+### 別の版のプラグインで作ったリポで、一括チェックの `[generate]` が落ちる
+
+- 症状: clone したリポで `node scripts/check.mjs --mode ci` を回すと、`[generate]` の項目がまとめて STALE になる。または「プラグインの commit … を … から取れない」で落ちる
+- 原因: 鮮度の検査は、一括チェックを作ったときの版 (`.distillery/distillery2.lock.json` の commit) の生成器で比べる。入っているプラグインの版が違えば使わず、lock の commit をプラグインのリポから取る。`D2_SKILLS` に別の版を明示すると、その版で比べるので、生成物が古くなくても落ちる
+- 回避: `D2_SKILLS` を外して回す (lock の commit を取る)。プラグインを上げたいなら、新しい版で生成物と一括チェックを作り直して commit する (基盤の差分)
+
 ### apt で入れた PostgreSQL のコマンドが、PATH に無い
 
 - 症状: CI で `initdb` や `pg_ctl` が見つからない

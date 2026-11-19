@@ -386,6 +386,9 @@ function issueStillBlocks(text) {
   return !(kind === 'plugin' && workaround);
 }
 
+/** 回数に数える写し直しの数。counted: false の記録 (main が進んだだけで、衝突も、機能が変えたファイルへの main の差分も無い載せ直し) は数えない */
+const countedResumes = (events) => events.filter(e => e.type === 'resumed_after_upstream' && e.counted !== false).length;
+
 /** 有効な分岐元: 最後の写し直しの base_head、無ければ branch_started の base_head */
 function effectiveBaseHead(events) {
   const r = [...events].reverse().find(e => e.type === 'resumed_after_upstream' && e.base_head);
@@ -733,7 +736,27 @@ function status(runDir) {
   const paused = pausedEvent(events);
   // 巻き戻さずに先送りした課題 (rewind_deferred) のうち、その段がまだ done でないもの。その段の派遣文に添える
   const deferred = events.filter(e => e.type === 'rewind_deferred' && !isDone(runDir, e.stage)).map(e => ({ stage: e.stage, to: e.to, issues: e.issues || [] }));
-  return { run_dir: runDir, slug: (events[0] && events[0].slug) || path.basename(runDir), attempt: currentAttempt(runDir), stages, next_stage: next, legacy_order: legacy, events: events.length, last_event: last, pending_feedback: pendingFeedback(runDir), filed_issues: filedIssues(runDir), unfiled_issues: unfiledIssues(runDir), rewinds, rewind_limit: MAX_REWINDS, base_head: effectiveBaseHead(events), paused: Boolean(paused), paused_issues: blockedIssues(paused), resumes: events.filter(e => e.type === 'resumed_after_upstream').length, resume_limit: MAX_RESUMES, deferred_issues: deferred };
+  return { run_dir: runDir, slug: (events[0] && events[0].slug) || path.basename(runDir), attempt: currentAttempt(runDir), stages, next_stage: next, legacy_order: legacy, events: events.length, last_event: last, pending_feedback: pendingFeedback(runDir), filed_issues: filedIssues(runDir), unfiled_issues: unfiledIssues(runDir), rewinds, rewind_limit: MAX_REWINDS, base_head: effectiveBaseHead(events), paused: Boolean(paused), paused_issues: blockedIssues(paused), resumes: countedResumes(events), resume_limit: MAX_RESUMES, deferred_issues: deferred };
+}
+
+/** 機能の中の段 (機能へ運ぶ課題の戻し先) */
+const CARRIED_TARGETS = ['scenario', 'contract', 'implementation'];
+
+/**
+ * event の data の形の検査 (CLI だけ。形が決まっていて、ほかのスクリプトが読む記録)。
+ *   carried_issues: {issues: [{issue, target_step, resume_from?}]} — feedbackBatch.js scan の carried のその UC の items をそのまま渡す。
+ *     extractAsBuilt.js (片付いた課題) と main マージ (課題ファイルを消す) が issues[].issue を読む。課題の名前だけの配列では読めない
+ */
+function checkEventShape(type, data) {
+  if (type !== 'carried_issues') return;
+  const issues = data && data.issues;
+  const hint = 'carried_issues の data は {"issues": [{"issue": "<課題ファイルの名前 (.md を除く)>", "target_step": "scenario|contract|implementation", "resume_from": <段か null>}]} (feedbackBatch.js scan の carried の、その UC の items をそのまま渡す)';
+  if (!Array.isArray(issues) || !issues.length) throw new Error(`${hint}: issues が配列でないか空`);
+  issues.forEach((x, i) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`${hint}: issues[${i}] がオブジェクトでない (課題の名前だけの配列は読めない)`);
+    if (typeof x.issue !== 'string' || !x.issue.trim() || /[\\/]/.test(x.issue) || /\.md$/.test(x.issue)) throw new Error(`${hint}: issues[${i}].issue は課題ファイルの名前 (パスと .md を付けない)`);
+    if (!CARRIED_TARGETS.includes(x.target_step)) throw new Error(`${hint}: issues[${i}].target_step は ${CARRIED_TARGETS.join(' / ')}`);
+  });
 }
 
 /** event / done の data。argv の JSON か `--data-file <f>` (排他。長い日本語の JSON を argv で渡すとハーネスの検査で止まる。0.1.32 O18) */
@@ -775,7 +798,12 @@ function main(argv) {
   switch (cmd) {
     case 'scenario-approve': console.log(JSON.stringify(scenarioApprove(path.resolve(args[0]), feature, acceptanceDir))); return 0;
     case 'open': console.log(openRun(path.resolve(args[0]), args[1])); return 0;
-    case 'event': console.log(JSON.stringify(appendEvent(path.resolve(args[0]), args[1], dataArg(args, dataFile)))); return 0;
+    case 'event': {
+      const data = dataArg(args, dataFile);
+      checkEventShape(args[1], data);
+      console.log(JSON.stringify(appendEvent(path.resolve(args[0]), args[1], data)));
+      return 0;
+    }
     case 'done': console.log(JSON.stringify(markDone(path.resolve(args[0]), args[1], dataArg(args, dataFile)))); return 0;
     case 'invalidate': {
       // --from: その段階と後ろの段階の done をまとめて退避する
@@ -827,4 +855,4 @@ if (require.main === module) {
   catch (e) { if (e instanceof LimitError) { console.log(JSON.stringify({ limit_reached: true, error: e.message })); process.exit(3); } throw e; }
 }
 
-module.exports = { scaffoldBase, MAX_RESUMES, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
+module.exports = { scaffoldBase, MAX_RESUMES, countedResumes, checkEventShape, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
