@@ -210,12 +210,18 @@ function overlapOf(ctx, base, mainSha, featureHead) {
   return names(featureHead).filter((p) => onMain.has(p) && !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p)).sort();
 }
 
+/** 生成物の基準 (basis) に出る上流のフォルダ */
+const UPSTREAM_DIRS = { requirements: 'docs/requirements', adr: 'docs/adr', contracts: 'contracts' };
+
 /** 入口の前に (何も変えずに)、この載せ直しが回数に数えるものかを見る。衝突の有無は merge-tree で読む (ref と作業ツリーは変えない) */
 function wouldCount(ctx, base, mainSha, featureHead) {
   const r = git(ctx.root, ['merge-tree', '--write-tree', '--name-only', '-z', '--merge-base', base, mainSha, featureHead], { allowFail: true, raw: true });
   if (r.status !== 0 && r.status !== 1) return true;
   const conflicts = parseMergeTree(r.out).conflicts.filter((p) => !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p));
-  return Boolean(conflicts.length || overlapOf(ctx, base, mainSha, featureHead).length);
+  if (conflicts.length || overlapOf(ctx, base, mainSha, featureHead).length) return true;
+  // main が上流 (要求・決定・契約) の内容を変えていたら、機能の生成物が古くなって実装まで戻ることがある (8 の判定)。
+  // 入口では生成物ごとの基準までは読まない: 上流のどれかが変わっていれば、数えるものとして扱う (上限に達していれば人に返す)
+  return Object.entries(UPSTREAM_DIRS).some(([name, dir]) => !git(ctx.root, ['diff', '--quiet', base, mainSha, '--', dir, ...excludeSpecs(dir, name)], { allowFail: true }).ok);
 }
 
 function step4(ctx, j) {
@@ -321,7 +327,7 @@ function step8(ctx, j) {
   // 機能が作った生成物のうち、新しい上流から古くなったもの (basis の行を持つファイル)
   const stale = [];
   const changed = git(ctx.root, ['diff', '--name-only', '-z', j.base_head, j.old_head]).out.split('\0').filter(Boolean);
-  const dirs = { requirements: 'docs/requirements', adr: 'docs/adr', contracts: 'contracts' };
+  const dirs = UPSTREAM_DIRS;
   // 上流のフォルダの内容が、載せ直しの前 (止めたときの feature) と今 (作り直した後の作業ツリー) で変わったか。
   // commit の ID では比べない: 載せ直すと機能の変更が 1 commit にまとまり、機能が変えた上流のフォルダ (契約など) を最後に変えた commit の ID は必ず変わる。
   // ID だけで古いとすると、main の変更が関係の無いファイルだけでも、実装の記録 (基準に契約の commit を持つ) が必ず古く見える

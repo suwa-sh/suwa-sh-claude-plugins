@@ -192,7 +192,8 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   const accDoc = read('skills/d2-foundation/references/acceptance.md');
   for (const id of require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js')).CHECK_IDS) assert.ok(accDoc.includes(`| \`${id}\` |`), `受理の検査の項目 ${id} が文書にある`);
   assert.match(accDoc, /壊して確かめる項目は、\*\*対象リポではなく写しで行う\*\*/);
-  assert.equal((accDoc.slice(accDoc.indexOf('## 目で確かめる項目')).match(/^\| \d+ \|/gm) || []).length, 10, '目で確かめる項目は 10 個');
+  assert.equal((accDoc.slice(accDoc.indexOf('## 目で確かめる項目')).match(/^\| \d+ \|/gm) || []).length, 11, '目で確かめる項目は 11 個');
+  assert.match(accDoc, /\| 11 \| シナリオの道具が、見本の step 定義を実行設定の置き場から読んでいる \(受理の検査の `sample_steps` が `details\.unverified: true` を返したときだけ\)/);
   assert.doesNotMatch(accDoc + fnd, /\bC\d{1,2}\b/, '条件を内部の ID で呼ばない');
   // 派遣表
   assert.match(row(read(TEMPLATE), /^\| ③ 基盤 \|/), /`d2-foundation` \| 既定 \| `受理の検査の --base: <担当を派遣する前の commit の ID>`/);

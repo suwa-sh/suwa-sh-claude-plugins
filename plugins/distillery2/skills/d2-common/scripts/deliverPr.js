@@ -233,13 +233,19 @@ function failedLogTail(root, link) {
 
 const failurePath = (root, branch) => path.join(root, '.distillery', 'logs', 'ci-failure', `${String(branch).replace(/\//g, '__')}.json`);
 
+/** 失敗のファイルの置き場 (フォルダ) の実体が、リポの中のその場所であること。symlink で別の場所を指していたら、書かない・消さない。置き場がまだ無ければ false */
+function failureDirInRepo(root, file) {
+  const dir = path.dirname(file);
+  try { return fs.realpathSync(dir) === path.join(fs.realpathSync(root), path.relative(root, dir)); } catch { return false; }
+}
+
 /**
  * PR の状態 (prStatus の結果) に、落ちた CI のログの末尾を足し、基盤の担当へ渡すファイルを書く。
  * CI が落ちていない状態なら、前のファイルを消す (古い失敗を渡さない)
  */
 function withFailureLogs(root, st) {
   const file = failurePath(root, st.branch);
-  if (st.state !== 'ci_failed' || !st.checks || !Array.isArray(st.checks.failing)) { fs.rmSync(file, { force: true }); return st; }
+  if (st.state !== 'ci_failed' || !st.checks || !Array.isArray(st.checks.failing)) { if (failureDirInRepo(root, file)) fs.rmSync(file, { force: true }); return st; }
   const failing = st.checks.failing.map((f, i) => (i < LOG_JOBS_MAX ? { ...f, ...failedLogTail(root, f.link) } : { ...f, log_tail: null, log_note: `落ちた CI が ${LOG_JOBS_MAX} 件を超えたので、ログは取っていない` }));
   const out = { ...st, checks: { ...st.checks, failing, log_note: FAILURE_NOTE } };
   const rel = path.relative(root, file).split(path.sep).join('/');
@@ -247,7 +253,7 @@ function withFailureLogs(root, st) {
     const dir = path.dirname(file);
     fs.mkdirSync(dir, { recursive: true });
     // 置き場が symlink でリポの外を指していたら書かない。ファイルは一時ファイルに書いてから置き換える (同じ名前の symlink があっても、指す先には書かない)
-    if (fs.realpathSync(dir) !== path.join(fs.realpathSync(root), path.relative(root, dir))) throw new Error('置き場が symlink');
+    if (!failureDirInRepo(root, file)) throw new Error('置き場が symlink');
     const tmp = `${file}.tmp-${process.pid}`;
     fs.rmSync(tmp, { force: true });
     fs.writeFileSync(tmp, `${JSON.stringify({ branch: st.branch, kind: st.kind, number: st.number, url: st.url, head: st.head, checked_at: new Date().toISOString(), note: FAILURE_NOTE, failing }, null, 2)}\n`, { flag: 'wx' });

@@ -128,3 +128,11 @@ test('上流で止めた機能の写し直しは、今までどおり回数に�
   const events = [{ type: 'resumed_after_upstream' }, { type: 'resumed_after_upstream', reason: 'main_advanced', counted: false }, { type: 'resumed_after_upstream', reason: 'main_advanced' }, { type: 'branch_started' }];
   assert.equal(rs.countedResumes(events), 2);
 });
+
+test('回数の上限に達しているとき、main が上流 (決定の記録) の内容を変えた載せ直しは、入口で人に返す (始めてから数えるに変わって、上限を越えない)', () => {
+  const heavy = makeRepo((root) => w(root, 'docs/adr/0002-y.md', '# y\n'), { priorResumes: 3 });
+  const cli = spawnSync(process.execPath, [SCRIPT, 'run', heavy.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });
+  assert.equal(cli.status, 3, cli.stdout);
+  assert.equal(JSON.parse(cli.stdout).limit_reached, true);
+  assert.equal(g(heavy.root, 'rev-parse', `feature/${SLUG}`), heavy.delivered, '何も変えない');
+});

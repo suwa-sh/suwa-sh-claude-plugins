@@ -797,3 +797,17 @@ test('CI のログ: 置き場が symlink でリポの外を指す・同じ名前
   assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n');
   assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
 });
+
+test('CI のログ: CI が落ちていないときに前の失敗のファイルを消す所でも、置き場が symlink で外を指していたら、指す先のファイルを消さない', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  checks(r, head, 'pass');
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'd2pr-outside-rm-'));
+  fs.writeFileSync(path.join(outside, 'upstream__i1.json'), 'keep\n');
+  fs.mkdirSync(path.join(r.root, '.distillery/logs'), { recursive: true });
+  fs.rmSync(path.join(r.root, '.distillery/logs/ci-failure'), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(r.root, '.distillery/logs/ci-failure'));
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_passed');
+  assert.equal(fs.readFileSync(path.join(outside, 'upstream__i1.json'), 'utf8'), 'keep\n');
+});

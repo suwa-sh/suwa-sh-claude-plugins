@@ -382,7 +382,7 @@ function checkSampleSteps(ctx, gatesRan) {
   }
   if (!gatesRan) return pass({ ...details, note: 'ゲートを回していないので、シナリオの道具がこのファイルを読むことは確かめていない' });
   const locations = stepLocations(ctx.root, path.join(ctx.root, '.distillery', 'runs', ctx.sample, 'reports', 'uc-bdd.json'));
-  if (!locations) return pass({ ...details, note: '機能のシナリオのレポートに、step ごとの定義の場所が無い (確かめられない形)。ファイルがあることだけを確かめた' });
+  if (!locations) return pass({ ...details, unverified: true, note: '機能のシナリオのレポートに、step ごとの定義の場所が無い (確かめられない形)。ファイルがあることだけを確かめた。シナリオの道具がこのファイルを読むことは、目で確かめる項目 11 で確かめる' });
   details.loaded = locations.includes(expected);
   details.step_files = locations;
   if (!details.loaded) return fail(`シナリオの道具が、見本の step 定義のファイル (${expected}) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: ${locations.join(', ')}。`
