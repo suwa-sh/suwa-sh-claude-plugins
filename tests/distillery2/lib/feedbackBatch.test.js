@@ -479,6 +479,12 @@ test('take-postponed: 上流の一時の branch で、後回しの印を外し�
   assert.deepEqual(t.json.taken, ['20261119_000000_review-decide_a', '20261119_000003_review-foundation_d']);
   assert.equal(t.json.marker, '.distillery/postponed/book-room.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')), { uc: 'book-room', issues: t.json.taken });
+  // 後回しにした時点で直すと決まっている: 課題ごとの「直すか」を、規則で決めたこととして記録する (確認ページで聞かない。実地確認 T1 問題 7)
+  assert.deepEqual(t.json.decided, ['page:upstream:20261119_000000_review-decide_a', 'page:upstream:20261119_000003_review-foundation_d']);
+  const log = fs.readFileSync(path.join(r.root, '.distillery/decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(log.map((e) => [e.id, e.answer, e.by, e.kind]), t.json.decided.map((id) => [id, '直す', 'rule', 'page']));
+  // 点検の課題 (後回しでなかったもの) は記録しない (今までどおり、確認ページで聞く)
+  assert.ok(!log.some((e) => e.id === 'page:upstream:20261119_000002_tier_c'));
   const s = r.fb('scan').json;
   assert.deepEqual(s.postponed, []);
   assert.deepEqual(s.upstream.decide, ['20261119_000000_review-decide_a']);
@@ -487,12 +493,14 @@ test('take-postponed: 上流の一時の branch で、後回しの印を外し�
   // 回し直しても同じ (印はもう無い。控えは、取り上げた課題を足し合わせて残す)
   const again = r.fb('take-postponed', '--uc', 'book-room');
   assert.deepEqual(again.json.taken, []);
+  assert.deepEqual(again.json.decided, [], '回し直しても、記録を二重に足さない');
+  assert.equal(fs.readFileSync(path.join(r.root, '.distillery/decisions.jsonl'), 'utf8').trim().split('\n').length, 2);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')).issues, t.json.taken);
   // --uc が無い (機能がもう無いときの、まとめての直し) は控えを書かない
   const r2 = makeRepo({ issues: { p1: { kind: 'rule', target_step: 'decide', postponed: true } } });
   git(r2.root, 'switch', '-q', '-c', 'upstream/p1');
   const t2 = r2.fb('take-postponed');
-  assert.deepEqual([t2.json.taken, t2.json.marker], [['p1'], null]);
+  assert.deepEqual([t2.json.taken, t2.json.marker, t2.json.decided], [['p1'], null, ['page:upstream:p1']]);
   assert.equal(r2.fb('take-postponed', '--uc', 'Bad Slug').code, 2);
 });
 

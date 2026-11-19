@@ -1241,7 +1241,7 @@ test('後回しの課題: 上流の直しのレビューは、その直しの差
   assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で課題ファイルにする \(`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
   assert.match(sec, /\| 6 \| 確認ページには、後回しにした指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
   assert.match(sec, /\| 自動選択 \| 後回しの課題だけを理由に、上流の差分を始めない/);
-  assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す \|/);
+  assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。後回しの課題の「直すか」は聞かない \(`FB take-postponed` が規則で「直す」と記録する。聞くのは、その直しの承認だけ\) \|/);
   assert.match(sec, /\| まとめて直した後のレビューで、また後回しが出た \(`uc` の `postponed` が `due: false`\) \| その機能は待たずに始める。/);
   assert.match(sec, /人に 1 回だけ聞く \(`page:postponed:left`。/);
   assert.match(sec, /`FB keep-postponed --co-author "<attribution の値>"`/);
@@ -1252,7 +1252,11 @@ test('後回しの課題: 上流の直しのレビューは、その直しの差
   assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
   // 機能の最初の点検: 後回しの課題を既知として渡し、点検の課題と同じ branch で直す
   const pre = routingSection('## 機能の最初の点検');
-  assert.match(pre, /自動選択の結果の `postponed` が `due: true` なら、派遣文に `既知の課題 \(後回しの課題。/);
+  // 開いたままの後回しの課題は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
+  assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の `docs\/feedback\/<id>\.md` の絶対パスを 1 行ずつ\) を添える/);
+  assert.match(pre, /`due: true` なら `既知の課題 \(後回しの課題。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。/);
+  // 後回しの課題の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
+  assert.match(pre, /後回しの課題は、後回しにした時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
   assert.match(pre, /`due: true` なら `FB take-postponed --uc <slug>` を回し/);
   assert.match(pre, /`git add -A -- docs \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
   assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);

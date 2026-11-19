@@ -16,7 +16,9 @@
  *   workaround <issue> --workaround-file <f> [--co-author <値>]   もう kind: plugin の課題を回避済み (workaround: true) に変え、今の branch に commit。
  *                               担当が返した後で、進行役か人がリポの中で回避したときに使う。scan の plugin_blocking から外れる
  *   take-postponed [--uc <slug>]   後回しの課題 (postponed) の印を外して、上流の課題に戻す (上流の一時の branch の上で回す。commit は d2-run)。
- *                               --uc: 機能の入口でまとめて直すとき。その機能の入口で扱った控え (.distillery/postponed/<slug>.json) を書く
+ *                               --uc: 機能の入口でまとめて直すとき。その機能の入口で扱った控え (.distillery/postponed/<slug>.json) を書く。
+ *                               戻した課題ごとに、「直す」と決めたことを規則で記録する (.distillery/decisions.jsonl に page:upstream:<課題>・answer 直す・by rule。
+ *                               後回しにした時点で直すと決まっているので、確認ページで「直すか」を聞かない。結果の decided)
  *                               (自動選択は、控えのある機能を、後回しの課題が残っていても待たせない)
  *   keep-postponed [--co-author <値>]   機能がもう無いときに、残った後回しの課題を「最後のまとめに載せて終える」と決めた印 (postponed: kept) を付け、今の branch に commit する
  *   status                      途中のバッチの地点 (none | issues | gate | rebuild | merge | cleanup | broken)
@@ -533,7 +535,11 @@ function cmdTakePostponed(root, opts) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify({ uc: slug, issues })}\n`);
   }
-  return { taken, marker };
+  // 後回しにした時点で、直すことは決まっている。課題ごとの「直すか」を人に聞かないように、規則で決めたこととして記録する
+  // (確認ページに載せるのは、その直しの承認の問いだけ。記録は、同じ branch の commit に入る)
+  const decisionLog = require('./decisionLog');
+  const decided = taken.map((id) => decisionLog.add({ root, page: `page:upstream:${id}`, question: '後回しの課題を直すか (後回しにした時点で、次に機能へ入るときに直すと決まっている)', answer: '直す', by: 'rule' }).added);
+  return { taken, marker, decided };
 }
 
 /**

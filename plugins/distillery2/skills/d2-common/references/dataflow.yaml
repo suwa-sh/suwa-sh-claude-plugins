@@ -1063,7 +1063,7 @@ processes:
     scripts: [feedbackBatch.js]
     run_table_row: "起動時の feedbackBatch.js (後回しの課題)"
     reads: [feedback-docs]
-    writes: [feedback-docs, postponed-handled]
+    writes: [feedback-docs, postponed-handled, decisions-upstream]
   # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
   - id: run.deliver-pr
     name: PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)

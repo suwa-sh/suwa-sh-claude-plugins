@@ -91,7 +91,7 @@ human-html-review には、このパスを出力先として渡す。
 | 残った作業ごとに対応する / 無視 (要求の差分) | `page:requirements-diff:<項目>` | 対応する (候補が 1 つに決まらない前提は推奨なし) |
 | 回答必須の前提ごとに 承認 / 実装を直す / 要求を直す | `page:review:assumption:<tier>:<A-id>` | 検証役の verdict が `contradicts` でなければ承認、`contradicts` なら実装を直す |
 | この実装で進めてよいか (人レビュー) | `page:review:approve` | 進める (回答必須の前提に「実装を直す」が無いとき) |
-| 上流への課題をどうするか | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
+| 上流への課題をどうするか (後回しの課題を戻したものは聞かない: `FB take-postponed` が規則で「直す」と記録する) | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
 | レビューの反証が決められなかった指摘 (`needs_info`) をどうするか | `page:refute:<場所>:<指摘の番号>` (`<場所>` はレビューの場所の名前: `requirements`・`decide`・`foundation`・`scenario`・`contract`・`implementation`・`asbuilt`。`<指摘の番号>` は `round<k>.md` の「指摘 N」の N) | 担当が `reason` に書いた案 (案が無ければ「推奨なし (理由)」) |
 | 戻り道の上限を超えた | `page:limit:<slug>` | 止めて見直す (続けるなら `--override-limit`) |
 | 回避していないプラグイン宛の課題をどうするか | `page:plugin:<課題>` | プラグインを直してから続ける |
@@ -260,10 +260,10 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 機能の途中で上流の不足が 1 件ずつ見つかって往復するのを減らす。自動選択が `uc` を返したとき、clean な main の上で行う。
 
-1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果の `postponed` が `due: true` なら、派遣文に `既知の課題 (後回しの課題。この機能の前にまとめて直す。同じことを課題にしない): <docs/feedback/<id>.md の絶対パスを 1 行ずつ>` を添える。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (`backend` → kind が backend のティア)
+1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 (`postponed.issues` の `docs/feedback/<id>.md` の絶対パスを 1 行ずつ) を添える (開いたままの後回しの課題を、点検の担当が同じことの課題にしない)。`due: true` なら `既知の課題 (後回しの課題。この機能の前にまとめて直す。同じことを課題にしない): <パス>`、`due: false` なら `既知の課題 (後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。同じことを課題にしない。この機能で要るなら、機能の中で決めて前提の記録に残す): <パス>`。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (`backend` → kind が backend のティア)
 2. 受理: 各引き継ぎファイルが `<H> validate` で exit 0、`git status --porcelain` が派遣の前と同じ (追跡ファイルを書いていない)。問いは「引き継ぎファイルの処理」と同じに振り分けるが、**記録は branch を切った後に書く** (main を汚さない。3 なら run を開いた後に `--run <run>`、4 なら upstream の branch で `--root .`)
 3. 上流の課題が 0 件で、ここで直す後回しの課題も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録してから `.distillery/logs/precheck-<slug>/` を消す
-4. 上流の課題があるか、ここで直す後回しの課題がある (`postponed` が `due: true`) なら: 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、後回しの課題の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (後回しの印を外して上流の課題に戻し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。確認ページには、点検の課題と並べて `page:upstream:<課題>` で載せる)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →
+4. 上流の課題があるか、ここで直す後回しの課題がある (`postponed` が `due: true`) なら: 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、後回しの課題の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (後回しの印を外して上流の課題に戻し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。後回しの課題は、後回しにした時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す後回しの課題の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →
    `node <skills>/d2-common/scripts/genDocsReadme.js` (課題の一覧 `docs/feedback/README.md` と入口の文書を作り直す。作り直さないと commit の hook が鮮度で落ちる) → `git add -A -- docs .distillery/handoff .distillery/postponed .distillery/decisions.jsonl` (無いパスは名指ししない) → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 自動選択をもう一度呼ぶ (その branch の上流の差分が `continue-upstream` で続き、直した後に同じ UC が選ばれて点検からやり直す)。
    やり直した点検の時点で、この直しのレビューが出した後回しの課題が残っていても、自動選択は `due: false` を返す (控えがある)。その機能は待たずに 3 へ進む
    機能の作業はまだ無いので写し直しは要らない
@@ -325,15 +325,15 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 | 場面 | 扱い |
 |---|---|
 | 自動選択 | 後回しの課題だけを理由に、上流の差分を始めない (`FB scan` の `postponed` に出て、`upstream` に入らない) |
-| 次に機能へ入るとき (自動選択の `uc` に `postponed` が付き、`due: true`) | 「機能の最初の点検」の手順で、点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す |
-| まとめて直した後のレビューで、また後回しが出た (`uc` の `postponed` が `due: false`) | その機能は待たずに始める。残った後回しは、次の機能の入口で扱う。完了報告に件数と題名を載せる |
+| 次に機能へ入るとき (自動選択の `uc` に `postponed` が付き、`due: true`) | 「機能の最初の点検」の手順で、点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。後回しの課題の「直すか」は聞かない (`FB take-postponed` が規則で「直す」と記録する。聞くのは、その直しの承認だけ) |
+| まとめて直した後のレビューで、また後回しが出た (`uc` の `postponed` が `due: false`) | その機能は待たずに始める。残った後回し (`postponed.issues`。この入口で扱い済みのものは `postponed.handled`) は、点検の担当へ既知の課題として渡し、次の機能の入口で扱う。完了報告に件数と題名を載せる |
 | 機能がもう無い (自動選択の `none` に `postponed` が付き、`ask: true`) | 人に 1 回だけ聞く (`page:postponed:left`。下の表)。`ask: false` (載せて終えると決めた後) は、完了報告に載せるだけ |
 
 機能がもう無いときの答えと、その後にすること:
 
 | 答え | すること |
 |---|---|
-| 1 回の上流の差分でまとめて直す (推奨) | 「上流の差分の branch」の 1 で `upstream/<後回しの課題の 1 件目の名前>` を切り、`FB take-postponed` (後回しの印を外して上流の課題に戻す) → genDocsReadme → `git add -A -- docs` → `postponed: issues` で commit → 自動選択をもう一度呼ぶ (`continue-upstream`)。この直しを main へ確定した後に残った後回し (この直しのレビューで出たもの) は、もう聞かずに下の行の `FB keep-postponed` で印を付けて終える |
+| 1 回の上流の差分でまとめて直す (推奨) | 「上流の差分の branch」の 1 で `upstream/<後回しの課題の 1 件目の名前>` を切り、`FB take-postponed` (後回しの印を外して上流の課題に戻す。課題ごとの「直すか」は規則で「直す」と記録されるので、もう聞かない) → genDocsReadme → `git add -A -- docs .distillery/decisions.jsonl` → `postponed: issues` で commit → 自動選択をもう一度呼ぶ (`continue-upstream`)。この直しを main へ確定した後に残った後回し (この直しのレビューで出たもの) は、もう聞かずに下の行の `FB keep-postponed` で印を付けて終える |
 | 最後のまとめに載せて終える | `FB keep-postponed --co-author "<attribution の値>"` (残った後回しの課題に `postponed: kept` を付けて、今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。完了報告に「後回しのまま残した課題」として題名を載せる。後から機能が足されたら、その入口でまとめて直す対象に戻る |
 
 ## 途中で止まった還流 (0.1.x の repo)
