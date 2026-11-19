@@ -14,7 +14,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
-run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried` にこの UC があれば routing.md のとおり `carried_issues` を記録して戻し先の段の派遣文に添える。
+run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried` にこの UC があれば routing.md「上流で止めるとき」の末尾の段落のとおり `carried_issues` を記録して (`{"issues": <その UC の items>}` を `--data-file` で渡す) 戻し先の段の派遣文に添える。
 
 ## 全段に共通の決まり
 
