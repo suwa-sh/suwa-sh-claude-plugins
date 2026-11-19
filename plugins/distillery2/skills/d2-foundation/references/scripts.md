@@ -71,7 +71,7 @@ JS/TS 以外の言語は、その言語の道具を `{cmd: "..."}` で書く。
   - 実行設定にコマンドが無い観点は回さない (ブラウザの受入 `acceptance_browser` を `none` にしたとき。機能のシナリオと受入は `none` にできない)
 - コマンドの `{report}` は、管理外の置き場 (`.distillery/logs/check/` の下の絶対パス) に置き換える。標準出力をレポートへ書く形 (`>{report}`) は外して、結果を画面に出す。コマンドが落ちたときは、レポートの末尾を画面に出す。
 - hook でコミットするファイルだけを見るのは、コマンドに `{files}` があるとき (そこにファイルを入れる) と、名前で選べる qlty の形 (`qlty` で始まり `--all` が付く。`--all` を外してファイルを渡す) だけである。どちらでもないコマンドには引数を足さない: 整形と lint は hook で飛ばし (ci とゲートが全体で回す)、秘密情報の検出は全体で回す。
-- 「生成」の観点は、distillery2 のスクリプトが要る。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、`genCheck.js` は何も書かずに exit 2 で止まる。固定の写しを使うときは、環境変数 `D2_PLUGIN_COMMIT` に公開済みの commit (40 桁) を渡す。
+- 「生成」の観点は、distillery2 のスクリプトが要る。探す順は、環境変数 `D2_SKILLS` (明示したものが最優先。ゲートと基盤の受理の検査は、自分の版を渡す) → 入っているプラグイン (その commit が `.distillery/distillery2.lock.json` の commit と同じときだけ) → lock の commit の写し (`.distillery/logs/d2-plugin/<commit>/`。無ければ、ci のときだけプラグインのリポから取る)。入っているプラグインの版が lock と違うときは使わない (別の版の生成器で比べると、生成物が古くなくても落ちる): ci は lock の commit を取り、hook は「確かめられない」と出して通す。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、`genCheck.js` は何も書かずに exit 2 で止まる。固定の写しを使うときは、環境変数 `D2_PLUGIN_COMMIT` に公開済みの commit (40 桁) を渡す。
 - hook は、進行役の commit (件名が `impl(` `req(` `req: ` `decide: ` `foundation: ` `precheck(` `feedback` で始まるもの、機能をまとめた commit) では回さない。進行役は、ゲートを記録付きで回すためである。
 - hook は作業ツリーの内容を読む。ステージした内容と作業ツリーの内容が違うファイルがあれば止まる。
 

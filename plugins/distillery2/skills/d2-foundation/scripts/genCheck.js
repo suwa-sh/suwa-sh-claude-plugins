@@ -27,8 +27,12 @@
  * hook は .githooks/commit-msg から呼ぶ。d2-run の commit (件名が impl( / req( / req: / decide: / foundation: / precheck( / feedback: / feedback( か、
  * 件名が feat: で trailer に UC-Slug: と Gates: がある main マージの squash) は回さない (d2-run は runGates で記録付きのゲートを回す。scaffold の red の commit を止めない)。
  * hook は git config core.hooksPath .githooks で入れる (このスクリプトが回す。clone した人はルートの package.json の prepare で入る)。
- * generate が使う distillery2 のスクリプトの場所: 環境変数 D2_SKILLS → インストール済みのプラグイン → (ci) .distillery/distillery2.lock.json の
- * repo と commit を .distillery/logs/d2-plugin/<commit> に取る。どれも無ければ ci は落ち、hook は「確かめられない」と出して通す。
+ * generate が使う distillery2 のスクリプトの場所: 環境変数 D2_SKILLS (明示したものが最優先) → インストール済みのプラグイン
+ * (その commit = installed_plugins.json の gitCommitSha が、.distillery/distillery2.lock.json の commit と同じときだけ。lock に commit が無ければ比べない)
+ * → (ci) lock の repo と commit を .distillery/logs/d2-plugin/<commit> に取る (そこに既にあれば、それを使う)。
+ * どれも無ければ ci は落ち、hook は「確かめられない」と出して通す。
+ * 入っている版が lock と違うときに使わないのは、別の版の生成器で比べると、生成物が古くなくても鮮度の検査が落ちるため
+ * (一括チェックを作った版と、鮮度を確かめる版をそろえる)。
  * --check: 書かずに、生成物 (check.mjs と commit-msg) が今の config と違えば exit 1。.distillery/distillery2.lock.json は比べない (プラグインの版で変わる)
  * プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、何も書かずに exit 2 で止まる
  * (commit の無い lock を書くと、CI が generate のためのプラグインを取れず、生成物の鮮度の検査が必ず落ちる)。
@@ -263,18 +267,29 @@ function featureSlugs() {
 let skillsWhy = 'D2_SKILLS で場所を渡す';
 function findSkills() {
   if (process.env.D2_SKILLS && fs.existsSync(process.env.D2_SKILLS)) return process.env.D2_SKILLS;
+  // 一括チェックを作ったときのプラグインの commit (lock)。入っているプラグインは、同じ commit のときだけ使う
+  // (別の版の生成器で比べると、生成物が古くなくても鮮度の検査が落ちる)。lock に commit が無ければ比べられないので、入っているものを使う
+  let lock = null;
+  try { lock = JSON.parse(fs.readFileSync('.distillery/distillery2.lock.json', 'utf8')); } catch {}
+  const want = lock && lock.commit ? String(lock.commit) : null;
+  let otherVersion = null;
   try {
     const ip = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json'), 'utf8'));
     for (const [k, v] of Object.entries(ip.plugins || {})) {
       if (!k.startsWith('distillery2@')) continue;
-      const p = path.join((Array.isArray(v) ? v[0] : v).installPath, 'skills');
-      if (fs.existsSync(p)) return p;
+      for (const e of Array.isArray(v) ? v : [v]) {
+        const p = path.join(e.installPath, 'skills');
+        if (!fs.existsSync(p)) continue;
+        if (!want || e.gitCommitSha === want) return p;
+        otherVersion = String(e.gitCommitSha || e.version || '不明');
+      }
     }
   } catch {}
-  if (mode !== 'ci') return null;
-  // CI (プラグインが入っていない環境): 一括チェックを作ったときのプラグインの commit を、プラグインのリポから取る
-  let lock = null;
-  try { lock = JSON.parse(fs.readFileSync('.distillery/distillery2.lock.json', 'utf8')); } catch {}
+  if (mode !== 'ci') {
+    if (otherVersion) skillsWhy = \`入っているプラグインの版 (\${otherVersion}) が、一括チェックを作ったときの版 (.distillery/distillery2.lock.json の commit \${want}) と違う。同じ版の場所を D2_SKILLS で渡す\`;
+    return null;
+  }
+  // CI (プラグインが入っていない環境) と、入っている版が違う機械: 一括チェックを作ったときのプラグインの commit を、プラグインのリポから取る
   if (!lock || !lock.commit) { skillsWhy = '.distillery/distillery2.lock.json が無いか、プラグインの commit が記録されていない (一括チェックを作り直してコミットする)'; return null; }
   const dir = path.join('.distillery', 'logs', 'd2-plugin', lock.commit);
   if (!fs.existsSync(path.join(dir, lock.path || PLAN.plugin.path))) {

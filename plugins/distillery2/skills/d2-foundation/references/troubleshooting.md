@@ -146,6 +146,12 @@
 - 原因: 一括チェックは、作ったときのプラグインの commit (`.distillery/distillery2.lock.json`) を、プラグインの公開のリポから取る。公開されていない commit (手元の作業中の版) で一括チェックを作ると、CI は取れない
 - 回避: 公開済みの版のプラグインで一括チェックを作り直して commit する (`node <skills>/d2-foundation/scripts/genCheck.js --cwd .`)。公開済みの版なら起きない
 
+### 別の版のプラグインで作ったリポで、一括チェックの `[generate]` が落ちる
+
+- 症状: clone したリポで `node scripts/check.mjs --mode ci` を回すと、`[generate]` の項目がまとめて STALE になる。または「プラグインの commit … を … から取れない」で落ちる
+- 原因: 鮮度の検査は、一括チェックを作ったときの版 (`.distillery/distillery2.lock.json` の commit) の生成器で比べる。入っているプラグインの版が違えば使わず、lock の commit をプラグインのリポから取る。`D2_SKILLS` に別の版を明示すると、その版で比べるので、生成物が古くなくても落ちる
+- 回避: `D2_SKILLS` を外して回す (lock の commit を取る)。プラグインを上げたいなら、新しい版で生成物と一括チェックを作り直して commit する (基盤の差分)
+
 ### apt で入れた PostgreSQL のコマンドが、PATH に無い
 
 - 症状: CI で `initdb` や `pg_ctl` が見つからない
