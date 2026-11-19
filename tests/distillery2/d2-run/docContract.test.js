@@ -1314,3 +1314,12 @@ test('機能の最初の点検: tiers_hint を、種類の違うティア (コ�
   assert.match(pre, /\| `backend`・`worker` \| `kind` が同じティア。同じ `kind` のティアが 1 つも無ければ、`kind` が `frontend` でないティアのすべて/);
   assert.match(pre, /1 つも残らなければ、全ティアを点検する/);
 });
+
+test('基盤の確認ページ: 上流への課題が残っていても基盤を先に確定する。止まるときは、承認の問いも控えに入れる (実地確認 T1 問題 13)', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  assert.match(f, /上流への課題 \([^)]*\) が残っているときの順:/);
+  assert.match(f, /\| 2 \| 確認ページ 1 枚に、基盤の承認の問い \(`page:foundation:approve`\) と、課題ごとの問い \(`page:upstream:<課題>`\) を並べる。止まるときの控え \(`page-open`\) には、承認の問いも課題の問いも入れる/);
+  assert.match(f, /\| 3 \| \*\*基盤を先に確定する。\*\* 基盤が承認されたら、上流への課題が残っていても、手順 6 の commit をして、`delivery: pr` なら基盤の PR を取り込む。/);
+  assert.match(f, /\| 4 \| 取り込んだ後の自動選択が、上流の差分 \(決定の差分・要求の差分\) を選ぶ。/);
+  assert.match(read('skills/d2-run/references/routing.md'), /人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/);
+});
