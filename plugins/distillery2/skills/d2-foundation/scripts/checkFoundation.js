@@ -35,6 +35,8 @@
  *   ci                  CI の定義が PR で起動し、その job の手順 (steps[].run) が一括チェック (node scripts/check.mjs --mode ci) を絞らずに呼ぶ
  *                       (定義を YAML として読む。数えるのは「一括チェックだけを実行する手順」: run が呼び出しの 1 行だけで、
  *                       手順に if・continue-on-error・shell が無く、job に if・continue-on-error が無いもの。d2-common/scripts/lib/ciWorkflows.js)。
+ *                       その job は、一括チェックの手順の前で、リポを全履歴で取り出す (リポを取り出す手順 uses: actions/checkout の with.fetch-depth が 0。
+ *                       生成物の鮮度の検査が、基準の commit を git の履歴から引くので、履歴 1 commit の取り方では CI が必ず落ちる)。
  *                       実行設定の準備の手順の uses を持つ。
  *                       取り込みの方式が pr なら、deliverPr.js check --require-ci が通る
  *   gates               ゲートを基盤の受理の厳しさで回して通る (static → unit → contract → uc-bdd → acceptance。
@@ -73,7 +75,7 @@ const CHECKS = [
   ['contract_test_files', '契約を提供するティアごとに、契約テストのファイルが 1 つ以上ある'],
   ['migration_files', 'DB の契約に表があるなら、移行ファイルがある'],
   ['hook', 'commit のときの hook が入っている'],
-  ['ci', 'CI が PR で起動し、一括チェックを絞らずに呼ぶ'],
+  ['ci', 'CI が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ'],
   ['gates', 'ゲートが、基盤の受理の厳しさで通る'],
   ['full_check', '一括チェックが、絞らずに回して通る'],
   ['clean_tree', '検査の後で、作業ツリーに新しい変更が出ていない'],
@@ -281,7 +283,7 @@ const { readWorkflows, checkCalls } = require('../../d2-common/scripts/lib/ciWor
 
 function checkCi(ctx) {
   const workflows = readWorkflows(ctx.root);
-  const summary = workflows.map(({ text, name, full, jobs, ...w }) => w);
+  const summary = workflows.map(({ text, name, full, jobs, shallow, ...w }) => w);
   let delivery;
   try { delivery = deliveryMode(ctx.root, ctx.configRel); } catch (e) { return fail(e.message, { workflows: summary }); }
   const details = { delivery, workflows: summary };
@@ -291,6 +293,10 @@ function checkCi(ctx) {
   if (workflows.length && !onPr.length) problems.push('PR で起動する CI の定義が無い (起動条件に pull_request が要る)');
   const full = onPr.filter((w) => w.full);
   if (onPr.length && !full.length) problems.push('PR で起動する CI が、一括チェックを絞らずに呼んでいない (一括チェックは、それだけを実行する手順に書く: run は node scripts/check.mjs --mode ci の 1 行だけ。--only や --no-codegen を付けない。前に置けるのは環境変数の代入だけで、&&・||・;・|・リダイレクト・行の継続があれば数えない。その手順に if・continue-on-error・shell があるもの、job に if・continue-on-error があるものも数えない。準備は別の手順に、環境変数は手順の env に書く)');
+  // 一括チェックを呼ぶ job は、リポを全履歴で取り出す (生成物の鮮度の検査が、基準の commit を git の履歴から引く。履歴 1 commit の取り方では、最初の PR の CI が必ず落ちる)
+  const shallow = full.flatMap((w) => (w.shallow || []).map((s) => `${w.file} の job ${s.job}: ${s.reason}`));
+  details.shallow = shallow;
+  if (shallow.length) problems.push(`一括チェックを呼ぶ job が、リポを全履歴で取り出していない (生成物の鮮度の検査は、基準の commit を git の履歴から引いて比べるので、履歴の一部だけの取り方では必ず落ちる。一括チェックの手順の前の、リポを取り出す手順 (uses: actions/checkout) に with の fetch-depth: 0 を書く。その手順に if を付けない): ${shallow.join(' / ')}`);
   const unreadable = workflows.filter((w) => w.parse_error);
   if (unreadable.length) problems.push(`CI の定義を YAML として読めない: ${unreadable.map((w) => `${w.file} (${w.parse_error})`).join(', ')}`);
   // 実行設定の準備の手順のうち、uses (公開されている手順) は、CI の定義に同じものがあること。run の手順の中身は、目と最初の PR の CI で確かめる

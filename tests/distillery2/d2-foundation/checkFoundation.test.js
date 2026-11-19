@@ -20,7 +20,7 @@ const g = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'u
 const put = (root, rel, text) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const rm = (root, rel) => fs.rmSync(path.join(root, rel), { recursive: true, force: true });
 
-const CI_OK = ['name: ci', 'on:', '  pull_request:', 'jobs:', '  check:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '      - uses: actions/setup-node@v4', '      - run: npm ci', '      - run: node scripts/check.mjs --mode ci', ''].join('\n');
+const CI_OK = ['name: ci', 'on:', '  pull_request:', 'jobs:', '  check:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0', '      - uses: actions/setup-node@v4', '      - run: npm ci', '      - run: node scripts/check.mjs --mode ci', ''].join('\n');
 const TAP_OK = ['TAP version 13', '# Subtest: stock_movements', '    ok 1 - stock_movements: 列 quantity は integer で NOT NULL', '    1..1', 'ok 1 - stock_movements',
   '# Subtest: stock-receive', '    not ok 1 - stock-receive: 例 ok', '    1..1', 'ok 2 - stock-receive # TODO 実装の後で外す', '1..2', ''].join('\n');
 const CONVENTIONS_OK = ['# 基盤の決めごと', '', '## F1 未実装の入口のふるまい', '', '- 決めたこと: 入口のスタブは、標準エラーに not implemented と書いて終了コード 1 で終わる', '- 理由: 決定の記録に無く、いちばん小さい形にした',
@@ -415,8 +415,8 @@ test('CI: 定義を YAML として読み、PR で動く job の手順 (steps[].r
     assert.equal(out.by.ci.status, 'pass', `${text}\n${out.by.ci.reason}`);
     assert.deepEqual(out.by.ci.details.workflows, [{ file: '.github/workflows/ci.yml', pull_request: true, calls: 1, narrowed: 0 }]);
   }
-  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1, jobs: ['a'] });
-  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0, jobs: [] });
+  assert.deepEqual(C.checkCalls({ jobs: { a: { steps: [{ run: 'node scripts/check.mjs --mode ci --only test' }, { run: 'node scripts/check.mjs --mode ci' }] }, b: { if: false, steps: [{ run: 'node scripts/check.mjs --mode ci' }] } } }), { calls: 2, narrowed: 1, jobs: ['a'], shallow: [{ job: 'a', reason: '一括チェックの手順の前に、リポを取り出す手順 (uses: actions/checkout) が無い' }] });
+  assert.deepEqual(C.checkCalls(null), { calls: 0, narrowed: 0, jobs: [], shallow: [] });
 });
 
 test('.gitignore の管理ブロック: 管理外にする置き場 (実行の記録など) の下に、git が追跡しているファイルがあれば落とす (外部レビュー 指摘 10)', () => {
@@ -537,4 +537,27 @@ test('基盤の決めごと: 根拠にフォルダは書けない (実装のフ�
   assert.match(Conv.check(root).errors.join('\n'), /F1: 根拠はファイルで書く.*tool\/bin/);
   fs.writeFileSync(path.join(root, 'docs/foundation/conventions.md'), doc('`tool/bin/stock.sh`'));
   assert.deepEqual(Conv.check(root).errors, []);
+});
+
+test('CI: 一括チェックを呼ぶ job が、リポを全履歴で取り出していなければ落とす (履歴 1 commit の取り方では、生成物の鮮度の検査が CI で必ず落ちる。実地確認 T1 問題 1)', () => {
+  const r = makeRepo();
+  const FULL = "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n";
+  assert.ok(CI_OK.includes(FULL));
+  const ok = r.run(['--only', 'ci']);
+  assert.equal(ok.by.ci.status, 'pass');
+  assert.deepEqual(ok.by.ci.details.shallow, []);
+  const cases = [
+    [CI_OK.replace(FULL, '      - uses: actions/checkout@v4\n'), /job check: リポを取り出す手順に with\.fetch-depth が無い \(既定は履歴 1 commit\)/],
+    [CI_OK.replace('fetch-depth: 0', 'fetch-depth: 1'), /with\.fetch-depth が 0 でない \(1\)/],
+    [CI_OK.replace(FULL, '      - run: git clone --depth 1 "$REPO" .\n'), /リポを取り出す手順 \(uses: actions\/checkout\) が無い/],
+    [CI_OK.replace(FULL, "      - uses: actions/checkout@v4\n        if: github.event_name == 'pull_request'\n        with:\n          fetch-depth: 0\n"), /リポを取り出す手順に if がある/],
+  ];
+  for (const [text, re] of cases) {
+    put(r.root, '.github/workflows/ci.yml', text);
+    const out = r.run(['--only', 'ci']);
+    assert.equal(out.code, 1, text);
+    assert.match(out.by.ci.reason, /一括チェックを呼ぶ job が、リポを全履歴で取り出していない .*fetch-depth: 0 を書く/);
+    assert.match(out.by.ci.reason, re);
+    assert.equal(out.by.ci.details.shallow.length, 1);
+  }
 });

@@ -36,6 +36,20 @@ function lastCommit(dir, cwd = process.cwd(), ref = null, name = null) {
   } catch { return null; }
 }
 
+/**
+ * 浅い clone (履歴の一部だけを取ったリポ) か。git のリポでなければ false。
+ * 浅い clone では、lastCommit が「そのフォルダを最後に変えた commit」ではなく、取れている履歴の端の commit を返す。
+ * 生成物に書いた基準の commit と必ず食い違うので、鮮度の検査 (--check) は古いと判定する
+ */
+function isShallow(cwd = process.cwd()) {
+  try {
+    return execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+  } catch { return false; }
+}
+
+/** 鮮度の検査が古いと判定したときに、浅い clone なら添える理由の文 */
+const SHALLOW_NOTE = '浅い clone (履歴の一部だけを取ったリポ) なので、基準の commit を git の履歴から引けず、生成物が古く見える。全履歴を取ってから回す (CI では、リポを取り出す手順が全履歴を取る。手元では git fetch --unshallow)';
+
 /** @param {Record<string,string>} dirs  name → directory */
 /** ref を渡すとその commit から遡る (main マージ trailer は squash で消える branch 上の commit を指さないよう base 側で取る) */
 function stamp(dirs, cwd = process.cwd(), ref = null) {
@@ -105,4 +119,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { EXCLUDE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };
+module.exports = { EXCLUDE, isShallow, SHALLOW_NOTE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };

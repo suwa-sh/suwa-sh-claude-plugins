@@ -298,6 +298,13 @@ if (!only || only === 'generate') {
     if (!skills) { mode === 'ci' ? results.push({ aspect: 'generate', name: g.id, status: 'fail', note: 'distillery2 のスクリプトが無い' }) : null; console.log(\`[generate] \${g.id}: \${mode === 'ci' ? 'FAIL' : 'skip'} (distillery2 のスクリプトが見つからない。\${skillsWhy})\`); continue; }
     for (const c of g.check) step('generate', g.id, ['node', ...c.map((a) => a.replace('<skills>', skills))].map(q).join(' '));
   }
+  // 浅い clone (履歴の一部だけ) では、生成物に書いた基準の commit を git の履歴から引けず、鮮度の検査が必ず落ちる。落ちた理由に添える
+  const staleGen = results.filter((r) => r.aspect === 'generate' && r.status === 'fail' && !r.note);
+  if (staleGen.length && spawnSync('git', ['rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).stdout.trim() === 'true') {
+    const note = '浅い clone (履歴の一部だけを取ったリポ) では、生成物の基準の commit を git の履歴から引けないので、鮮度の検査が落ちる。全履歴を取ってから回す (CI の定義の、リポを取り出す手順で全履歴を取る)';
+    for (const r of staleGen) r.note = note;
+    console.log(\`[generate] \${note}\`);
+  }
   // 決定の記録の生成のコマンド (契約からのコードなど): 回した後に作業ツリーに差分が出たら、コミットされている生成物が古い。
   // hook では回さない (コミットするファイルと関係なくリポ全体を書き換えうる。ゲートと CI が確かめる)
   if (PLAN.repo.generate && !noCodegen) {
