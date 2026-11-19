@@ -263,7 +263,15 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 機能の途中で上流の不足が 1 件ずつ見つかって往復するのを減らす。自動選択が `uc` を返したとき、clean な main の上で行う。
 
-1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 (`postponed.issues` の `docs/feedback/<id>.md` の絶対パスを 1 行ずつ) を添える (開いたままの後回しの課題を、点検の担当が同じことの課題にしない)。`due: true` なら `既知の課題 (後回しの課題。この機能の前にまとめて直す。同じことを課題にしない): <パス>`、`due: false` なら `既知の課題 (後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。同じことを課題にしない。この機能で要るなら、機能の中で決めて前提の記録に残す): <パス>`。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (`backend` → kind が backend のティア)
+1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 (`postponed.issues` の `docs/feedback/<id>.md` の絶対パスを 1 行ずつ) を添える (開いたままの後回しの課題を、点検の担当が同じことの課題にしない)。`due: true` なら `既知の課題 (後回しの課題。この機能の前にまとめて直す。同じことを課題にしない): <パス>`、`due: false` なら `既知の課題 (後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。同じことを課題にしない。この機能で要るなら、機能の中で決めて前提の記録に残す): <パス>`。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (下の「`tiers_hint` の読み替え」)
+   `tiers_hint` の読み替え (`tiers_hint` は要求の段の推定で、値は `frontend` / `backend` / `worker` だけである。決定は、ほかの種類のティア (コマンドライン型など) を選ぶことがある):
+
+   | `tiers_hint` の値 | 読み替える先 (実行設定の `tiers[]`) |
+   |---|---|
+   | `frontend` | `kind` が `frontend` のティア。無ければ、読み替える先なし (画面を持たない構成) |
+   | `backend`・`worker` | `kind` が同じティア。同じ `kind` のティアが 1 つも無ければ、`kind` が `frontend` でないティアのすべて (例: ティアが `kind: cli` の 1 つだけの構成では、`backend` をそのティアに読み替える) |
+
+   読み替えた結果を合わせて、重なりを除く。1 つも残らなければ、全ティアを点検する
 2. 受理: 各引き継ぎファイルが `<H> validate` で exit 0、`git status --porcelain` が派遣の前と同じ (追跡ファイルを書いていない)。問いは「引き継ぎファイルの処理」と同じに振り分けるが、**記録は branch を切った後に書く** (main を汚さない。3 なら run を開いた後に `--run <run>`、4 なら upstream の branch で `--root .`)
 3. 上流の課題が 0 件で、ここで直す後回しの課題も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録してから `.distillery/logs/precheck-<slug>/` を消す
 4. 上流の課題があるか、ここで直す後回しの課題がある (`postponed` が `due: true`) なら: 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、後回しの課題の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (後回しの印を外して上流の課題に戻し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。後回しの課題は、後回しにした時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す後回しの課題の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →

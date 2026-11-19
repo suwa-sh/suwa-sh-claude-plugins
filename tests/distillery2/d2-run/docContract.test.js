@@ -1306,3 +1306,11 @@ test('決定と契約の食い違い: 契約の担当は決定の記録を読ん
   assert.match(pre, /戻し先は、契約の骨格 \(共通のコンポーネント・エラーの型\) を直すなら `foundation`、ほかは `decide`/);
   assert.match(pre, /この UC がこれから足す契約は、まだ無いので見ない/);
 });
+
+test('機能の最初の点検: tiers_hint を、種類の違うティア (コマンドライン型など) に読み替える決まりがある (実地確認 T1 問題 11)', () => {
+  const pre = routingSection('## 機能の最初の点検 (新しい UC の branch を切る前)');
+  assert.match(pre, /`tiers_hint` を `\.distillery\/config\.yaml` の tiers の id に読み替えたもの \(下の「`tiers_hint` の読み替え」\)/);
+  assert.match(pre, /\| `frontend` \| `kind` が `frontend` のティア。無ければ、読み替える先なし \(画面を持たない構成\) \|/);
+  assert.match(pre, /\| `backend`・`worker` \| `kind` が同じティア。同じ `kind` のティアが 1 つも無ければ、`kind` が `frontend` でないティアのすべて/);
+  assert.match(pre, /1 つも残らなければ、全ティアを点検する/);
+});
