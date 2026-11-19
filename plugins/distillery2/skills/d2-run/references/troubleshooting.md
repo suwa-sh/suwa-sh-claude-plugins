@@ -15,6 +15,7 @@
   受理の検査も `git -C <wt>` と同様に worktree のパスを直書きして 1 コマンドずつ回す (手順書の例のとおり)
 - 0.1.28 の試し運転でも `genDocsReadme.js; echo exit=$?` と、受理の検査をまとめた sh で再発した。手順書の例には `$?` も sh も無い。コマンドを単独で回し、ツールの結果の exit code で見る
 - 0.1.30 の試し運転では `cd <wt> && git status` は止まったが、`cd <wt> && node <スクリプト>` は通った (止まるのは git を含む複合コマンド)。0.2.0 では worktree で回すのは「上流で止めるとき」の `--cwd <wt>` を取るスクリプトと `git -C <wt>` だけ
+- 0.5.0 の実地確認では、進行役が自分で置いた変数 (`D=<スクリプトのフォルダ>; node $D/...`、`R=<run>` を使う `runState.js event`、確認ページのひな形を写す `cp` に日時を変数で渡す) で止まった。パスと値は直書きし、日時は先に `date -u +%Y%m%dT%H%M%SZ` を単独で回して、出た値を直書きする (`<skills>/d2-common/SKILL.md`「パスの書き方」)
 - 0.1.32〜0.1.34 の試し運転でも `; echo exit=$?` 付きのコマンドで再発した (「A variable in this command can't be checked before it runs」)。どれも分けて回して進めた
 
 ## headless で runGates の出力を `> <ファイル>` に保存できない

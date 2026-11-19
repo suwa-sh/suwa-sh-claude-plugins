@@ -71,19 +71,19 @@ Verifier が独立に `verified_category` を判定し、不一致は minor find
 
 ```bash
 # 実装者: 書いた直後に自分でも実行して ok を確認する
-node "$V" record attempt-1/assumptions.backend-api.yaml --uc register-loan --tier backend-api --attempt 1
+node <skills>/d2-implement/scripts/validateAssumptions.js record attempt-1/assumptions.backend-api.yaml --uc register-loan --tier backend-api --attempt 1
 # → {"ok":true,"count":3,"by_category":{...},"sha256":"..."}
 
 # オーケストレータ: verify 段階の受理時に Verifier の判定を検査する
-node "$V" verdicts attempt-1/findings.backend-api.yaml --assumptions attempt-1/assumptions.backend-api.yaml --uc register-loan --tier backend-api --attempt 1
+node <skills>/d2-implement/scripts/validateAssumptions.js verdicts attempt-1/findings.backend-api.yaml --assumptions attempt-1/assumptions.backend-api.yaml --uc register-loan --tier backend-api --attempt 1
 # → {"ok":true,"verdicts_sha256":"...","counts":{"consistent":0,"spec_absent":2,"contradicts":1,"unlisted":0},"requires_answer":1}
 
 # オーケストレータ: 人レビューの材料を 1 回で集める (全ティアの record と verdicts を回し直し、回答必須の前提・推奨・根拠の hash を返す)
-node "$V" review attempt-1 --uc register-loan --attempt 1 --tiers backend-api,worker
+node <skills>/d2-implement/scripts/validateAssumptions.js review attempt-1 --uc register-loan --attempt 1 --tiers backend-api,worker
 # → {"ok":true,"tiers":[...],"assumption_evidence_sha256":"...","required":1,"assumptions":[{"tier":"backend-api","id":"A-001","required":true,"recommended":"承認",...}],"findings":[...]}
 
 # オーケストレータ / 人レビュー: 承認証跡の集約 hash
-node "$V" evidence backend-api:<assumptions_sha256>:<verdicts_sha256> worker:<sha>:<sha>
+node <skills>/d2-implement/scripts/validateAssumptions.js evidence backend-api:<assumptions_sha256>:<verdicts_sha256> worker:<sha>:<sha>
 # → {"ok":true,"assumption_evidence_sha256":"...","tiers":2}
 ```
 

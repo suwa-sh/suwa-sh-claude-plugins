@@ -160,7 +160,7 @@ mode=uc は、契約の中身を変えない呼び出しでも書き換える。
 
 ## スクリプト
 
-`S=<skills>/d2-contract/scripts` として、対象リポの `contracts/` に対して実行する。
+スクリプトは `<skills>/d2-contract/scripts/` にある。対象リポのルートで、`node <skills>/d2-contract/scripts/<スクリプト> contracts` のように、絶対パスに展開して実行する (シェルの変数に入れて使わない)。
 
 | スクリプト | 役割 |
 |---|---|
