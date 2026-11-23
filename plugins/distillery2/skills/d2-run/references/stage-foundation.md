@@ -33,9 +33,8 @@
    node <skills>/d2-foundation/scripts/genCheck.js --cwd .
    node <skills>/d2-foundation/scripts/genGitignore.js --cwd .
    ```
-   OpenAPI か AsyncAPI の契約を持つ構成 (ティア構成の決定) だけ、続けて契約のまとめの道具を対象リポに入れる: `npm install --save-dev @redocly/cli @apidevtools/json-schema-ref-parser`。
-   契約のまとめ (`compileContracts.js`) は distillery2 のスクリプトで、この 2 つを対象リポの `node_modules` から読む。コマンドと表の契約だけの構成では要らない
-2. sub `d2-contract mode=skeleton`
+   進行役は、対象リポに道具や依存を入れない。契約のまとめの道具 (OpenAPI か AsyncAPI の契約を持つ構成だけ) は、2 の契約の骨格の担当が入れる。ほかの道具は、5 の基盤の担当が入れる
+2. sub `d2-contract mode=skeleton` (担当が契約のまとめの道具を入れたときは、依存の一覧と lockfile が作業ツリーに増える。4 の commit には入れず、5 の 2 の commit に入る)
 3. (画面のティアがあれば) sub `d2-design`。design が部品を生成したときだけ `ui=true` とする。
    画面のティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
    (前の実行の `docs/design/` が残っていても取り込まない)。design の完了報告が届くまで先へ進まない (subagent-template.md の例外)

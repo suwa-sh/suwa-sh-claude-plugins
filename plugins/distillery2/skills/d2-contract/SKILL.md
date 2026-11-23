@@ -59,7 +59,7 @@ contracts/
 | 2 | 入口ファイルを書く | 下の表のとおり。カタログに書いた種類の分だけ書く |
 | 3 | 共通コンポーネントとエラー型を置く | 全 UC が参照するエラースキーマ、ページング、共通ヘッダを `components` に置く。RDRA の状態モデルは、enum 列や status プロパティに落とす |
 | 4 | 空の uc-index を作る | `uc-index.yaml` が無い初回だけ、`schema_version` と空の `ucs: []` で作る。既にあれば UC のエントリを残す |
-| 5 | compile する | `compileContracts.js` と `compileRdbSchema.js` を実行して bundle を作る。この時点では slice は空である。入口ファイルと `uc-index.yaml` の先頭に basis の行を書く (下の「basis の行」) |
+| 5 | compile する | カタログに OpenAPI か AsyncAPI の契約があり、bundle の道具が対象リポに無ければ、先に入れる (下の「注意」の「bundle の道具」)。`compileContracts.js` と `compileRdbSchema.js` を実行して bundle を作る。この時点では slice は空である。入口ファイルと `uc-index.yaml` の先頭に basis の行を書く (下の「basis の行」) |
 
 手順 2 の入口ファイル:
 
@@ -179,7 +179,8 @@ CI と d2-run のチェックポイントで使う。
 | 注意 | 扱い |
 |---|---|
 | `generated/` は手で編集しない | 差分が要るなら、分割ファイルを直して再 compile する |
-| bundle の道具 | OpenAPI は redocly (`REDOCLY_CLI`)、AsyncAPI は ref-parser (`ASYNCAPI_REF_PARSER`) を使う。対象リポの node_modules から読む (③ では、進行役が契約の骨格の前に入れる)。無ければ、env で解決先を渡す。実行中の無断インストールはしない。コマンドと表の契約だけなら要らない |
+| bundle の道具 | OpenAPI は redocly (`REDOCLY_CLI`)、AsyncAPI は ref-parser (`ASYNCAPI_REF_PARSER`) を使う。対象リポの node_modules から読む。契約のまとめ (`compileContracts.js`) は distillery2 のスクリプトで、この 2 つは distillery2 の前提である (担当が選ぶ道具ではない)。コマンドと表の契約だけなら要らない |
+| bundle の道具を入れるのは、契約の骨格の担当 | `mode=skeleton` の手順 5 で、対象リポに無いものだけを、対象リポのルートで版を固定して入れる: OpenAPI の契約があれば `npm install --save-dev --save-exact @redocly/cli@2.51.1`、AsyncAPI の契約があれば `npm install --save-dev --save-exact @apidevtools/json-schema-ref-parser@14.2.1` (1 コマンドずつ)。依存の一覧 (`package.json`) が既にあれば、作り直さずに足す。入れてよいのは、この 2 つだけである。進行役は入れない。`mode=uc` では入れない (無ければ、止まって報告する)。入れたことは、報告と引き継ぎファイルの `decisions` に書く (基盤の担当が、同じ依存の一覧に足す) |
 
 ## 引き継ぎファイル
 

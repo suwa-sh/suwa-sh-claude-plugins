@@ -114,7 +114,8 @@ test('契約の手順書: 契約テスト・契約から作るコード・移行
   assert.match(t, /\| `mode=uc uc=<slug>` \| ④ UC の縦切り \| 1 UC 分の契約の差分を書き、slice を再生成する \|/);
   const scripts = t.slice(t.indexOf('\n## スクリプト\n'), t.indexOf('\n## 注意\n'));
   assert.deepEqual([...scripts.matchAll(/^\| `(\w+\.js)/gm)].map((m) => m[1]), ['compileContracts.js', 'compileRdbSchema.js', 'validateUcIndex.js', 'classifyContractChanges.js']);
-  assert.match(t, /対象リポの node_modules から読む \(③ では、進行役が契約の骨格の前に入れる\)/);
+  assert.match(t, /対象リポの node_modules から読む。契約のまとめ \(`compileContracts\.js`\) は distillery2 のスクリプトで、この 2 つは distillery2 の前提である/);
+  assert.match(t, /bundle の道具を入れるのは、契約の骨格の担当[^\n]*入れてよいのは、この 2 つだけである。進行役は入れない/);
   const reg = readSkill('references/contract-registry.md');
   assert.match(reg, /契約テスト・契約から作るコード・移行ファイルは、distillery2 は作らない。担当が、決定の記録に従って書く。/);
   assert.doesNotMatch(reg, /組ごとの生成の足し方|`tests\[<組>\]`|bash の定数の名前/);

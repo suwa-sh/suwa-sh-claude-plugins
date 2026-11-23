@@ -157,8 +157,11 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   for (const gone of ['genSkeleton.js', 'genTestSupport.js', 'genCi.js', 'genQlty.js', 'installTierPackages.js', 'genContractTests.js', 'phase=', 'bootstrap/reports/gates.json']) {
     assert.ok(!s3.includes(gone), `③ の手順に ${gone} が残っている`);
   }
-  // 契約のまとめの道具は、distillery2 のスクリプトの依存として、進行役が契約の骨格の前に入れる (OpenAPI か AsyncAPI のときだけ)
-  assert.match(s3, /OpenAPI か AsyncAPI の契約を持つ構成 \(ティア構成の決定\) だけ、続けて契約のまとめの道具を対象リポに入れる: `npm install --save-dev @redocly\/cli @apidevtools\/json-schema-ref-parser`/);
+  // 進行役は道具を入れない。契約のまとめの道具は、契約の骨格の担当が入れる (OpenAPI か AsyncAPI のときだけ。版を固定する)
+  assert.match(s3, /進行役は、対象リポに道具や依存を入れない。契約のまとめの道具 \(OpenAPI か AsyncAPI の契約を持つ構成だけ\) は、2 の契約の骨格の担当が入れる/);
+  assert.ok(!s3.includes('npm install'), '③ の手順に、進行役が回す npm install が残っている');
+  const contractSkill = raw('skills/d2-contract/SKILL.md');
+  assert.match(contractSkill, /`npm install --save-dev --save-exact @redocly\/cli@2\.51\.1`[^\n]*`npm install --save-dev --save-exact @apidevtools\/json-schema-ref-parser@14\.2\.1`[^\n]*進行役は入れない。`mode=uc` では入れない/);
   // 画面部品を取り込むかは、d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
   assert.match(s3, /design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`/);
   assert.match(s3, /design の完了報告が届くまで先へ進まない/);
