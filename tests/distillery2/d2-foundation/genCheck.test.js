@@ -562,6 +562,48 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
 });
 
+// ---- 実地確認 T4: 一括チェックの穴 2 つ ----
+
+test('T4 hook: 整形や lint のコマンドを持たないティアのファイルは、リポ全体の整形と lint に渡す (持つティアのファイルは渡さない)', () => {
+  const root = repo();
+  // backend-api は整形と lint をリポ全体の道具に任せる。frontend は自分のコマンドを持つ
+  reconfigure(root, (cfg) => {
+    cfg.commands.format = 'echo FORMAT {files}';
+    cfg.commands.quality = 'echo LINT {files}';
+    delete cfg.tiers[0].commands.format_check;
+    delete cfg.tiers[0].commands.lint;
+  });
+  w(root, 'apps/backend-api/src/a.ts', '// a\n');
+  w(root, 'apps/frontend/src/b.ts', '// b\n');
+  g(root, 'add', 'apps');
+  const f = check(root, ['--mode', 'hook', '--only', 'format']).stdout;
+  assert.match(f, /\[format\] repo: echo FORMAT 'apps\/backend-api\/src\/a\.ts'\n/);
+  const l = check(root, ['--mode', 'hook', '--only', 'lint']).stdout;
+  assert.match(l, /\[lint\] repo: echo LINT 'apps\/backend-api\/src\/a\.ts'\n/);
+  // 自分のコマンドを持つティアのファイルだけなら、リポ全体のコマンドは飛ばす
+  g(root, 'commit', '-q', '--no-verify', '-m', 'x');
+  w(root, 'apps/frontend/src/b.ts', '// b2\n');
+  g(root, 'add', 'apps');
+  assert.match(check(root, ['--mode', 'hook', '--only', 'lint']).stdout, /\[lint\] repo: skip \(リポ全体のファイルの変更なし\)/);
+});
+
+test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオが消えたら落とす (機能のシナリオのタグが残っていても通さない)。受入のコマンドが機能で絞らない構成では見ない', () => {
+  const root = repo();
+  const accCmd = `node -e "require('fs').appendFileSync('check.log','acc '+process.argv[1]+'\\n')" {slug}`;
+  reconfigure(root, (cfg) => { cfg.commands.acceptance_api = accCmd; });
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  w(root, 'features/acceptance/book-room.feature', '@uc:book-room @acceptance\nFeature: 予約の受入\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+  // 受入のシナリオを消す (機能のシナリオ features/rooms/book-room.feature は残る)
+  fs.rmSync(path.join(root, 'features/acceptance/book-room.feature'));
+  const bad = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /FAIL \[test\] acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  // 機能で絞らない受入のコマンドでは見ない
+  reconfigure(root, (cfg) => { cfg.commands.acceptance_api = 'node -e "process.exit(0)"'; });
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+});
+
 // ---- 実地確認 T1 問題 4: 入っているプラグインの版が lock と違えば使わない ----
 
 /** 入っているプラグインの代役: skills の下に、鮮度の検査が呼ぶスクリプトの代わり (呼ばれたことを used-installed.log に残して通る) を置き、installed_plugins.json に載せる */

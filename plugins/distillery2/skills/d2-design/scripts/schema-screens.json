@@ -47,9 +47,8 @@
         },
         "uc_slugs": {
           "type": "array",
-          "minItems": 1,
           "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
-          "description": "この画面が担う UC の slug。use-cases.yaml の use_cases[].slug に実在すること"
+          "description": "この画面が担う UC の slug。use-cases.yaml の use_cases[].slug に実在すること。どの UC も担わない共通の画面 (一致しない URL を開いたときの画面など) は、空の配列にする"
         },
         "story": {
           "type": "string",

@@ -63,3 +63,9 @@ test('--app 無しでもスキーマ + 一意性は検査する', () => {
   const { errors } = validate({ screensPath: path.join(FIX, 'screens-dup-route.yaml') });
   assert.ok(errors.some(e => e.includes('重複')), errors.join('\n'));
 });
+
+test('T4: どの UC も担わない共通の画面は、uc_slugs を空の配列で書ける', () => {
+  const { errors, screens } = run('screens-common.yaml');
+  assert.deepEqual(errors, [], errors.join('\n'));
+  assert.equal(screens, 2);
+});

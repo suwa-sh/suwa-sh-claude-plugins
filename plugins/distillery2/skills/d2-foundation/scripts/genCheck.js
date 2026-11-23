@@ -128,7 +128,7 @@ function buildPlan(config) {
     tiers,
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
-    scenarios: { uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features },
+    scenarios: { uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
     // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
     all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
@@ -220,7 +220,10 @@ const inTier = (f) => PLAN.tiers.some((t) => f.startsWith(\`\${t.dir}/\`));
 // ティアのフォルダの外 (共有のコード・ルートの設定・実行設定など) が変われば全ティア。文書だけの変更は数えない
 const allTiers = !staged || staged.some((f) => !inTier(f) && !PLAN.all_tiers_except.some((re) => new RegExp(re).test(f)));
 const tiers = PLAN.tiers.filter((t) => allTiers || staged.some((f) => f === t.dir || f.startsWith(\`\${t.dir}/\`)));
-const repoFiles = present ? present.filter((f) => !inTier(f)) : null;
+// リポ全体の整形と lint に渡すファイル: ティアの外のファイルと、その観点のコマンドを持たないティアのファイル
+// (整形と lint をリポ全体の道具に任せる構成では、ティアの中の変更もリポ全体のコマンドが見る)
+const tierOf = (f) => PLAN.tiers.find((t) => f.startsWith(\`\${t.dir}/\`));
+const repoFilesFor = (aspect) => (present ? present.filter((f) => { const t = tierOf(f); return !t || !t[aspect]; }) : null);
 const forFiles = (cmd, files) => \`\${cmd.replace(/\\s--all\\b/, '')} \${files.map(q).join(' ')}\`;
 
 // 機能の一覧: 機能のシナリオの置き場にあるファイルの、タグ @uc:<slug> (Feature のタグと Scenario のタグ。タグの行は @ で始まる。doc string の中は読まない)。
@@ -233,8 +236,8 @@ function deliveredSlugs() {
   try { names = fs.readdirSync(base); } catch { return []; }
   return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
 }
-function featureSlugs() {
-  const f = PLAN.scenarios.features;
+const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
+function tagSlugs(f) {
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
   const found = new Set();
@@ -347,11 +350,13 @@ const onFiles = (cmd, files) => (cmd.includes('{files}') ? cmd.replace(/\\{files
   : /^qlty\\s/.test(cmd) && /\\s--all\\b/.test(cmd) ? forFiles(cmd, files) : null);
 const whole = (cmd) => cmd.replace(/\\{files\\}/g, '.');
 const noFiles = (what) => \`\${what} のコマンドにファイルを渡せない ({files} を書けば hook でも回る)\`;
-const repoFormat = PLAN.repo.format ? (repoFiles ? onFiles(PLAN.repo.format, repoFiles) : whole(PLAN.repo.format)) : null;
-if (PLAN.repo.format) step('format', 'repo', repoFormat || PLAN.repo.format, { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : (!repoFormat ? noFiles('format') : null) });
+const formatFiles = repoFilesFor('format');
+const repoFormat = PLAN.repo.format ? (formatFiles ? onFiles(PLAN.repo.format, formatFiles) : whole(PLAN.repo.format)) : null;
+if (PLAN.repo.format) step('format', 'repo', repoFormat || PLAN.repo.format, { skip: formatFiles && !formatFiles.length ? 'リポ全体のファイルの変更なし' : (!repoFormat ? noFiles('format') : null) });
 for (const t of tiers) if (t.format) step('format', t.id, t.format);
-const repoLint = PLAN.repo.lint ? (repoFiles ? onFiles(PLAN.repo.lint, repoFiles) : whole(PLAN.repo.lint)) : null;
-if (PLAN.repo.lint) step('lint', 'repo', repoLint || PLAN.repo.lint, { skip: repoFiles && !repoFiles.length ? 'リポ全体のファイルの変更なし' : (!repoLint ? noFiles('lint') : null) });
+const lintFiles = repoFilesFor('lint');
+const repoLint = PLAN.repo.lint ? (lintFiles ? onFiles(PLAN.repo.lint, lintFiles) : whole(PLAN.repo.lint)) : null;
+if (PLAN.repo.lint) step('lint', 'repo', repoLint || PLAN.repo.lint, { skip: lintFiles && !lintFiles.length ? 'リポ全体のファイルの変更なし' : (!repoLint ? noFiles('lint') : null) });
 if (PLAN.repo.arch_test) step('lint', 'arch', PLAN.repo.arch_test, { skip: staged && !tiers.length ? 'ティアの変更なし' : null });
 for (const t of tiers) if (t.lint) step('lint', t.id, t.lint);
 // build
@@ -384,6 +389,18 @@ if (mode === 'ci') {
         const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> が無い。シナリオのファイルかタグが消えていないかを確かめる)\`;
         results.push({ aspect: 'test', name: 'scenarios delivered', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
+      }
+      // 取り込み済みの機能の、受入のシナリオが欠けていたら落とす。受入のコマンドは、タグに当たるシナリオが 0 本でも成功を返す道具がある
+      // (機能のシナリオのタグが残っていると、受入のシナリオを消しても、受入を 1 本も回さないまま通る)
+      // 機能で絞らない受入のコマンド ({slug} が無い) は、機能ごとに回らないので見ない
+      if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
+        const acc = new Set(PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs));
+        const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s));
+        if (noAcc.length) {
+          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
+          results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });
+          console.log(\`[test] scenarios: FAIL (\${note})\`);
+        }
       }
       for (const [name, c] of runs) {
         // {slug} の無いコマンドは、機能で絞れないので 1 回だけ回す

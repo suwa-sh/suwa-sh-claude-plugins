@@ -1195,7 +1195,9 @@ test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まっ�
 
 test('0.5.0: 決定の手引き。生成物を整形と lint から外す決まりは 1 か所を指す。後の段が頼る細目を先に書く。1 回の直しの中で同じ決定への変更を 1 本にまとめる', () => {
   const gen = raw('skills/d2-common/references/generated-files.md');
-  for (const p of ['`.distillery/**`', '`scripts/check.mjs`', '`.dependency-cruiser.cjs`', '`.githooks/**`', '`contracts/contracts.json`', '`contracts/generated/**`', '`docs/rules/**`', '`docs/as-built/**`']) {
+  for (const p of ['`.distillery/**`', '`scripts/check.mjs`', '`.dependency-cruiser.cjs`', '`.githooks/**`', '`contracts/contracts.json`', '`contracts/generated/**`', '`docs/rules/**`', '`docs/as-built/**`',
+    // 実地確認 T4: 整形器ができる前に確定した上流の文書と、進行役が書く課題のファイル
+    '`docs/input/**`', '`docs/requirements/**`', '`docs/nfr/**`', '`docs/adr/**`', '`docs/feedback/**`']) {
     assert.ok(gen.includes(p), `外すパスの一覧に ${p}`);
   }
   assert.match(gen, /`contracts\/\*\*` と `docs\/\*\*` を丸ごと外さない/);

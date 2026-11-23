@@ -164,9 +164,10 @@ test('genDocsReadme: 画面の節が、画面設計・画面ごとの道筋と U
   assert.match(md, /\[画面設計 \(流れ・状態・部品の役割\)\]\(design\/_review-summary\.md\)/, '段階の表から画面設計へ');
   assert.match(md, /## 画面\n\n画面 4 枚。画面の流れ・状態ごとの見本・部品の役割は \[画面設計\]\(design\/_review-summary\.md\)。/);
   assert.match(md, /\| ReserveRoom \| `\/reservations\/new` \| 会議室を予約する \| 2 \| \[通常の状態\]\(design\/screenshots\/screens-reserveroom--default\.png\) \|/);
-  assert.match(md, /\| Other \| `\/other` \| - \| - \| - \|/, '写真が無い画面はリンクを出さない');
-  assert.match(md, /\| NoDefault \| `\/nd` \| - \| 3 \| \[状態: NotOn30Minutes\]\(design\/screenshots\/screens-nodefault--not-on-30-minutes\.png\) \|/);
-  assert.match(md, /\| Unlisted \| `\/ul` \| - \| - \| \[状態: alpha\]\(design\/screenshots\/screens-unlisted--alpha\.png\) \|/);
+  // どの UC も担わない画面 (uc_slugs が空の配列) は「共通の画面」と書く (実地確認 T4)。欄そのものが無い画面は横線のまま
+  assert.match(md, /\| Other \| `\/other` \| 共通の画面 \| - \| - \|/, '写真が無い画面はリンクを出さない');
+  assert.match(md, /\| NoDefault \| `\/nd` \| 共通の画面 \| 3 \| \[状態: NotOn30Minutes\]\(design\/screenshots\/screens-nodefault--not-on-30-minutes\.png\) \|/);
+  assert.match(md, /\| Unlisted \| `\/ul` \| 共通の画面 \| - \| \[状態: alpha\]\(design\/screenshots\/screens-unlisted--alpha\.png\) \|/);
   const order = ['| 画面の見本 (1) |', '| 業務の部品 (1) |', '| 画面の枠 (1) |', '| 土台の部品 (1) |'].map((s) => md.indexOf(s));
   assert.ok(order.every((i) => i > 0) && order.join() === [...order].sort((a, b) => a - b).join(), `部品の階層の順: ${order}`);
   assert.match(md, /\| 業務の部品 \(1\) \| \[packages\/ui\/components\/domain\/\]\(\.\.\/packages\/ui\/components\/domain\) \| ReservationForm \|/, 'stories と .ts の補助は部品に数えない');

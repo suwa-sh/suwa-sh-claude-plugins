@@ -302,7 +302,7 @@ function build(ctx) {
     for (const sc of screenList) {
       const slugs = sc.uc_slugs || (sc.uc ? [sc.uc] : []);
       const shot = screenShot(sc);
-      out.push(`| ${mdEscape(sc.name)} | ${sc.route ? '`' + mdEscape(sc.route) + '`' : '-'} | ${slugs.map((x) => mdEscape(ucName[x] || x)).join('<br>') || '-'} | ${(sc.variants || []).length || '-'} | ${shot || '-'} |`);
+      out.push(`| ${mdEscape(sc.name)} | ${sc.route ? '`' + mdEscape(sc.route) + '`' : '-'} | ${slugs.map((x) => mdEscape(ucName[x] || x)).join('<br>') || (Array.isArray(sc.uc_slugs) ? '共通の画面' : '-')} | ${(sc.variants || []).length || '-'} | ${shot || '-'} |`);
     }
     out.push('');
     // 部品の階層: 取り込み後は packages/ui、取り込み前は Storybook アプリの中

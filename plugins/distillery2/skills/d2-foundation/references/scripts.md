@@ -87,8 +87,9 @@ distillery2 の実行の記録 (`.distillery/runs/*/reports/`・`.distillery/log
 
 画面のティアがあり、d2-design が部品を生成したときだけ回す。`docs/design/storybook-app/` を `packages/ui/` に取り込む。
 
-- 出力の `css:` が `none` のときは、画面部品の色や書体が画面に効かない。d2-design の出力を課題にする。
-- `none` になるのは、取り込み元の Tailwind の CSS が 0 本か 2 本以上のとき、取り込み元に同じ名前の `entry.css` があるときである。
+- CSS の入口 (`packages/ui/entry.css`) は、画面の部品の決定が Tailwind を選んだ構成のためのものである。出力の `css:` が `none` になるのは、取り込み元の Tailwind の CSS が 0 本か 2 本以上のとき、取り込み元に同じ名前の `entry.css` があるときである。
+- 画面の部品の決定が Tailwind を選んだ構成で `none` のときは、画面部品の色や書体が画面に効かない。d2-design の出力を課題にする。
+- 画面の部品の決定が Tailwind を選ばなかった構成 (CSS Modules など) では、`none (Tailwind の CSS が無い)` で正しい。課題にしない。この構成では、画面部品の担当が、部品の入口 (取り込み後の `packages/ui/index.ts`) からトークンと土台の CSS を読み込む形にする。基盤の担当は、画面のスタイルの入口を `entry.css` につながず、画面の描画の入口が部品の入口を読み込むことを確かめる。
 - 取り込んだ部品を、画面の土台とリポの依存の一覧につなぐのは、基盤の担当である ([build-items.md](build-items.md) の「ティアの骨格」)。
 
 機能が足した部品 (取り込みの一覧 `packages/ui/.imported.yaml` に無いファイル):

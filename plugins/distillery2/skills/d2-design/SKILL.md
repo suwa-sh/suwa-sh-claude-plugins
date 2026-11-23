@@ -83,7 +83,7 @@ GUI なら、RDRA、use-cases.yaml、ADR、NFR を読み、ポータル、画面
 
 - UI 共通部品 (Button / Badge / Card / Input) を必ず用意する
 - RDRA の情報 / 画面 / 状態から、ドメイン部品を導出する。RDRA に無い画面を増やさない
-- 各画面について `name / route / uc_slugs / story / variants / components` を決める。`uc_slugs` は use-cases.yaml の `slug` を指す
+- 各画面について `name / route / uc_slugs / story / variants / components` を決める。`uc_slugs` は use-cases.yaml の `slug` を指す (どの UC も担わない共通の画面は、空の配列 `[]`)
 
 ### 3.5 アセットを生成する
 
@@ -104,7 +104,7 @@ ADR の方針と食い違う技術を選ばない (SPA 指定なのに Next.js �
 |---|---|
 | `rendering: spa` (既定) | SPA 構成 (例 Vite + React + TypeScript + Storybook)。**既定で Next.js を使わない。** |
 | `rendering: ssr` / `ssg` | SSR/SSG 構成 (例 Next.js + Storybook `@storybook/nextjs-vite`) |
-| `styling` | 既定は Tailwind CSS v4 |
+| `styling` | 既定は Tailwind CSS v4。Tailwind 以外 (CSS Modules など) を選んだ構成では、取り込みが CSS の入口 (`packages/ui/entry.css`) を作らない。`src/index.ts` の先頭で、トークンの CSS と土台の CSS を読み込む (画面が部品を読み込めば、色と書体が効く形にする) |
 | `framework` | 既定は React |
 
 選んだ構成で `docs/design/storybook-app/` を生成する。

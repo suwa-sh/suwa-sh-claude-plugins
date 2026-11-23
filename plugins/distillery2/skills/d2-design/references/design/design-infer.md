@@ -61,7 +61,7 @@ RDRA に無い画面を勝手に増やさない (整合性ルール)。
 |---|---|
 | `name` | PascalCase の画面名 (例: BookSearch) |
 | `route` | REST 風パス (例: /books) |
-| `uc_slugs` | この画面が担う UC の slug (use-cases.yaml に実在) |
+| `uc_slugs` | この画面が担う UC の slug (use-cases.yaml に実在)。どの UC も担わない共通の画面 (一致しない URL を開いたときの画面など) は、空の配列 `[]` にする。担わない UC を仮に書かない (機能の担当と検証役が、その UC の画面に数えてしまう) |
 | `story` | `stories/<Name>.stories.tsx` (画面構造の正) |
 | `variants` | 既定 Default。NFR に応じ Empty / Error / Loading を足す |
 | `components` | 画面が使う UI + Domain コンポーネント名 |
@@ -84,8 +84,10 @@ collapsed 幅は 4rem 固定。
 | 登録・編集 (フィールド ≤ 10) | 2col + 8col + 2col | 中央寄せフォーム |
 | ダッシュボード | 6col + 6col / 4col × 3 | KPI カード数から |
 
-**レスポンシブ:** NFR F.1.1.1 (端末対応) から必要なブレークポイントを決める。
-Lv1 = lg のみ / Lv2 = lg + md / Lv3 = lg + md + sm (モバイルファースト)。
+**レスポンシブ:** 対応する端末から、必要なブレークポイントを決める。
+画面の部品の決定 (ADR) に端末の指定があれば、それに従う。無ければ、非機能グレード表の F.1.1.3 (対応デバイス) の記述に従う
+(F.1.1.1 は対応 OS、F.1.1.2 は対応ブラウザで、端末の項目ではない)。
+PC だけ = lg のみ / PC とタブレット = lg + md / スマートフォンも = lg + md + sm (モバイルファースト)。
 
 **スペーシング (4px ベース、セマンティックトークン):** `--page-padding` / `--section-gap` /
 `--component-gap` / `--card-padding` を情報密度・ポータル構成から導出する。
