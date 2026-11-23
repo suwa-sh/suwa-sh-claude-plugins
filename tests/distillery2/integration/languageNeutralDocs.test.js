@@ -291,7 +291,10 @@ test('プラグインの README は、言語と構成を決定の段で決める
   assert.doesNotMatch(sec, /同梱の組|組を足す|guide\.md|packages\/test-support|packages\/contracts/);
   assert.doesNotMatch(sec, /^apps\/<tier>\/ /m, '特定の言語の構成を唯一の形として書かない');
   const state = t.slice(t.indexOf('\n## 状態\n'));
-  assert.match(state, /\| bash のコマンドライン型 \(DB あり\) \|[^\n]*要望から 1 機能までの通しは確かめていない \|/);
+  // 確かめた構成は、取り込みの方式と一緒に示す (言語が混ざる構成・PR で取り込む構成を含む)
+  assert.match(state, /\| bash のコマンドライン型 \(DB あり\) \| `pr` \|[^\n]*1 機能が PR で main に入った/);
+  assert.match(state, /\| TypeScript の画面 \+ Go の API \(DB あり\) \| `local` \|/);
+  assert.match(state, /確かめていない: /);
   assert.match(state, /0\.4\.0 までの TypeScript 向けの生成器 \(骨格・テストの土台・CI・qlty の設定・依存の導入・契約テスト\) と、言語ごとの道具の既定は、0\.5\.0 で外した。/);
   assert.doesNotMatch(t, /d2-common\/profiles|ファイルが残っている/);
   assert.match(t, /\| `d2-contract` \|[^\n]*契約テストは作らない \(担当が書く\) \|/);
