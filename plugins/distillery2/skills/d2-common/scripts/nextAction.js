@@ -10,7 +10,7 @@
  *   0  取り込み待ちの PR  取り込みの方式が pr (実行設定の delivery。既定) で、PR の控え (.distillery/logs/pr/) がある  → pr。ほかのどの判定より先 (同じ段を作り直さない)。
  *                        このスクリプトは gh を呼ばない: --pr-status が無ければ step: check (進行役が deliverPr.js status を回し、その出力のファイルを --pr-status に付けて呼び直す)。
  *                        あれば、最初に開いた PR の状態から step を決める: merged → finish (手元の main を進めて先へ) / ci_pending → wait / ci_passed → merge /
- *                        behind (main が進んだ) → rebase / needs_push → open / ci_failed → failed (止まって報告) / closed → closed (止まって報告) / ほか → stop。
+ *                        behind (main が進んだ) → rebase / needs_push → open / ci_failed → failed (作業は完了していない。止まらずに直す) / closed → closed (止まって報告) / ほか → stop。
  *                        作り直しの途中の機能 (作業ブランチの先頭に完了の記録が無い) の控えは数えない (3 の continue-feature が続け、PR を開き直す)
  *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)。
  *                        要求と決定も、作業ツリーにあって main に無ければ、その段の途中 (確認ページで止まった後か、commit の前に切れた) として同じ段を uncommitted: true で返す

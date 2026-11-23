@@ -26,7 +26,7 @@
  *   closed       取り込まれずに閉じられた → 止まって報告する
  *   needs_push   手元の先頭が PR の先頭と違う → open で push し直す
  *   behind       土台が今の origin/main の先頭でない → 載せ直す (取り込まない)
- *   ci_failed    今の先頭の commit の CI が落ちた → 止まって報告する
+ *   ci_failed    今の先頭の commit の CI が落ちた → 作業は完了していない。止まらずに直す (担当に直せない原因のときだけ人に返す)
  *   ci_pending   今の先頭の commit の CI が終わっていない (まだ 1 件も無いときも) → wait
  *   ci_skipped   一括チェックを呼ぶ job の結果はあるが、通ったもの (pass) が 1 件も無い (飛ばされた) → 止まって報告する (取り込まない。ほかの CI や、同じ定義の別の job が通っていても)
  *   ci_passed    一括チェックを呼ぶ job が今の先頭の commit で 1 件以上通り、落ちたものも途中のものも無い (飛ばされたものは数えない) → merge
