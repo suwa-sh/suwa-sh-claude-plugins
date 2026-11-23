@@ -131,7 +131,7 @@ test('基盤の受理: pr のとき、GitHub の CLI・認証・リポと、CI �
   assert.match(f, /\| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ [^|]*`delivery: pr` なら `deliverPr\.js check --require-ci` も通る \(GitHub の CLI と認証・GitHub のリポ・merge commit の許可・`origin` の main\) \| 基盤の担当。`deliverPr\.js` の exit 3 と 4 は人に返す \(pr-delivery\.md「前提」\) \|/);
   const check = fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js'), 'utf8');
   assert.match(check, /\[DELIVER_PR, 'check', ctx\.root, '--require-ci'\]/);
-  assert.match(f, /\| `pr` \(既定\) \| 手順 4 の最初の commit の前に `git switch -c foundation\/bootstrap`/);
+  assert.match(f, /\| `pr` \(既定\) \| 最初の commit \(手順 2 の契約のまとめの道具の commit。無ければ手順 4 の commit\) の前に `git switch -c foundation\/bootstrap`/);
   assert.match(f, /基盤の PR の CI が通って取り込まれたら、基盤は完了 \|/);
   assert.match(f, /\| `local` \| main に commit する \|/);
   const p = section(pr(), '## 前提 (基盤の受理で確かめる)');

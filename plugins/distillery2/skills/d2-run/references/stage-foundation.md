@@ -80,7 +80,7 @@
 
 | `delivery` | commit の置き場 |
 |---|---|
-| `pr` (既定) | 手順 4 の最初の commit の前に `git switch -c foundation/bootstrap` (既にあれば `git switch foundation/bootstrap`)。手順 6 の commit の後に、基盤を PR で取り込む ([pr-delivery.md](pr-delivery.md)「上流の直し・基盤・課題だけの取り込み」)。① と ② の commit は手元の main にあり、基盤の PR が一緒に運ぶ。基盤の PR の CI が通って取り込まれたら、基盤は完了 |
+| `pr` (既定) | 最初の commit (手順 2 の契約のまとめの道具の commit。無ければ手順 4 の commit) の前に `git switch -c foundation/bootstrap` (既にあれば `git switch foundation/bootstrap`)。手順 6 の commit の後に、基盤を PR で取り込む ([pr-delivery.md](pr-delivery.md)「上流の直し・基盤・課題だけの取り込み」)。① と ② の commit は手元の main にあり、基盤の PR が一緒に運ぶ。基盤の PR の CI が通って取り込まれたら、基盤は完了 |
 | `local` | main に commit する |
 
 ## 受理の検査 (手順 5)

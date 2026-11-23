@@ -180,7 +180,7 @@ commit の後、`open` の前に止まったら、自動選択が `pr` (`step: o
 | `merge` | `<PR> merge <リポのルート> --branch <branch>` → 自動選択をもう一度 |
 | `rebase` | 上の「main が進んだとき」(`kind` が `feature` なら機能の作業ブランチ、ほかは機能以外) |
 | `open` | `<PR> open <リポのルート> --branch <branch>` (push し直すか、PR を開く。`kind` が `feature` なら `--from-commit <branch>~1` を付けて、題名と本文を今の commit に合わせる) → `wait` から |
-| `failed` | CI が落ちた。作業は完了していないので、止まらずに直す。先に `<PR> wait <リポのルート> --branch <branch>` を回し、その結果 (`failure_file`・`checks.pending`・ログの末尾) で、上の「3 つの操作」の `ci_failed` のとおりに進める (自動選択の結果の `failing` だけでは決めない) |
+| `failed` | CI が落ちた。作業は完了していないので、止まらずに直す。先に `<PR> wait <リポのルート> --branch <branch>` を回し、その結果の `state` で、上の「3 つの操作」の表を引き直す (待つ間に、CI の回し直しが通った・取り込まれた・main が進んだ、がありうる)。`ci_failed` のままなら、その結果 (`failure_file`・`checks.pending`・ログの末尾) で直す (自動選択の結果の `failing` だけでは決めない) |
 | `closed` / `stop` | 止まって報告する (`state` を添える) |
 
 機能の PR は、載せ直して作り直している間 (作業ブランチの先頭に完了の記録が無い間) は取り込み待ちに数えない。自動選択は `continue-feature` を返し、main マージのやり直しが PR を開き直す。

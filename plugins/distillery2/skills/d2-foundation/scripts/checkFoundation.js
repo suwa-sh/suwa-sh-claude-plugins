@@ -409,11 +409,15 @@ function checkSampleSteps(ctx, gatesRan) {
   if (expectedAcceptance !== expected) {
     const browser = Boolean(ctx.config && ctx.config.capabilities && ctx.config.capabilities.browser);
     const files = ['acceptance-api.json', ...(browser ? ['acceptance-browser.json'] : [])];
-    const acc = files.map((f) => stepLocations(ctx.root, path.join(reports, f))).filter(Boolean).flat();
-    if (!acc.length) unverified.push('受入のシナリオのレポートに、step ごとの定義の場所が無い (確かめられない形)。受入の step 定義は、ファイルがあることだけを確かめた');
+    // レポートごとに読む: 場所を持つもの (配列) と、在るが場所を持たないもの (null)。無いレポート (回っていない) は数えない
+    const per = files.filter((f) => fs.existsSync(path.join(reports, f))).map((f) => stepLocations(ctx.root, path.join(reports, f)));
+    const acc = per.filter(Boolean).flat();
+    const unknown = per.some((x) => !x) || !per.length;
+    if (acc.length) details.acceptance_step_files = [...new Set(acc)].sort();
+    if (acc.includes(expectedAcceptance)) details.acceptance_loaded = true;
+    else if (unknown) unverified.push('受入のシナリオのレポートに、step ごとの定義の場所が無いものがある (確かめられない形)。受入の step 定義は、ファイルがあることだけを確かめた');
     else {
-      details.acceptance_step_files = [...new Set(acc)].sort();
-      details.acceptance_loaded = acc.includes(expectedAcceptance);
+      details.acceptance_loaded = false;
       if (!details.acceptance_loaded) return fail(`シナリオの道具が、見本の受入の step 定義のファイル (${expectedAcceptance}) を読んでいない。受入の見本のシナリオの step は、別のファイルの定義で動いた: ${details.acceptance_step_files.join(', ')}。`
         + '@acceptance を付けた見本のシナリオの step のうち 1 つ以上を、このファイルで定義し、シナリオの道具の設定がこの置き場の形のファイルを読むようにする', details);
     }

@@ -690,25 +690,19 @@ test('CI のログ: 全体の状態のファイル (pr-status.json) そのもの
   assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).prs[0].state, 'ci_failed');
 });
 
-test('wait: 1 回の呼び出しの中で、ほかの CI が終わるまで照会を繰り返してから、落ちた状態とログの末尾を返す', async () => {
-  const { spawn } = require('node:child_process');
+test('wait: 1 回の呼び出しの中で、ほかの CI が終わるまで照会を繰り返してから、落ちた状態とログの末尾を返す', () => {
   const r = makeRepo();
   const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');
   r.run('open', r.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
-  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pending' }]; s.logs = { 'job:130001': CI_LOG }; });
-  const child = spawn(process.execPath, [SCRIPT, 'wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '60', '--interval', '1'], { env: r.env });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  // 待っている間に、ほかの CI が終わる
-  await new Promise((res) => setTimeout(res, 2500));
-  assert.equal(out, '', 'ほかの CI が回っている間は返さない');
-  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pass' }]; });
-  const code = await new Promise((res) => child.on('close', res));
-  assert.equal(code, 0, out);
-  const json = JSON.parse(out.trim().split('\n').pop());
-  assert.deepEqual({ state: json.state, timed_out: json.timed_out, pending: json.checks.pending }, { state: 'ci_failed', timed_out: false, pending: 0 });
-  assert.ok(json.waited_seconds >= 1);
-  assert.ok(json.checks.failing[0].log_tail);
+  const running = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pending' }];
+  const finished = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pass' }];
+  // 照会のたびに結果が進む (偽の gh の checksSeq): 2 回は回っている途中、3 回目で終わる
+  r.setGh((s) => { s.checksSeq = { [head]: [running, running, finished] }; s.logs = { 'job:130001': CI_LOG }; s.calls = []; });
+  const out = r.run('wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '60', '--interval', '0');
+  assert.equal(out.code, 0, out.stderr);
+  assert.deepEqual({ state: out.json.state, timed_out: out.json.timed_out, pending: out.json.checks.pending }, { state: 'ci_failed', timed_out: false, pending: 0 });
+  assert.ok(out.json.checks.failing[0].log_tail);
+  assert.ok(r.gh().calls.filter((c) => c[0] === 'pr' && c[1] === 'checks').length >= 3, '終わるまで照会を繰り返す');
 });
 
 test('wait: 落ちた CI があっても、ほかの CI が回っている間は待つ (実行が終わるまでログを取れない)。時間切れなら timed_out で、落ちた状態を返す', () => {

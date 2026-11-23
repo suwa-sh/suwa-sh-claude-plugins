@@ -5,6 +5,7 @@
 //   { auth: true, repo: true, mergeCommitAllowed: true, bare: '<origin の bare リポ>', next: 1,
 //     prs: [{number, branch, base, state, title, body, head, mergeCommit}],
 //     checks: { '<commit の ID>': [{name, bucket, state, workflow}] },
+//     checksSeq: { '<commit の ID>': [[...1 回目の結果], [...2 回目の結果]] }   // pr checks の照会ごとに次へ進む (最後は残る)
 //     afterChecks: {branch, sha}   // pr checks に答えた直後に origin のブランチを動かす (結果を読む間に PR の先頭が変わる場面)
 //     logs: { '<実行の ID>' | 'job:<job の ID>': '<落ちた手順のログ>' }   // run view --log-failed の答え (無ければ、実行が終わっていない扱いで失敗)
 //     calls: [[...引数]] }
@@ -59,7 +60,9 @@ if (b === 'edit') { const pr = byNumber(); pr.title = opt('--title'); pr.body = 
 if (b === 'view') ok(view(byNumber()));
 if (b === 'checks') {
   const pr = byNumber();
-  const rows = (st.checks || {})[headOf(pr)];
+  // checksSeq があれば、照会のたびに次の結果へ進む (最後の結果は残る)。1 回の wait の中で CI の状態が変わる場面
+  const seq = (st.checksSeq || {})[headOf(pr)];
+  const rows = seq && seq.length ? (seq.length > 1 ? seq.shift() : seq[0]) : (st.checks || {})[headOf(pr)];
   if (st.afterChecks) { g('update-ref', `refs/heads/${st.afterChecks.branch}`, st.afterChecks.sha); delete st.afterChecks; }
   if (!rows || !rows.length) fail(`no checks reported on the '${pr.branch}' branch`);
   save();
