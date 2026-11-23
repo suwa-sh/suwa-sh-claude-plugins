@@ -62,8 +62,8 @@ const jobCounts = (job) => isObject(job) && Array.isArray(job.steps) && !has(job
  * with.path のあるもの (作業場所のルートでない場所へ取り出す手順。一括チェックはルートで回る) は数えない
  */
 const CHECKOUT_RE = /^actions\/checkout@/;
-// with.path がルートを指す書き方 ("." と "./") は、ルートへの取り出しとして数える
-const isRootPath = (v) => ['.', './'].includes(String(v).trim());
+// with.path がルートを指す書き方 ("."・"./"・空。actions/checkout は空の path を "." として読む) は、ルートへの取り出しとして数える
+const isRootPath = (v) => v === null || v === undefined || ['', '.', './'].includes(String(v).trim());
 const isOwnCheckout = (step) => isObject(step) && typeof step.uses === 'string' && CHECKOUT_RE.test(step.uses.trim())
   && !(isObject(step.with) && (has(step.with, 'repository') || (has(step.with, 'path') && !isRootPath(step.with.path))));
 

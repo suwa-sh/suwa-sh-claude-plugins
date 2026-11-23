@@ -37,7 +37,7 @@ function parseArgs(argv) {
     else if (a === '--feedback-consumed') {
       // 値を渡し損ねると、次の引数 (--strict など) を課題の名前として食べて、検査が外れる
       const v = argv[++i];
-      if (v === undefined || v.startsWith('--')) throw new Error('--feedback-consumed <docs/feedback/<issue>.md> の値が無い');
+      if (v === undefined || !v.trim() || v.startsWith('--')) throw new Error('--feedback-consumed <docs/feedback/<issue>.md> の値が無い');
       (o.consumed ||= []).push(v);
     }
     else throw new Error(`Unknown arg: ${a}`);

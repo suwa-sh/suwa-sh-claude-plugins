@@ -143,7 +143,7 @@ PR が開いている間は、完了の記録は作業ブランチにしか無�
 | 取り込むもの | 作業ブランチ | 手順書の読み替え |
 |---|---|---|
 | 上流の直し (要求・決定・基盤の差分)、機能の最初の点検の課題 | `upstream/<名前>` | routing.md「上流の差分の branch」の 3 (確定) を、`<PR> open <リポのルート> --branch upstream/<名前>` → `wait` → `merge` に置き換える |
-| 基盤 (③) | `foundation/bootstrap` | stage-foundation.md の手順 4 の最初の commit の前に `git switch -c foundation/bootstrap`。手順 6 の commit の後に `<PR> open <リポのルート> --branch foundation/bootstrap` → `wait` → `merge`。基盤の PR の CI が通ることを、基盤の完了の条件にする |
+| 基盤 (③) | `foundation/bootstrap` | stage-foundation.md の最初の commit (手順 2 の契約のまとめの道具の commit。無ければ手順 4 の commit) の前に `git switch -c foundation/bootstrap`。手順 6 の commit の後に `<PR> open <リポのルート> --branch foundation/bootstrap` → `wait` → `merge`。基盤の PR の CI が通ることを、基盤の完了の条件にする |
 | 課題だけ (機能を上流で止めるとき) | `feedback-req/<slug>/<issue>` | routing.md「上流で止めるとき」の 5 (main の早送り) と 7 (push) を、`<PR> open <リポのルート> --branch feedback-req/<slug>/<issue>` → `wait` → `merge` に置き換える。`merge` は worktree が開いているブランチを消せないので (`branch_deleted: false`)、6 でそのまま片付ける |
 
 ① と ② の最初の commit は、実行設定がまだ無いので手元の main に作る。push はせず、基盤の PR が一緒に運ぶ。
@@ -180,7 +180,7 @@ commit の後、`open` の前に止まったら、自動選択が `pr` (`step: o
 | `merge` | `<PR> merge <リポのルート> --branch <branch>` → 自動選択をもう一度 |
 | `rebase` | 上の「main が進んだとき」(`kind` が `feature` なら機能の作業ブランチ、ほかは機能以外) |
 | `open` | `<PR> open <リポのルート> --branch <branch>` (push し直すか、PR を開く。`kind` が `feature` なら `--from-commit <branch>~1` を付けて、題名と本文を今の commit に合わせる) → `wait` から |
-| `failed` | CI が落ちた。作業は完了していないので、止まらずに直す (上の「3 つの操作」の `ci_failed`。`failing` を手がかりにする) |
+| `failed` | CI が落ちた。作業は完了していないので、止まらずに直す。先に `<PR> wait <リポのルート> --branch <branch>` を回し、その結果 (`failure_file`・`checks.pending`・ログの末尾) で、上の「3 つの操作」の `ci_failed` のとおりに進める (自動選択の結果の `failing` だけでは決めない) |
 | `closed` / `stop` | 止まって報告する (`state` を添える) |
 
 機能の PR は、載せ直して作り直している間 (作業ブランチの先頭に完了の記録が無い間) は取り込み待ちに数えない。自動選択は `continue-feature` を返し、main マージのやり直しが PR を開き直す。

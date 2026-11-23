@@ -651,6 +651,17 @@ test('見本の step 定義: 受入の置き場を別にした構成では、受
   assert.equal(out.code, 1, JSON.stringify(out.by.sample_steps));
   assert.match(out.by.sample_steps.reason, /見本の受入の step 定義のファイル \(features\/atdd\/steps\/foundation-sample\.steps\.ts\) を読んでいない/);
   assert.equal(out.by.sample_steps.details.acceptance_loaded, false);
+  // 機能のレポートが場所を持たない形でも、受入のレポートで読んでいないと分かれば落とす (別々に判定する)
+  put(r.root, 'uc-bdd.json', scenarios(2));
+  const mixed = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(mixed.code, 1, JSON.stringify(mixed.by.sample_steps));
+  assert.equal(mixed.by.sample_steps.details.acceptance_loaded, false);
+  // 画面を通す受入を回さない構成では、前の実行の古いレポート (画面を通す受入) を根拠にしない
+  put(r.root, '.distillery/runs/foundation-sample/reports/acceptance-browser.json', report(ACC));
+  const stale = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(stale.code, 1, JSON.stringify(stale.by.sample_steps));
+  assert.equal(stale.by.sample_steps.details.acceptance_loaded, false);
+  put(r.root, 'uc-bdd.json', report(STEPS));
   // 受入の置き場の定義で動いた
   put(r.root, 'acceptance.json', report(ACC));
   const ok = r.run(['--only', 'gates,sample_steps']);

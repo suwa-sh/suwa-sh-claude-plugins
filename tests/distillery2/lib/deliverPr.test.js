@@ -674,6 +674,43 @@ const CI_LOG = [
   '',
 ].join('\n');
 
+test('CI のログ: 全体の状態のファイル (pr-status.json) そのものが外を指す symlink でも、指す先のファイルを書き換えない', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'upstream/i1', 'docs/adr/0002.md', 'decide: feedback');
+  r.run('open', r.root, '--branch', 'upstream/i1', '--from-commit', 'upstream/i1');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }]; s.logs = { 'job:130001': CI_LOG }; });
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'd2pr-outside-file-')), 'keep.json');
+  fs.writeFileSync(outside, 'keep\n');
+  const p = path.join(r.root, '.distillery/logs/pr-status.json');
+  fs.rmSync(p, { force: true });
+  fs.symlinkSync(outside, p);
+  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_failed');
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'keep\n');
+  assert.equal(fs.lstatSync(p).isSymbolicLink(), false, 'リポの中のふつうのファイルに置き換わる');
+  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).prs[0].state, 'ci_failed');
+});
+
+test('wait: 1 回の呼び出しの中で、ほかの CI が終わるまで照会を繰り返してから、落ちた状態とログの末尾を返す', async () => {
+  const { spawn } = require('node:child_process');
+  const r = makeRepo();
+  const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');
+  r.run('open', r.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pending' }]; s.logs = { 'job:130001': CI_LOG }; });
+  const child = spawn(process.execPath, [SCRIPT, 'wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '60', '--interval', '1'], { env: r.env });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  // 待っている間に、ほかの CI が終わる
+  await new Promise((res) => setTimeout(res, 2500));
+  assert.equal(out, '', 'ほかの CI が回っている間は返さない');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pass' }]; });
+  const code = await new Promise((res) => child.on('close', res));
+  assert.equal(code, 0, out);
+  const json = JSON.parse(out.trim().split('\n').pop());
+  assert.deepEqual({ state: json.state, timed_out: json.timed_out, pending: json.checks.pending }, { state: 'ci_failed', timed_out: false, pending: 0 });
+  assert.ok(json.waited_seconds >= 1);
+  assert.ok(json.checks.failing[0].log_tail);
+});
+
 test('wait: 落ちた CI があっても、ほかの CI が回っている間は待つ (実行が終わるまでログを取れない)。時間切れなら timed_out で、落ちた状態を返す', () => {
   const r = makeRepo();
   const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');

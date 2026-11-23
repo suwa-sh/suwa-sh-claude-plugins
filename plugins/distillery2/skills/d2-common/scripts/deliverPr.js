@@ -409,7 +409,11 @@ function cmdStatus(root, o) {
       ? { ...pr, checks: { ...pr.checks, failing: pr.checks.failing.map((f) => ('log_tail' in f ? { ...f, log_tail: null, log_note: '置き場が symlink なので、ログの末尾をファイルに書いていない' } : f)) } }
       : pr);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, JSON.stringify(inRepo ? out : { ...out, prs: out.prs.map(stripLogs) }) + '\n');
+    // 一時ファイルに書いてから置き換える (同じ名前の symlink があっても、指す先には書かない)
+    const tmp = `${p}.tmp-${process.pid}`;
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(tmp, JSON.stringify(inRepo ? out : { ...out, prs: out.prs.map(stripLogs) }) + '\n', { flag: 'wx' });
+    fs.renameSync(tmp, p);
     out.file = path.relative(root, p).split(path.sep).join('/');
   }
   return out;

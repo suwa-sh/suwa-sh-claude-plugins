@@ -95,7 +95,7 @@ node <skills>/d2-common/scripts/runGates.js --uc <sample> --contract-elements al
 | 8 | clone した人に hook が入る | 写しを clone し、決定の記録が決めた依存の導入を回すと、`git config core.hooksPath` が `.githooks` になる |
 | 9 | 見本のシナリオが、機能を実装した後も成り立つ | 見本のシナリオを読む。未実装のふるまいそのものを期待に書いていない |
 | 10 | 担当が決めたことのうち、後の段が頼るものが、基盤の決めごとの文書に載っている。決定へ返すものが、文書に紛れていない | 担当の報告の「決めたこと」と、文書 (`docs/foundation/conventions.md`) を読む。step から使う部品の呼び方、未実装の入口のふるまい、保留の外し方が、決定の記録か開発ルールか文書にある。`convention: none` の件に、後の段が頼るものが無い。文書の件に、決定へ返す線 (`<skills>/d2-common/references/handoff.md` の「基盤の担当が決定へ返す線」) に当たるものが無い (あれば、担当に差し戻して課題にさせる) |
-| 11 | シナリオの道具が、見本の step 定義を実行設定の置き場から読んでいる (受理の検査の `sample_steps` が `details.unverified: true` を返したときだけ) | シナリオの道具の設定を読み、step 定義を読む場所の形が、`sample_steps` の `details.template` と同じ置き場を指している。写しで、`details.expected` のファイルを別の名前に変えて機能のシナリオのゲートを回すと、見本のシナリオが落ちる (step が未定義になる) |
+| 11 | シナリオの道具が、見本の step 定義を実行設定の置き場から読んでいる (受理の検査の `sample_steps` が `details.unverified: true` を返したときだけ) | シナリオの道具の設定を読み、step 定義を読む場所の形が、`sample_steps` の `details.template` と同じ置き場を指している。写しで、`details.expected` のファイルを別の名前に変えて機能のシナリオのゲートを回すと、見本のシナリオが落ちる (step が未定義になる)。受入の step 定義の置き場を別にした構成 (`details.expected_acceptance` がある) では、同じことを受入の側でも確かめる: 写しで `details.expected_acceptance` のファイルを別の名前に変えて受入のゲートを回すと、`@acceptance` を付けた見本のシナリオが落ちる |
 
 整形の検査には既知の穴がある (整形器が構文を読めないファイルは、指摘なしで通る)。
 見方は、トラブルシューティングの索引 (`<skills>/d2-common/references/troubleshooting.md`) から辿る進行役の項目「qlty の整形の検査が、整形器の読めないファイルを指摘なしで通す」にある。

@@ -49,7 +49,7 @@ test('trailers are built from use-cases, gates.json, basis and events', () => {
 
   // 値を渡し損ねた --feedback-consumed は、次の引数 (--strict) を食べずに、引数の誤りで止まる
   const SCRIPT = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/prTrailers.js');
-  for (const args of [['--run', run, '--feedback-consumed', '--strict'], ['--run', run, '--feedback-consumed']]) {
+  for (const args of [['--run', run, '--feedback-consumed', '--strict'], ['--run', run, '--feedback-consumed'], ['--run', run, '--feedback-consumed', '']]) {
     let code = 0; let err = '';
     try { execFileSync(process.execPath, [SCRIPT, '--cwd', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { code = e.status; err = e.stderr; }
     assert.equal(code, 2, args.join(' '));
