@@ -31,7 +31,7 @@ function commitAll(root, msg) { g(root, 'add', '-A'); g(root, 'commit', '-q', '-
  * mainEdit で、main の側の変更を決める
  */
 function makeRepo(mainEdit, opts = {}) { return makeRepoWith(null, mainEdit, opts); }
-function makeRepoWith(baseEdit, mainEdit, { priorResumes = 0 } = {}) {
+function makeRepoWith(baseEdit, mainEdit, { priorResumes = 0, featureEdit = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-unrelated-'));
   g(root, 'init', '-q', '-b', 'main');
   g(root, 'config', 'user.email', 't@example.com');
@@ -54,6 +54,8 @@ function makeRepoWith(baseEdit, mainEdit, { priorResumes = 0 } = {}) {
   // 実装の記録: 基準は、要求と決定は分岐元、契約は機能の中の commit
   w(root, ASBUILT, `---\nbasis: requirements@${base} adr@${base} contracts@${contractCommit}\nuc: 入庫を記録する\n---\n# 入庫を記録する\n`);
   for (const s of rs.STAGES.slice(0, -1)) rs.markDone(run, s);
+  // 機能をまとめる commit が変えるもの (機能の一覧の自分の行の status など)
+  if (featureEdit) featureEdit(root);
   const squash = commitAll(root, `impl(${SLUG}): asbuilt`);
   rs.markDone(run, 'deliver', { squash, base_head: base });
   const delivered = commitAll(root, `impl(${SLUG}): delivered`);
@@ -154,6 +156,18 @@ test('機能の一覧の、この機能の行 (受入基準の割り当て) を 
   const same = make((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1', 'planned', 'done')));
   const out2 = R.resume(same.root, SLUG, { reason: 'main-advanced', table: TABLE });
   assert.deepEqual({ from_stage: out2.from_stage, counted: out2.counted }, { from_stage: 'deliver', counted: false });
+  // PR を開いた機能は、自分の行の status を done にしている (main マージの手順 3)。その後にほかの機能が取り込まれて、
+  // main が別の行の status を変えても、同じファイルの重なりに数えず、取り込みだけをやり直す (上限に達していても回せる)
+  const ownDone = (root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1', 'done', 'planned'));
+  const otherDone = (root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1', 'planned', 'done'));
+  const both = make(otherDone, { featureEdit: ownDone });
+  const out3 = R.resume(both.root, SLUG, { reason: 'main-advanced', table: TABLE });
+  assert.deepEqual({ from_stage: out3.from_stage, counted: out3.counted, overlap: out3.overlap, conflicts: out3.conflicts }, { from_stage: 'deliver', counted: false, overlap: [], conflicts: [] });
+  assert.match(g(both.root, 'show', `feature/${SLUG}:docs/requirements/use-cases.yaml`), /status: done\n    acceptance_ids: \[AC-1\]\n  - slug: other\n    name: ほか\n    status: done/, '両方の行の変更が残る');
+  const bothAtLimit = make(otherDone, { featureEdit: ownDone, priorResumes: 3 });
+  const cliOk = spawnSync(process.execPath, [SCRIPT, 'run', bothAtLimit.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });
+  assert.equal(cliOk.status, 0, cliOk.stdout);
+  assert.equal(JSON.parse(cliOk.stdout).counted, false);
   // 上限に達していれば、入口で人に返す
   const heavy = make((root) => w(root, 'docs/requirements/use-cases.yaml', UCS('AC-1, AC-2')), { priorResumes: 3 });
   const cli = spawnSync(process.execPath, [SCRIPT, 'run', heavy.root, SLUG, '--reason', 'main-advanced'], { encoding: 'utf8' });

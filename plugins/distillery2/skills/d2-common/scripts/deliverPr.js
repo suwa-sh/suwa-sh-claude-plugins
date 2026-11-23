@@ -400,8 +400,16 @@ function cmdStatus(root, o) {
   // 一部のブランチだけを見た結果で、全体の結果 (nextAction.js に渡すもの) を上書きしない
   if (!o.branch) {
     const p = D.statusPath(root);
+    // 置き場 (か、今ある一番近い親) が symlink でリポの外を指していたら、CI のログの末尾をファイルに書かない
+    // (状態の判定に要る欄は書く。ログの末尾は、標準出力の結果には載る。失敗のファイルと同じ扱い)
+    let parent = path.dirname(p);
+    while (!fs.existsSync(parent)) parent = path.dirname(parent);
+    const inRepo = (() => { try { return fs.realpathSync(parent) === path.join(fs.realpathSync(root), path.relative(root, parent)); } catch { return false; } })();
+    const stripLogs = (pr) => (pr.checks && Array.isArray(pr.checks.failing)
+      ? { ...pr, checks: { ...pr.checks, failing: pr.checks.failing.map((f) => ('log_tail' in f ? { ...f, log_tail: null, log_note: '置き場が symlink なので、ログの末尾をファイルに書いていない' } : f)) } }
+      : pr);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, JSON.stringify(out) + '\n');
+    fs.writeFileSync(p, JSON.stringify(inRepo ? out : { ...out, prs: out.prs.map(stripLogs) }) + '\n');
     out.file = path.relative(root, p).split(path.sep).join('/');
   }
   return out;
@@ -422,8 +430,10 @@ function cmdWait(root, o) {
     fetchMain(root);
     const st = prStatus(root, rec);
     const waited = Math.round((Date.now() - started) / 1000);
-    if (st.state !== 'ci_pending') return { ok: true, action: 'wait', timed_out: false, waited_seconds: waited, ...withFailureLogs(root, st) };
-    if (Date.now() - started + interval * 1000 > timeout * 1000) return { ok: true, action: 'wait', timed_out: true, waited_seconds: waited, ...st };
+    // 落ちた CI があっても、ほかの CI が回っている間は待つ (実行がすべて終わるまで、落ちた job のログを取れない)
+    const stillRunning = st.state === 'ci_failed' && st.checks && st.checks.pending > 0;
+    if (st.state !== 'ci_pending' && !stillRunning) return { ok: true, action: 'wait', timed_out: false, waited_seconds: waited, ...withFailureLogs(root, st) };
+    if (Date.now() - started + interval * 1000 > timeout * 1000) return { ok: true, action: 'wait', timed_out: true, waited_seconds: waited, ...(stillRunning ? withFailureLogs(root, st) : st) };
     sleep(interval * 1000);
   }
 }

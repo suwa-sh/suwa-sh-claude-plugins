@@ -34,7 +34,12 @@ function parseArgs(argv) {
     else if (a === '--strict') o.strict = true;
     else if (a === '--base') o.base = argv[++i];
     else if (a === '--co-author') (o.coAuthors ||= []).push(argv[++i]);
-    else if (a === '--feedback-consumed') (o.consumed ||= []).push(argv[++i]);
+    else if (a === '--feedback-consumed') {
+      // 値を渡し損ねると、次の引数 (--strict など) を課題の名前として食べて、検査が外れる
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error('--feedback-consumed <docs/feedback/<issue>.md> の値が無い');
+      (o.consumed ||= []).push(v);
+    }
     else throw new Error(`Unknown arg: ${a}`);
   }
   if (!o.run) throw new Error('--run <runDir> is required');

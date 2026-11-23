@@ -47,6 +47,15 @@ test('trailers are built from use-cases, gates.json, basis and events', () => {
   const withConsumed = render(buildTrailers({ cwd: repo, runDir: run, consumed: ['docs/feedback/a.md', 'docs/feedback/b.md'], coAuthors: ['X <x@example.invalid>'] }));
   assert.match(withConsumed, /^Feedback-Consumed: docs\/feedback\/a\.md\nFeedback-Consumed: docs\/feedback\/b\.md\nCo-Authored-By: X <x@example\.invalid>$/m);
 
+  // 値を渡し損ねた --feedback-consumed は、次の引数 (--strict) を食べずに、引数の誤りで止まる
+  const SCRIPT = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/prTrailers.js');
+  for (const args of [['--run', run, '--feedback-consumed', '--strict'], ['--run', run, '--feedback-consumed']]) {
+    let code = 0; let err = '';
+    try { execFileSync(process.execPath, [SCRIPT, '--cwd', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { code = e.status; err = e.stderr; }
+    assert.equal(code, 2, args.join(' '));
+    assert.match(err, /--feedback-consumed .* の値が無い/);
+  }
+
   // strict: gates.json covers only 2 gates → not deliverable
   const problems = strictProblems(t, repo);
   assert.ok(problems.some(p => /must list contract exactly once \(found 0\)/.test(p)), problems.join(';'));

@@ -399,6 +399,16 @@ function checkSampleSteps(ctx, gatesRan) {
   details.step_files = locations;
   if (!details.loaded) return fail(`シナリオの道具が、見本の step 定義のファイル (${expected}) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: ${locations.join(', ')}。`
     + '見本のシナリオの step のうち 1 つ以上を、このファイルで定義し、シナリオの道具の設定がこの置き場の形のファイルを読むようにする', details);
+  if (expectedAcceptance !== expected) {
+    // 受入の step 定義も、受入のシナリオのレポートの定義の場所で確かめる (場所を持たない形では、目で確かめる項目 11 に回す)
+    const reports = path.join(ctx.root, '.distillery', 'runs', ctx.sample, 'reports');
+    const acc = ['acceptance-api.json', 'acceptance-browser.json'].map((f) => stepLocations(ctx.root, path.join(reports, f))).filter(Boolean).flat();
+    if (!acc.length) return pass({ ...details, unverified: true, note: '受入のシナリオのレポートに、step ごとの定義の場所が無い (確かめられない形)。受入の step 定義は、ファイルがあることだけを確かめた。シナリオの道具がこのファイルを読むことは、目で確かめる項目 11 で確かめる' });
+    details.acceptance_step_files = [...new Set(acc)].sort();
+    details.acceptance_loaded = acc.includes(expectedAcceptance);
+    if (!details.acceptance_loaded) return fail(`シナリオの道具が、見本の受入の step 定義のファイル (${expectedAcceptance}) を読んでいない。受入の見本のシナリオの step は、別のファイルの定義で動いた: ${details.acceptance_step_files.join(', ')}。`
+      + '@acceptance を付けた見本のシナリオの step のうち 1 つ以上を、このファイルで定義し、シナリオの道具の設定がこの置き場の形のファイルを読むようにする', details);
+  }
   return pass(details);
 }
 

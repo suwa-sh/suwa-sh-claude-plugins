@@ -203,12 +203,16 @@ function step3(ctx, j) {
 
 /**
  * 機能が変えたファイルのうち、main の側でも変わったもの (分岐元から見て、両方が同じパスを変えた)。
- * 作り直せる生成物・追記だけの記録は数えない (どちらも、両方が変えるのがふつうで、写し直しが機械で片付ける)
+ * 作り直せる生成物・追記だけの記録は数えない (どちらも、両方が変えるのがふつうで、写し直しが機械で片付ける)。
+ * 機能の一覧 (use-cases.yaml) も数えない: 取り込みのたびに、どの機能も自分の行の status を書き換える (main マージの手順 3)。
+ * ファイルの単位で見ると、ほかの機能が取り込まれるたびに重なる。この機能の行を main が変えたかは ucEntryMoved が行の単位で見る
+ * (行が衝突したときは、衝突として別に数える)
  */
+const UC_LIST = 'docs/requirements/use-cases.yaml';
 function overlapOf(ctx, base, mainSha, featureHead) {
   const names = (to) => git(ctx.root, ['diff', '--name-only', '--no-renames', '-z', base, to]).out.split('\0').filter(Boolean);
   const onMain = new Set(names(mainSha));
-  return names(featureHead).filter((p) => onMain.has(p) && !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p)).sort();
+  return names(featureHead).filter((p) => onMain.has(p) && p !== UC_LIST && !isRegenerable(p, ctx.table) && !APPEND_ONLY.includes(p)).sort();
 }
 
 /** 生成物の基準 (basis) に出る上流のフォルダ */

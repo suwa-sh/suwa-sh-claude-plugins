@@ -84,28 +84,42 @@
 |---|---|
 | 一時の失敗 (通信・実行環境) | ログの末尾が、リポの中身に関わらない失敗 (取得の時間切れ・実行環境の停止) を示す。人が GitHub で CI を回し直す。通れば、次の起動の自動選択が `pr` の `step: merge` を返して続く (同じ commit の ID の結果なので認める) |
 | 人の設定が要る (秘密の値・認証・リポの設定・課金) | ログの末尾が、権限や秘密の値の不足を示す |
-| 手がかりが無い | `log_tail` が `null` (`log_note` = 取れなかった理由を添える) |
-| 直しても同じ手順が同じ理由で落ちる | 直した後の CI の `checks.failing` とログの末尾が、直す前と同じ |
+| 手がかりが無い | 下の「手がかりを取り直すとき」を済ませても、落ちた手順と原因を決められない (`log_tail` が `null` のまま、または末尾に終了コードしか無い。`log_note` を添える)。担当に渡すファイル (`failure_file`) が結果に無いときも、人に返す (置き場に書けていない。`.distillery/logs` が symlink でないかを人が確かめる) |
+| 直しても同じ理由で落ちる | 下の「直す前の控え」と比べて、同じ PR の同じ CI が、同じ誤りで落ちている |
+
+- 手がかりを取り直すとき: 次のどちらかなら、`deliverPr.js wait <リポのルート> --branch <b>` を回す (落ちた CI があっても、ほかの CI が回っている間は待ち、すべて終わってからログの末尾と `failure_file` を返す。`timed_out: true` なら、もう一度 `wait`)
+  - `merge` が `ci_failed` を返した (`merge` の結果には、ログの末尾も `failure_file` も無い)
+  - `log_tail` が `null` で、結果の `checks.pending` が 1 以上 (ほかの job が回っている間は、落ちた job のログを取れない)
+- 直す前の控え: 直す担当を派遣する前に、`failure_file` を同じ置き場の `<同じ名前>.before-fix.json` に写す (`cp`。前の控えは上書きする。git の管理外)。
+  直した後の CI がまた落ちたら、新しい `failure_file` と控えを比べる。`number` (PR の番号) が同じで、落ちた CI の `workflow` と `name` が同じで、ログの末尾の誤りを示す行が同じなら、同じ理由で落ちている (人に返す)。`link` (実行ごとに変わる) は比べない。
+  どれかが違えば、別の原因として直す。回数は数えない
+- 直す担当は、原因で選ぶ。commit と送り直しの手順は、PR の種類で選ぶ (下の「直すとき」)。どの担当にも、派遣文に `failure_file` の絶対パスを添える。渡すのはこのファイルだけで、進行役は原因の見立てを書き足さない。進行役は自分でコードや CI の定義を直さない
+
+| 原因のある所 | 直す担当 |
+|---|---|
+| CI の定義 (`.github/workflows/**`) と、CI の準備が呼ぶスクリプト | 基盤の担当 (subagent-template.md の派遣表「③ 基盤」の「CI の失敗で差し戻すとき」。担当は commit しない) |
+| 機能のコードとテスト (手元と CI の差で落ちる) | その機能の、落ちた検査を受け持つ段の担当 (ティアの検査は `d2-implement mode=tier`、シナリオと受入は `mode=integrate`) |
+| 上流の直しの中身 (要求・決定・基盤の差分の PR) | その直しの担当 |
 
 - 直すとき (機能の PR):
 
 | 順 | すること |
 |---|---|
-| 1 | feature の上で直し、件名 `impl(<slug>): <内容>` で commit する |
+| 1 | feature の上で、上の表の担当が直す。基盤の担当が直したときは、下の「基盤の担当に差し戻すとき」の 1〜4 (受理の検査まで) を行う。どの担当の直しも、件名 `impl(<slug>): <内容>` で commit する (基盤の担当の直しでも `foundation:` にしない。機能の PR は、機能をまとめた commit と完了の記録の commit の 2 つの形でしか送れない) |
 | 2 | `node runState.js invalidate <run> deliver "<理由>"` で main マージの done を退避し、`impl(<slug>): redo deliver` で commit する |
 | 3 | main マージの手順 1 からやり直す (もう一度 1 commit にまとめ、done の commit を作り直す)。前にまとめた commit (`feat: <UC 名>`) は件名の検査で UC の commit として通す |
 | 4 | `deliverPr.js open` が、最後に push した commit のままであることを確かめて上書きで push し直す。CI は新しい commit の ID で回り直す |
 
-- 直すとき (機能以外の PR): 作業ブランチの上で、その段の件名 (`foundation: <内容>` など) で commit を足し、`deliverPr.js open` で push し直す (上書きはしない)。CI の定義や準備が原因なら、基盤の担当に差し戻す (下の表)
-- CI の定義や準備が原因で、基盤の担当に差し戻すとき:
+- 直すとき (機能以外の PR): 作業ブランチの上で、上の表の担当が直し、その段の件名 (`foundation: <内容>` など) で commit を足し、`deliverPr.js open` で push し直す (上書きはしない)。基盤の担当が直すときは、下の表
+- 基盤の担当に差し戻すとき (CI の定義や準備が原因):
 
 | 順 | すること |
 |---|---|
 | 1 | PR の作業ブランチの上で、差し戻しの前の commit の ID を控える (`git rev-parse HEAD`) |
-| 2 | 基盤の担当を派遣する。派遣文に、結果の `failure_file` の絶対パスを添える (subagent-template.md の派遣表「③ 基盤」の「CI の失敗で差し戻すとき」。担当は commit しない)。渡すのはこのファイルだけで、進行役は原因の見立てを書き足さない |
+| 2 | 基盤の担当を派遣する。派遣文に、結果の `failure_file` の絶対パスを添える |
 | 3 | 受理の検査を、全項目で回し直す: `checkFoundation.js --base <1 の commit の ID> --handoff <担当の引き継ぎファイル> --cwd .` が exit 0 (stage-foundation.md「受理の検査 (手順 5)」) |
 | 4 | 変わったファイルが CI の定義 (`.github/workflows/**`) と、CI の準備が呼ぶスクリプトだけなら、基盤のレビューは回し直さない (受理の検査の `ci` と、直した後の PR の CI が確かめる)。ほかのファイルも変わっていたら、基盤のレビュー (`--point foundation`) を回し直す |
-| 5 | `foundation: <内容>` で commit し、`deliverPr.js open` → `wait` → `merge` |
+| 5 | (機能以外の PR) `foundation: <内容>` で commit し、`deliverPr.js open` → `wait` → `merge`。(機能の PR) 上の「直すとき (機能の PR)」の 1 の commit から続ける |
 - 直した commit を足すと `state` は `needs_push` になり、古い commit の CI の成功では取り込まれない
 
 ## PR が閉じられた (`delivery: pr`)

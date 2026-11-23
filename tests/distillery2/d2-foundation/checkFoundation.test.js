@@ -631,3 +631,29 @@ test('見本の step 定義: ゲートを回したら、シナリオの道具が
   assert.match(out.by.sample_steps.reason, /シナリオの道具が、見本の step 定義のファイル \(features\/step_definitions\/foundation-sample\.steps\.ts\) を読んでいない。見本のシナリオの step は、別のファイルの定義で動いた: features\/support\/steps\.mjs/);
   assert.equal(out.by.sample_steps.details.loaded, false);
 });
+
+test('見本の step 定義: 受入の置き場を別にした構成では、受入のシナリオのレポートの定義の場所でも、そのファイルが読まれたことを確かめる', () => {
+  const STEPS = 'features/step_definitions/foundation-sample.steps.ts';
+  const ACC = 'features/atdd/steps/foundation-sample.steps.ts';
+  const report = (file) => JSON.stringify([{ name: '基盤の見本', elements: [{ name: '見本', steps: [{ name: '空の DB を用意する', match: { location: `${file}:3` }, result: { status: 'passed' } }] }] }]);
+  const r = makeRepo();
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    acceptance_steps: features/atdd/steps/<slug>.steps.ts\n');
+  put(r.root, ACC, '// 見本の受入の step 定義\n');
+  put(r.root, 'uc-bdd.json', report(STEPS));
+  // 受入のレポートが場所を持たない: 確かめられない
+  const plain = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(plain.by.sample_steps.status, 'pass', JSON.stringify(plain.by));
+  assert.equal(plain.by.sample_steps.details.unverified, true);
+  assert.match(plain.by.sample_steps.details.note, /受入の step 定義は、ファイルがあることだけを確かめた/);
+  // 受入の見本は、通常の置き場の定義だけで動いた (受入の置き場のファイルを、道具が読んでいない)
+  put(r.root, 'acceptance.json', report(STEPS));
+  const out = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(out.code, 1, JSON.stringify(out.by.sample_steps));
+  assert.match(out.by.sample_steps.reason, /見本の受入の step 定義のファイル \(features\/atdd\/steps\/foundation-sample\.steps\.ts\) を読んでいない/);
+  assert.equal(out.by.sample_steps.details.acceptance_loaded, false);
+  // 受入の置き場の定義で動いた
+  put(r.root, 'acceptance.json', report(ACC));
+  const ok = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(ok.by.sample_steps.status, 'pass', JSON.stringify(ok.by.sample_steps));
+  assert.equal(ok.by.sample_steps.details.acceptance_loaded, true);
+});

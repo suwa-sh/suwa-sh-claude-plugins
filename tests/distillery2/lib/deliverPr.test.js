@@ -674,6 +674,20 @@ const CI_LOG = [
   '',
 ].join('\n');
 
+test('wait: 落ちた CI があっても、ほかの CI が回っている間は待つ (実行が終わるまでログを取れない)。時間切れなら timed_out で、落ちた状態を返す', () => {
+  const r = makeRepo();
+  const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');
+  r.run('open', r.root, '--branch', 'foundation/bootstrap', '--from-commit', 'foundation/bootstrap');
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pending' }]; });
+  const running = r.run('wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '0').json;
+  assert.deepEqual({ state: running.state, timed_out: running.timed_out, pending: running.checks.pending }, { state: 'ci_failed', timed_out: true, pending: 1 });
+  // ほかの CI が終わったら、待たずに返す
+  r.setGh((s) => { s.checks[head] = [{ name: 'check', bucket: 'fail', link: RUN_LINK }, { name: 'docs', bucket: 'pass' }]; s.logs = { 'job:130001': CI_LOG }; });
+  const done = r.run('wait', r.root, '--branch', 'foundation/bootstrap', '--timeout', '0').json;
+  assert.deepEqual({ state: done.state, timed_out: done.timed_out }, { state: 'ci_failed', timed_out: false });
+  assert.ok(done.checks.failing[0].log_tail);
+});
+
 test('status と wait: CI が落ちたら、落ちた手順のログの末尾を checks.failing[].log_tail に入れ、基盤の担当へ渡すファイルを書く', () => {
   const r = makeRepo();
   const head = branch(r.root, 'foundation/bootstrap', 'stock/bin/stock', 'foundation: skeleton, tests, ci');
@@ -826,4 +840,10 @@ test('CI のログ: 置き場の親 (.distillery/logs) が symlink で外を指�
   assert.ok(out.checks.failing[0].log_tail);
   assert.equal('failure_file' in out, false);
   assert.equal(fs.existsSync(path.join(outside, 'ci-failure')), false);
+  // 全体の状態のファイル (pr-status.json) も同じ置き場にある。状態は書くが、CI のログの末尾は外へ書かない
+  const written = JSON.parse(fs.readFileSync(path.join(outside, 'pr-status.json'), 'utf8')).prs[0];
+  assert.equal(written.state, 'ci_failed');
+  assert.equal(written.checks.failing[0].log_tail, null);
+  assert.match(written.checks.failing[0].log_note, /置き場が symlink/);
+  assert.equal(fs.readFileSync(path.join(outside, 'pr-status.json'), 'utf8').includes(out.checks.failing[0].log_tail.split('\n')[0]), false);
 });

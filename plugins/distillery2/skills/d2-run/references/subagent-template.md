@@ -70,7 +70,7 @@
 |---|---|
 | ① 要求 | `docs/requirements/**`、`0_RDRAZeroOne/**`、`1_RDRA/**` |
 | ② 決定 | `docs/nfr/**`、`docs/adr/**` |
-| ③ 契約骨格 | `contracts/**` |
+| ③ 契約骨格 | `contracts/**`、ほかに、契約のまとめの道具を入れたとき (OpenAPI か AsyncAPI の契約を持つ構成だけ) の、リポ直下の依存の一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore) |
 | ③ 画面部品 | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ③ 基盤 | `<tier-dir>/**`、`<tier-dir>/<contract-tests>`、`<migrations>`、`features/**/*.feature` (見本のシナリオだけ)、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md` (基盤の決めごと。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るものを記録する)、`.gitignore` (管理ブロックの外にだけ行を足す)、`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)、`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)、ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore) |
 | ④ precheck (ティアごと並列) | なし (読むだけ。書くのは引き継ぎファイルだけ) |

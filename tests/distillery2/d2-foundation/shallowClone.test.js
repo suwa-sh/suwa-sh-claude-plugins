@@ -138,4 +138,10 @@ test('別の場所 (with.path) へ全履歴で取り出していても、一括�
   assert.match(shallowRoot.shallow[0].reason, /fetch-depth が無い/);
   const fullRoot = CI.checkCalls(doc([{ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } }, { uses: 'actions/checkout@v4', with: { path: 'other' } }]));
   assert.deepEqual(fullRoot.shallow, []);
+  // with.path がルートを指す書き方 ("." と "./") は、ルートへの取り出しとして見る
+  for (const root of ['.', './']) {
+    assert.deepEqual(CI.checkCalls(doc([{ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0, path: root } }])).shallow, [], root);
+    const later = CI.checkCalls(doc([{ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } }, { uses: 'actions/checkout@v4', with: { path: root } }]));
+    assert.match(later.shallow[0].reason, /fetch-depth が無い/, `${root}: 後からルートへ浅く取り出し直した`);
+  }
 });

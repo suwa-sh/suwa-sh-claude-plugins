@@ -62,7 +62,7 @@ test('3 つの操作と決まり: main と控えの ref は push しない。上
   assert.match(s, /- main へ push しない。控えの ref \(`refs\/distillery2\/\*`\) も push しない/);
   assert.match(s, /- 上書きの push \(`--force-with-lease`\) は `open` が判断する。機能の作業ブランチ \(`feature\/\*`\) を載せ直した後だけ行う。進行役が手で上書きの push をしない/);
   assert.match(s, /- CI の結果は、PR の先頭の commit の ID が手元の作業ブランチの先頭と同じときだけ認める/);
-  // 状態ごとの扱い: 落ちたら止まる・待ちには上限・main が進んだら取り込まない
+  // 状態ごとの扱い: 落ちたら止まらずに直す・待ちには上限・main が進んだら取り込まない
   // CI が通るまで、その PR の作業は完了していない。落ちたら止まらずに直し、担当に直せない原因のときだけ人に返す
   assert.match(s, /\| `ci_failed` \| その PR の作業は完了していない。止まらずに直す \([^\n]*`checks\.failing` の名前と、落ちた手順のログの末尾 `log_tail` を手がかりにする\)。人に返すのは、担当には直せない原因のときだけ/);
   assert.match(s, /\*\*作業の完了の条件は、PR の CI が通っていることである。\*\*/);
@@ -89,7 +89,7 @@ test('main が進んだとき: 機能は写し直しの新しい入口 (--reason
   assert.match(f, /2\. `node <skills>\/d2-common\/scripts\/resumeAfterUpstream\.js run <リポのルート> <slug> --reason main-advanced --co-author "<attribution の値>"`。\n {3}止めた課題が無くても回せる。/);
   // 続きの段は 3 通り: 関係の無い変更なら main マージだけ、実装の記録だけが古ければ実装の記録から、衝突や古い契約があればその段から (実地確認 T1 問題 2)
   assert.match(f, /\| `deliver` \| 衝突が無く、機能の生成物が古くなっていない[^|]*\| main-merge\.md の手順 1 からやり直す \(手順 1 が全段のゲートを回し直す\)。人レビューの承認と実装の記録は、そのまま使う \|/);
-  assert.match(f, /\| `verify` \| 衝突は無いが、機能が変えたファイルを main も変えていた \(結果の `overlap`\) \| 検証から。検証・人レビュー・実装の記録をやり直す/);
+  assert.match(f, /\| `verify` \| 衝突は無いが、機能が変えたファイルを main も変えていた \(結果の `overlap`。機能の一覧 `docs\/requirements\/use-cases\.yaml` は数えない[^|]*\) \| 検証から。検証・人レビュー・実装の記録をやり直す/);
   assert.match(f, /実装の記録だけが古くても `tier`: 基にした上流の内容が変わったので、実装が合うかを確かめ直す/);
   assert.doesNotMatch(f, /\| `asbuilt` \|/);
   assert.match(f, /古いかどうかは、基にした上流 \(要求・決定・契約\) の内容が載せ直しの前後で変わったかで決まる \(commit の ID が変わっただけでは古いとしない\)/);

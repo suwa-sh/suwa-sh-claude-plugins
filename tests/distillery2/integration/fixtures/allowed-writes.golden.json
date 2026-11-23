@@ -43,9 +43,12 @@
   "contract.skeleton": {
     "template_row": "③ 契約骨格",
     "write_set": [
-      "`contracts/**`"
+      "`contracts/**`",
+      "ほかに、契約のまとめの道具を入れたとき (OpenAPI か AsyncAPI の契約を持つ構成だけ) の、リポ直下の依存の一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
     ],
-    "notes": [],
+    "notes": [
+      "ほかに、契約のまとめの道具を入れたとき (OpenAPI か AsyncAPI の契約を持つ構成だけ) の、リポ直下の依存の一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
+    ],
     "allowed_writes": [
       {
         "id": "contracts-src",
