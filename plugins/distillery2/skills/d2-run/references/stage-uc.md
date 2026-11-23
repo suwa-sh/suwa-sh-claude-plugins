@@ -85,7 +85,7 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
 3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
-5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs features .distillery/runs/<slug> && git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
+5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs features .distillery/runs/<slug>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
 
 手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
 受入の feature が無ければ `acceptance: {}`。

@@ -164,7 +164,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.match(s3, /design の完了報告が届くまで先へ進まない/);
   assert.match(s3, /画面部品の取り込み \(最後の行\) は `ui=true` のときだけ/);
   // 契約と画面部品は先に commit する (未 commit だと、実行設定などの basis が空になる。0.1.23)
-  assert.match(s3, /`git add contracts docs\/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
+  assert.match(s3, /`git add contracts docs\/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
   // 担当を派遣する前に commit し、その ID を受理の検査の --base にする (担当の変更と、distillery2 が作ったファイルを分ける)
   assert.match(s3, /この commit の ID を控える \(`git rev-parse HEAD`\)。担当の変更の範囲を、この commit からの差で確かめる/);
   assert.match(s3, /担当は commit しない/);

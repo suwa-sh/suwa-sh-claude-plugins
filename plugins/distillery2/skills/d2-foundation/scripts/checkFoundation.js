@@ -54,7 +54,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, globToRe, stepFilePath, templateGlob } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, globToRe, stepFilePath, acceptanceStepFilePath, templateGlob } = require('../../d2-common/scripts/lib/scenarios');
 const { generatorsFor, matches } = require('../../d2-common/scripts/lib/generators');
 const { deliveryMode } = require('../../d2-common/scripts/lib/delivery');
 const { unitTestGlobs, contractTestGlobs } = require('../../d2-common/scripts/checkScaffoldChanges');
@@ -379,6 +379,18 @@ function checkSampleSteps(ctx, gatesRan) {
       + `${details.candidates.length ? `別の場所に見本の step 定義らしいファイルがある: ${details.candidates.join(', ')}。` : ''}`
       + '実行設定の置き場と、シナリオの道具の設定が読むファイルの形が食い違っていないかを確かめる。担当が合わせられるなら、見本の step 定義を置き場に置き、シナリオの道具の設定がその形のファイルを読むようにする。'
       + '置き場そのものを変える必要があれば、決定の記録の testing.scenarios.steps を直す (戻し先は決定)', details);
+  }
+  // 受入の step 定義の置き場を別にした構成では、そちらにも見本を置く (機能の担当は、受入の step をそのひな形のパスに書く)
+  const expectedAcceptance = acceptanceStepFilePath(layout, ctx.sample);
+  if (expectedAcceptance !== expected) {
+    details.acceptance_template = layout.acceptance_steps;
+    details.expected_acceptance = expectedAcceptance;
+    details.acceptance_exists = ctx.files.includes(expectedAcceptance);
+    if (!details.acceptance_exists) {
+      return fail(`見本の受入の step 定義のファイルが、実行設定の受入の step 定義の置き場に無い: ${expectedAcceptance} (置き場のひな形は ${layout.acceptance_steps}。機能の担当は、受入のシナリオの step をこの形のパスに書く)。`
+        + '見本のシナリオのうち @acceptance を付けたものの step を 1 つ以上このファイルで定義し、シナリオの道具の設定がこの形のファイルを読むようにする。'
+        + '置き場そのものを変える必要があれば、決定の記録の testing.scenarios.acceptance_steps を直す (戻し先は決定)', details);
+    }
   }
   if (!gatesRan) return pass({ ...details, note: 'ゲートを回していないので、シナリオの道具がこのファイルを読むことは確かめていない' });
   const locations = stepLocations(ctx.root, path.join(ctx.root, '.distillery', 'runs', ctx.sample, 'reports', 'uc-bdd.json'));

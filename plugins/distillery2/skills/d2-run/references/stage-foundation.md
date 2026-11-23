@@ -39,7 +39,7 @@
 3. (画面のティアがあれば) sub `d2-design`。design が部品を生成したときだけ `ui=true` とする。
    画面のティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
    (前の実行の `docs/design/` が残っていても取り込まない)。design の完了報告が届くまで先へ進まない (subagent-template.md の例外)
-4. 契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`
+4. 契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`
    (`docs/design` が無ければ `contracts` だけ。変更が無ければ飛ばす)
 5. 進行役が、契約込みで作り直してから、基盤の担当を派遣する。
    1. スクリプトを順に回す (1 コマンドずつ)。画面部品の取り込み (最後の行) は `ui=true` のときだけ。
@@ -49,13 +49,13 @@
       node <skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements contracts=contracts --cwd .
       node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --cwd .
       ```
-   2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` → `git add -A && git commit -m "foundation: rules and config" -m "<attribution 行>"`。
+   2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` → `git add -A` → `git commit -m "foundation: rules and config" -m "<attribution 行>"`。
       この commit の ID を控える (`git rev-parse HEAD`)。担当の変更の範囲を、この commit からの差で確かめる
    3. sub `d2-foundation`。派遣文に `受理の検査の --base: <2 の commit の ID>` を添える。担当は commit しない
    4. 受理の検査をする (下の「受理の検査 (手順 5)」)。満たさなければ、結果を添えて担当に差し戻す。3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない
 6. 3 つの派遣 (契約の骨格・画面部品・基盤) の引き継ぎファイルを処理する。目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) を確かめ、基盤のレビュー (`--point foundation`) を回す。
    `.distillery/config.yaml` の tiers / contracts / commands / capabilities と、受理の検査の結果を確認ページに載せ (モードの規則で人に返す問いがあるときだけ止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに、受理の検査の結果の確認から続ける)、
-   承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A && git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`
+   承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A` → `git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`
    (差し戻しで契約の骨格や design をやり直したら、4 から繰り返す)
 
 上流への課題 (基盤の担当・契約の骨格の担当・基盤のレビューが返した、戻し先が決定か要求の課題) が残っているときの順:

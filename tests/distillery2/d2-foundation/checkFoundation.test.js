@@ -589,6 +589,21 @@ test('見本の step 定義: 実行設定の step 定義の置き場に無けれ
   assert.equal(py.run(['--only', 'sample_steps']).by.sample_steps.status, 'pass');
 });
 
+test('見本の step 定義: 受入の step 定義の置き場を別にした構成では、そちらにも見本が無ければ落とす', () => {
+  const r = makeRepo();
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    acceptance_steps: features/atdd/steps/<slug>.steps.ts\n');
+  const out = r.run(['--only', 'sample_steps']);
+  assert.equal(out.code, 1);
+  assert.match(out.by.sample_steps.reason, /見本の受入の step 定義のファイルが、実行設定の受入の step 定義の置き場に無い: features\/atdd\/steps\/foundation-sample\.steps\.ts/);
+  assert.match(out.by.sample_steps.reason, /testing\.scenarios\.acceptance_steps を直す \(戻し先は決定\)/);
+  fs.mkdirSync(path.join(r.root, 'features/atdd/steps'), { recursive: true });
+  fs.writeFileSync(path.join(r.root, 'features/atdd/steps/foundation-sample.steps.ts'), '// 見本の受入の step 定義\n');
+  spawnSync('git', ['add', '-A'], { cwd: r.root });
+  const fixed = r.run(['--only', 'sample_steps']);
+  assert.equal(fixed.by.sample_steps.status, 'pass', JSON.stringify(fixed.by.sample_steps));
+  assert.deepEqual([fixed.by.sample_steps.details.expected_acceptance, fixed.by.sample_steps.details.acceptance_exists], ['features/atdd/steps/foundation-sample.steps.ts', true]);
+});
+
 test('見本の step 定義: ゲートを回したら、シナリオの道具がそのファイルを読んだことを、レポートの step の定義の場所で確かめる。場所を持たないレポートでは、ファイルがあることだけで通す', () => {
   const withLocations = (root, file) => {
     const doc = [{ name: '基盤の見本', elements: [1, 2].map((i) => ({ name: `見本 ${i}`, steps: [{ name: '空の DB を用意する', match: { location: `${file}:${i + 3}` }, result: { status: 'passed' } }] })) }];

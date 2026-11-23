@@ -43,6 +43,10 @@ test('trailers are built from use-cases, gates.json, basis and events', () => {
   assert.match(text, /^Assumptions: confirmed=1 auto=1 rejected=0$/m);
   assert.match(text, /^As-Built: docs\/as-built\/貸出業務\/貸出を登録する\/index.md$/m);
 
+  // この commit で消した課題ファイルは、渡したものだけ Feedback-Consumed に出る (共著の前)
+  const withConsumed = render(buildTrailers({ cwd: repo, runDir: run, consumed: ['docs/feedback/a.md', 'docs/feedback/b.md'], coAuthors: ['X <x@example.invalid>'] }));
+  assert.match(withConsumed, /^Feedback-Consumed: docs\/feedback\/a\.md\nFeedback-Consumed: docs\/feedback\/b\.md\nCo-Authored-By: X <x@example\.invalid>$/m);
+
   // strict: gates.json covers only 2 gates → not deliverable
   const problems = strictProblems(t, repo);
   assert.ok(problems.some(p => /must list contract exactly once \(found 0\)/.test(p)), problems.join(';'));
