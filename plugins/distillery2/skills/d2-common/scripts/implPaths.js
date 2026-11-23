@@ -8,8 +8,8 @@
  * コマンドの置換 (`$(...)`) を使わずに済むよう、git の操作までここで行う。
  *
  *   node implPaths.js list    [--cwd <repo>]                 実装のフォルダを 1 行 1 パスで出す (在るものだけ)
- *   node implPaths.js add     --slug <slug> [--cwd <repo>]    実装のフォルダと docs と機能の実行状態 (.distillery/runs/<slug>) を git add -A する
- *   node implPaths.js add-upstream [--cwd <repo>]             上流の段の成果物 (docs・.distillery・依存の向きの検査の生成物) を git add -A する
+ *   node implPaths.js add     --slug <slug> [--cwd <repo>]    実装のフォルダと docs と記憶 (.agents/memory) と機能の実行状態 (.distillery/runs/<slug>) を git add -A する
+ *   node implPaths.js add-upstream [--cwd <repo>]             上流の段の成果物 (docs・.agents/memory・.distillery・依存の向きの検査の生成物) を git add -A する
  *                                                           (依存の検査の生成物は道具で変わるので、在るものだけを入れる)
  *   node implPaths.js changed --since <ref> [--cwd <repo>]    <ref>..HEAD で変わった実装のファイルを 1 行 1 パスで出す
  *                                                           (依存の一覧 package.json / package-lock.json だけの変更は数えない)
@@ -31,10 +31,11 @@ function implDirs(root) {
 }
 const existing = (root, dirs) => dirs.filter((d) => fs.existsSync(path.join(root, d)));
 /** 上流の段 (決定・基盤) の commit に入れるパス。依存の向きの検査の生成物は、dependency-cruiser を選んだときだけ在る */
-const UPSTREAM_PATHS = ['docs', '.distillery', '.dependency-cruiser.cjs'];
+// .agents/memory: 記憶に置いた前の段への指摘 (.agents/memory/upstream-notes/) と、記憶の入口
+const UPSTREAM_PATHS = ['docs', '.agents/memory', '.distillery', '.dependency-cruiser.cjs'];
 
 /** clean 判定で数える未追跡の置き場 (リポ直下の名前)。実装のフォルダと docs と .distillery */
-function watchedDirs(root) { return [...new Set([...implDirs(root), 'docs', '.distillery'])]; }
+function watchedDirs(root) { return [...new Set([...implDirs(root), 'docs', '.distillery', '.agents'])]; }
 /** .distillery の下でも数えない置き場 (git 管理外の作業の置き場。基盤の前は .gitignore がまだ無いので、名前で外す) */
 const UNWATCHED = ['.distillery/logs/', '.distillery/worktrees/'];
 
@@ -79,7 +80,7 @@ function main(argv) {
     if (o.cmd === 'dirty') { console.log(JSON.stringify(dirty(o.cwd))); return 0; }
     if (o.cmd === 'add') {
       if (!/^[a-z][a-z0-9-]*$/.test(String(o.slug || ''))) { console.error('--slug <slug> が要る'); return 2; }
-      const paths = existing(o.cwd, [...dirs, 'docs', `.distillery/runs/${o.slug}`]);
+      const paths = existing(o.cwd, [...dirs, 'docs', '.agents/memory', `.distillery/runs/${o.slug}`]);
       if (paths.length) execFileSync('git', ['add', '-A', '--', ...paths], { cwd: o.cwd, stdio: ['ignore', 'inherit', 'inherit'] });
       for (const p of paths) console.log(p);
       return 0;

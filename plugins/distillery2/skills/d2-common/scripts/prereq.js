@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+/**
+ * prereq.js — d2-run の起動の最初に、前提 (使うスキルと、リポの中ハーネス) がそろっているかを確かめる。読むだけで、何も書かない
+ *
+ * Usage:
+ *   node prereq.js <root>
+ *   出力: JSON 1 行 {ok, next, skills[{name, required, found}], harness{applied, missing[]}}
+ *     next: ok (そろっている) | install-skills (要るスキルが無い。入れ方を示して止まる) | mid-harness-init (リポに中ハーネスが無い。mid-harness の init を回す)
+ *
+ * 前提:
+ *   スキル (toolbox プラグイン):
+ *     human-html-review  要る。人への確認ページを作る
+ *     mid-harness        要る。リポに中ハーネス (AGENTS.md・docs/ の入口・エージェントの記憶 .agents/memory/) を展開する
+ *     review-refute-loop 無くても進む。別系統のモデルのレビューの runner。無ければ同じモデルで代わりにレビューする (reviewStep.js の unavailable)
+ *   リポの中ハーネス (mid-harness が展開したもの): .agents/harness.yaml・.agents/memory/index.md・AGENTS.md・docs/README.md
+ *     どの段でも、担当は docs/ と .agents/memory/ を読み書きできる前提で動く (まだ直していない前の段への指摘は .agents/memory/upstream-notes/ に置く)
+ *
+ * スキルを探す場所 (上から): 環境変数 D2_SKILL_DIRS (区切りは OS のパス区切り。テスト用) / <root>/.agents/skills / <root>/.claude/skills /
+ *   ~/.agents/skills / ~/.claude/skills / ~/.claude/plugins/cache/<marketplace>/<plugin>/<版>/skills
+ *
+ * 終了コード: 0 = そろっている / 1 = そろっていない / 2 = 引数の誤り
+ */
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SKILLS = [
+  { name: 'human-html-review', required: true },
+  { name: 'mid-harness', required: true },
+  { name: 'review-refute-loop', required: false },
+];
+const HARNESS_FILES = ['.agents/harness.yaml', '.agents/memory/index.md', 'AGENTS.md', 'docs/README.md'];
+
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+const ls = (p) => { try { return fs.readdirSync(p); } catch { return []; } };
+
+/** スキルの置き場の候補 (skills/ の親まで。存在するものだけ) */
+function skillRoots(root) {
+  const home = os.homedir();
+  const out = [];
+  for (const d of String(process.env.D2_SKILL_DIRS || '').split(path.delimiter).filter(Boolean)) out.push(d);
+  out.push(path.join(root, '.agents', 'skills'), path.join(root, '.claude', 'skills'), path.join(home, '.agents', 'skills'), path.join(home, '.claude', 'skills'));
+  const cache = path.join(home, '.claude', 'plugins', 'cache');
+  for (const mk of ls(cache)) for (const plugin of ls(path.join(cache, mk))) for (const ver of ls(path.join(cache, mk, plugin))) out.push(path.join(cache, mk, plugin, ver, 'skills'));
+  return out.filter(isDir);
+}
+
+function check(rootArg) {
+  const root = path.resolve(rootArg);
+  const roots = skillRoots(root);
+  const skills = SKILLS.map((s) => {
+    const hit = roots.map((r) => path.join(r, s.name)).find((d) => fs.existsSync(path.join(d, 'SKILL.md')));
+    return { ...s, found: hit || null };
+  });
+  const missing = HARNESS_FILES.filter((f) => !fs.existsSync(path.join(root, f)));
+  const harness = { applied: missing.length === 0, missing };
+  const lacking = skills.filter((s) => s.required && !s.found);
+  const next = lacking.length ? 'install-skills' : (harness.applied ? 'ok' : 'mid-harness-init');
+  return { ok: next === 'ok', next, skills, harness };
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  if (args.length !== 1 || args[0].startsWith('--')) { console.log(JSON.stringify({ ok: false, error: 'prereq.js <root>' })); process.exit(2); }
+  const out = check(args[0]);
+  console.log(JSON.stringify(out));
+  process.exit(out.ok ? 0 : 1);
+}
+
+module.exports = { check, SKILLS, HARNESS_FILES };

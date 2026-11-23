@@ -15,6 +15,9 @@ distillery2 のスクリプトが作るファイルは、対象リポが選ん�
 | パス | 中身 |
 |---|---|
 | `.distillery/**` | 実行設定、実行の記録、引き継ぎファイル、レビューの結果 |
+| `.agents/**` | 中ハーネスの正本 (mid-harness が展開する) と、エージェントの記憶 (記憶に置いた前の段への指摘 `.agents/memory/upstream-notes/` は、進行役がスクリプトで書く) |
+| `.claude/**`、`.codex/**`、`.cursor/**`、`.grok/**`、`.github/hooks/**`、`.github/agents/**` | 中ハーネスから生成した製品別の設定 (mid-harness が作り直す。手で直さない。在るものだけ外す) |
+| `AGENTS.md`、`CLAUDE.md`、`scripts/agent-hooks/**` | 中ハーネスのひな形 (mid-harness が展開する) |
 | `scripts/check.mjs` | 一括チェック |
 | `.dependency-cruiser.cjs` | 依存の向きの検査の設定 |
 | `.githooks/**` | commit のときの hook |

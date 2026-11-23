@@ -126,6 +126,16 @@ CI の定義              .github/workflows/ (PR で一括チェックを回す)
 /plugin install distillery2@suwa-sh-claude-plugins
 ```
 
+前提 (進行役が起動の最初に確かめる):
+
+| 前提 | 無いとき |
+|---|---|
+| toolbox プラグインの `human-html-review` (人への確認ページ) と `mid-harness` (リポの中ハーネスの展開) | 入れ方を示して止まる (`/plugin install toolbox@suwa-sh-claude-plugins`) |
+| toolbox プラグインの `review-refute-loop` (別系統のモデルのレビュー) | 止まらない。同じモデルで代わりにレビューする |
+| リポの中ハーネス (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・`.agents/harness.yaml`) | 進行役が `mid-harness` の init を回して展開し、commit してから進む。python3 3.11 以上と PyYAML が要る |
+
+どの段の担当も、`docs/` と `.agents/memory/` を読める前提で動く。直さなくても進める前の段への指摘は `.agents/memory/upstream-notes/` に置き、機能を 1 つ取り込んだ後にまとめて直す。
+
 ## 状態
 
 初期の開発段階である。要望から複数の UC を main に取り込むまでを通し、後のステップで見つけた問題を、機能の作業を捨てずに前のステップへ戻して直す範囲を対象にする。

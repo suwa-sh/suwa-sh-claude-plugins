@@ -1,6 +1,35 @@
 # 起動シーケンスの細目
 
-d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 2〜5 の細目である。
+d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 の細目である。
+
+## 手順 0: 前提の確認
+
+起動のたびに、ほかの何よりも先に `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
+
+| 結果の `next` | すること |
+|---|---|
+| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
+| `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
+| `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は、足りないファイルである |
+
+### 中ハーネスの展開
+
+distillery2 は、リポに mid-harness の構成があることを前提にする (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・構成の正本 `.agents/harness.yaml`)。
+無ければ、進行役が最初に 1 回だけ展開する (担当に任せない。git を使うため)。
+
+1. 作業ツリーが clean で、今の branch が main であることを確かめる (違えば止まって報告する)
+2. `mid-harness` スキルを `init <リポのルート>` で実行する。スキルの手順のとおりに、ひな形の展開・製品別の設定の生成・検査を回す。
+   検査 (`verify.sh`) は、環境変数 `MID_HARNESS_VERIFY_SKIP_LLM=1` を付けて回す (ほかのエージェントを起動する検査を省く。起動の中から別のエージェントを起動しない)。
+   既に一部の資産があるリポでは、mid-harness が `apply` に切り替えて配置案の確認ページを出す。そのときは、その確認を人に返して止まる (承認の後に、同じ引数で起動し直す)
+3. もう一度 `prereq.js` を回し、exit 0 を確かめる (0 でなければ、`harness.missing` を添えて止まって報告する)
+4. `git add -A` → `git commit -m "chore: mid-harness" -m "<attribution 行>"` で、main に commit する (要求の段の commit と同じく、main の上で直接。`delivery: pr` の実行設定が既にあるリポでは、pr-delivery.md「main の上で作る commit」の branch で作る)
+5. 完了報告に、mid-harness が出した「ユーザーがやること」(製品ごとの trust の設定) をそのまま載せる
+
+展開した後の決まり:
+
+- `docs/README.md` は、mid-harness のひな形の上に、`genDocsReadme.js` が管理ブロックを足す (ひな形の表と、人が書いた部分は触らない)
+- 生成された製品別の設定 (`.claude/`・`.codex/` など) と `.agents/` は、整形と lint の対象から外す (`<skills>/d2-common/references/generated-files.md`)
+- 担当を派遣するときは、記憶の入口 `.agents/memory/index.md` を「読むもの」に入れる (subagent-template.md)
 
 ## 手順 2: モデルの解決
 

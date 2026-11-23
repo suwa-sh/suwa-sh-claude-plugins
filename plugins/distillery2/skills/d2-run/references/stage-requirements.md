@@ -11,7 +11,7 @@
 1. 要望テキストを `docs/input/要望-<YYYYMMDD>.md` に写す (本文で渡されたときも、リポの外のファイルで渡されたときも。要求の入力の正本として 3 の commit に入る。要求のレビューが縦の整合を見る相手)。sub `d2-requirements` (input=<写したファイルのパス>) を派遣する
 2. 引き継ぎファイルを処理し、要求のレビュー (routing.md。`--point requirements`) を回す。その後 `docs/requirements/_review-summary.md` を材料に human-html-review で確認ページを作る (置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに 3 から続ける)
    (UC 一覧、業務ルール、状態遷移、受入基準、人に返す問い、レビューの結果。判断は「この要求で進めてよいか / 直す点」。auto でも必ず人に返す。recommend は推奨で承認して記録)
-3. 承認されたら `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A -- docs .distillery ':(exclude).distillery/logs'` → `git commit -m "req: initial requirements" -m "<attribution 行>"` で commit する。差し戻しなら指摘を input に足して 1 に戻る
+3. 承認されたら `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A -- docs .agents/memory .distillery ':(exclude).distillery/logs'` → `git commit -m "req: initial requirements" -m "<attribution 行>"` で commit する。差し戻しなら指摘を input に足して 1 に戻る
 
 手順 3 の commit には、引き継ぎファイル、決めたことの記録、レビューの結果も入れる。
 `.distillery/logs/` は入れない。
@@ -55,7 +55,7 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 | 「仮に決めた反映」 | 課題に決定が無く要求担当が案を選んだもの: 課題・選んだ案・理由。課題の決定の外の論点を要求担当が選んだもの: 課題・論点・選んだ案・理由 |
 
 決めずに返した論点は引き継ぎファイルの問いとして routing.md で振り分ける。
-続けて要求のレビュー (`--point requirements`) を回す。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は後回しにする (routing.md「後回しの課題」)。
+続けて要求のレビュー (`--point requirements`) を回す。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く (routing.md「記憶に置く指摘」)。
 
 `genUseCases.js` を d2-run が回す場合:
 
@@ -110,7 +110,7 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 - 既存の持ち越しを流したら、`carry_over_pending` の run には `node runState.js event .distillery/runs/<slug> carry_over_migrated --data-file <json>` (`{"items": [...], "to": "req: feedback"}`) を追記する (再び移行の対象にしない)。`use-cases.yaml` の `carry_over` の行は 2 の再生成 (要求担当の差分更新か `genUseCases.js`) で消える
 - やり直す UC: 下の「やり直し」の節の `reopen` を UC ごとに回す
 
-次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
+次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs .agents/memory packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
 trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>.md`、取り下げた課題ごとに `Feedback-Dismissed: docs/feedback/<issue>.md`、最後に attribution 行 (git-delivery.md「commit の attribution」)。
 決定の記録の索引 (`docs/adr/index.md`) があれば、この commit の後に作り直して、もう 1 つ commit する (索引の basis は要求を入れた commit を指すので、`req: feedback` の commit の後でないと作り直せない。作り直さないと、以後の機能のゲートと基盤の受理が、生成物の鮮度で落ち続ける):
 `node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements` → `git add -- docs/adr/index.md` → `req: feedback (adr index)` で commit (trailer は attribution 行だけ)。

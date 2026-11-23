@@ -506,17 +506,24 @@ test('答え待ち: 上流で止めた機能が出した確認ページは、片
 });
 
 // ---- 後回しの課題: 上流の差分のきっかけにせず、次に機能へ入るときにまとめて扱う ----
-test('後回しの課題だけでは上流の差分を始めない。次の機能を返し、後回しの課題と「この機能の入口でまとめて直すか」(due) を添える', () => {
+test('記憶に置いた指摘だけでは上流の差分を始めない。最初の機能は待たせず (due: false)、機能を 1 つ取り込んだ後の入口でまとめて直す (due: true)', () => {
   const root = repo();
-  issue(root, 'p1', 'target_step: decide\npostponed: true');
+  // 記憶の置き場 (.agents/memory/upstream-notes/) の指摘は、印が無くても後回しとして読む。課題の置き場の印付き (古い形) も同じに扱う
+  w(root, '.agents/memory/upstream-notes/p1.md', '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: p1\n---\n\n本文\n');
   issue(root, 'p2', 'target_step: requirements\nkind: requirement\npostponed: true');
   commitAll(root, 'decide: feedback');
   const a = NA.decide(root);
   assert.equal(a.action, 'uc');
   assert.equal(a.slug, 'view-rooms');
-  assert.deepEqual(a.postponed, { due: true, issues: ['p1', 'p2'], handled: [] });
+  // まだ機能を 1 つも取り込んでいない: 待たせない (点検の担当へ、既知の指摘として渡すだけ)
+  assert.deepEqual(a.postponed, { due: false, issues: ['p2', 'p1'], handled: [] });
   // 名指しでも同じ
-  assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: true, issues: ['p1', 'p2'], handled: [] });
+  assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: false, issues: ['p2', 'p1'], handled: [] });
+  // 機能を 1 つ取り込んだ後は、次の機能の入口でまとめて直す
+  w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
+  commitAll(root, 'delivered');
+  const n = NA.decide(root);
+  assert.deepEqual([n.action, n.slug, n.postponed], ['uc', 'book-room', { due: true, issues: ['p2', 'p1'], handled: [] }]);
   // 印の無い上流の課題があれば、今までどおり上流の差分が先
   issue(root, 'i1', 'target_step: foundation');
   commitAll(root, 'issue');

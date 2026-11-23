@@ -13,7 +13,7 @@
 - `contracts/**` (骨格: 共通のコンポーネント・エラーの型・既にある operation)
 - 手順書: `<skills>/d2-common/references/handoff.md` (引き継ぎファイルの書き方と「前のステップの課題にする線」)
 - 画面を持つティアなら `docs/design/screens.yaml` と `packages/ui/**`
-- 派遣文に「既知の課題」が添えてあれば、その課題ファイル (`docs/feedback/<issue>.md`。後回しにしてあった上流への課題。派遣文に、この機能の前にまとめて直すのか、次の機能の入口で直すのかが書いてある)
+- 派遣文に「既知の課題」が添えてあれば、その指摘のファイル (`.agents/memory/upstream-notes/<issue>.md`。記憶に置いてあった前の段への指摘。派遣文に、この機能の前にまとめて直すのか、次の機能の入口で直すのかが書いてある)
 
 ## 書くもの (write-set)
 

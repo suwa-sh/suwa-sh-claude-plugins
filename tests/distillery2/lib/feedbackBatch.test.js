@@ -504,6 +504,34 @@ test('take-postponed: 上流の一時の branch で、後回しの印を外し�
   assert.equal(r2.fb('take-postponed', '--uc', 'Bad Slug').code, 2);
 });
 
+test('記憶に置いた指摘 (.agents/memory/upstream-notes/): scan は後回しとして読み、take-postponed は課題の置き場 (docs/feedback/) へ移し、keep-postponed は置き場のまま印を付ける', () => {
+  const note = (title) => `---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: ${title}\nfrom_uc: view-rooms\nstatus: open\n---\n\n本文\n\n## 置いた前提\n\n分の単位で作った\n`;
+  const r = makeRepo({ issues: { '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' } } });
+  r.w('.agents/memory/upstream-notes/n1.md', note('時刻の丸めが決定に無い'));
+  r.w('.agents/memory/upstream-notes/README.md', '# 置き場\n');
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'notes');
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step, x.kept]), [['n1', 'decide', false]]);
+  assert.deepEqual(s.upstream, { requirements: [], decide: [], foundation: ['20261119_000002_tier_c'] }, '記憶に置いた指摘は、上流の差分のきっかけにしない');
+  // 置き場のまま「載せて終える」印を付ける
+  const k = r.fb('keep-postponed');
+  assert.equal(k.code, 0, JSON.stringify(k.json));
+  assert.deepEqual(k.json.kept, ['n1']);
+  assert.match(fs.readFileSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md'), 'utf8'), /^postponed: kept$/m);
+  assert.match(git(r.root, 'log', '-1', '--format=%B'), /Feedback-Postponed-Kept: \.agents\/memory\/upstream-notes\/n1\.md/);
+  // まとめて直すとき: 課題の置き場へ移し、記憶からは消す (前提の節は本文に残る)
+  git(r.root, 'switch', '-q', '-c', 'upstream/n1');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(t.code, 0, JSON.stringify(t.json));
+  assert.deepEqual(t.json.taken, ['n1']);
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), false);
+  const moved = fs.readFileSync(path.join(r.root, 'docs/feedback/n1.md'), 'utf8');
+  assert.doesNotMatch(moved, /^(postponed|type):/m);
+  assert.match(moved, /## 置いた前提\n\n分の単位で作った/);
+  assert.deepEqual(r.fb('scan').json.upstream.decide, ['n1']);
+});
+
 test('keep-postponed: 残った後回しの課題に「最後のまとめに載せて終える」印 (postponed: kept) を付けて、課題ファイルだけを commit する。もう無ければ何もしない', () => {
   const r = makeRepo({ issues: {
     p1: { kind: 'rule', target_step: 'decide', postponed: true },

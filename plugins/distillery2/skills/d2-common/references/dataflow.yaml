@@ -449,6 +449,14 @@ stores:
     aliases:
       - "docs/feedback/<issue>.md"
       - "docs/feedback/*.md"
+  - id: upstream-notes
+    name: 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口
+    group: docs
+    path: ".agents/memory/**"
+    origin: produced
+    aliases:
+      - ".agents/memory/upstream-notes/<issue>.md"
+      - ".agents/memory/index.md"
   - id: feedback-index
     name: 課題の一覧 (genDocsReadme が課題ファイルから生成。0 件なら消す)
     group: docs
@@ -467,7 +475,7 @@ stores:
     path: ".distillery/handoff/**"
     origin: produced
   - id: postponed-handled
-    name: 機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)
+    name: 機能の入口で記憶に置いた指摘を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)
     group: records
     path: ".distillery/postponed/**"
     origin: produced
@@ -1056,17 +1064,17 @@ processes:
     actor: d2-run
     scripts: [nextAction.js]
     run_table_row: "起動時の nextAction.js"
-    reads: [use-cases, adr, config, run-events, feedback-docs, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages, postponed-handled]
+    reads: [use-cases, adr, config, run-events, feedback-docs, upstream-notes, decisions-upstream, resume-journal, run-archive, pr-records, pr-status, review-pages, postponed-handled]
     writes: []
   - id: run.postponed
-    name: 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)
+    name: 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)
     stage: startup
     kind: script
     actor: d2-run
     scripts: [feedbackBatch.js]
-    run_table_row: "起動時の feedbackBatch.js (後回しの課題)"
-    reads: [feedback-docs]
-    writes: [feedback-docs, postponed-handled, decisions-upstream]
+    run_table_row: "起動時の feedbackBatch.js (記憶に置いた指摘)"
+    reads: [feedback-docs, upstream-notes]
+    writes: [feedback-docs, upstream-notes, postponed-handled, decisions-upstream]
   # PR での取り込み (0.5.0)。作業ブランチの push・PR の作成・CI の結果・取り込みは GitHub の側で起きる (リポの中に書くのは控えだけ)
   - id: run.deliver-pr
     name: PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)
@@ -1147,7 +1155,7 @@ processes:
     scripts: [handoff.js]
     run_table_row: "どの段でも handoff.js"
     reads: [handoff-run, handoff-upstream, findings]
-    writes: [issues, feedback-docs]
+    writes: [issues, feedback-docs, upstream-notes]
   - id: run.decisions
     name: 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと)
     stage: records

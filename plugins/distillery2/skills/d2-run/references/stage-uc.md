@@ -10,7 +10,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 ## 始めるとき
 
 新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
-自動選択の結果に `postponed` があり `due: true` なら、上流の課題が 0 件でも、点検の手順の中で後回しの課題をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「後回しの課題」)。
+自動選択の結果に `postponed` があり `due: true` なら、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
@@ -85,7 +85,7 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
 3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
-5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs features .distillery/runs/<slug>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
+5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs .agents/memory features .distillery/runs/<slug>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
 
 手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
 受入の feature が無ければ `acceptance: {}`。

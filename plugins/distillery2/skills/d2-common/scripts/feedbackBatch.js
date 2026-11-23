@@ -42,6 +42,9 @@ const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
 const WT_REL = path.join('.distillery', 'worktrees', 'feedback');
 const LOG_REL = path.join('.distillery', 'logs', 'feedback');
 const FEEDBACK_REL = path.join('docs', 'feedback');
+// まだ直していない前の段への指摘の置き場 (エージェントの記憶。mid-harness の .agents/memory/ の下)。
+// ここに置いた指摘は、機能を止めない。機能を取り込んだ後に、まとめて上流の課題に戻す (take-postponed)
+const NOTES_REL = path.join('.agents', 'memory', 'upstream-notes');
 const DIFF_MAX_LINES = 200;
 
 class Fail extends Error {
@@ -98,12 +101,18 @@ function targetOf(fm) {
 }
 
 function listFeedback(dir) {
-  const d = path.join(dir, FEEDBACK_REL);
+  return [...listDir(dir, FEEDBACK_REL, false), ...listDir(dir, NOTES_REL, true)];
+}
+
+/** 課題ファイルの一覧。note: 記憶に置いた指摘の置き場 (その中のファイルは、印が無くても後回しとして読む) */
+function listDir(dir, rel, note) {
+  const d = path.join(dir, rel);
   if (!fs.existsSync(d)) return [];
   return fs.readdirSync(d).filter((f) => f.endsWith('.md') && f !== 'README.md').sort().map((f) => {
     const { fm } = splitFrontMatter(fs.readFileSync(path.join(d, f), 'utf8'));
     const id = f.replace(/\.md$/, '');
-    return { id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
+    if (note && !fm.postponed) fm.postponed = true;
+    return { note, rel: path.join(rel, f).split(path.sep).join('/'), id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
       resume_from: fm.resume_from || null, chain: fm.chain || id, chain_depth: Number(fm.chain_depth || 0), workaround: Boolean(fm.workaround),
       // 後回しの課題 (上流の直しのレビューで出た、その直しの差分に関わらない指摘)。kept は「最後のまとめに載せて終える」と人が決めたもの
       postponed: Boolean(fm.postponed), postponed_kept: fm.postponed === 'kept' };
@@ -128,6 +137,7 @@ function chainOverrides(root) {
 }
 
 function feedbackPath(dir, id) { return path.join(dir, FEEDBACK_REL, `${id}.md`); }
+function notePath(dir, id) { return path.join(dir, NOTES_REL, `${id}.md`); }
 
 // ---- バッチの場所と状態 ----
 
@@ -520,10 +530,15 @@ function cmdTakePostponed(root, opts) {
   if (!/^upstream\//.test(branch)) throw new Fail(`take-postponed は上流の一時の branch (upstream/*) の上で回す (今の branch: ${branch})`);
   const taken = [];
   for (const x of listFeedback(root).filter((i) => i.postponed)) {
-    const fp = feedbackPath(root, x.id);
-    const { fm, body } = splitFrontMatter(fs.readFileSync(fp, 'utf8'));
+    const src = path.join(root, x.rel);
+    const { fm, body } = splitFrontMatter(fs.readFileSync(src, 'utf8'));
     delete fm.postponed;
+    delete fm.type;
+    // 記憶に置いた指摘は、課題の置き場 (docs/feedback/) へ移す (上流の差分は、そこにある課題を直す)
+    const fp = feedbackPath(root, x.id);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
     fs.writeFileSync(fp, joinFrontMatter(fm, body));
+    if (x.note) fs.rmSync(src);
     taken.push(x.id);
   }
   let marker = null;
@@ -550,7 +565,7 @@ function cmdTakePostponed(root, opts) {
 function cmdKeepPostponed(root, opts) {
   const targets = listFeedback(root).filter((i) => i.postponed && !i.postponed_kept);
   if (!targets.length) return { kept: [] };
-  const rels = targets.map((x) => path.relative(root, feedbackPath(root, x.id)).split(path.sep).join('/'));
+  const rels = targets.map((x) => x.rel);
   const before = rels.map((rel) => ({ rel, text: fs.readFileSync(path.join(root, rel), 'utf8') }));
   const lines = ['feedback: keep postponed', '', ...rels.map((rel) => `Feedback-Postponed-Kept: ${rel}`)];
   const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
@@ -704,4 +719,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { main, batchStatus, cmdScan, splitFrontMatter, listFeedback, postponedMarker, WT_REL, LOG_REL };
+module.exports = { main, batchStatus, cmdScan, splitFrontMatter, listFeedback, postponedMarker, notePath, WT_REL, LOG_REL, NOTES_REL };

@@ -859,8 +859,8 @@ flowchart LR
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_settings[("基盤の設定<br/>実行設定")]
   g_run[("実行の記録<br/>実行の記録 (events / done / 退避した done)・写し直しの処理の記録 (gitignore。途中で止まったら続きから行う)・やり直した UC の前の run (runState.js reopen が移す。0.1.35)・PR の控え (gitignore。作業ブランチごとの PR の番号と、最後に push した commit)・PR の状態の照合の結果 (gitignore。次の作業の判定に渡す)")]
-  g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)")]
-  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>決めたことの記録 (上流の段)・確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)・機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)")]
+  g_docs[("文書の入口と課題ファイル<br/>課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)・記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口")]
+  g_records[("進行の記録 (引き継ぎ・決めたこと・レビュー)<br/>決めたことの記録 (上流の段)・確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore)・機能の入口で記憶に置いた指摘を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)")]
   g_requirements --> p_run_next_action
   g_decisions --> p_run_next_action
   g_settings --> p_run_next_action
@@ -871,25 +871,28 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json`<br>`.distillery/logs/reviews/**`<br>`.distillery/postponed/**` | — |
+| `docs/requirements/use-cases.yaml`<br>`docs/adr/*.md`<br>`.distillery/config.yaml`<br>`<run>/events.jsonl`<br>`docs/feedback/**`<br>`.agents/memory/**`<br>`.distillery/decisions.jsonl`<br>`.distillery/logs/resume-<slug>.json`<br>`.distillery/archive/runs/<slug>/**`<br>`.distillery/logs/pr/**`<br>`.distillery/logs/pr-status.json`<br>`.distillery/logs/reviews/**`<br>`.distillery/postponed/**` | — |
 
-#### 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)
+#### 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)
 
 ```mermaid
 flowchart LR
-  p_run_postponed["後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)<br/>feedbackBatch.js"]
+  p_run_postponed["記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)<br/>feedbackBatch.js"]
   s_feedback_docs[("課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)<br/>docs/feedback/**")]
-  s_postponed_handled[("機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)<br/>.distillery/postponed/**")]
+  s_upstream_notes[("記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口<br/>.agents/memory/**")]
+  s_postponed_handled[("機能の入口で記憶に置いた指摘を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む)<br/>.distillery/postponed/**")]
   s_decisions_upstream[("決めたことの記録 (上流の段)<br/>.distillery/decisions.jsonl")]
   s_feedback_docs --> p_run_postponed
+  s_upstream_notes --> p_run_postponed
   p_run_postponed --> s_feedback_docs
+  p_run_postponed --> s_upstream_notes
   p_run_postponed --> s_postponed_handled
   p_run_postponed --> s_decisions_upstream
 ```
 
 | 読む | 書く |
 |---|---|
-| `docs/feedback/**` | `docs/feedback/**`<br>`.distillery/postponed/**`<br>`.distillery/decisions.jsonl` |
+| `docs/feedback/**`<br>`.agents/memory/**` | `docs/feedback/**`<br>`.agents/memory/**`<br>`.distillery/postponed/**`<br>`.distillery/decisions.jsonl` |
 
 #### 旧形式の run の課題を課題ファイルにする (起動時の移行)
 
@@ -1024,16 +1027,18 @@ flowchart LR
   s_findings[("Verifier の指摘<br/>#lt;run#gt;/attempt-#lt;n#gt;/findings.#lt;tier#gt;.yaml")]
   s_issues[("仕様起因の課題<br/>#lt;run#gt;/issues/**")]
   s_feedback_docs[("課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)<br/>docs/feedback/**")]
+  s_upstream_notes[("記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口<br/>.agents/memory/**")]
   s_handoff_run --> p_run_handoff
   s_handoff_upstream --> p_run_handoff
   s_findings --> p_run_handoff
   p_run_handoff --> s_issues
   p_run_handoff --> s_feedback_docs
+  p_run_handoff --> s_upstream_notes
 ```
 
 | 読む | 書く |
 |---|---|
-| `<run>/handoff/**`<br>`.distillery/handoff/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<run>/issues/**`<br>`docs/feedback/**` |
+| `<run>/handoff/**`<br>`.distillery/handoff/**`<br>`<run>/attempt-<n>/findings.<tier>.yaml` | `<run>/issues/**`<br>`docs/feedback/**`<br>`.agents/memory/**` |
 
 #### 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと)
 
@@ -1457,13 +1462,14 @@ flowchart LR
 | UC の as-built の index.md (要約ブロックを含む) | as-built | `docs/as-built/<業務>/<UC>/index.md` | 生成 | as-built の抽出と要約、as-built の抽出、要約ブロックを埋める (LLM) | as-built の抽出と要約、as-built の抽出、要約ブロックを埋める (LLM)、要約の書式の検査、as-built の書式の検査 |
 | システム横断の as-built | as-built | `docs/as-built/_system/**` | 生成 | as-built の抽出と要約、as-built の抽出 | 独立検証、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 文書の入口 | 文書の入口と課題ファイル | `docs/README.md` | 生成 (最終成果物) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行) | — |
-| 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) | 文書の入口と課題ファイル | `docs/feedback/**` | 生成 | 要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、d2-run (④)、UC の課題を課題ファイルにする (main マージの squash の前)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、旧形式の run の課題を課題ファイルにする (起動時の移行)、引き継ぎファイルの検査・振り分け・課題の下書き | 要求の整理、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行)、途中で止まった還流のバッチの片付け (起動時の移行) |
+| 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) | 文書の入口と課題ファイル | `docs/feedback/**` | 生成 | 要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、d2-run (④)、UC の課題を課題ファイルにする (main マージの squash の前)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、旧形式の run の課題を課題ファイルにする (起動時の移行)、引き継ぎファイルの検査・振り分け・課題の下書き | 要求の整理、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行)、途中で止まった還流のバッチの片付け (起動時の移行) |
+| 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口 | 文書の入口と課題ファイル | `.agents/memory/**` | 生成 | 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、引き継ぎファイルの検査・振り分け・課題の下書き | 次に何をするかを決める (起動時の自動選択。読むだけ)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) |
 | 課題の一覧 (genDocsReadme が課題ファイルから生成。0 件なら消す) | 文書の入口と課題ファイル | `docs/feedback/README.md` | 生成 (最終成果物) | 文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行) | — |
 | 引き継ぎファイル (機能の中。人に聞くこと・前のステップの課題・反証) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 引き継ぎファイル (上流の段: ①②③・上流の差分) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 基盤の受理の検査、引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
-| 機能の入口で後回しの課題を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/postponed/**` | 生成 | 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) | 次に何をするかを決める (起動時の自動選択。読むだけ) |
+| 機能の入口で記憶に置いた指摘を扱った控え (feedbackBatch.js take-postponed が書く。自動選択が読む) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/postponed/**` | 生成 | 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) | 次に何をするかを決める (起動時の自動選択。読むだけ) |
 | 決めたことの記録 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/decisions.jsonl` | 生成 (最終成果物) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
-| 決めたことの記録 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/decisions.jsonl` | 生成 (最終成果物) | 後回しの課題を上流の課題に戻す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
+| 決めたことの記録 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/decisions.jsonl` | 生成 (最終成果物) | 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | 次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 確認ページと、答え待ちの控え・人レビューの根拠の控え (gitignore) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/logs/reviews/**` | 生成 (最終成果物) | d2-run (④)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) | d2-run (④)、次に何をするかを決める (起動時の自動選択。読むだけ)、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 縦・横レビューの依頼文と結果 (機能の中) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/reviews/**` | 生成 (最終成果物) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 縦・横レビューの依頼文と結果 (上流の段) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/reviews/**` | 生成 (最終成果物) | 縦・横レビュー (上流の段: 要求・決定・基盤) | レビューの指摘を反証して直す (レビューした場所の担当を派遣し直す)、縦・横レビュー (上流の段: 要求・決定・基盤) |

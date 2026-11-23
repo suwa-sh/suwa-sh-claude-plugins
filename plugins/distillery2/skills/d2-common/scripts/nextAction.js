@@ -170,7 +170,10 @@ function withPostponed(root, action) {
   if (!list.length) return action;
   const marker = postponedMarker(action.slug);
   const handled = existsAt(root, 'main', marker) || fs.existsSync(path.join(root, marker));
-  return { ...action, postponed: { due: !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
+  // まとめて直すのは、機能を 1 つ取り込んだ後から。最初の機能は、記憶に置いた指摘で待たせない
+  // (機能に入る前の直しのレビューが出した指摘で、最初の機能に入れなくなるのを防ぐ)
+  const delivered = useCases(root).some((u) => u && String(u.status) === 'done');
+  return { ...action, postponed: { due: delivered && !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
 }
 
 function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {

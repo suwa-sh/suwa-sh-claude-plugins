@@ -26,7 +26,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 `mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ (要求の承認と人レビューも推奨で承認する)。それ以外の止まりは不具合として報告する。
 上流への課題のうち、決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない (「決定の差分」の「実行設定の差」)。
 上流への課題は、1 回の確認ページにまとめて聞く。同じ段で受理する担当 (並列のティア、基盤の 3 つの派遣) の引き継ぎファイルをすべて処理してから、課題ごとの問い (`page:upstream:<課題>`) を、その段の確認ページ 1 枚に並べる。課題を 1 件見つけるたびに確認ページを出さない。上流の差分の途中で担当が返した次の段への課題も、その差分の確認ページに一緒に載せる。
-上流の直しのレビューで後回しにした指摘 (「縦・横レビュー」の「後回しの課題」) は、問いにしない。後回しにした件数と題名だけを、その段の確認ページに載せる。
+上流の直しのレビューで記憶に置いた指摘 (「縦・横レビュー」の「記憶に置く指摘」) は、問いにしない。記憶に置いた件数と題名だけを、その段の確認ページに載せる。
 人に返すときは human-html-review の確認ページを出して止まる。確認ページには、人に返す問いをすべて載せ、選択肢ごとに影響を、問いごとに推奨 (初期選択) を書く。
 **推奨の無い確認ページを作らない** (推奨が決まらない問いだけは「推奨なし (理由)」と書く)。人が答えたら `--by human` で記録する。
 
@@ -91,11 +91,11 @@ human-html-review には、このパスを出力先として渡す。
 | 残った作業ごとに対応する / 無視 (要求の差分) | `page:requirements-diff:<項目>` | 対応する (候補が 1 つに決まらない前提は推奨なし) |
 | 回答必須の前提ごとに 承認 / 実装を直す / 要求を直す | `page:review:assumption:<tier>:<A-id>` | 検証役の verdict が `contradicts` でなければ承認、`contradicts` なら実装を直す |
 | この実装で進めてよいか (人レビュー) | `page:review:approve` | 進める (回答必須の前提に「実装を直す」が無いとき) |
-| 上流への課題をどうするか (後回しの課題を戻したものは聞かない: `FB take-postponed` が規則で「直す」と記録する) | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
+| 上流への課題をどうするか (記憶に置いた指摘を戻したものは聞かない: `FB take-postponed` が規則で「直す」と記録する) | `page:upstream:<課題>` | 上流を直す (担当の推奨の直し方で) |
 | レビューの反証が決められなかった指摘 (`needs_info`) をどうするか | `page:refute:<場所>:<指摘の番号>` (`<場所>` はレビューの場所の名前: `requirements`・`decide`・`foundation`・`scenario`・`contract`・`implementation`・`asbuilt`。`<指摘の番号>` は `round<k>.md` の「指摘 N」の N) | 担当が `reason` に書いた案 (案が無ければ「推奨なし (理由)」) |
 | 戻り道の上限を超えた | `page:limit:<slug>` | 止めて見直す (続けるなら `--override-limit`) |
 | 回避していないプラグイン宛の課題をどうするか | `page:plugin:<課題>` | プラグインを直してから続ける |
-| 残った後回しの課題をどうするか (機能がもう無いとき) | `page:postponed:left` | 1 回の上流の差分でまとめて直す |
+| 残った記憶に置いた指摘をどうするか (機能がもう無いとき) | `page:postponed:left` | 1 回の上流の差分でまとめて直す |
 | レビューを回せない | `page:review-unavailable:<場所>` | 同じモデルで代わりにレビューする |
 | 途中で止まった還流 (0.1.x) | `page:migration:abandon` | 捨てる (課題ファイルは残る) |
 
@@ -109,7 +109,8 @@ human-html-review には、このパスを出力先として渡す。
      記録の ID は、問いが `handoff:<段>:<問いの id>`、決めたことが `<run>:<引き継ぎファイルの名前>:D<n>` (同じ `D<n>` が一覧まで残る)。結果の `to_human` / `make_recommendation` / `issues` / `needs_info` / `plugin_findings` は `route` と同じ
    - `to_human[]`: 人に返す問いとして、この段の確認ページに載せる (記録と控えに使う問いの ID は `log_id`。自分で組み立てない) (確認ページの無い段なら、この問いだけの確認ページを出して止まる)。recommend では出ない (推奨の無い問いは `make_recommendation[]` に、事実の問いは仮置きで `decide[]` に入る)
    - `make_recommendation[]` (recommend だけ): 問いの選択肢から推奨を 1 つ選び、理由を添えて `<D> add ... --handoff <handoff> --ask <id> --answer "<選んだ案>" --by recommended --provisional`
-   - `issues`: 下の「前のステップの課題」(`issues.plugin` (回避できない) と `issues.plugin_noted` (担当がリポの中で回避した) は「プラグインの不具合」)
+   - `issues`: 下の「前のステップの課題」(`issues.plugin` (回避できない) と `issues.plugin_noted` (担当がリポの中で回避した) は「プラグインの不具合」)。
+     `issues.upstream_noted` (前の段への課題のうち、担当が `blocking: false` と書いたもの) は止めない: 下の「記憶に置く指摘」
    - `needs_info[]`: auto は人に返す。recommend は進行役が推奨を作って仮置きする (上の表)
    - `plugin_findings[]`: 「プラグインの不具合」
 3. 記録の置き場: 機能の中は `<run>/handoff/`・`<run>/decisions.jsonl` (feature の commit に入る)。上流の段は `.distillery/handoff/`・`.distillery/decisions.jsonl` (その段の commit に `git add` で入れる)。
@@ -120,7 +121,8 @@ human-html-review には、このパスを出力先として渡す。
 
 1. 起票は引き継ぎファイルからだけ (担当は課題のファイルを直接書かない): `<H> file-drafts <handoff> --run <run>` (機能の中。`<run>/issues/` の下書き)、検証役は `<H> file-drafts <findings> --findings --run <run>`、上流の段は `<H> file-drafts <handoff> --root .` (`docs/feedback/` に直接。機能の中を戻し先にする課題には担当が `uc` を書く。無ければ exit 1 で、担当に差し戻す)。
    戻し先と題名が同じ既存の下書き・その場で直した下書き・課題ファイルがあれば書かない (結果の `duplicates`)。
-   上流の差分のレビュー・反証から課題を作るときは `--chain-from <直している課題ファイル>` を付ける (連鎖の深さ `chain_depth` を数える。3 を超えた連鎖は自動選択が `limit-chain` で人に返す)
+   上流の差分のレビュー・反証から課題を作るときは `--chain-from <直している課題ファイル>` を付ける (連鎖の深さ `chain_depth` を数える。3 を超えた連鎖は自動選択が `limit-chain` で人に返す)。
+   前の段 (要求・決定・基盤) への課題のうち、担当が `blocking: false` と書いたものは、同じコマンドが課題の置き場ではなく記憶の置き場 `.agents/memory/upstream-notes/` に書く (結果の `notes`)。機能も上流の差分も止めず、人にも聞かない (下の「記憶に置く指摘」)
 2. 戻し先で振り分ける:
 
 | 戻し先 | 機能の作業中 | main マージ済みの機能について |
@@ -210,7 +212,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
    2 件目からの派遣文には、`この直しで足した決定の記録: <前の課題の結果ファイルの targets のうち足した ADR>` を添える (同じ決定への変更を、その ADR に書き足させる。1 本しか持てない決定に課題が重なっても、置き換えが連ならない)。
    結果が `blocked` なら: `reason_kind: plugin` は「プラグインの不具合」(理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> --co-author "<attribution の値>"` でプラグインへ持ち帰る課題にする)。`reason_kind: scope` は auto なら人に返し (推奨: 戻し先を基盤にする)、recommend なら推奨どおり課題の `target_step` を `foundation` に書き換え (`kind` も合わせる) て `<D> add --root . --page page:upstream:<課題> --question "決定では直せない課題の戻し先をどうするか" --answer "戻し先を基盤にする" --by recommended` で記録し、基盤の差分で直す
 3. 索引・開発ルール・アーキテストを作り直す (1 コマンドずつ): `node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements`、`node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd .`、`node <skills>/d2-foundation/scripts/genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd .`。続けて `runGates.js --uc d2-feedback --only static` が通り、`contracts/` があれば `node <skills>/d2-contract/scripts/validateUcIndex.js contracts` が exit 0 (落ちたら「人に返すとき」の表のゲートの再失敗の行に従う: auto は人に返し、recommend は担当を 2 回まで派遣し直して 3 回目で人に返す)
-4. 決定のレビュー (下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は後回しにする (「後回しの課題」)。残りの指摘のうち戻し先が decide のものは、次の決定の差分にせず、この差分の「反証して直す」で扱う。戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に**同じ branch のまま**下の「基盤の差分」の 2〜4 で直してから確定する (5 の 3。課題ファイルは `--chain-from` を付けてこの branch に書き、基盤の差分の 4 で消す。連鎖の上限は同じ。0.3.0: 指摘が次の上流の差分を生み続けて往復が長くなった)。決定の差分の反証して直すは、sub `d2-decide mode=feedback issue=<指摘された決定の記録を足した課題ファイル。どの課題のものでもなければ、この差分の 1 件目の課題> result=<その課題の結果ファイル>` で派遣する (結果ファイルは派遣の前に消す。派遣文に `round<k>.md` の絶対パスと「この直しで足した決定の記録」の全件を添える。受理は 2 と同じで、引き継ぎファイルの `refutations` が全件あることを足す)。
+4. 決定のレビュー (下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く (「記憶に置く指摘」)。残りの指摘のうち戻し先が decide のものは、次の決定の差分にせず、この差分の「反証して直す」で扱う。戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に**同じ branch のまま**下の「基盤の差分」の 2〜4 で直してから確定する (5 の 3。課題ファイルは `--chain-from` を付けてこの branch に書き、基盤の差分の 4 で消す。連鎖の上限は同じ。0.3.0: 指摘が次の上流の差分を生み続けて往復が長くなった)。決定の差分の反証して直すは、sub `d2-decide mode=feedback issue=<指摘された決定の記録を足した課題ファイル。どの課題のものでもなければ、この差分の 1 件目の課題> result=<その課題の結果ファイル>` で派遣する (結果ファイルは派遣の前に消す。派遣文に `round<k>.md` の絶対パスと「この直しで足した決定の記録」の全件を添える。受理は 2 と同じで、引き継ぎファイルの `refutations` が全件あることを足す)。
    戻し先が requirements の指摘と、担当が引き継ぎファイルで返した要求への課題は、この branch では直さない (要求の直しは人の承認が要り、要求の差分の手順で行う): 課題ファイルを `--chain-from` を付けてこの branch に書き (5 の 2 の commit に入る)、次の確認ページに「要求も直すか」の問い (`page:upstream:<課題>`) として一緒に載せる。この差分を main へ確定した後、自動選択が要求の差分 (`requirements-diff`) を選ぶ (そこで改めて `page:upstream:<課題>` を聞かない。要求の差分の確認ページは承認だけを聞く)。
    担当が引き継ぎファイルで返した基盤への課題 (戻し先 foundation) も同じに扱う: 課題ファイルを `--chain-from` を付けてこの branch に書き、次の確認ページに「基盤も直すか」の問い (`page:upstream:<課題>`) として一緒に載せ、同じ branch のまま基盤の差分で直す (自動選択が基盤の差分を選んだ後に、改めて確認ページを出さない) → 確認ページ (`page:decide:approve`。足した ADR (表だけの訂正なら直した表の項目と根拠) を載せる。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)
 5. 2 回に分けて commit する (生成物の basis が、入力の ADR を入れた commit を指すように):
@@ -238,7 +240,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
    契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
    基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す
-3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は、この差分で最後に commit した commit。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー (`--diff-base main` を付け、結果の `postponed` の指摘は後回しにする。「後回しの課題」) → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
+3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は、この差分で最後に commit した commit。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す (骨格を回し直しても既存の UC の契約を消さない・変えない)。基盤のレビュー (`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」) → 確認ページ (`page:foundation:approve`。main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
    基盤のレビューは main の側だけを見るので、既に課題にしたことと、止めている機能が直し済みのことを、既知として渡す (渡さないと同じ指摘が出直し、main の側だけを直して、止めている機能の載せ直しで衝突する):
    - `--known`: `docs/feedback/*.md` の課題ファイルをすべて (`README.md` は除く。この差分で直している課題・回避済みのプラグイン宛の課題・機能へ持ち越した課題を含む)
    - `--known-note`: 上流で止めている機能 (`feature/<slug>`) ごとに `git diff --name-only main...feature/<slug> -- contracts` を回し、1 件でもあれば `--known-note "止めている機能 <slug> が、契約を変えている (載せ直しで main に載る。main の側に無いことを指摘しない): <ファイルの一覧>"` を 1 つ渡す
@@ -263,7 +265,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 機能の途中で上流の不足が 1 件ずつ見つかって往復するのを減らす。自動選択が `uc` を返したとき、clean な main の上で行う。
 
-1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 (`postponed.issues` の `docs/feedback/<id>.md` の絶対パスを 1 行ずつ) を添える (開いたままの後回しの課題を、点検の担当が同じことの課題にしない)。`due: true` なら `既知の課題 (後回しの課題。この機能の前にまとめて直す。同じことを課題にしない): <パス>`、`due: false` なら `既知の課題 (後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。同じことを課題にしない。この機能で要るなら、機能の中で決めて前提の記録に残す): <パス>`。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (下の「`tiers_hint` の読み替え」)
+1. `.distillery/logs/precheck-<slug>/` を消してから、点検するティアごとに sub `d2-implement mode=precheck` を**同じメッセージで並列派遣**する (派遣表「④ precheck」。`{handoff}` は `.distillery/logs/precheck-<slug>/<tier>.handoff.json`)。自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 (`postponed.issues` の指摘のファイル (`.agents/memory/upstream-notes/<id>.md`。古い形は `docs/feedback/<id>.md`) の絶対パスを 1 行ずつ) を添える (記憶に置いたままの指摘を、点検の担当が同じことの課題にしない)。`due: true` なら `既知の課題 (記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない): <パス>`、`due: false` なら `既知の課題 (記憶に置いた指摘。この機能の入口では直さず、次の機能の入口でまとめて直す。同じことを課題にしない。この機能で要るなら、機能の中で決めて前提の記録に残す): <パス>`。点検するティアは、UC の行に `tiers` (契約から決めた関与ティア。開き直した UC などに付く) があればそれ、無ければ `tiers_hint` を `.distillery/config.yaml` の tiers の id に読み替えたもの (下の「`tiers_hint` の読み替え」)
    `tiers_hint` の読み替え (`tiers_hint` は要求の段の推定で、値は `frontend` / `backend` / `worker` だけである。決定は、ほかの種類のティア (コマンドライン型など) を選ぶことがある):
 
    | `tiers_hint` の値 | 読み替える先 (実行設定の `tiers[]`) |
@@ -273,12 +275,13 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
    読み替えた結果を合わせて、重なりを除く。1 つも残らなければ、全ティアを点検する
 2. 受理: 各引き継ぎファイルが `<H> validate` で exit 0、`git status --porcelain` が派遣の前と同じ (追跡ファイルを書いていない)。問いは「引き継ぎファイルの処理」と同じに振り分けるが、**記録は branch を切った後に書く** (main を汚さない。3 なら run を開いた後に `--run <run>`、4 なら upstream の branch で `--root .`)
-3. 上流の課題が 0 件で、ここで直す後回しの課題も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録してから `.distillery/logs/precheck-<slug>/` を消す
-4. 上流の課題があるか、ここで直す後回しの課題がある (`postponed` が `due: true`) なら: 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、後回しの課題の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (後回しの印を外して上流の課題に戻し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。後回しの課題は、後回しにした時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す後回しの課題の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →
-   `node <skills>/d2-common/scripts/genDocsReadme.js` (課題の一覧 `docs/feedback/README.md` と入口の文書を作り直す。作り直さないと commit の hook が鮮度で落ちる) → `git add -A -- docs .distillery/handoff .distillery/postponed .distillery/decisions.jsonl` (無いパスは名指ししない) → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 自動選択をもう一度呼ぶ (その branch の上流の差分が `continue-upstream` で続き、直した後に同じ UC が選ばれて点検からやり直す)。
-   やり直した点検の時点で、この直しのレビューが出した後回しの課題が残っていても、自動選択は `due: false` を返す (控えがある)。その機能は待たずに 3 へ進む
+3. 止める上流の課題 (`route` の `issues.upstream`。担当が `blocking: true` と書いたもの) が 0 件で、ここで直す記憶に置いた指摘も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録してから `.distillery/logs/precheck-<slug>/` を消す。
+   点検が出した止めない課題 (`issues.upstream_noted`。`blocking: false`) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で記憶に置く (結果の `notes`。`.agents/memory/upstream-notes/` に書かれ、この機能の最初の commit に入る)。書いたパスを、後の段 (シナリオ・契約・実装) の派遣文に既知の指摘として添える
+4. 止める上流の課題 (`issues.upstream`) があるか、ここで直す記憶に置いた指摘がある (`postponed` が `due: true`) なら (点検が出した止めない課題は、下の `file-drafts --root .` が同じ commit で記憶に置く): 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、記憶に置いた指摘の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (記憶の置き場から課題の置き場へ移し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す記憶に置いた指摘の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →
+   `node <skills>/d2-common/scripts/genDocsReadme.js` (課題の一覧 `docs/feedback/README.md` と入口の文書を作り直す。作り直さないと commit の hook が鮮度で落ちる) → `git add -A -- docs .agents/memory .distillery/handoff .distillery/postponed .distillery/decisions.jsonl` (無いパスは名指ししない) → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 自動選択をもう一度呼ぶ (その branch の上流の差分が `continue-upstream` で続き、直した後に同じ UC が選ばれて点検からやり直す)。
+   やり直した点検の時点で、この直しのレビューが出した記憶に置いた指摘が残っていても、自動選択は `due: false` を返す (控えがある)。その機能は待たずに 3 へ進む
    機能の作業はまだ無いので写し直しは要らない
-5. 上流の課題が**すべて**プラグインの課題 (戻し先が `plugin`) で、ここで直す後回しの課題が無いなら、upstream の branch を切らない (後回しの課題を直すときは、4 のとおり branch を切る)。すべて回避できる (`route` の `issues.plugin_noted` だけ) なら止めない: ④ の branch を切って run を開き、2 の問いを記録し、**`.distillery/logs/precheck-<slug>/` を消す前に**各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で下書きにしてから消して続ける (回避は機能の中でする: 下書きの絶対パスを、回避の仕方に合う段の派遣文に添える。シナリオの前ならシナリオ、実装の手当てならティアの実装。その段で回避できなかったら、担当が「回避できない: 」で始まる題名の課題を `workaround` 無しで返すので、「プラグインの不具合」の 3 で機能を止める)。
+5. 上流の課題が**すべて**プラグインの課題 (戻し先が `plugin`) で、ここで直す記憶に置いた指摘が無いなら、upstream の branch を切らない (記憶に置いた指摘を直すときは、4 のとおり branch を切る)。すべて回避できる (`route` の `issues.plugin_noted` だけ) なら止めない: ④ の branch を切って run を開き、2 の問いを記録し、**`.distillery/logs/precheck-<slug>/` を消す前に**各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で下書きにしてから消して続ける (回避は機能の中でする: 下書きの絶対パスを、回避の仕方に合う段の派遣文に添える。シナリオの前ならシナリオ、実装の手当てならティアの実装。その段で回避できなかったら、担当が「回避できない: 」で始まる題名の課題を `workaround` 無しで返すので、「プラグインの不具合」の 3 で機能を止める)。
    回避できないもの (`issues.plugin`) があれば、**main の上で** (upstream の branch を切らずに) 次の順で課題ファイルにして止まる (`delivery: pr` のときは、pr-delivery.md「main の上で作る commit」の branch で commit して PR で取り込む):
    各ティアの引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写す → `<H> file-drafts <写し> --root .` (`kind: plugin`) → 2 の問いを `--root .` で記録 →
    `node <skills>/d2-common/scripts/genDocsReadme.js` → `git add -A -- docs .distillery/handoff .distillery/decisions.jsonl` → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 「プラグインの不具合」の 3 で人に返して止まる (この UC はまだ始めない。プラグインを直して課題ファイルを `git rm` した後の起動で、同じ UC が点検からやり直す)。
@@ -309,43 +312,63 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 1. 担当の受理と引き継ぎファイルの処理の後に `node <skills>/d2-common/scripts/reviewStep.js run --point <場所> --target <対象> ... --out <置き場> [--known <課題ファイル> ...]` (Bash の timeout 600000 ms。`--known` は、この場所の成果物について既に課題ファイル (`docs/feedback/*.md`・`<run>/issues/*.md`) にした指摘。前のレビューで課題にしたものが出直さない)
 2. `status: reviewed` で `findings` が 1 以上 → その場所の担当を **反証して直す** で派遣し直す (派遣表の「反証して直す」の行。write-set はその場所と同じ。派遣文に `round1.md` の絶対パスを添える)。引き継ぎファイルの `refutations` が全件あることを受理で確かめる。
-   上流の段 (run が無い) のレビューで、反証の結果がほかの段へ戻す指摘は、進行役が引き継ぎファイルを自分で書かずに `<H> file-drafts <round<k>.md> --review --target <戻し先> --root . --finding <指摘の番号> [--finding ...] --chain-from <直している課題ファイル>` で課題ファイルにする (上流の差分の中でなければ `--chain-from` は付けない。戻し先が scenario / contract / implementation なら `--uc <slug>` も付ける)
+   上流の段 (run が無い) のレビューで、反証の結果がほかの段へ戻す指摘は、進行役が引き継ぎファイルを自分で書かずに `<H> file-drafts <round<k>.md> --review --target <戻し先> --root . --finding <指摘の番号> [--finding ...] --chain-from <直している課題ファイル>` で課題ファイルにする (上流の差分の中でなければ `--chain-from` は付けない。戻し先が scenario / contract / implementation なら `--uc <slug>` も付ける)。
+   戻し先が前の段 (要求・決定・基盤) で、担当の反証の理由が「直さないと今の段の作業を終えられない」と書いていない指摘は、`--chain-from` の代わりに `--non-blocking` を付ける (記憶に置く。機能の中のレビューでは `--root .` の代わりに `--run <run>`)
 3. 2 ラウンド目: `has_fail` か、`high_or_critical` の指摘が `refutations` で `accepted` なら、`--round 2 --previous <round1.md>` で 1 回だけ回す。指摘が残れば 2 と同じく直させ、もう回さない。
    1 ラウンド目で決め済み (`decide` で記録した・人が答えた) と振り替え済み (課題にした・`plugin`) の指摘は、2 ラウンド目の反証に回さない (派遣文にそれ以外の指摘だけを書く)。1 ラウンド目の反証で `needs_info` になり、まだ答えの無い指摘が、2 ラウンド目にまた出たときも、反証に回さない: 1 ラウンド目の問い (`page:refute:<場所>:<1 ラウンド目の指摘の番号>`) 1 つにまとめ、2 ラウンド目の指摘の番号を問いの文に添える (同じことを 2 つの問いにしない。答えが出たら、両方のラウンドの指摘に当てる)。回さなかったら `<D> add ... --page page:review-round2:<場所> --question "2 ラウンド目を回すか" --answer "回さない" --by rule` で残す
 4. exit 4 (未レビュー) → 人に返すとき の表。recommend なら `reviewStep.js prompt` の依頼文を新しいサブエージェント (Agent ツール、同じモデル) に渡して `round1.md` を書かせ、`<D> add ... --page page:review-unavailable:<場所> --answer "同じモデルで代わりにレビューする" --by rule`
 5. 結果の置き場 (`reviews/`) は追跡する。上流は `.distillery/reviews/<場所>/<n>/`、機能の中は `<run>/reviews/<場所>[-<tier>]/<n>/` (`<n>` は reviewStep.js が決める。結果の `dir`)。2 ラウンド目の `--previous` は 1 ラウンド目の結果の `result`
 
-### 後回しの課題 (上流の直しのレビュー)
+### 記憶に置く指摘 (前の段への課題のうち、直さなくても進めるもの)
 
-上流の直し (要求・決定・基盤の差分) のレビューでは、**その直しの差分に関わる指摘だけ**を、その branch の中で扱う。
-直していない所に元からある問題の指摘は後回しにし、次に機能へ入るときにまとめて直す (レビューの指摘が次の上流の差分を生み続ける連鎖を止める)。
-最初の段 (① ② ③) のレビューと、機能の中のレビュー (シナリオ・契約・実装・as-built) は対象外である (今までどおり全体を扱う)。
-「後回し」は、0.1.30〜0.1.31 の「持ち越し」(`carry_over`) とも、機能へ運ぶ課題 (`carried_issues`) とも別のものである。
+前の段 (要求・決定・基盤) への課題は、**直さないと今の段の作業を終えられないものだけ**、止めて直す。
+ほかは、エージェントの記憶 `.agents/memory/upstream-notes/` に置いて作業を続け、機能を 1 つ取り込んだ後に、まとめて 1 回の上流の差分で直す
+(点検やレビューが出す前の段への課題が、決定の直しと基盤の直しを行き来させ続ける連鎖を止める)。
+迷ったら記憶に置く。記憶に置いた指摘は、次の担当が読み、同じ前提で作る (同じ穴を別の担当がまた課題にしない)。
+
+記憶に置くもの:
+
+| 出どころ | 決め方 | 書き方 |
+|---|---|---|
+| 担当の引き継ぎファイルの `upstream_issues` (どの段でも。点検・実装・検証・反証・決定・基盤) | 担当が `blocking` を書く (前の段への課題には必ず。`false` なら `assumption` = 直さずに進めるために置いた前提、`true` なら `blocking_reason` = 直さないと今の段の何が作れないか。無ければ `validate` が落ちる) | `<H> file-drafts` が、`blocking: false` のものを記憶の置き場に書く (結果の `notes`。`route` では `issues.upstream_noted`) |
+| 上流の直し (要求・決定・基盤の差分) のレビューの、その直しの差分に関わらない指摘 | スクリプトが決める (下の表の 2) | `<H> file-drafts <round<k>.md> --review --postponed ...` |
+| レビューの指摘のうち、反証の結果が前の段へ戻すもの | 担当の反証の理由に「直さないと今の段の作業を終えられない」が無ければ、記憶に置く | `<H> file-drafts <round<k>.md> --review --non-blocking --target <戻し先> (--root . \| --run <run>) --finding <指摘の番号>` |
+
+記憶に置いた指摘は、課題の置き場 (`docs/feedback/`) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない (件数と題名だけを載せる)。
+機能の中で書いたものは、その機能の commit に入れる (`git add` に `.agents/memory` を足す)。記憶の入口 `.agents/memory/index.md` への 1 行は、スクリプトが足す。
+`blocking: true` の課題と、プラグイン宛の課題は、今までどおり止める (「前のステップの課題」)。
+
+上流の直しのレビュー (差分に関わる指摘だけを、その branch の中で扱う):
+
+最初の段 (① ② ③) のレビューと、機能の中のレビュー (シナリオ・契約・実装・as-built) は、差分で絞らない (全体を見る)。それらの指摘が前の段へ戻るときは、上の表の 3 行目で決める。
+記憶に置く指摘は、0.1.30〜0.1.31 の「持ち越し」(`carry_over`) とも、機能へ運ぶ課題 (`carried_issues`) とも別のものである。
 
 | 順 | すること |
 |---|---|
 | 1 | 上流の差分のレビューは、`--diff-base main` を付けて回す (`reviewStep.js run ... --diff-base main`)。依頼文に、この直しで変わったファイルと、指摘ごとの `diff_related` の欄が載る。同じモデルで代わりにレビューしたときは、`reviewStep.js summarize <round<k>.md> --diff-base main` で同じ集計を出す |
-| 2 | 結果の `postponed` が、後回しにする指摘である。スクリプトが決める (進行役が選ばない): レビュアーが差分に関わらないと書き、指摘の対象がこの直しで変わった箇所を指さず、重さが high / critical でないもの。重い指摘 (重さが読めない指摘も) は、差分に関わらなくても後回しにしない。「変わった箇所を指す」は、ファイルが変わったかではなく、指す行で決まる: 対象が `<パス>:<行>` の形で変わったファイルの行を指すなら、その行が変わった行の前後 3 行までに入るとき。行なしで変わったファイルを指すなら、指す扱い。ただし、直しのたびに書き換わるファイル (人に見せる要約 `_review-summary.md` と、作り直す生成物 = 決定の索引・開発ルール・入口の文書など) は、行なしでは数えない |
-| 3 | `postponed` の指摘を、`<H> file-drafts <round<k>.md> --review --postponed --target <そのレビューの場所の段> --root . --finding <指摘の番号> [--finding ...]` で課題ファイルにする (`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない) |
-| 4 | 残りの指摘 (結果の `in_scope` 件) だけを、今までどおり「反証して直す」で扱う。派遣文に `扱わない指摘 (後回しにした): 指摘 <番号>, ...` を添え、引き継ぎファイルの `refutations` は残りの全件で受理する。`in_scope` が 0 なら派遣しない |
-| 5 | 2 ラウンド目の条件は、結果の `has_fail` (後回しの指摘だけによる FAIL を数えない) と `high_or_critical` で見る |
-| 6 | 確認ページには、後回しにした指摘の件数と題名だけを載せる (問いにしない。1 件ずつ聞かない) |
+| 2 | 結果の `postponed` が、記憶に置く指摘である。スクリプトが決める (進行役が選ばない): レビュアーが差分に関わらないと書き、指摘の対象がこの直しで変わった箇所を指さず、重さが high / critical でないもの。重い指摘 (重さが読めない指摘も) は、差分に関わらなくても、この branch の中で扱う。「変わった箇所を指す」は、ファイルが変わったかではなく、指す行で決まる: 対象が `<パス>:<行>` の形で変わったファイルの行を指すなら、その行が変わった行の前後 3 行までに入るとき。行なしで変わったファイルを指すなら、指す扱い。ただし、直しのたびに書き換わるファイル (人に見せる要約 `_review-summary.md` と、作り直す生成物 = 決定の索引・開発ルール・入口の文書など) は、行なしでは数えない |
+| 3 | `postponed` の指摘を、`<H> file-drafts <round<k>.md> --review --postponed --target <そのレビューの場所の段> --root . --finding <指摘の番号> [--finding ...]` で記憶に置く (`.agents/memory/upstream-notes/` に書く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない) |
+| 4 | 残りの指摘 (結果の `in_scope` 件) だけを、今までどおり「反証して直す」で扱う。派遣文に `扱わない指摘 (記憶に置いた): 指摘 <番号>, ...` を添え、引き継ぎファイルの `refutations` は残りの全件で受理する。`in_scope` が 0 なら派遣しない |
+| 5 | 2 ラウンド目の条件は、結果の `has_fail` (記憶に置いた指摘だけによる FAIL を数えない) と `high_or_critical` で見る |
+| 6 | 確認ページには、記憶に置いた指摘の件数と題名だけを載せる (問いにしない。1 件ずつ聞かない) |
 
-後回しの課題の扱い:
+記憶に置いた指摘の扱い:
 
 | 場面 | 扱い |
 |---|---|
-| 自動選択 | 後回しの課題だけを理由に、上流の差分を始めない (`FB scan` の `postponed` に出て、`upstream` に入らない) |
-| 次に機能へ入るとき (自動選択の `uc` に `postponed` が付き、`due: true`) | 「機能の最初の点検」の手順で、点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。後回しの課題の「直すか」は聞かない (`FB take-postponed` が規則で「直す」と記録する。聞くのは、その直しの承認だけ) |
-| まとめて直した後のレビューで、また後回しが出た (`uc` の `postponed` が `due: false`) | その機能は待たずに始める。残った後回し (`postponed.issues`。この入口で扱い済みのものは `postponed.handled`) は、点検の担当へ既知の課題として渡し、次の機能の入口で扱う。完了報告に件数と題名を載せる |
+| 自動選択 | 記憶に置いた指摘だけを理由に、上流の差分を始めない (`FB scan` の `postponed` に出て、`upstream` に入らない) |
+| 機能に入るとき (自動選択の `uc` に `postponed` が付く) | `postponed.issues` を、点検と実装の担当へ既知の指摘として渡す (`due` に関わらず。担当は、そこに書かれた前提のまま作り、同じ指摘を課題にしない) |
+| まだ機能を 1 つも取り込んでいない (`due: false`) | 待たせずに始める。最初の機能は、記憶に置いた指摘で止めない |
+| 機能を 1 つ取り込んだ後の、次の機能の入口 (`due: true`) | 「機能の最初の点検」の手順で、点検の課題 (`blocking: true` のもの) と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。記憶に置いた指摘の「直すか」は聞かない (`FB take-postponed` が、記憶の置き場から課題の置き場へ移し、規則で「直す」と記録する。聞くのは、その直しの承認だけ) |
+| まとめて直した後のレビューで、また記憶に置く指摘が出た (`uc` の `postponed` が `due: false`) | その機能は待たずに始める。残った指摘 (`postponed.issues`。この入口で扱い済みのものは `postponed.handled`) は、次の機能の入口で扱う。完了報告に件数と題名を載せる |
 | 機能がもう無い (自動選択の `none` に `postponed` が付き、`ask: true`) | 人に 1 回だけ聞く (`page:postponed:left`。下の表)。`ask: false` (載せて終えると決めた後) は、完了報告に載せるだけ |
 
 機能がもう無いときの答えと、その後にすること:
 
 | 答え | すること |
 |---|---|
-| 1 回の上流の差分でまとめて直す (推奨) | 「上流の差分の branch」の 1 で `upstream/<後回しの課題の 1 件目の名前>` を切り、`FB take-postponed` (後回しの印を外して上流の課題に戻す。課題ごとの「直すか」は規則で「直す」と記録されるので、もう聞かない) → genDocsReadme → `git add -A -- docs .distillery/decisions.jsonl` → `postponed: issues` で commit → 自動選択をもう一度呼ぶ (`continue-upstream`)。この直しを main へ確定した後に残った後回し (この直しのレビューで出たもの) は、もう聞かずに下の行の `FB keep-postponed` で印を付けて終える |
-| 最後のまとめに載せて終える | `FB keep-postponed --co-author "<attribution の値>"` (残った後回しの課題に `postponed: kept` を付けて、今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。完了報告に「後回しのまま残した課題」として題名を載せる。後から機能が足されたら、その入口でまとめて直す対象に戻る |
+| 1 回の上流の差分でまとめて直す (推奨) | 「上流の差分の branch」の 1 で `upstream/<記憶に置いた指摘の 1 件目の名前>` を切り、`FB take-postponed` (記憶の置き場から課題の置き場へ移す。指摘ごとの「直すか」は規則で「直す」と記録されるので、もう聞かない) → genDocsReadme → `git add -A -- docs .agents/memory .distillery/decisions.jsonl` → `postponed: issues` で commit → 自動選択をもう一度呼ぶ (`continue-upstream`)。この直しを main へ確定した後に残った指摘 (この直しのレビューで出たもの) は、もう聞かずに下の行の `FB keep-postponed` で印を付けて終える |
+| 最後のまとめに載せて終える | `FB keep-postponed --co-author "<attribution の値>"` (残った指摘に `postponed: kept` を付けて、今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。完了報告に「記憶に置いたまま残した指摘」として題名を載せる。後から機能が足されたら、その入口でまとめて直す対象に戻る |
 
 ## 途中で止まった還流 (0.1.x の repo)
 

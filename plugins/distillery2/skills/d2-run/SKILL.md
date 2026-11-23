@@ -80,7 +80,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | `requirements-diff` / `decide-diff` / `foundation-diff` | stage-requirements.md「要求の差分」/ routing.md「上流の差分」 |
 | `reopen` | `node runState.js reopen <リポのルート> <uc> --from <from> --issue <docs/feedback/<id>.md> ...` を `impl(<uc>): reopen` で commit して、その UC の ④ (exit 3 は人に返す) |
 | `uc` | その UC の ④ (`reopened: true` は stage-requirements.md「やり直し」) |
-| `delivered` / `refuse` / `none` | 報告して終わる (`delivered` で `notes.uncovered_done` に入っていれば stage-requirements.md「やり直し」。`refuse` は `pending` か `waiting_on` を添える。`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる。`uc` と `none` の `postponed` は routing.md「後回しの課題」) |
+| `delivered` / `refuse` / `none` | 報告して終わる (`delivered` で `notes.uncovered_done` に入っていれば stage-requirements.md「やり直し」。`refuse` は `pending` か `waiting_on` を添える。`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる。`uc` と `none` の `postponed` は routing.md「記憶に置く指摘」) |
 
 `delivery: pr` のときは、表と手順書の「main の上で commit する」「main へ確定する」「push する」を、pr-delivery.md の PR の手順に読み替える (main へ直接 push しない)。
 
@@ -110,6 +110,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | 人への確認は確認ページで | 人に確認するときは **必ず `human-html-review`** で確認ページを作り、showme の URL とローカルパスを示す。置き場は `.distillery/logs/reviews/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける (routing.md「確認ページの置き場と、止まった後の再開」) |
 | 引き継ぎファイルを処理する | 担当を受理するたびに引き継ぎファイル (人に聞くこと・前のステップの課題) を処理する (routing.md「引き継ぎファイルの処理」)。報告の本文に書かれただけの問いや課題は扱わない |
 | レビューを回す | 成果物ごとに 7 か所で、別系統のモデルの縦・横レビューを回す (routing.md「縦・横レビュー」) |
+| 中ハーネスの上で動く | リポに mid-harness の構成 (`AGENTS.md`・`docs/`・記憶 `.agents/memory/`) がある前提で動く。直さなくても進める前の段への指摘は、記憶に置く (routing.md「記憶に置く指摘」) |
 | 上流を再生成しない | 上流 (要求・ADR・契約) の再生成はしない。ズレは `<skills>/d2-common/scripts/lib/basis.js check` で見つけ、戻し先付きの課題にして routing.md の振り分けで直す |
 
 `genDocsReadme.js` が書き換えるのは、管理ブロックの中だけである。
@@ -135,14 +136,15 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 | 順 | すること |
 |---|---|
+| 0 | 前提 (使うスキルと、リポの中ハーネス) を確かめる: `node <skills>/d2-common/scripts/prereq.js .`。exit 0 でなければ、結果の `next` のとおりにする (startup.md「手順 0」) |
 | 1 | 引数を解釈し、上の自動選択で段階を決める (`uc=` / `stage=` の名指しも `nextAction.js` に渡す) |
 | 2 | `.distillery/config.yaml` があれば読み、`models.implementer` と `models.verifier` を解決する |
 | 3 | ④ なら UC を解決する |
 | 4 | ④ の再開で、旧形式の run なら「旧形式の run」に従う |
 | 5 | 作業ツリーの clean 判定をする (④ と上流の差分の開始時) |
 
-手順 2〜5 の細目は [references/startup.md](references/startup.md) にある。
-起動のたびに、手順 2 を行う前に読む。
+手順 0 と 2〜5 の細目は [references/startup.md](references/startup.md) にある。
+起動のたびに、手順 0 を行う前に読む。
 
 ## 完了報告
 

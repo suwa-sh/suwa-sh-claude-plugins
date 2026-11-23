@@ -14,6 +14,9 @@
  *     戻し先が機能の中 (scenario / contract / implementation) なら --uc (対象の機能) が要る
  *   --postponed                                                    # --review --root で、上流を戻し先にする指摘に付ける: 後回しの印 (postponed: true) を課題ファイルに書く。
  *                                                                  上流の直しのレビューで、その直しの差分に関わらない指摘 (reviewStep.js の postponed)。自動選択は、後回しの課題だけでは上流の差分を始めない
+ *   --non-blocking                                                 # --review で、前の段を戻し先にする指摘に付ける: 直さなくても今の段の作業を終えられる指摘。重さに関わらず記憶に置く (--run でも --root でも)
+ *   記憶に置く指摘 (--postponed・--non-blocking・引き継ぎファイルの blocking: false) は、docs/feedback/ ではなく .agents/memory/upstream-notes/ に書く (結果の notes)。
+ *     機能も上流の差分も止めない。機能を取り込んだ後の入口で、まとめて上流の課題に戻す (feedbackBatch.js take-postponed)
  *   --findings                                                     # 入力が検証役の findings (asks と upstream_issues を読む)
  *   --skip-noted                                                   # workaround のある plugin の課題 (機能の中でする回避) を書かない (結果の noted に返す。点検で上流の課題と混ざるとき。0.3.0)
  *   --chain-from <docs/feedback/<id>.md>                           # 上流の差分のレビュー・反証から課題を作るとき、直している課題。chain と chain_depth + 1 を書く (0.3.0)
@@ -32,6 +35,12 @@ const { validateWithSchema } = require('./lib/schemaValidate');
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, 'schema-handoff.json'), 'utf8'));
 const IN_FEATURE = new Set(['scenario', 'contract', 'implementation']);
 const UPSTREAM = new Set(['requirements', 'decide', 'foundation']);
+// まだ直していない前の段への指摘の置き場 (エージェントの記憶。feedbackBatch.js の NOTES_REL と同じ)
+const NOTES_REL = path.join('.agents', 'memory', 'upstream-notes');
+const NOTES_INDEX_LINE = '- 前の段 (要求・決定・基盤) の穴に当たったとき、作業を始める前: [まだ直していない前の段への指摘](upstream-notes/) (機能を取り込んだ後に、まとめて直す。ここにある前提のまま作る)';
+
+/** 直さなくても今の段の作業を終えられる、前の段への課題か (記憶に置き、機能を止めない) */
+const isNote = (u) => Boolean(u && UPSTREAM.has(u.target_step) && (u.postponed || u.blocking === false));
 // target_step → 課題ファイルの kind (古い版が kind で読むための互換。0.2.0 の振り分けは target_step を見る)
 const KIND_OF = { requirements: 'requirement', decide: 'rule', foundation: 'foundation', scenario: 'scenario', contract: 'contract', implementation: 'implementation', plugin: 'plugin' };
 
@@ -85,6 +94,12 @@ function validate(data) {
     seen.add(`issue:${u.id}`);
     if (u.workaround !== undefined && !String(u.workaround).trim()) errors.push(`$.upstream_issues[${i}].workaround: 空白だけの回避は書かない (回避できないなら workaround を書かない)`);
     if (u.workaround && u.target_step !== 'plugin') errors.push(`$.upstream_issues[${i}].workaround: 戻し先が plugin の課題だけに書く (${u.target_step})`);
+    // blocking: 直さないと今の段の作業を終えられないか。前の段 (要求・決定・基盤) への課題には必ず書く (迷ったら false)
+    if (UPSTREAM.has(u.target_step)) {
+      if (typeof u.blocking !== 'boolean') errors.push(`$.upstream_issues[${i}].blocking: 戻し先が ${u.target_step} の課題には要る (直さないと今の段の作業を終えられないなら true。終えられるなら false。迷ったら false)`);
+      else if (u.blocking === false && !String(u.assumption || '').trim()) errors.push(`$.upstream_issues[${i}].assumption: blocking が false なら要る (直さずに進めるために置いた前提)`);
+      else if (u.blocking === true && !String(u.blocking_reason || '').trim()) errors.push(`$.upstream_issues[${i}].blocking_reason: blocking が true なら要る (直さないと、今の段の何が作れないか)`);
+    } else if (u.blocking !== undefined) errors.push(`$.upstream_issues[${i}].blocking: 戻し先が要求・決定・基盤の課題だけに書く (${u.target_step})`);
   }
   return errors;
 }
@@ -107,9 +122,10 @@ function route(data, mode) {
     else decide.push({ id: a.id, answer: a.recommended, provisional: a.kind === 'unknown_fact' });
   }
   // plugin: 止める (リポの中で回避できない)。plugin_noted: リポの中で回避したので止めずに報告する (0.3.0)
-  const issues = { in_feature: [], upstream: [], plugin: [], plugin_noted: [] };
+  // upstream_noted: 直さなくても今の段を終えられる前の段への課題。記憶に置き、止めない
+  const issues = { in_feature: [], upstream: [], upstream_noted: [], plugin: [], plugin_noted: [] };
   for (const u of data.upstream_issues || []) {
-    const to = u.target_step === 'plugin' ? (hasWorkaround(u) ? issues.plugin_noted : issues.plugin) : (IN_FEATURE.has(u.target_step) ? issues.in_feature : issues.upstream);
+    const to = u.target_step === 'plugin' ? (hasWorkaround(u) ? issues.plugin_noted : issues.plugin) : (IN_FEATURE.has(u.target_step) ? issues.in_feature : (isNote(u) ? issues.upstream_noted : issues.upstream));
     to.push({ id: u.id, target_step: u.target_step, title: u.title });
   }
   const needsInfo = (data.refutations || []).filter((r) => r.result === 'needs_info').map((r) => r.finding);
@@ -121,7 +137,7 @@ function route(data, mode) {
 const POSTPONABLE = new Set(['medium', 'low', 'nit']);
 
 /** レビューの結果 (round<n>.md の「### 指摘 N」) を前のステップの課題にする (上流で止める前に、処理していない指摘を下書きに残す) */
-function reviewToHandoff(md, target, point, { postponed = false } = {}) {
+function reviewToHandoff(md, target, point, { postponed = false, nonBlocking = false } = {}) {
   const field = (b, k) => { const m = b.match(new RegExp(`\\*\\*${k}\\*\\*:\\s*([^\\n]*(?:\\n(?!- \\*\\*)[^\\n#]+)*)`)); return m ? m[1].trim() : ''; };
   const issues = md.split(/^### 指摘 /m).slice(1).map((b) => {
     const n = (b.match(/^(\d+)/) || [, '?'])[1];
@@ -129,8 +145,8 @@ function reviewToHandoff(md, target, point, { postponed = false } = {}) {
     const where = field(b, '対象');
     return {
       id: `R${n}`, target_step: target, title: claim.length > 40 ? `${claim.slice(0, 39)}…` : claim,
-      detail: `${claim}${where ? `\n\n対象: ${where}` : ''}\n\n(${point} のレビューの指摘 ${n}。severity: ${field(b, 'severity') || '?'}。${postponed ? 'この直しの差分に関わらない指摘なので、後回しにした。次に機能へ入るときに、まとめて直す' : '反証して直す前に機能を止めたので下書きに残した'})`,
-      ...(postponed ? { postponed: true } : {}),
+      detail: `${claim}${where ? `\n\n対象: ${where}` : ''}\n\n(${point} のレビューの指摘 ${n}。severity: ${field(b, 'severity') || '?'}。${postponed ? 'この直しの差分に関わらない指摘なので、記憶に置いた。機能を取り込んだ後に、まとめて直す' : (nonBlocking ? '直さなくても今の段の作業を終えられる指摘なので、記憶に置いた。機能を取り込んだ後に、まとめて直す' : '反証して直す前に機能を止めたので下書きに残した')})`,
+      ...(postponed || nonBlocking ? { postponed: true } : {}),
       evidence: field(b, 'evidence') || '(evidence なし)', recommended_fix: field(b, 'suggested_fix') || '(レビューの案なし)',
     };
   });
@@ -180,6 +196,8 @@ function issueBody(u) {
   if (u.evidence) parts.push(`## 根拠\n\n${u.evidence.trim()}`);
   if (u.recommended_fix) parts.push(`## 推奨の直し方\n\n${u.recommended_fix.trim()}`);
   if (hasWorkaround(u)) parts.push(`## リポの中での回避\n\n${u.workaround.trim()}`);
+  if (u.assumption && String(u.assumption).trim()) parts.push(`## 置いた前提\n\n${String(u.assumption).trim()}`);
+  if (u.blocking_reason && String(u.blocking_reason).trim()) parts.push(`## 直さないと作れないもの\n\n${String(u.blocking_reason).trim()}`);
   return `\n${parts.join('\n\n')}\n`;
 }
 
@@ -221,7 +239,8 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
   const step = data.step || 'verify';
   const base = baseName || path.basename(file).replace(/\.(ya?ml|json)$/, '');
   const repo = root ? path.resolve(root) : path.resolve(run, '..', '..', '..');
-  const known = existingKeys([path.join(repo, 'docs', 'feedback'), ...(run ? [path.join(path.resolve(run), 'issues'), path.join(path.resolve(run), 'issues', 'consumed')] : [])]);
+  const notesDir = path.join(repo, NOTES_REL);
+  const known = existingKeys([path.join(repo, 'docs', 'feedback'), notesDir, ...(run ? [path.join(path.resolve(run), 'issues'), path.join(path.resolve(run), 'issues', 'consumed')] : [])]);
   const chain = chainOf(chainFrom);
   // 書く前に全件を確かめる (途中で落ちて一部の課題だけが残らないように)
   if (!run) {
@@ -236,6 +255,7 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
   const skipped = [];
   const duplicates = [];
   const noted = [];
+  const notes = [];
   for (const u of data.upstream_issues || []) {
     // --skip-noted: 機能の中でする回避 (workaround) の課題は書かない (点検で上流の課題と混ざるとき。上流を直した後の点検でもう一度出て、機能の中へ運ばれる。0.3.0)
     if (skipNoted && hasWorkaround(u)) { noted.push(u.id); continue; }
@@ -243,7 +263,16 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     const key = `${u.target_step}\n${squashTitle(u.title)}`;
     const fm = { kind: KIND_OF[u.target_step], title: u.title, ...(u.target_step === 'plugin' ? {} : { target_step: u.target_step }), source: `handoff:${step}`, ...(u.resume_from ? { resume_from: u.resume_from } : {}), ...(hasWorkaround(u) ? { workaround: true } : {}), ...(u.postponed ? { postponed: true } : {}), ...(chain || {}) };
     let dest;
-    if (run) {
+    if (isNote(u)) {
+      // 記憶に置く指摘: 機能の中からでも上流の段からでも、同じ置き場に書く (機能の中で書いたものは、機能と一緒に main に入る)。連鎖には数えない
+      dest = path.join(notesDir, `${stamp()}_${step}_${name}`);
+      if (fs.existsSync(notesDir) && fs.readdirSync(notesDir).some((f) => f.endsWith(`_${step}_${name}`))) { skipped.push(name); continue; }
+      if (byTitle && known.has(key)) { duplicates.push({ id: u.id, title: u.title }); continue; }
+      delete fm.chain;
+      delete fm.chain_depth;
+      Object.assign(fm, { type: 'Upstream Note', postponed: true, from_uc: u.uc || (run ? path.basename(path.resolve(run)) : null), status: 'open', created: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
+      notes.push(dest);
+    } else if (run) {
       dest = path.join(path.resolve(run), 'issues', `${stamp()}_${step}_${name}`);
       const dir = path.dirname(dest);
       if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith(`_${step}_${name}`))) { skipped.push(name); continue; }
@@ -260,7 +289,19 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     known.add(key);
     written.push(dest);
   }
-  return { written, skipped, duplicates, noted };
+  if (notes.length) ensureNotesIndex(repo);
+  return { written, skipped, duplicates, noted, notes };
+}
+
+/** 記憶の入口 (.agents/memory/index.md) に、指摘の置き場への 1 行が無ければ足す (入口が無いリポでは何もしない。入口は mid-harness が作る) */
+function ensureNotesIndex(repo) {
+  const f = path.join(repo, '.agents', 'memory', 'index.md');
+  if (!fs.existsSync(f)) return;
+  const text = fs.readFileSync(f, 'utf8');
+  if (text.includes('(upstream-notes/)')) return;
+  const head = '## 必要なときに読む';
+  const next = text.includes(head) ? text.replace(head, `${head}\n${NOTES_INDEX_LINE}`) : `${text.replace(/\n*$/, '\n')}\n${head}\n${NOTES_INDEX_LINE}\n`;
+  fs.writeFileSync(f, next);
 }
 
 function main(argv) {
@@ -275,6 +316,7 @@ function main(argv) {
     else if (rest[i] === '--skip-noted') opt.skipNoted = true;
     else if (rest[i] === '--review') opt.review = true;
     else if (rest[i] === '--postponed') opt.postponed = true;
+    else if (rest[i] === '--non-blocking') opt.nonBlocking = true;
     else if (rest[i] === '--target') opt.target = rest[++i];
     else if (rest[i] === '--report') opt.report = rest[++i];
     else if (rest[i] === '--finding') (opt.findingNos = opt.findingNos || []).push(String(rest[++i]));
@@ -286,6 +328,7 @@ function main(argv) {
     if (!opt.review) throw new Fail('--postponed は --review と一緒に使う (レビューの指摘を後回しの課題にする)', 2);
     if (!opt.root || opt.run || !UPSTREAM.has(opt.target)) throw new Fail(`--postponed は上流の段 (--root) の、上流 (requirements / decide / foundation) を戻し先にする指摘だけに付ける: ${opt.run ? '--run' : `--target ${opt.target}`}`, 2);
   }
+  if (opt.nonBlocking && (!opt.review || !UPSTREAM.has(opt.target))) throw new Fail(`--non-blocking は --review と一緒に、前の段 (requirements / decide / foundation) を戻し先にする指摘だけに付ける: --target ${opt.target}`, 2);
   if (opt.review) {
     if (cmd !== 'file-drafts' || !(opt.run || opt.root)) throw new Fail('--review は file-drafts <round<n>.md> --review --target <戻し先> (--run <runDir> | --root <repo>) で使う', 2);
     if (!opt.target || !(IN_FEATURE.has(opt.target) || UPSTREAM.has(opt.target))) throw new Fail(`--target は戻し先 (requirements / decide / foundation / scenario / contract / implementation): ${opt.target}`, 2);
@@ -293,7 +336,7 @@ function main(argv) {
     const point = path.basename(path.dirname(path.dirname(path.resolve(file)))) || 'review';
     // 先頭の BOM を除き改行を LF にそろえてから読む (BOM があると「### 指摘」が行頭に見えず 0 件になる。改行だけ違う同じ結果を別の hash にしない)
     const text = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-    const sub = reviewToHandoff(text, opt.target, point, { postponed: Boolean(opt.postponed) });
+    const sub = reviewToHandoff(text, opt.target, point, { postponed: Boolean(opt.postponed), nonBlocking: Boolean(opt.nonBlocking) });
     if (opt.findingNos) {
       const missing = opt.findingNos.filter((n) => !sub.upstream_issues.some((u) => u.id === `R${n}`));
       if (missing.length) throw new Fail(`--finding の指摘がレビューの結果に無い: ${missing.join(', ')} (ある指摘: ${sub.upstream_issues.map((u) => u.id.slice(1)).join(', ') || 'なし'})`, 2);
@@ -314,7 +357,7 @@ function main(argv) {
     const digest = crypto.createHash('sha256').update(text).digest('hex').slice(0, 8);
     const baseName = `${path.basename(path.dirname(path.dirname(abs)))}-${path.basename(path.dirname(abs))}-${path.basename(abs, '.md')}-${digest}`;
     // 後回しの課題は、直している課題の連鎖に数えない (次の機能の入口で、新しい直しとして始める。数えると、機能をまたいで深さが増え続け、連鎖の上限で止まる)
-    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, ...(opt.postponed ? { chainFrom: null } : {}), byTitle: false, baseName }) }, code: 0 };
+    return { out: { ok: true, ...fileDrafts(file, sub, { ...opt, ...(opt.postponed || opt.nonBlocking ? { chainFrom: null } : {}), byTitle: false, baseName }) }, code: 0 };
   }
   const data = load(file);
   if (opt.findings) {
@@ -349,4 +392,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { validate, route, fileDrafts, main, KIND_OF, IN_FEATURE, UPSTREAM, reviewToHandoff, checkReport };
+module.exports = { validate, route, fileDrafts, main, KIND_OF, IN_FEATURE, UPSTREAM, reviewToHandoff, checkReport, NOTES_REL };

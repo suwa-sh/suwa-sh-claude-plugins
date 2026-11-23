@@ -20,7 +20,7 @@ function base() {
       { id: 'seed', kind: 'choice', question: '社員の初期データの入れ方', options: [{ label: '移行スクリプト', impact: '一度だけ' }, { label: '管理画面', impact: 'UC が増える' }], recommended: null, no_recommendation_reason: '要望に手掛かりが無い' },
     ],
     upstream_issues: [
-      { id: 'list-entry', target_step: 'requirements', title: '差し戻された申請を開く入口が無い', detail: '自分の申請の一覧が要求に無い。', evidence: '画面の担当の確認', recommended_fix: '自分の申請一覧の UC を足す' },
+      { id: 'list-entry', target_step: 'requirements', blocking: true, blocking_reason: '直さないと、この段の作業を終えられない', title: '差し戻された申請を開く入口が無い', detail: '自分の申請の一覧が要求に無い。', evidence: '画面の担当の確認', recommended_fix: '自分の申請一覧の UC を足す' },
       { id: 'resp-409', target_step: 'contract', title: '409 が契約に無い', detail: '同じキーの再利用の応答が無い。', evidence: '実装は 409 を返す', recommended_fix: '409 の応答と例を足す' },
     ],
   };
@@ -211,7 +211,7 @@ test('route: リポの中で回避したプラグインの課題 (workaround) �
 test('file-drafts --root --skip-noted: 点検で上流の課題と混ざるとき、機能の中でする回避 (workaround) の課題は課題ファイルにせず noted に返す。回避できない課題と上流の課題は書く (0.3.0)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-'));
   const d = { schema_version: 'distillery2.handoff/v1', step: 'precheck', asks: [], upstream_issues: [
-    { id: 'adr-gap', target_step: 'decide', title: '時間帯の検証が ADR に無い', detail: 'x', evidence: 'x', recommended_fix: 'x' },
+    { id: 'adr-gap', target_step: 'decide', blocking: true, blocking_reason: '直さないと、この段の作業を終えられない', title: '時間帯の検証が ADR に無い', detail: 'x', evidence: 'x', recommended_fix: 'x' },
     { id: 'tmpl', target_step: 'plugin', title: '雛形が古い', detail: 'x', evidence: 'x', recommended_fix: 'x', workaround: '機能の中で雛形を直す' },
     { id: 'gen', target_step: 'plugin', title: '生成器が落ちる', detail: 'x', evidence: 'x', recommended_fix: 'x' },
   ] };
@@ -253,7 +253,11 @@ test('file-drafts --review --postponed: この直しの差分に関わらない�
   assert.equal(fm.postponed, true);
   assert.equal(fm.target_step, 'decide');
   assert.equal(fm.status, 'open');
-  assert.match(text, /この直しの差分に関わらない指摘なので、後回しにした/);
+  assert.match(text, /この直しの差分に関わらない指摘なので、記憶に置いた/);
+  // 記憶の置き場に書く (課題の置き場 docs/feedback/ ではない)。結果の notes にも載る
+  assert.ok(r.out.written[0].startsWith(path.join(root, '.agents', 'memory', 'upstream-notes')));
+  assert.deepEqual(r.out.notes, r.out.written);
+  assert.equal(fm.type, 'Upstream Note');
   assert.doesNotMatch(text, /機能を止めたので下書きに残した/);
   // 連鎖の深さには数えない (--chain-from を渡しても書かない)
   fs.mkdirSync(path.join(root, 'docs/feedback'), { recursive: true });
@@ -270,6 +274,58 @@ test('file-drafts --review --postponed: この直しの差分に関わらない�
   assert.throws(() => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'decide', '--run', path.join(root, '.distillery/runs/x')]), /--postponed は上流の段/);
   assert.throws(() => H.main(['file-drafts', md, '--review', '--postponed', '--target', 'contract', '--root', root, '--uc', 'x']), /--postponed は上流の段/);
   assert.throws(() => H.main(['file-drafts', path.join(root, 'h.yaml'), '--postponed', '--root', root]), /--postponed は --review/);
+});
+
+test('blocking: 前の段への課題には、直さないと今の段を終えられないかを必ず書く。false は置いた前提が要り、記憶に置いて止めない', () => {
+  const base = { schema_version: 'distillery2.handoff/v1', step: 'tier', asks: [], upstream_issues: [] };
+  const issue = (extra) => ({ id: 'gap', target_step: 'decide', title: '時刻の丸めが決定に無い', detail: 'd', evidence: 'e', recommended_fix: 'f', ...extra });
+  assert.match(H.validate({ ...base, upstream_issues: [issue({})] }).join('\n'), /blocking: 戻し先が decide の課題には要る/);
+  assert.match(H.validate({ ...base, upstream_issues: [issue({ blocking: false })] }).join('\n'), /assumption: blocking が false なら要る/);
+  assert.match(H.validate({ ...base, upstream_issues: [issue({ blocking: true })] }).join('\n'), /blocking_reason: blocking が true なら要る/);
+  assert.match(H.validate({ ...base, upstream_issues: [{ ...issue({ blocking: false, assumption: 'a' }), target_step: 'contract' }] }).join('\n'), /blocking: 戻し先が要求・決定・基盤の課題だけに書く/);
+  const data = { ...base, upstream_issues: [issue({ blocking: false, assumption: '分の単位に切り捨てる前提で作った' }), { ...issue({ blocking: true, blocking_reason: '契約の項目が決まらない' }), id: 'hard', title: '認可の単位が決定に無い' }] };
+  assert.deepEqual(H.validate(data), []);
+  const routed = H.route(data, 'auto');
+  assert.deepEqual(routed.issues.upstream.map((u) => u.id), ['hard']);
+  assert.deepEqual(routed.issues.upstream_noted.map((u) => u.id), ['gap']);
+  // 機能の中 (--run) でも、記憶に置く指摘はリポの記憶の置き場に書く。止める課題は下書きのまま
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-note-'));
+  const run = path.join(root, '.distillery', 'runs', 'book-room');
+  fs.mkdirSync(run, { recursive: true });
+  fs.mkdirSync(path.join(root, '.agents', 'memory'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.agents', 'memory', 'index.md'), '# メモリー\n\n## 必要なときに読む\n- CI が失敗したとき: x\n');
+  const f = path.join(root, 'tier.json');
+  fs.writeFileSync(f, JSON.stringify(data));
+  const r = H.fileDrafts(f, data, { run });
+  assert.equal(r.notes.length, 1);
+  assert.ok(r.notes[0].startsWith(path.join(root, '.agents', 'memory', 'upstream-notes')));
+  const note = fs.readFileSync(r.notes[0], 'utf8');
+  const fm = parseYaml(/^---\n([\s\S]*?)\n---/.exec(note)[1]);
+  assert.deepEqual([fm.type, fm.postponed, fm.from_uc, fm.target_step], ['Upstream Note', true, 'book-room', 'decide']);
+  assert.match(note, /## 置いた前提\n\n分の単位に切り捨てる前提で作った/);
+  // written は書いた全件 (記憶に置いた指摘も含む)。止める課題は機能の下書きに残る
+  assert.equal(r.written.length, 2);
+  const hard = r.written.filter((p) => !r.notes.includes(p));
+  assert.ok(hard[0].startsWith(path.join(run, 'issues')));
+  assert.match(fs.readFileSync(hard[0], 'utf8'), /## 直さないと作れないもの\n\n契約の項目が決まらない/);
+  // 記憶の入口に、置き場への 1 行を 1 回だけ足す
+  const index = fs.readFileSync(path.join(root, '.agents', 'memory', 'index.md'), 'utf8');
+  assert.equal(index.split('(upstream-notes/)').length, 2);
+  // 同じ指摘を 2 度書かない
+  assert.equal(H.fileDrafts(f, data, { run }).notes.length, 0);
+});
+
+test('file-drafts --review --non-blocking: 直さなくても今の段を終えられる指摘は、重さに関わらず記憶に置く (機能の中でも)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-nb-'));
+  const dir = path.join(root, '.distillery/runs/book-room/reviews/implementation-api/1');
+  fs.mkdirSync(dir, { recursive: true });
+  const md = path.join(dir, 'round1.md');
+  fs.writeFileSync(md, ['### 指摘 1', '- **perspective**: P1', '- **対象**: docs/adr/0003-db.md', '- **severity**: high', '- **claim**: 持ち時間が決定に無い', '- **evidence**: e', '- **why_raised**: w', '- **suggested_fix**: 決定に足す', ''].join('\n'));
+  const r = H.main(['file-drafts', md, '--review', '--non-blocking', '--target', 'decide', '--run', path.join(root, '.distillery/runs/book-room'), '--finding', '1']);
+  assert.equal(r.code, 0, JSON.stringify(r.out));
+  assert.ok(r.out.notes[0].startsWith(path.join(root, '.agents', 'memory', 'upstream-notes')));
+  assert.match(fs.readFileSync(r.out.notes[0], 'utf8'), /直さなくても今の段の作業を終えられる指摘なので、記憶に置いた/);
+  assert.throws(() => H.main(['file-drafts', md, '--review', '--non-blocking', '--target', 'contract', '--run', path.join(root, '.distillery/runs/book-room')]), /--non-blocking は --review と一緒に、前の段/);
 });
 
 test('file-drafts --review --postponed: 重さが high / critical の指摘と、重さの読めない指摘は後回しにできない (番号の取り違えで、重い指摘が次の機能まで扱われなくなるのを防ぐ)', () => {

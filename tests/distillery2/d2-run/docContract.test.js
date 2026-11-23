@@ -347,7 +347,7 @@ test('0.1.28 / 0.3.0: 起動時: 移行は課題を数える前。main マージ
 test('0.1.28: main マージ: gates.json が無ければ全段を 1 回通す。課題 0 件なら issues to feedback の commit を作らない。stage は docs と <run> を指定 (docs/feedback は名指ししない)', () => {
   const d = deliverSection();
   assert.match(d, /古さは比べず、\*\*常に\*\* `runGates\.js --uc <slug> --tiers <use-cases\.yaml の tiers>` で全段を 1 回通して/);
-  assert.match(d, /結果の `filed` が空でなければ `genDocsReadme\.js` を回し、`git add -A -- docs \.distillery\/runs\/<slug>` して `impl\(<slug>\): issues to feedback` で commit/);
+  assert.match(d, /結果の `filed` が空でなければ `genDocsReadme\.js` を回し、`git add -A -- docs \.agents\/memory \.distillery\/runs\/<slug>` して `impl\(<slug>\): issues to feedback` で commit/);
   assert.match(d, /`filed` が空 \(課題 0 件\) なら commit を作らない/);
   assert.match(d, /`git add -A -- docs \.distillery\/runs\/<slug>` \(main マージの done・events・README・課題一覧の README/);
   assert.doesNotMatch(d, /git add -A -- docs\/feedback/, 'docs/feedback は無いことがあるので名指ししない');
@@ -511,7 +511,7 @@ test('0.1.32 J2: 残った作業は種類ごとの宛先へ (design → d2-desig
   assert.match(r, /\{"targets": \[\{"tier": "<tier>", "attempt": <n>, "id": "A-xxx"\}\], "decision": "<要求の差分の決定の要点>", "by": "req: feedback"\}/);
   assert.match(r, /無い組は拒む。最新でない attempt の前提も閉じられる。AssumptionRecord の yaml は変えない/);
   assert.match(r, /`node runState\.js event \.distillery\/runs\/<slug> carry_over_migrated --data-file <json>`/);
-  assert.match(r, /`git add -A -- docs packages\/ui \.distillery` \(`packages\/ui` は design の作業があったときだけ/, '.distillery の下の引き継ぎ・決めたことの記録・レビュー・やり直す UC の退避も同じ commit に入る');
+  assert.match(r, /`git add -A -- docs \.agents\/memory packages\/ui \.distillery` \(`packages\/ui` は design の作業があったときだけ/, '.distillery の下の引き継ぎ・決めたことの記録・レビュー・やり直す UC の退避も同じ commit に入る');
   assert.match(r, /閉じた前提 \(`assumption_resolved`\) も同じ: 完了報告に「閉じた前提[^\n]*as-built は次にその UC を回したときに反映/);
   // 自動選択
   assert.match(read(NEXT_ACTION), /9  上流の課題        要求の課題か既存の持ち越し → requirements-diff/);
@@ -1024,7 +1024,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /上流の課題が 0 件で、ここで直す後回しの課題も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -1035,7 +1035,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
 
 test('0.3.0: 担当は課題のファイルを直接書かず、上流の課題は残りの段の分まで洗い出して引き継ぎファイルに書く。起票は重ねず、まだ通っていない段への課題は巻き戻さない', () => {
   const h = read('skills/d2-common/references/handoff.md');
-  assert.match(h, /\*\*上流の課題 \(戻し先 requirements \/ decide \/ foundation\) を 1 件書いたら、この UC の残りの段 \(契約・各ティア・結合\) で要る上流の決めごとも洗い出して、すべて同じファイルに書く\*\*/);
+  assert.match(h, /\*\*止める上流の課題 \(戻し先 requirements \/ decide \/ foundation で `blocking: true`\) を 1 件書いたら、この UC の残りの段 \(契約・各ティア・結合\) で要る上流の決めごとも洗い出して、すべて同じファイルに書く\*\*/);
   assert.match(h, /課題のファイル \(`<run>\/issues\/`・`docs\/feedback\/`\) を直接書かない/);
   assert.match(h, /`resume_diffs` に扱いを書く/);
   for (const rel of ['skills/d2-implement/references/tier-impl.md', 'skills/d2-implement/references/scenario.md', 'skills/d2-implement/references/gates.md', 'skills/d2-implement/SKILL.md']) {
@@ -1236,43 +1236,53 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
   assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
 });
 
-test('後回しの課題: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは後回しにして、次に機能へ入るときにまとめて直す (分け方はスクリプトが決める)', () => {
-  const sec = routingSection('### 後回しの課題 (上流の直しのレビュー)');
-  assert.match(sec, /上流の直し \(要求・決定・基盤の差分\) のレビューでは、\*\*その直しの差分に関わる指摘だけ\*\*を、その branch の中で扱う。/);
-  assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は対象外である/);
-  assert.match(sec, /「後回し」は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
+test('記憶に置く指摘: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは記憶に置いて、機能を取り込んだ後にまとめて直す (分け方はスクリプトが決める)', () => {
+  const sec = routingSection('### 記憶に置く指摘 (前の段への課題のうち、直さなくても進めるもの)');
+  assert.match(sec, /前の段 \(要求・決定・基盤\) への課題は、\*\*直さないと今の段の作業を終えられないものだけ\*\*、止めて直す。/);
+  assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は、差分で絞らない \(全体を見る\)/);
+  // 止めるかどうかは、担当が blocking で決める。迷ったら記憶に置く。記憶に置いた指摘は、課題の置き場に入らない
+  assert.match(sec, /迷ったら記憶に置く。/);
+  assert.match(sec, /担当が `blocking` を書く \(前の段への課題には必ず。`false` なら `assumption`[^|]*`true` なら `blocking_reason`[^|]*無ければ `validate` が落ちる\)/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --non-blocking --target <戻し先> \(--root \. \\\| --run <run>\) --finding <指摘の番号>`/);
+  assert.match(sec, /記憶に置いた指摘は、課題の置き場 \(`docs\/feedback\/`\) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない/);
+  // 最初の機能は待たせない (機能を 1 つ取り込んだ後から、まとめて直す)
+  assert.match(sec, /\| まだ機能を 1 つも取り込んでいない \(`due: false`\) \| 待たせずに始める。最初の機能は、記憶に置いた指摘で止めない \|/);
+  assert.match(sec, /\| 機能を 1 つ取り込んだ後の、次の機能の入口 \(`due: true`\) \|/);
+  assert.match(sec, /記憶に置く指摘は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
   assert.match(sec, /\| 1 \| 上流の差分のレビューは、`--diff-base main` を付けて回す/);
-  assert.match(sec, /\| 2 \| 結果の `postponed` が、後回しにする指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘 \(重さが読めない指摘も\) は、差分に関わらなくても後回しにしない。/);
+  assert.match(sec, /\| 2 \| 結果の `postponed` が、記憶に置く指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘 \(重さが読めない指摘も\) は、差分に関わらなくても、この branch の中で扱う。/);
   // 範囲内かどうかは、ファイルが変わったかではなく、指す行で決める (要約と作り直す生成物は、行なしでは数えない。実地確認 T1 問題 3)
   assert.match(sec, /「変わった箇所を指す」は、ファイルが変わったかではなく、指す行で決まる: [^|]*その行が変わった行の前後 3 行までに入るとき。/);
   assert.match(sec, /直しのたびに書き換わるファイル \(人に見せる要約 `_review-summary\.md` と、作り直す生成物 [^)]*\) は、行なしでは数えない \|/);
-  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で課題ファイルにする \(`postponed: true` が付く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
-  assert.match(sec, /\| 6 \| 確認ページには、後回しにした指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
-  assert.match(sec, /\| 自動選択 \| 後回しの課題だけを理由に、上流の差分を始めない/);
-  assert.match(sec, /点検の課題と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。後回しの課題の「直すか」は聞かない \(`FB take-postponed` が規則で「直す」と記録する。聞くのは、その直しの承認だけ\) \|/);
-  assert.match(sec, /\| まとめて直した後のレビューで、また後回しが出た \(`uc` の `postponed` が `due: false`\) \| その機能は待たずに始める。/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で記憶に置く \(`\.agents\/memory\/upstream-notes\/` に書く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
+  assert.match(sec, /\| 6 \| 確認ページには、記憶に置いた指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
+  assert.match(sec, /\| 自動選択 \| 記憶に置いた指摘だけを理由に、上流の差分を始めない/);
+  assert.match(sec, /点検の課題 \(`blocking: true` のもの\) と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。記憶に置いた指摘の「直すか」は聞かない \(`FB take-postponed` が、記憶の置き場から課題の置き場へ移し、規則で「直す」と記録する。聞くのは、その直しの承認だけ\) \|/);
+  assert.match(sec, /\| まとめて直した後のレビューで、また記憶に置く指摘が出た \(`uc` の `postponed` が `due: false`\) \| その機能は待たずに始める。/);
   assert.match(sec, /人に 1 回だけ聞く \(`page:postponed:left`。/);
   assert.match(sec, /`FB keep-postponed --co-author "<attribution の値>"`/);
   // 上流の差分の 3 つの手順が、レビューに --diff-base を付ける
   const up = routingSection('## 上流の差分');
-  assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は後回しにする/);
-  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は後回しにする。「後回しの課題」\) → 確認ページ/);
+  assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く/);
+  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」\) → 確認ページ/);
   assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
-  // 機能の最初の点検: 後回しの課題を既知として渡し、点検の課題と同じ branch で直す
+  // 機能の最初の点検: 記憶に置いた指摘を既知として渡し、点検の課題と同じ branch で直す
   const pre = routingSection('## 機能の最初の点検');
-  // 開いたままの後回しの課題は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
-  assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の `docs\/feedback\/<id>\.md` の絶対パスを 1 行ずつ\) を添える/);
-  assert.match(pre, /`due: true` なら `既知の課題 \(後回しの課題。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(後回しの課題。この機能の入口では直さず、次の機能の入口でまとめて直す。/);
-  // 後回しの課題の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
-  assert.match(pre, /後回しの課題は、後回しにした時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
+  // 記憶に置いたままの指摘は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
+  assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の指摘のファイル \(`\.agents\/memory\/upstream-notes\/<id>\.md`。古い形は `docs\/feedback\/<id>\.md`\) の絶対パスを 1 行ずつ\) を添える/);
+  // 点検が出した止めない課題は、機能の branch の上で記憶に置く
+  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で記憶に置く/);
+  assert.match(pre, /`due: true` なら `既知の課題 \(記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(記憶に置いた指摘。この機能の入口では直さず、次の機能の入口でまとめて直す。/);
+  // 記憶に置いた指摘の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
+  assert.match(pre, /記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
   assert.match(pre, /`due: true` なら `FB take-postponed --uc <slug>` を回し/);
-  assert.match(pre, /`git add -A -- docs \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
+  assert.match(pre, /`git add -A -- docs \.agents\/memory \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
   assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);
   assert.match(read('skills/d2-implement/references/precheck.md'), /派遣文の「既知の課題」と同じことは、課題に書かない/);
   // 問いの ID と、進行役の入口からの参照
-  assert.match(routingSection('### 確認ページの問いの ID と推奨'), /\| 残った後回しの課題をどうするか \(機能がもう無いとき\) \| `page:postponed:left` \| 1 回の上流の差分でまとめて直す \|/);
-  assert.match(read(SKILL), /`uc` と `none` の `postponed` は routing\.md「後回しの課題」/);
-  assert.match(read('skills/d2-run/references/issues.md'), /- `postponed: true` \(後回しの課題\)/);
+  assert.match(routingSection('### 確認ページの問いの ID と推奨'), /\| 残った記憶に置いた指摘をどうするか \(機能がもう無いとき\) \| `page:postponed:left` \| 1 回の上流の差分でまとめて直す \|/);
+  assert.match(read(SKILL), /`uc` と `none` の `postponed` は routing\.md「記憶に置く指摘」/);
+  assert.match(read('skills/d2-run/references/issues.md'), /- 記憶に置いた指摘 \(`\.agents\/memory\/upstream-notes\/` のファイル。古い形は `docs\/feedback\/` の `postponed: true`\)/);
   // スクリプトの口が、手順書の書き方と合う
   const fbSrc = read('skills/d2-common/scripts/feedbackBatch.js');
   assert.match(fbSrc, /'take-postponed': \(\) => cmdTakePostponed/);
