@@ -313,6 +313,35 @@ test('blocking: 前の段への課題には、直さないと今の段を終え�
   assert.equal(index.split('(upstream-notes/)').length, 2);
   // 同じ指摘を 2 度書かない
   assert.equal(H.fileDrafts(f, data, { run }).notes.length, 0);
+  // 担当は postponed を書けない (止める理由を書いた課題が、記憶へ送られない)
+  assert.match(H.validate({ ...base, upstream_issues: [{ ...issue({ blocking: true, blocking_reason: 'r' }), postponed: true }] }).join('\n'), /postponed: 担当は書かない/);
+});
+
+test('記憶に置いた指摘と同じ題名でも、止める課題 (blocking: true) は捨てずに課題にする。別の機能の同じ名前の引き継ぎ・同じ ID の指摘も取り違えない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-promote-'));
+  const mk = (slug) => { const r = path.join(root, '.distillery', 'runs', slug); fs.mkdirSync(path.join(r, 'attempt-1'), { recursive: true }); return r; };
+  const issue = (extra) => ({ id: 'U1', target_step: 'decide', title: '時刻の丸め', detail: 'd', evidence: 'e', recommended_fix: 'f', ...extra });
+  const hand = (issues) => ({ schema_version: 'distillery2.handoff/v1', step: 'tier', asks: [], upstream_issues: issues });
+  const runA = mk('alpha');
+  const fa = path.join(runA, 'attempt-1', 'findings.api.json');
+  const soft = hand([issue({ blocking: false, assumption: '分に切り捨てる' })]);
+  fs.writeFileSync(fa, JSON.stringify(soft));
+  assert.equal(H.fileDrafts(fa, soft, { run: runA }).notes.length, 1);
+  // 後の担当が、同じ題名を「直さないと進めない」と書いた: 記憶との重なりで捨てない
+  const fb = path.join(runA, 'attempt-1', 'tier.json');
+  const hard = hand([issue({ blocking: true, blocking_reason: '秒の値が契約の例に要る' })]);
+  fs.writeFileSync(fb, JSON.stringify(hard));
+  const promoted = H.fileDrafts(fb, hard, { run: runA });
+  assert.deepEqual([promoted.written.length, promoted.notes.length, promoted.duplicates.length], [1, 0, 0]);
+  assert.ok(promoted.written[0].startsWith(path.join(runA, 'issues')));
+  // 別の機能の、同じ名前の引き継ぎファイル・同じ ID・違う題名の指摘は、別の指摘として記憶に置く
+  const runB = mk('beta');
+  const fc = path.join(runB, 'attempt-1', 'findings.api.json');
+  const other = hand([issue({ title: '一覧の並び順', blocking: false, assumption: '新しい順' })]);
+  fs.writeFileSync(fc, JSON.stringify(other));
+  const second = H.fileDrafts(fc, other, { run: runB });
+  assert.deepEqual([second.notes.length, second.skipped.length], [1, 0]);
+  assert.equal(fs.readdirSync(path.join(root, '.agents', 'memory', 'upstream-notes')).length, 2);
 });
 
 test('file-drafts --review --non-blocking: 直さなくても今の段を終えられる指摘は、重さに関わらず記憶に置く (機能の中でも)', () => {
@@ -321,10 +350,17 @@ test('file-drafts --review --non-blocking: 直さなくても今の段を終え�
   fs.mkdirSync(dir, { recursive: true });
   const md = path.join(dir, 'round1.md');
   fs.writeFileSync(md, ['### 指摘 1', '- **perspective**: P1', '- **対象**: docs/adr/0003-db.md', '- **severity**: high', '- **claim**: 持ち時間が決定に無い', '- **evidence**: e', '- **why_raised**: w', '- **suggested_fix**: 決定に足す', ''].join('\n'));
-  const r = H.main(['file-drafts', md, '--review', '--non-blocking', '--target', 'decide', '--run', path.join(root, '.distillery/runs/book-room'), '--finding', '1']);
+  const nb = ['file-drafts', md, '--review', '--non-blocking', '--target', 'decide', '--run', path.join(root, '.distillery/runs/book-room'), '--finding', '1'];
+  // 置いた前提が無ければ拒む (直し方の案だけでは、次の担当が当面どう作るかが決まらない)
+  assert.throws(() => H.main(nb), /--non-blocking には --assumption-file/);
+  const af = path.join(root, 'assumption.txt');
+  fs.writeFileSync(af, '持ち時間は 5 秒の前提で作った\n');
+  assert.throws(() => H.main([...nb.slice(0, -2), '--assumption-file', af]), /--finding を 1 つだけ/);
+  const r = H.main([...nb, '--assumption-file', af]);
   assert.equal(r.code, 0, JSON.stringify(r.out));
   assert.ok(r.out.notes[0].startsWith(path.join(root, '.agents', 'memory', 'upstream-notes')));
   assert.match(fs.readFileSync(r.out.notes[0], 'utf8'), /直さなくても今の段の作業を終えられる指摘なので、記憶に置いた/);
+  assert.match(fs.readFileSync(r.out.notes[0], 'utf8'), /## 置いた前提\n\n持ち時間は 5 秒の前提で作った/);
   assert.throws(() => H.main(['file-drafts', md, '--review', '--non-blocking', '--target', 'contract', '--run', path.join(root, '.distillery/runs/book-room')]), /--non-blocking は --review と一緒に、前の段/);
 });
 

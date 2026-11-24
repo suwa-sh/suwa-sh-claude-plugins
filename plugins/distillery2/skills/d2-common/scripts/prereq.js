@@ -4,7 +4,8 @@
  *
  * Usage:
  *   node prereq.js <root>
- *   出力: JSON 1 行 {ok, next, skills[{name, required, found}], harness{applied, missing[]}}
+ *   出力: JSON 1 行 {ok, next, skills[{name, required, found}], harness{applied, missing[], untracked[]}}
+ *     harness.untracked: 在るが git が追跡していないファイル (展開の途中で切れた。展開の続きから commit までやり直す)
  *     next: ok (そろっている) | install-skills (要るスキルが無い。入れ方を示して止まる) | mid-harness-init (リポに中ハーネスが無い。mid-harness の init を回す)
  *
  * 前提:
@@ -25,6 +26,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const SKILLS = [
   { name: 'human-html-review', required: true },
@@ -43,7 +45,11 @@ function skillRoots(root) {
   for (const d of String(process.env.D2_SKILL_DIRS || '').split(path.delimiter).filter(Boolean)) out.push(d);
   out.push(path.join(root, '.agents', 'skills'), path.join(root, '.claude', 'skills'), path.join(home, '.agents', 'skills'), path.join(home, '.claude', 'skills'));
   const cache = path.join(home, '.claude', 'plugins', 'cache');
-  for (const mk of ls(cache)) for (const plugin of ls(path.join(cache, mk))) for (const ver of ls(path.join(cache, mk, plugin))) out.push(path.join(cache, mk, plugin, ver, 'skills'));
+  // 同じプラグインの版が複数残っているときは、新しい版を先に見る (見つけたフォルダのスクリプトを、進行役が実行する)
+  const verKey = (v) => v.split('.').map((n) => String(Number(n) || 0).padStart(6, '0')).join('.');
+  for (const mk of ls(cache)) for (const plugin of ls(path.join(cache, mk))) {
+    for (const ver of ls(path.join(cache, mk, plugin)).sort((x, y) => (verKey(x) < verKey(y) ? 1 : -1))) out.push(path.join(cache, mk, plugin, ver, 'skills'));
+  }
   return out.filter(isDir);
 }
 
@@ -55,7 +61,11 @@ function check(rootArg) {
     return { ...s, found: hit || null };
   });
   const missing = HARNESS_FILES.filter((f) => !fs.existsSync(path.join(root, f)));
-  const harness = { applied: missing.length === 0, missing };
+  // 展開の途中で切れた状態 (ひな形はあるが commit していない) を、そろっていると見ない。git のリポでなければ見ない
+  const tracked = (f) => spawnSync('git', ['ls-files', '--error-unmatch', '--', f], { cwd: root, stdio: 'ignore' }).status === 0;
+  const inGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, stdio: 'ignore' }).status === 0;
+  const untracked = inGit ? HARNESS_FILES.filter((f) => !missing.includes(f) && !tracked(f)) : [];
+  const harness = { applied: missing.length === 0 && untracked.length === 0, missing, untracked };
   const lacking = skills.filter((s) => s.required && !s.found);
   const next = lacking.length ? 'install-skills' : (harness.applied ? 'ok' : 'mid-harness-init');
   return { ok: next === 'ok', next, skills, harness };

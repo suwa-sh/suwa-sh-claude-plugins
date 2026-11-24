@@ -388,7 +388,7 @@ test('0.2.0: 決定の差分・基盤の差分: clean な main で回し、決�
   assert.match(dd, /落ちたら「人に返すとき」の表のゲートの再失敗の行に従う: auto は人に返し、recommend は担当を 2 回まで派遣し直して 3 回目で人に返す/);
   assert.doesNotMatch(dd, /worktree/, '決定の差分は本体の作業ツリーで回す (還流の worktree は使わない)');
   // 0.3.0: 決定のレビューの基盤向けの指摘は main に戻さず、同じ branch で基盤の差分まで回して確定する (指摘の連鎖を断つ)
-  assert.match(dd, /戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する/);
+  assert.match(dd, /戻し先が foundation の指摘のうち、担当の反証の理由が「直さないと、この決定の直しを確定できない」と書いたものだけを、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する \(ほかは `--non-blocking` で記憶に置き、この branch では直さない/);
   // 基盤向けの指摘を残したら、決定の差分では確定しない (確定は基盤の差分の 4 の 1 回だけ)
   const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず');
   // 決定の直しで実行設定に出る欄が変わったら、機械で見つけて基盤への課題にする (進行役が気づくことに頼らない。人には聞かない)
@@ -1024,7 +1024,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、回避できないプラグインの課題 \(`issues\.plugin`\) も 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -1243,7 +1243,7 @@ test('記憶に置く指摘: 上流の直しのレビューは、その直しの
   // 止めるかどうかは、担当が blocking で決める。迷ったら記憶に置く。記憶に置いた指摘は、課題の置き場に入らない
   assert.match(sec, /迷ったら記憶に置く。/);
   assert.match(sec, /担当が `blocking` を書く \(前の段への課題には必ず。`false` なら `assumption`[^|]*`true` なら `blocking_reason`[^|]*無ければ `validate` が落ちる\)/);
-  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --non-blocking --target <戻し先> \(--root \. \\\| --run <run>\) --finding <指摘の番号>`/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --non-blocking --target <戻し先> \(--root \. \\\| --run <run>\) --finding <指摘の番号> --assumption-file <[^>]*>` \(指摘を 1 つずつ。前提が無ければ exit 2\)/);
   assert.match(sec, /記憶に置いた指摘は、課題の置き場 \(`docs\/feedback\/`\) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない/);
   // 最初の機能は待たせない (機能を 1 つ取り込んだ後から、まとめて直す)
   assert.match(sec, /\| まだ機能を 1 つも取り込んでいない \(`due: false`\) \| 待たせずに始める。最初の機能は、記憶に置いた指摘で止めない \|/);

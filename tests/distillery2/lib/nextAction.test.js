@@ -66,6 +66,26 @@ test('1 最初の段: 要求 → 決定 → 基盤', () => {
   assert.notEqual(NA.decide(root).action, 'foundation');
 });
 
+test('1 最初の段: mid-harness の実物のひな形を展開したリポでも、決定の段を飛ばさない (docs/adr/README.md は決定の記録ではない)', () => {
+  const root = repo({ initial: false });
+  // 実物のひな形 (toolbox の mid-harness が展開する木) を写す。前提の確認もこの形を「そろっている」と見る
+  const tree = path.resolve(__dirname, '../../../plugins/toolbox/skills/mid-harness/templates/tree');
+  fs.cpSync(tree, root, { recursive: true });
+  w(root, '.agents/harness.yaml', 'targets: [claude-code]\n');
+  assert.equal(fs.existsSync(path.join(root, 'docs/adr/README.md')), true, 'ひな形が docs/adr/ を作る');
+  commitAll(root, 'chore: mid-harness');
+  const prereq = require(path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/prereq.js'));
+  assert.deepEqual(prereq.check(root).harness, { applied: true, missing: [], untracked: [] });
+  assert.deepEqual(NA.decide(root), { action: 'requirements' });
+  w(root, 'docs/requirements/use-cases.yaml', UCS());
+  commitAll(root, 'req: initial requirements');
+  assert.deepEqual(NA.decide(root), { action: 'decide' }, '決定の記録 (NNNN-<slug>.md) が無ければ、決定の段');
+  w(root, 'docs/adr/0001-x.md', '# x\n');
+  assert.deepEqual(NA.decide(root), { action: 'decide', uncommitted: true });
+  commitAll(root, 'decide: nfr and adr');
+  assert.equal(NA.decide(root).action, 'foundation');
+});
+
 test('2 片付け: main の run に main マージの done がある feature と、main に入った upstream/*', () => {
   const root = repo();
   feature(root, 'book-room');
@@ -543,6 +563,21 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   commitAll(root, 'delivered');
   const b = NA.decide(root);
   assert.deepEqual([b.action, b.slug, b.postponed], ['uc', 'book-room', { due: true, issues: ['p-new'], handled: [] }]);
+  // 取り込み済みの機能がある状態でも、この機能の入口で扱った控えがあれば、また出た指摘で待たせない (同じ入口で直しを繰り返さない)
+  w(root, '.distillery/postponed/book-room.json', '{"uc":"book-room","issues":["p0"]}\n');
+  commitAll(root, 'handled at book-room');
+  assert.deepEqual(NA.decide(root).postponed, { due: false, issues: ['p-new'], handled: ['p0'] });
+  fs.rmSync(path.join(root, '.distillery/postponed/book-room.json'));
+  commitAll(root, 'marker removed');
+  // 唯一の取り込み済みの機能を開き直しても (一覧の done が消えても)、取り込んだ事実は退避した run に残る: まとめて直す時期は来たまま
+  w(root, 'docs/requirements/use-cases.yaml', UCS({}));
+  w(root, '.distillery/archive/runs/view-rooms-1/events.jsonl', '{}\n');
+  commitAll(root, 'reopened');
+  const c = NA.decide(root);
+  assert.deepEqual([c.action, c.postponed.due], ['uc', true]);
+  w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
+  fs.rmSync(path.join(root, '.distillery/archive'), { recursive: true });
+  commitAll(root, 'back');
   // 後回しの課題が無ければ、欄を付けない
   fs.rmSync(path.join(root, 'docs/feedback'), { recursive: true });
   commitAll(root, 'cleared');

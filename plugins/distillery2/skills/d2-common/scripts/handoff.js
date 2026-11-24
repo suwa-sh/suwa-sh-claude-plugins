@@ -14,7 +14,8 @@
  *     戻し先が機能の中 (scenario / contract / implementation) なら --uc (対象の機能) が要る
  *   --postponed                                                    # --review --root で、上流を戻し先にする指摘に付ける: 後回しの印 (postponed: true) を課題ファイルに書く。
  *                                                                  上流の直しのレビューで、その直しの差分に関わらない指摘 (reviewStep.js の postponed)。自動選択は、後回しの課題だけでは上流の差分を始めない
- *   --non-blocking                                                 # --review で、前の段を戻し先にする指摘に付ける: 直さなくても今の段の作業を終えられる指摘。重さに関わらず記憶に置く (--run でも --root でも)
+ *   --non-blocking --assumption-file <f> --finding <n>             # --review で、前の段を戻し先にする指摘に付ける: 直さなくても今の段の作業を終えられる指摘。重さに関わらず記憶に置く (--run でも --root でも)。
+ *                                                                  指摘を 1 つずつ。--assumption-file は、直さずに進めるために置いた前提 (担当の反証の理由から、進行役がファイルに書く)
  *   記憶に置く指摘 (--postponed・--non-blocking・引き継ぎファイルの blocking: false) は、docs/feedback/ ではなく .agents/memory/upstream-notes/ に書く (結果の notes)。
  *     機能も上流の差分も止めない。機能を取り込んだ後の入口で、まとめて上流の課題に戻す (feedbackBatch.js take-postponed)
  *   --findings                                                     # 入力が検証役の findings (asks と upstream_issues を読む)
@@ -95,6 +96,7 @@ function validate(data) {
     if (u.workaround !== undefined && !String(u.workaround).trim()) errors.push(`$.upstream_issues[${i}].workaround: 空白だけの回避は書かない (回避できないなら workaround を書かない)`);
     if (u.workaround && u.target_step !== 'plugin') errors.push(`$.upstream_issues[${i}].workaround: 戻し先が plugin の課題だけに書く (${u.target_step})`);
     // blocking: 直さないと今の段の作業を終えられないか。前の段 (要求・決定・基盤) への課題には必ず書く (迷ったら false)
+    if (u.postponed !== undefined) errors.push(`$.upstream_issues[${i}].postponed: 担当は書かない (記憶に置くかどうかは blocking で書く)`);
     if (UPSTREAM.has(u.target_step)) {
       if (typeof u.blocking !== 'boolean') errors.push(`$.upstream_issues[${i}].blocking: 戻し先が ${u.target_step} の課題には要る (直さないと今の段の作業を終えられないなら true。終えられるなら false。迷ったら false)`);
       else if (u.blocking === false && !String(u.assumption || '').trim()) errors.push(`$.upstream_issues[${i}].assumption: blocking が false なら要る (直さずに進めるために置いた前提)`);
@@ -240,7 +242,12 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
   const base = baseName || path.basename(file).replace(/\.(ya?ml|json)$/, '');
   const repo = root ? path.resolve(root) : path.resolve(run, '..', '..', '..');
   const notesDir = path.join(repo, NOTES_REL);
-  const known = existingKeys([path.join(repo, 'docs', 'feedback'), notesDir, ...(run ? [path.join(path.resolve(run), 'issues'), path.join(path.resolve(run), 'issues', 'consumed')] : [])]);
+  // 記憶に置いた指摘の題名。止める課題 (blocking: true) は、これとの重なりでは捨てない
+  // (前提を置いて進めた指摘が、後で「直さないと進めない」に変わったら、課題として起こす)
+  const knownNotes = existingKeys([notesDir]);
+  // 記憶の置き場は機能をまたいで共有する。別の機能の同じ名前の引き継ぎファイル・同じ ID を取り違えないように、入力のファイルの場所を名前に入れる
+  const origin = crypto.createHash('sha256').update(path.relative(repo, path.resolve(file))).digest('hex').slice(0, 8);
+  const known = existingKeys([path.join(repo, 'docs', 'feedback'), ...(run ? [path.join(path.resolve(run), 'issues'), path.join(path.resolve(run), 'issues', 'consumed')] : [])]);
   const chain = chainOf(chainFrom);
   // 書く前に全件を確かめる (途中で落ちて一部の課題だけが残らないように)
   if (!run) {
@@ -265,9 +272,10 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     let dest;
     if (isNote(u)) {
       // 記憶に置く指摘: 機能の中からでも上流の段からでも、同じ置き場に書く (機能の中で書いたものは、機能と一緒に main に入る)。連鎖には数えない
-      dest = path.join(notesDir, `${stamp()}_${step}_${name}`);
-      if (fs.existsSync(notesDir) && fs.readdirSync(notesDir).some((f) => f.endsWith(`_${step}_${name}`))) { skipped.push(name); continue; }
-      if (byTitle && known.has(key)) { duplicates.push({ id: u.id, title: u.title }); continue; }
+      const noteName = `${origin}-${name}`;
+      dest = path.join(notesDir, `${stamp()}_${step}_${noteName}`);
+      if (fs.existsSync(notesDir) && fs.readdirSync(notesDir).some((f) => f.endsWith(`_${step}_${noteName}`))) { skipped.push(name); continue; }
+      if (byTitle && (known.has(key) || knownNotes.has(key))) { duplicates.push({ id: u.id, title: u.title }); continue; }
       delete fm.chain;
       delete fm.chain_depth;
       Object.assign(fm, { type: 'Upstream Note', postponed: true, from_uc: u.uc || (run ? path.basename(path.resolve(run)) : null), status: 'open', created: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
@@ -286,7 +294,7 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, `---\n${stringifyYaml(fm).trimEnd()}\n---\n${issueBody(u)}`);
-    known.add(key);
+    (isNote(u) ? knownNotes : known).add(key);
     written.push(dest);
   }
   if (notes.length) ensureNotesIndex(repo);
@@ -317,6 +325,7 @@ function main(argv) {
     else if (rest[i] === '--review') opt.review = true;
     else if (rest[i] === '--postponed') opt.postponed = true;
     else if (rest[i] === '--non-blocking') opt.nonBlocking = true;
+    else if (rest[i] === '--assumption-file') opt.assumptionFile = rest[++i];
     else if (rest[i] === '--target') opt.target = rest[++i];
     else if (rest[i] === '--report') opt.report = rest[++i];
     else if (rest[i] === '--finding') (opt.findingNos = opt.findingNos || []).push(String(rest[++i]));
@@ -329,6 +338,15 @@ function main(argv) {
     if (!opt.root || opt.run || !UPSTREAM.has(opt.target)) throw new Fail(`--postponed は上流の段 (--root) の、上流 (requirements / decide / foundation) を戻し先にする指摘だけに付ける: ${opt.run ? '--run' : `--target ${opt.target}`}`, 2);
   }
   if (opt.nonBlocking && (!opt.review || !UPSTREAM.has(opt.target))) throw new Fail(`--non-blocking は --review と一緒に、前の段 (requirements / decide / foundation) を戻し先にする指摘だけに付ける: --target ${opt.target}`, 2);
+  if (opt.assumptionFile && !opt.nonBlocking) throw new Fail('--assumption-file は --non-blocking と一緒に使う', 2);
+  let assumption = null;
+  if (opt.nonBlocking) {
+    // 次の担当が同じ前提で作れるように、直さずに進めるために置いた前提を必ず残す (レビューの直し方の案だけでは、当面どう作るかが決まらない)
+    if (!opt.assumptionFile || !fs.existsSync(opt.assumptionFile)) throw new Fail(`--non-blocking には --assumption-file <ファイル> が要る (直さずに進めるために置いた前提。担当の反証の理由から書く): ${opt.assumptionFile || '(なし)'}`, 2);
+    assumption = fs.readFileSync(opt.assumptionFile, 'utf8').trim();
+    if (!assumption) throw new Fail(`--assumption-file が空: ${opt.assumptionFile}`, 2);
+    if ((opt.findingNos || []).length !== 1) throw new Fail('--non-blocking は --finding を 1 つだけ付ける (前提は指摘ごとに違う)', 2);
+  }
   if (opt.review) {
     if (cmd !== 'file-drafts' || !(opt.run || opt.root)) throw new Fail('--review は file-drafts <round<n>.md> --review --target <戻し先> (--run <runDir> | --root <repo>) で使う', 2);
     if (!opt.target || !(IN_FEATURE.has(opt.target) || UPSTREAM.has(opt.target))) throw new Fail(`--target は戻し先 (requirements / decide / foundation / scenario / contract / implementation): ${opt.target}`, 2);
@@ -349,6 +367,7 @@ function main(argv) {
       if (heavy.length) throw new Fail(`--postponed を付けられない指摘がある (重さが high / critical か、読めない): ${heavy.map((n) => `${n} (${sev[n] || 'severity なし'})`).join(', ')}。後回しにせず、この直しの中で扱う`, 2);
     }
     if (opt.uc) for (const u of sub.upstream_issues) u.uc = opt.uc;
+    if (assumption) for (const u of sub.upstream_issues) u.assumption = assumption;
     // レビューの指摘は 1 件ずつ別の課題 (切り詰めた題名が同じでも重ねない。同じ回の 2 度目は名前で重ねない)
     // 名前に場所・回・ラウンドと、結果の中身の短い hash を入れる (同じ場所の 2 回目のレビューの「指摘 1」を 1 回目のものと取り違えない)。
     // 写し直しはレビューの置き場を退避するので回の番号が 1 に戻り、古い下書きは issues/ に残る。中身の hash が無いと、

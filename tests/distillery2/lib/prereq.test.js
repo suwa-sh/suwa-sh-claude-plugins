@@ -65,6 +65,22 @@ test('prereq: スキルがそろっていて、リポに中ハーネスが無け
   assert.equal(run(root2, { home }).code, 0);
 });
 
+test('prereq: ひな形を展開しただけで commit していない (git が追跡していない) リポは、そろっていると見ない', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-prereq-home-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-prereq-'));
+  const dirs = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-prereq-skills-'));
+  for (const n of ['human-html-review', 'mid-harness']) skill(dirs, n);
+  const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  harness(root);
+  const half = run(root, { home, skillDirs: dirs });
+  assert.deepEqual([half.code, half.json.next], [1, 'mid-harness-init']);
+  assert.deepEqual(half.json.harness, { applied: false, missing: [], untracked: ['.agents/harness.yaml', '.agents/memory/index.md', 'AGENTS.md', 'docs/README.md'] });
+  git('add', '-A');
+  const done = run(root, { home, skillDirs: dirs });
+  assert.deepEqual([done.code, done.json.harness.untracked], [0, []]);
+});
+
 test('prereq: 引数が無ければ exit 2', () => {
   const r = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' });
   assert.equal(r.status, 2);

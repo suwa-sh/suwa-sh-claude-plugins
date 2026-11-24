@@ -115,10 +115,11 @@ findings:
 summary: {blocker: 1, major: 0, minor: 2}
 asks: []                         # 人に聞きたいこと。形は d2-common の引き継ぎファイルと同じ (無ければ [])
 upstream_issues:                 # 前のステップの問題 (要求・決定・基盤・シナリオ・契約の穴)。無ければ []
-  - {id: rule-limit, target_step: requirements, title: "貸出上限の数が要求に無い", detail: "条件に上限 5 冊とあるが要求の受入基準に無い", evidence: "docs/requirements/rdra/条件.tsv#貸出上限", recommended_fix: "上限 5 冊の受入基準を足す"}
+  - {id: rule-limit, target_step: requirements, blocking: false, assumption: "上限は条件の表の 5 冊のまま検証した", title: "貸出上限の数が要求に無い", detail: "条件に上限 5 冊とあるが要求の受入基準に無い", evidence: "docs/requirements/rdra/条件.tsv#貸出上限", recommended_fix: "上限 5 冊の受入基準を足す"}
 ```
 
 `asks` と `upstream_issues` の書き方は `<skills>/d2-common/references/handoff.md` (検証役は findings 以外を書けないので、引き継ぎファイルの代わりに findings に持つ)。
+前の段 (requirements / decide / foundation) への課題には `blocking` が要る (handoff.md「止める課題と、記憶に置く指摘」。検証を終えられるなら `false` と `assumption`。検証そのものができないときだけ `true` と `blocking_reason`)。
 `upstream_issues` は handoff.md の「前のステップの課題にする線」に当たるものだけ。`spec_absent` / `unlisted` の前提は、線の 1〜3 のどれか (業務の値の欠けを含む) に当たるときだけ `upstream_issues` にも書く。当たらなければ verdict と finding に留める。
 
 ## severity の目安

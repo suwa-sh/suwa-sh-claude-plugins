@@ -254,7 +254,8 @@ function cmdScan(root) {
   // 止まった課題は要求の差分のきっかけにしない (起動のたびに同じ課題で戻り、UC へ進めなくなる)。ほかの課題で回すときに一緒に読む
   // 後回しの課題も、上流の差分のきっかけにしない (次に機能へ入るときに、まとめて直す)
   const requirement = all.filter((x) => x.kind === 'requirement' && !x.stopped && !x.postponed).map((x) => x.id);
-  const requirementAll = all.filter((x) => x.kind === 'requirement').map((x) => x.id);
+  // 記憶に置いた指摘は入れない (要求の差分が、期限の前の指摘まで直す入力にしない)。止まった課題は今までどおり入れる
+  const requirementAll = all.filter((x) => x.kind === 'requirement' && !x.postponed).map((x) => x.id);
   const triggers = all.filter((x) => (x.kind === 'rule' || x.kind === 'contract') && !x.stopped).map((x) => x.id);
   const stopped = all.filter((x) => (x.kind === 'rule' || x.kind === 'contract') && x.stopped).map((x) => ({ id: x.id, stopped_count: x.stopped_count }));
   // プラグインへ持ち帰る課題は還流の対象でない (報告用に返すだけ。きっかけにしない)
@@ -289,9 +290,10 @@ function cmdScan(root) {
   const overrides = chainOverrides(root);
   const limitBy = new Map();
   const postponed = all.filter((x) => x.postponed && upstream[x.target_step]).map((x) => ({ id: x.id, target_step: x.target_step, title: x.title, kept: x.postponed_kept }));
-  const later = new Set(postponed.map((x) => x.id));
+  // 記憶に置いた指摘かどうかは、ファイルごとの印で見る (課題と記憶に同じ名前のファイルがあっても、課題のほうを隠さない)
+  const isLater = (x) => x.postponed && Boolean(upstream[x.target_step]);
   for (const x of all) {
-    if (later.has(x.id)) continue;
+    if (isLater(x)) continue;
     if (upstream[x.target_step] && x.chain_depth > MAX_CHAIN_DEPTH && !overrides.has(x.chain)) {
       const c = limitBy.get(x.chain) || { chain: x.chain, depth: 0, issues: [] };
       c.depth = Math.max(c.depth, x.chain_depth);
@@ -301,7 +303,7 @@ function cmdScan(root) {
   }
   const limited = new Set([...limitBy.keys()]);
   for (const x of all) {
-    if (later.has(x.id)) continue;
+    if (isLater(x)) continue;
     if (upstream[x.target_step]) { if (!limited.has(x.chain)) upstream[x.target_step].push(x.id); continue; }
     if (!order.includes(x.target_step) || !x.from_uc) continue;
     if (!runState.isDone(runState.runDirOf(root, x.from_uc), 'deliver')) {
@@ -529,7 +531,11 @@ function cmdTakePostponed(root, opts) {
   const branch = currentBranch(root);
   if (!/^upstream\//.test(branch)) throw new Fail(`take-postponed は上流の一時の branch (upstream/*) の上で回す (今の branch: ${branch})`);
   const taken = [];
-  for (const x of listFeedback(root).filter((i) => i.postponed)) {
+  const targets = listFeedback(root).filter((i) => i.postponed);
+  // 書く前に全件を確かめる: 記憶の指摘と同じ名前の課題が課題の置き場にあれば、上書きせずに止まる
+  const clash = targets.filter((x) => x.note && fs.existsSync(feedbackPath(root, x.id))).map((x) => x.id);
+  if (clash.length) throw new Fail(`記憶に置いた指摘と同じ名前の課題ファイルがある (上書きしない): ${clash.join(', ')}。どちらかの名前を変えてから、同じコマンドでやり直す`);
+  for (const x of targets) {
     const src = path.join(root, x.rel);
     const { fm, body } = splitFrontMatter(fs.readFileSync(src, 'utf8'));
     delete fm.postponed;

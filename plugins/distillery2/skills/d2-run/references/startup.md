@@ -10,20 +10,26 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 |---|---|
 | `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
 | `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
-| `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は、足りないファイルである |
+| `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は足りないファイル、`harness.untracked` は在るが commit していないファイル (前の起動が展開の途中で切れた。下の手順を 1 からやり直す: 展開のスクリプトは在るファイルを飛ばすので、続きから進む) |
 
 ### 中ハーネスの展開
 
 distillery2 は、リポに mid-harness の構成があることを前提にする (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・構成の正本 `.agents/harness.yaml`)。
 無ければ、進行役が最初に 1 回だけ展開する (担当に任せない。git を使うため)。
 
-1. 作業ツリーが clean で、今の branch が main であることを確かめる (違えば止まって報告する)
-2. `mid-harness` スキルを `init <リポのルート>` で実行する。スキルの手順のとおりに、ひな形の展開・製品別の設定の生成・検査を回す。
-   検査 (`verify.sh`) は、環境変数 `MID_HARNESS_VERIFY_SKIP_LLM=1` を付けて回す (ほかのエージェントを起動する検査を省く。起動の中から別のエージェントを起動しない)。
-   既に一部の資産があるリポでは、mid-harness が `apply` に切り替えて配置案の確認ページを出す。そのときは、その確認を人に返して止まる (承認の後に、同じ引数で起動し直す)
-3. もう一度 `prereq.js` を回し、exit 0 を確かめる (0 でなければ、`harness.missing` を添えて止まって報告する)
-4. `git add -A` → `git commit -m "chore: mid-harness" -m "<attribution 行>"` で、main に commit する (要求の段の commit と同じく、main の上で直接。`delivery: pr` の実行設定が既にあるリポでは、pr-delivery.md「main の上で作る commit」の branch で作る)
-5. 完了報告に、mid-harness が出した「ユーザーがやること」(製品ごとの trust の設定) をそのまま載せる
+`<mh>` は、`prereq.js` の結果の `skills` のうち `mid-harness` の `found` (スキルのフォルダ) である。python3 (3.11 以上) と PyYAML が要る (無ければ、入れ方を示して止まる)。
+headless の起動では、`python3` の実行の許可が要る (許可が無くて止まったら、起動する側の許可に足してもらう)。
+
+1. 今の branch が main で、追跡しているファイルに変更が無いことを確かめる (違えば止まって報告する)。展開の前の `git status --porcelain --untracked-files=all` の出力を `.distillery/logs/mid-harness/before.txt` に控える (利用者が置いた未追跡のファイルを、後の commit に巻き込まないため)
+2. 棚卸し: `python3 <mh>/scripts/inventory.py . --out .distillery/logs/mid-harness/inventory.json` (置き場はリポの中の git 管理外。リポの外の一時フォルダに書かない)。
+   結果に、既にあるエージェント向けの資産 (中ハーネスの外の `.claude/skills`・`.claude/agents`・手書きの `AGENTS.md` など) が載っていたら、展開せずに止まって人に返す: 「このリポには既存の資産がある。`mid-harness` スキルの `apply` で配置を決めてから、同じ引数で起動し直す」 (配置の承認は人の判断で、進行役が代わりに決めない)
+3. 展開: `python3 <mh>/scripts/scaffold.py . --targets claude-code,codex` → `python3 <mh>/scripts/gen_adapters.py .` → `python3 <mh>/scripts/check_drift.py .` (3 つとも exit 0。在るファイルは上書きされず、飛ばされる)。
+   製品の CLI を起動する受け入れテスト (`verify.sh`) は、ここでは回さない (起動の中から別のエージェントを起動しない。人が `mid-harness` スキルの `audit` で回す。完了報告に書く)
+4. `docs/README.md` に distillery2 の管理ブロックが既にあるリポ (途中から中ハーネスを入れるリポ) では、`node <skills>/d2-common/scripts/genDocsReadme.js` を回す (ひな形が足した文書を、入口の文書に載せる。回さないと、commit の hook の鮮度の検査が落ちる)
+5. commit に入れるのは、展開で増えた・変わったパスだけである: 今の `git status --porcelain --untracked-files=all` から、1 で控えた行と `.distillery/logs/` の下を除いたパスを `git add -- <パス> ...` で名指しする (`git add -A` は使わない)。
+   `git commit -m "chore: mid-harness" -m "<attribution 行>"` で、main に commit する (要求の段の commit と同じく、main の上で直接。`delivery: pr` の実行設定が既にあるリポでは、pr-delivery.md「main の上で作る commit」の branch で作る)
+6. もう一度 `prereq.js` を回し、exit 0 を確かめる (0 でなければ、`harness` を添えて止まって報告する)
+7. 完了報告に、`python3 <mh>/scripts/trust_status.py .` の出力 (製品ごとに、利用者の側で要る trust の設定) をそのまま載せる (exit 3 でも止めない。利用者の設定は変えない)
 
 展開した後の決まり:
 

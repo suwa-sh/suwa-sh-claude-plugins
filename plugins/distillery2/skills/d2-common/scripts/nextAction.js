@@ -12,7 +12,7 @@
  *                        あれば、最初に開いた PR の状態から step を決める: merged → finish (手元の main を進めて先へ) / ci_pending → wait / ci_passed → merge /
  *                        behind (main が進んだ) → rebase / needs_push → open / ci_failed → failed (作業は完了していない。止まらずに直す) / closed → closed (止まって報告) / ほか → stop。
  *                        作り直しの途中の機能 (作業ブランチの先頭に完了の記録が無い) の控えは数えない (3 の continue-feature が続け、PR を開き直す)
- *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)。
+ *   1  最初の段          use-cases.yaml が無ければ requirements、docs/adr/ に決定の記録 (NNNN-<slug>.md) が無ければ decide、.distillery/config.yaml が無いか main に無ければ foundation (基盤の途中)。
  *                        要求と決定も、作業ツリーにあって main に無ければ、その段の途中 (確認ページで止まった後か、commit の前に切れた) として同じ段を uncommitted: true で返す
  *                        (作業ツリーだけを見ると、承認も commit もしていない要求のまま次の段へ進んでしまう)
  *   2  片付け            main の run に main マージの done がある feature/* (legacy なら退避して -D)、先端が main に入った upstream/*・main-work/*・foundation/*  → cleanup。
@@ -63,6 +63,20 @@ const refs = (root, prefix) => git(root, ['for-each-ref', '--format=%(refname:sh
 const existsAt = (root, rev, p) => git(root, ['cat-file', '-e', `${rev}:${p}`]).ok;
 const showAt = (root, rev, p) => { const r = git(root, ['show', `${rev}:${p}`]); return r.ok ? r.out : null; };
 const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, b]).ok;
+const ls = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+/** 決定の記録のファイル名 (validateAdr.js の ADR_FILE_RE と同じ形) */
+const adrFiles = (names) => names.filter((f) => /^\d{4}-[a-z0-9-]+\.md$/.test(f));
+
+/**
+ * 機能を 1 つでも取り込んだことがあるか。UC 一覧の done だけでなく、取り込みの記録 (run の deliver.done.yaml) と、
+ * 開き直しで退避した run (.distillery/archive/runs/) も数える (唯一の取り込み済みの機能を開き直しても、取り込んだ事実は消えない)
+ */
+function everDelivered(root) {
+  if (useCases(root).some((u) => u && String(u.status) === 'done')) return true;
+  const runs = path.join(root, '.distillery', 'runs');
+  if (ls(runs).some((slug) => fs.existsSync(path.join(runs, slug, 'stages', 'deliver.done.yaml')))) return true;
+  return ls(path.join(root, '.distillery', 'archive', 'runs')).length > 0;
+}
 
 function eventsAt(root, rev, slug) {
   const t = showAt(root, rev, `.distillery/runs/${slug}/events.jsonl`);
@@ -172,8 +186,7 @@ function withPostponed(root, action) {
   const handled = existsAt(root, 'main', marker) || fs.existsSync(path.join(root, marker));
   // まとめて直すのは、機能を 1 つ取り込んだ後から。最初の機能は、記憶に置いた指摘で待たせない
   // (機能に入る前の直しのレビューが出した指摘で、最初の機能に入れなくなるのを防ぐ)
-  const delivered = useCases(root).some((u) => u && String(u.status) === 'done');
-  return { ...action, postponed: { due: delivered && !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
+  return { ...action, postponed: { due: everDelivered(root) && !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
 }
 
 function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {
@@ -189,8 +202,10 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // (確認ページで止まった後の起動で、承認も commit もしていない要求のまま決定へ進んでいた)
   if (!fs.existsSync(path.join(root, 'docs', 'requirements', 'use-cases.yaml'))) return { action: 'requirements' };
   if (!existsAt(root, 'main', 'docs/requirements/use-cases.yaml')) return { action: 'requirements', uncommitted: true };
-  if (!fs.existsSync(path.join(root, 'docs', 'adr'))) return { action: 'decide' };
-  if (!existsAt(root, 'main', 'docs/adr')) return { action: 'decide', uncommitted: true };
+  // 決定の段の成果物は、決定の記録のファイル (NNNN-<slug>.md) で見る。フォルダの有無では見ない
+  // (mid-harness のひな形が docs/adr/README.md を置くので、フォルダだけで見ると決定の段を飛ばす)
+  if (!adrFiles(ls(path.join(root, 'docs', 'adr'))).length) return { action: 'decide' };
+  if (!adrFiles(git(root, ['ls-tree', '--name-only', 'main', 'docs/adr/']).out.split('\n').map((f) => path.basename(f))).length) return { action: 'decide', uncommitted: true };
   // 基盤は最後に config を main へ commit する。作業ツリーにあっても main に無ければ基盤の途中で止まっている (0.3.0 の実地確認 3 起動目)
   if (!fs.existsSync(path.join(root, '.distillery', 'config.yaml')) || !existsAt(root, 'main', '.distillery/config.yaml')) return { action: 'foundation' };
   const fs_ = features(root);

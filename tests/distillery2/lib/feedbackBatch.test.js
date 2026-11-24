@@ -514,6 +514,10 @@ test('記憶に置いた指摘 (.agents/memory/upstream-notes/): scan は後回�
   const s = r.fb('scan').json;
   assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step, x.kept]), [['n1', 'decide', false]]);
   assert.deepEqual(s.upstream, { requirements: [], decide: [], foundation: ['20261119_000002_tier_c'] }, '記憶に置いた指摘は、上流の差分のきっかけにしない');
+  // 要求宛ての記憶の指摘は、要求の差分の入力 (requirement_all) にも入れない
+  r.w('.agents/memory/upstream-notes/q1.md', note('一覧の入口が要求に無い').replace('kind: rule\ntarget_step: decide', 'kind: requirement\ntarget_step: requirements'));
+  assert.deepEqual([r.fb('scan').json.requirement, r.fb('scan').json.requirement_all], [[], []]);
+  fs.rmSync(path.join(r.root, '.agents/memory/upstream-notes/q1.md'));
   // 置き場のまま「載せて終える」印を付ける
   const k = r.fb('keep-postponed');
   assert.equal(k.code, 0, JSON.stringify(k.json));
@@ -530,6 +534,23 @@ test('記憶に置いた指摘 (.agents/memory/upstream-notes/): scan は後回�
   assert.doesNotMatch(moved, /^(postponed|type):/m);
   assert.match(moved, /## 置いた前提\n\n分の単位で作った/);
   assert.deepEqual(r.fb('scan').json.upstream.decide, ['n1']);
+});
+
+test('課題と記憶に同じ名前のファイルがあっても、scan は課題を隠さず、take-postponed は上書きせずに止まる', () => {
+  const r = makeRepo({ issues: { same: { kind: 'foundation', target_step: 'foundation', title: '止める基盤の課題' } } });
+  r.w('.agents/memory/upstream-notes/same.md', '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: 決定への指摘\n---\n\n本文\n');
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'same name');
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.upstream.foundation, ['same']);
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step]), [['same', 'decide']]);
+  git(r.root, 'switch', '-q', '-c', 'upstream/same');
+  const before = fs.readFileSync(path.join(r.root, 'docs/feedback/same.md'), 'utf8');
+  const t = r.fb('take-postponed');
+  assert.equal(t.code, 1);
+  assert.match(t.json.error, /同じ名前の課題ファイルがある \(上書きしない\): same/);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/same.md'), 'utf8'), before);
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/same.md')), true);
 });
 
 test('keep-postponed: 残った後回しの課題に「最後のまとめに載せて終える」印 (postponed: kept) を付けて、課題ファイルだけを commit する。もう無ければ何もしない', () => {
