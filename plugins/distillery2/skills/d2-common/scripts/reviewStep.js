@@ -293,9 +293,10 @@ function versionKey(p) { return (p.match(/toolbox\/([^/]+)\//) || [, '0'])[1].sp
 function findRunner(o) {
   const explicit = o.runner || process.env.D2_REVIEW_RUNNER;
   if (explicit) return fs.existsSync(explicit) ? explicit : null;
-  // 前提の確認 (prereq.js) と同じ場所から探す: リポや ~/.agents/skills に平置きしたスキルも見つける
-  const viaPrereq = require('./prereq').check(o.cwd || process.cwd()).skills.find((s) => s.name === 'review-refute-loop');
-  const flat = viaPrereq && viaPrereq.found ? path.join(viaPrereq.found, 'scripts', 'codex-review-job.sh') : null;
+  // ~/.agents/skills などに平置きしたスキルも見つける。リポの中 (<repo>/.agents/skills など) は探さない:
+  // 見つけた runner はそのまま実行するので、リポに置かれたスクリプトを確認なしで実行しない (使うなら --runner か D2_REVIEW_RUNNER で明示する)
+  const dir = require('./prereq').trustedSkillDir(o.cwd || process.cwd(), 'review-refute-loop');
+  const flat = dir ? path.join(dir, 'scripts', 'codex-review-job.sh') : null;
   const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache');
   if (!fs.existsSync(cache)) return flat && fs.existsSync(flat) ? flat : null;
   const found = [];

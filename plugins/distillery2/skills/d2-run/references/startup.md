@@ -17,7 +17,7 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 distillery2 は、リポに mid-harness の構成があることを前提にする (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・構成の正本 `.agents/harness.yaml`)。
 無ければ、進行役が最初に 1 回だけ展開する (担当に任せない。git を使うため)。
 
-`<mh>` は、`prereq.js` の結果の `skills` のうち `mid-harness` の `found` (スキルのフォルダ) である。python3 (3.11 以上) と PyYAML が要る (無ければ、入れ方を示して止まる)。
+`<mh>` は、`prereq.js` の結果の `skills` のうち `mid-harness` の `trusted` (利用者の側の場所にあるスキルのフォルダ) である。`trusted` が `null` (スキルがリポの中にしか無い) なら、展開せずに止まって人に返す (リポの中に置かれたスクリプトを、確認なしで実行しない)。python3 (3.11 以上) と PyYAML が要る (無ければ、入れ方を示して止まる)。
 headless の起動では、`python3` の実行の許可が要る (許可が無くて止まったら、起動する側の許可に足してもらう)。
 
 1. 今の branch が main で、追跡しているファイルに変更が無いことを確かめる (違えば止まって報告する)。展開の前の `git status --porcelain --untracked-files=all` の出力を `.distillery/logs/mid-harness/before.txt` に控える (利用者が置いた未追跡のファイルを、後の commit に巻き込まないため)。

@@ -4,7 +4,9 @@
  *
  * Usage:
  *   node prereq.js <root>
- *   出力: JSON 1 行 {ok, next, skills[{name, required, found}], harness{applied, missing[], untracked[]}}
+ *   出力: JSON 1 行 {ok, next, skills[{name, required, found, trusted}], harness{applied, missing[], untracked[]}}
+ *     skills[].trusted: 利用者の側の場所 (リポの外) にあるスキルのフォルダ。進行役がスクリプトを実行するのは、このフォルダのものだけ
+ *       (リポの中に置かれたスクリプトを、確認なしで実行しない。found がリポの中だけなら trusted は null)
  *     harness.untracked: 在るが今の commit (HEAD) に入っていないファイル (展開の途中で切れた。stage しただけも含む。展開の続きから commit までやり直す)
  *     next: ok (そろっている) | install-skills (要るスキルが無い。入れ方を示して止まる) | mid-harness-init (リポに中ハーネスが無い。mid-harness の init を回す)
  *
@@ -39,11 +41,13 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 const ls = (p) => { try { return fs.readdirSync(p); } catch { return []; } };
 
 /** スキルの置き場の候補 (skills/ の親まで。存在するものだけ) */
-function skillRoots(root) {
+function skillRoots(root, { repo = true } = {}) {
   const home = os.homedir();
   const out = [];
   for (const d of String(process.env.D2_SKILL_DIRS || '').split(path.delimiter).filter(Boolean)) out.push(d);
-  out.push(path.join(root, '.agents', 'skills'), path.join(root, '.claude', 'skills'), path.join(home, '.agents', 'skills'), path.join(home, '.claude', 'skills'));
+  // repo: false は、見つけたスキルのスクリプトを実行する用途 (リポの中に置かれたスクリプトを、確認なしで実行しない)
+  if (repo) out.push(path.join(root, '.agents', 'skills'), path.join(root, '.claude', 'skills'));
+  out.push(path.join(home, '.agents', 'skills'), path.join(home, '.claude', 'skills'));
   const cache = path.join(home, '.claude', 'plugins', 'cache');
   // 同じプラグインの版が複数残っているときは、新しい版を先に見る (見つけたフォルダのスクリプトを、進行役が実行する)
   const verKey = (v) => v.split('.').map((n) => String(Number(n) || 0).padStart(6, '0')).join('.');
@@ -53,12 +57,18 @@ function skillRoots(root) {
   return out.filter(isDir);
 }
 
+/** 利用者の側の場所 (ホームのスキル置き場・プラグインの置き場・D2_SKILL_DIRS) にあるスキルのフォルダ。無ければ null。リポの中は見ない */
+function trustedSkillDir(root, name) {
+  return skillRoots(path.resolve(root), { repo: false }).map((r) => path.join(r, name)).find((d) => fs.existsSync(path.join(d, 'SKILL.md'))) || null;
+}
+
 function check(rootArg) {
   const root = path.resolve(rootArg);
   const roots = skillRoots(root);
   const skills = SKILLS.map((s) => {
     const hit = roots.map((r) => path.join(r, s.name)).find((d) => fs.existsSync(path.join(d, 'SKILL.md')));
-    return { ...s, found: hit || null };
+    // trusted: 利用者の側の場所にあるフォルダ (進行役がスクリプトを実行してよいのは、こちらだけ)
+    return { ...s, found: hit || null, trusted: trustedSkillDir(root, s.name) };
   });
   const missing = HARNESS_FILES.filter((f) => !fs.existsSync(path.join(root, f)));
   // 展開の途中で切れた状態 (ひな形はあるが commit していない) を、そろっていると見ない。git のリポでなければ見ない
@@ -79,4 +89,4 @@ if (require.main === module) {
   process.exit(out.ok ? 0 : 1);
 }
 
-module.exports = { check, SKILLS, HARNESS_FILES };
+module.exports = { check, trustedSkillDir, SKILLS, HARNESS_FILES };

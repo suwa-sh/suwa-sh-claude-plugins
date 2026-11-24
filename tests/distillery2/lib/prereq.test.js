@@ -62,7 +62,26 @@ test('prereq: スキルがそろっていて、リポに中ハーネスが無け
   harness(root2);
   skill(path.join(root2, '.agents/skills'), 'human-html-review');
   skill(path.join(root2, '.claude/skills'), 'mid-harness');
-  assert.equal(run(root2, { home }).code, 0);
+  const inRepo = run(root2, { home });
+  assert.equal(inRepo.code, 0);
+  // リポの中にしか無いスキルは、在ることは認めるが、スクリプトを実行してよい場所 (trusted) には数えない
+  assert.deepEqual(inRepo.json.skills.map((s) => [s.name, Boolean(s.found), s.trusted]), [['human-html-review', true, null], ['mid-harness', true, null], ['review-refute-loop', false, null]]);
+  // レビューの runner も、リポの中からは選ばない (置かれたスクリプトを確認なしで実行しない)。利用者の側の場所からは選ぶ
+  const prereq = require(SCRIPT);
+  const runnerRel = path.join('review-refute-loop', 'scripts', 'codex-review-job.sh');
+  skill(path.join(root2, '.agents/skills'), 'review-refute-loop');
+  fs.mkdirSync(path.dirname(path.join(root2, '.agents/skills', runnerRel)), { recursive: true });
+  fs.writeFileSync(path.join(root2, '.agents/skills', runnerRel), '#!/bin/sh\n');
+  const saved = process.env.D2_SKILL_DIRS;
+  try {
+    delete process.env.D2_SKILL_DIRS;
+    const trusted = prereq.trustedSkillDir(root2, 'review-refute-loop');
+    assert.ok(trusted === null || !trusted.startsWith(root2), `リポの中を返さない: ${trusted}`);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-prereq-skills-'));
+    skill(outside, 'review-refute-loop');
+    process.env.D2_SKILL_DIRS = outside;
+    assert.equal(prereq.trustedSkillDir(root2, 'review-refute-loop'), path.join(outside, 'review-refute-loop'));
+  } finally { if (saved === undefined) delete process.env.D2_SKILL_DIRS; else process.env.D2_SKILL_DIRS = saved; }
 });
 
 test('prereq: ひな形を展開しただけで commit していない (git が追跡していない) リポは、そろっていると見ない', () => {
