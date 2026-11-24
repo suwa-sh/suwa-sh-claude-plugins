@@ -284,7 +284,10 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
       dest = path.join(notesDir, `${stamp()}_${step}_${noteName}`);
       // 同じ入力・同じ ID の回し直しは、題名も同じときだけ飛ばす (同じ場所の引き継ぎファイルを書き直した別の指摘は、別の指摘として書く)
       if (noteFiles.some((x) => path.basename(x.path).endsWith(`_${step}_${noteName}`) && x.key === key)) { skipped.push(name); continue; }
-      if (known.has(key) || knownNotes.has(key)) { duplicates.push({ id: u.id, title: u.title }); continue; }
+      // レビューの指摘 (byTitle: false) は 1 件ずつ別の指摘 (切り詰めた題名が同じでも重ねない)
+      if (byTitle && (known.has(key) || knownNotes.has(key))) { duplicates.push({ id: u.id, title: u.title }); continue; }
+      // 同じ秒に、同じ入力・同じ ID の別の指摘を書いても、先のファイルを上書きしない
+      for (let n = 2; fs.existsSync(dest); n++) dest = path.join(notesDir, `${stamp()}_${step}_${noteName.replace(/\.md$/, '')}-${n}.md`);
       delete fm.chain;
       delete fm.chain_depth;
       Object.assign(fm, { type: 'Upstream Note', postponed: true, from_uc: u.uc || (run ? path.basename(path.resolve(run)) : null), status: 'open', created: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
@@ -310,7 +313,12 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     }
     written.push(dest);
   }
-  if (notes.length) ensureNotesIndex(repo);
+  if (notes.length) {
+    ensureNotesIndex(repo);
+    // 記憶の置き場が .gitignore で無視されていると、指摘が commit に入らず、次の担当にも、まとめて直す入口にも届かない。書いた直後に止める
+    const ignored = notes.filter((n) => require('node:child_process').spawnSync('git', ['check-ignore', '-q', '--', n], { cwd: repo, stdio: 'ignore' }).status === 0);
+    if (ignored.length) throw new Fail(`記憶に置いた指摘が git に無視される場所にある (commit に入らない): ${ignored.map((n) => path.relative(repo, n)).join(', ')}。.gitignore から .agents/memory/ を外してから、同じコマンドでやり直す`, 1);
+  }
   return { written, skipped, duplicates, noted, notes, superseded };
 }
 

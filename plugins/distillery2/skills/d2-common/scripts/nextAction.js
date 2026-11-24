@@ -241,6 +241,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // 拒んでも、名指し無しで呼び直して同じ直しを続けるだけになる (外部レビューの指摘への答え)。for_uc を返し、進行役が完了報告に載せる
   let namedWaiting = null;
   let namedNew = null;
+  let namedOwn = [];
   if (uc || stage) {
     const pending = [...active.map((f) => `進行中の機能 ${f.slug}`), ...journals.map((f) => `途中の写し直し ${f.slug}`), ...(uc ? [] : openUpstream.map((b) => `途中の上流の直し ${b}`)), ...ready.map((f) => `写し直し待ちの機能 ${f.slug}`)]
       .filter((p) => !(uc && (p.endsWith(` ${uc}`))));
@@ -260,10 +261,12 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
         // まだ始めていない機能の名指し: この機能の入口でまとめて直すと決めた課題 (控えに載っているもの) が、まだ課題の置き場に残っていれば、
         // 下の共通の順へ進んで先に直す (要求と決定にまたがるまとめての直しで、要求だけを直した時点で機能を始めない)。
         // 残っていなければ、今までどおり名指しした機能を返す (ほかの機能が待っている上流の課題では、名指しを待たせない)
+        // この機能の入口の課題 = 控えに載っているものと、この機能の点検が出したもの (課題の名前に、点検の引き継ぎファイルの名前 precheck-<slug>-<tier> が入る)
         const mine = new Set(handledIssues(root, postponedMarker(uc)));
-        const left = listFeedback(root).filter((x) => !x.postponed && mine.has(x.id));
+        const left = listFeedback(root).filter((x) => !x.postponed && (mine.has(x.id) || x.id.includes(`_precheck-${uc}-`)));
         if (!left.length) return withPostponed(root, { action: 'uc', slug: uc });
         namedNew = uc;
+        namedOwn = left.map((x) => x.id);
       }
     }
   }
@@ -300,7 +303,12 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // stage=decide / foundation の直接指定で課題が無ければ、その段をやり直す (② / ③)
   if (stage === 'decide' || stage === 'foundation') return { action: stage, notes };
   // 名指しした、まだ始めていない機能: 上流の課題が無くなったので始める (プラグインの課題・開き直しより先。名指しは人の指示)
-  if (namedNew) return withPostponed(root, { action: 'uc', slug: namedNew, notes });
+  if (namedNew) {
+    // この機能の入口の課題が、回避していないプラグイン宛の課題に変わって残っている: 名指しでも始めない (待っている本人を通さない)
+    const own = scan.plugin_blocking.filter((id) => namedOwn.includes(id));
+    if (own.length) return { action: 'plugin-blocked', issues: own, for_uc: namedNew, notes };
+    return withPostponed(root, { action: 'uc', slug: namedNew, notes });
+  }
   // 10 回避していないプラグインの課題: 新しい機能 (開き直しも) を始める前に人に返す。
   // 進行中の機能・上流の直しは上で先に選ぶ (止めない)。名指し (--uc) は人の指示なので、ここまで来ない (上で uc を返す)
   if (scan.plugin_blocking.length) return { action: 'plugin-blocked', issues: scan.plugin_blocking, notes };

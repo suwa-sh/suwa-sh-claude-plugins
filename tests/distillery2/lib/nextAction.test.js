@@ -579,6 +579,17 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   assert.equal(NA.decide(root, { uc: 'book-room' }).action, 'uc');
   fs.rmSync(path.join(root, '.distillery/postponed/book-room.json'));
   commitAll(root, 'marker removed again');
+  // この機能の点検が出した止める課題 (控えに載らない。名前に点検の引き継ぎファイルの名前が入る) が残っていても、名指しで追い越さない
+  issue(root, '20261124_000000_precheck_precheck-book-room-api_U1', 'target_step: decide');
+  commitAll(root, 'precheck issue left');
+  assert.equal(NA.decide(root, { uc: 'book-room' }).action, 'decide-diff');
+  // その課題が、回避していないプラグイン宛の課題に変わって残るなら、名指しでも始めない
+  w(root, 'docs/feedback/20261124_000000_precheck_precheck-book-room-api_U1.md', '---\nkind: plugin\n---\n本文\n');
+  commitAll(root, 'reclassified');
+  const blocked = NA.decide(root, { uc: 'book-room' });
+  assert.deepEqual([blocked.action, blocked.for_uc, blocked.issues], ['plugin-blocked', 'book-room', ['20261124_000000_precheck_precheck-book-room-api_U1']]);
+  fs.rmSync(path.join(root, 'docs/feedback/20261124_000000_precheck_precheck-book-room-api_U1.md'));
+  commitAll(root, 'precheck issue done');
   // 唯一の取り込み済みの機能を開き直しても (一覧の done が消えても)、取り込んだ事実は退避した run に残る: まとめて直す時期は来たまま
   w(root, 'docs/requirements/use-cases.yaml', UCS({}));
   w(root, '.distillery/archive/runs/view-rooms-1/events.jsonl', '{}\n');

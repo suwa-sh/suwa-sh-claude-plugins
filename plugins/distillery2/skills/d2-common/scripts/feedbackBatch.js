@@ -15,7 +15,7 @@
  *                               --workaround-file: リポの中で回避したときの回避の仕方。workaround: true を付け、止めない課題にする (0.3.0)
  *   workaround <issue> --workaround-file <f> [--co-author <値>]   もう kind: plugin の課題を回避済み (workaround: true) に変え、今の branch に commit。
  *                               担当が返した後で、進行役か人がリポの中で回避したときに使う。scan の plugin_blocking から外れる
- *   take-postponed [--uc <slug>]   後回しの課題 (postponed) の印を外して、上流の課題に戻す (上流の一時の branch の上で回す。commit は d2-run)。
+ *   take-postponed [--uc <slug>] [--mark-only]   後回しの課題 (postponed) の印を外して、上流の課題に戻す (上流の一時の branch の上で回す。commit は d2-run)。
  *                               --uc: 機能の入口でまとめて直すとき。その機能の入口で扱った控え (.distillery/postponed/<slug>.json) を書く。
  *                               戻した課題ごとに、「直す」と決めたことを規則で記録する (.distillery/decisions.jsonl に page:upstream:<課題>・answer 直す・by rule。
  *                               後回しにした時点で直すと決まっているので、確認ページで「直すか」を聞かない。結果の decided)
@@ -531,9 +531,19 @@ function cmdTakePostponed(root, opts) {
   const branch = currentBranch(root);
   if (!/^upstream\//.test(branch)) throw new Fail(`take-postponed は上流の一時の branch (upstream/*) の上で回す (今の branch: ${branch})`);
   const taken = [];
-  const targets = listFeedback(root).filter((i) => i.postponed);
+  // --mark-only: 指摘を移さず、この機能の入口で上流の直しに入った控えだけを書く (まだ機能を 1 つも取り込んでいないとき・移す指摘が無いとき。
+  // 控えが無いと、この直しのレビューが出した指摘で、同じ機能がもう一度待つ)
+  const targets = opts['mark-only'] ? [] : listFeedback(root).filter((i) => i.postponed);
+  /** 移した後の課題ファイルの中身 */
+  const converted = (x) => {
+    const { fm, body } = splitFrontMatter(fs.readFileSync(path.join(root, x.rel), 'utf8'));
+    delete fm.postponed;
+    delete fm.type;
+    return joinFrontMatter(fm, body);
+  };
   // 書く前に全件を確かめる: 記憶の指摘と同じ名前の課題が課題の置き場にあれば、上書きせずに止まる
-  const clash = targets.filter((x) => x.note && fs.existsSync(feedbackPath(root, x.id))).map((x) => x.id);
+  // (中身が、移した後の形と同じなら、前の起動が移した直後に切れたものなので、続きから進める)
+  const clash = targets.filter((x) => x.note && fs.existsSync(feedbackPath(root, x.id)) && fs.readFileSync(feedbackPath(root, x.id), 'utf8') !== converted(x)).map((x) => x.id);
   if (clash.length) throw new Fail(`記憶に置いた指摘と同じ名前の課題ファイルがある (上書きしない): ${clash.join(', ')}。どちらかの名前を変えてから、同じコマンドでやり直す`);
   // 控えと「直す」の記録を、移す前に書く (移した後は印が残らないので、途中で切れると、回し直しても何を扱ったかが分からなくなる。
   // 先に書けば、回し直しが残りを移す。記録は同じ ID を二重に足さない)
@@ -552,13 +562,10 @@ function cmdTakePostponed(root, opts) {
   const decided = targets.map((x) => decisionLog.add({ root, page: `page:upstream:${x.id}`, question: '記憶に置いた指摘を直すか (記憶に置いた時点で、機能を取り込んだ後にまとめて直すと決まっている)', answer: '直す', by: 'rule' }).added);
   for (const x of targets) {
     const src = path.join(root, x.rel);
-    const { fm, body } = splitFrontMatter(fs.readFileSync(src, 'utf8'));
-    delete fm.postponed;
-    delete fm.type;
     // 記憶に置いた指摘は、課題の置き場 (docs/feedback/) へ移す (上流の差分は、そこにある課題を直す)
     const fp = feedbackPath(root, x.id);
     fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, joinFrontMatter(fm, body));
+    fs.writeFileSync(fp, converted(x));
     if (x.note) fs.rmSync(src);
     taken.push(x.id);
   }
@@ -686,7 +693,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
-      if (k === 'json') opts[k] = true;
+      if (k === 'json' || k === 'mark-only') opts[k] = true;
       else opts[k] = argv[++i];
     } else opts._.push(a);
   }

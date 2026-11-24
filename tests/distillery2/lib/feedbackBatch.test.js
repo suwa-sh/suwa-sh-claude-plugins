@@ -536,6 +536,24 @@ test('記憶に置いた指摘 (.agents/memory/upstream-notes/): scan は後回�
   assert.deepEqual(r.fb('scan').json.upstream.decide, ['n1']);
 });
 
+test('take-postponed --mark-only: 指摘を移さずに控えだけを書く。移した直後に切れた状態 (移した先と元が両方ある) は、続きから進める', () => {
+  const note = '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: 時刻の丸め\n---\n\n本文\n';
+  const r = makeRepo({ issues: { '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' } } });
+  r.w('.agents/memory/upstream-notes/n1.md', note);
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'notes');
+  git(r.root, 'switch', '-q', '-c', 'upstream/x');
+  const m = r.fb('take-postponed', '--uc', 'book-room', '--mark-only');
+  assert.deepEqual([m.code, m.json.taken, m.json.marker], [0, [], '.distillery/postponed/book-room.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, m.json.marker), 'utf8')), { uc: 'book-room', issues: [] });
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), true, '指摘は移さない');
+  // 前の起動が、移した先を書いた直後 (元を消す前) に切れた状態
+  r.w('docs/feedback/n1.md', '---\nkind: rule\ntarget_step: decide\ntitle: 時刻の丸め\n---\n\n本文\n');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.deepEqual([t.code, t.json.taken], [0, ['n1']], JSON.stringify(t.json));
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), false);
+});
+
 test('課題と記憶に同じ名前のファイルがあっても、scan は課題を隠さず、take-postponed は上書きせずに止まる', () => {
   const r = makeRepo({ issues: { same: { kind: 'foundation', target_step: 'foundation', title: '止める基盤の課題' } } });
   r.w('.agents/memory/upstream-notes/same.md', '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: 決定への指摘\n---\n\n本文\n');

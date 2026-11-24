@@ -1275,7 +1275,9 @@ test('記憶に置く指摘: 上流の直しのレビューは、その直しの
   assert.match(pre, /`due: true` なら `既知の課題 \(記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(記憶に置いた指摘。この機能の入口では直さず、次の機能の入口でまとめて直す。/);
   // 記憶に置いた指摘の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
   assert.match(pre, /記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
-  assert.match(pre, /`due: true` なら `FB take-postponed --uc <slug>` を回し/);
+  // 先に点検の課題を書き (止める課題が記憶の指摘に取って代わる)、その後に移す。移す指摘が無くても、控えは必ず書く
+  assert.match(pre, /先に、引き継ぎファイルを `\.distillery\/handoff\/precheck-<slug>-<tier>\.json` に写して `<H> file-drafts <写し> --root \.` で課題ファイルにする/);
+  assert.match(pre, /その後に、`due: true` なら `FB take-postponed --uc <slug>`、`due: false` なら `FB take-postponed --uc <slug> --mark-only` を回し/);
   assert.match(pre, /`git add -A -- docs \.agents\/memory \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
   assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);
   assert.match(read('skills/d2-implement/references/precheck.md'), /派遣文の「既知の課題」と同じことは、課題に書かない/);

@@ -359,6 +359,47 @@ test('記憶に置いた指摘と同じ題名でも、止める課題 (blocking:
   assert.equal(fs.readdirSync(path.join(root, '.agents', 'memory', 'upstream-notes')).length, 2);
 });
 
+test('同じ入力・同じ ID でも、題名が違えば別の指摘として記憶に置く (前の指摘が残っていても捨てない・上書きしない)。レビューの指摘は、切り詰めた題名が同じでも 1 件ずつ', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-same-id-'));
+  const f = path.join(root, '.distillery', 'handoff', 'precheck-beta-api.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const hand = (title, assumption) => ({ schema_version: 'distillery2.handoff/v1', step: 'precheck', asks: [], upstream_issues: [{ id: 'U1', target_step: 'decide', title, detail: 'd', evidence: 'e', recommended_fix: 'f', blocking: false, assumption }] });
+  const a = hand('時刻の丸め', '分に切り捨てる');
+  fs.writeFileSync(f, JSON.stringify(a));
+  const first = H.fileDrafts(f, a, { root });
+  // 同じ場所の引き継ぎファイルを書き直した、同じ ID の別の指摘 (前の指摘は残っている。同じ秒に書いても上書きしない)
+  const b = hand('時間帯の扱い', '日本時間で持つ');
+  fs.writeFileSync(f, JSON.stringify(b));
+  const second = H.fileDrafts(f, b, { root });
+  assert.deepEqual([first.notes.length, second.notes.length, second.skipped.length], [1, 1, 0]);
+  assert.notEqual(first.notes[0], second.notes[0]);
+  assert.match(fs.readFileSync(first.notes[0], 'utf8'), /分に切り捨てる/);
+  assert.match(fs.readFileSync(second.notes[0], 'utf8'), /日本時間で持つ/);
+  // 同じ指摘の回し直しは書かない (名前の重なりか、題名の重なりで飛ばす)
+  const rerun = H.fileDrafts(f, b, { root });
+  assert.deepEqual([rerun.notes.length, rerun.skipped.length + rerun.duplicates.length], [0, 1]);
+  assert.equal(fs.readdirSync(path.join(root, '.agents', 'memory', 'upstream-notes')).length, 2);
+  // レビュー: claim の先頭が同じ 2 つの指摘を、2 件とも記憶に置く
+  const dir = path.join(root, '.distillery/reviews/decide/1');
+  fs.mkdirSync(dir, { recursive: true });
+  const md = path.join(dir, 'round1.md');
+  const common = '決定の記録に、値の単位と丸め方と既定の扱いが書かれておらず、実装が分かれる。対象は';
+  fs.writeFileSync(md, ['### 指摘 1', '- **対象**: docs/nfr/a.yaml:1', '- **severity**: medium', '- **diff_related**: no', `- **claim**: ${common} currency`, '- **evidence**: e', '',
+    '### 指摘 2', '- **対象**: docs/nfr/b.yaml:1', '- **severity**: medium', '- **diff_related**: no', `- **claim**: ${common} timezone`, '- **evidence**: e', ''].join('\n'));
+  const r = H.main(['file-drafts', md, '--review', '--postponed', '--target', 'decide', '--root', root, '--finding', '1', '--finding', '2']);
+  assert.deepEqual([r.out.notes.length, r.out.duplicates.length], [2, 0], JSON.stringify(r.out));
+});
+
+test('記憶の置き場が .gitignore で無視されているリポでは、記憶に置く指摘を書いた所で止まる (commit に入らない指摘を黙って作らない)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-ignored-'));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  fs.writeFileSync(path.join(root, '.gitignore'), '.agents/memory/upstream-notes/\n');
+  const data = { schema_version: 'distillery2.handoff/v1', step: 'precheck', asks: [], upstream_issues: [{ id: 'U1', target_step: 'decide', title: '時刻の丸め', detail: 'd', evidence: 'e', recommended_fix: 'f', blocking: false, assumption: 'a' }] };
+  const f = path.join(root, 'h.json');
+  fs.writeFileSync(f, JSON.stringify(data));
+  assert.throws(() => H.fileDrafts(f, data, { root }), /git に無視される場所にある/);
+});
+
 test('file-drafts --review --non-blocking: 直さなくても今の段を終えられる指摘は、重さに関わらず記憶に置く (機能の中でも)', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-nb-'));
   const dir = path.join(root, '.distillery/runs/book-room/reviews/implementation-api/1');
