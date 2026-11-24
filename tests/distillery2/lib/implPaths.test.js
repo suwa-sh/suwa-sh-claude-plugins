@@ -86,3 +86,25 @@ test('implPaths dirty: clean 判定は 1 か所。追跡済みの変更と、dis
   git('mv', 'facade/src/b.sh', 'facade/src/c.sh');
   assert.deepEqual(dirty().targets, ['facade/src/c.sh']);
 });
+
+test('implPaths: エージェントの記憶 (.agents/memory) を、機能と上流の commit に入れ、未 commit なら clean でないと見る', () => {
+  const { root, git, write } = repo('tiers:\n  - id: tier-api\n    dir: api\n');
+  write('.agents/memory/index.md', '# メモリー\n');
+  write('docs/README.md');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  // 追跡済みの記憶の入口の変更と、未追跡の指摘
+  write('.agents/memory/index.md', '# メモリー\n- 追記\n');
+  write('.agents/memory/upstream-notes/n1.md', '---\ntitle: n1\n---\n');
+  const dirty = JSON.parse(run(root, 'dirty').stdout);
+  assert.equal(dirty.clean, false);
+  assert.ok(dirty.targets.includes('.agents/memory/index.md') && dirty.targets.includes('.agents/memory/upstream-notes/n1.md'), JSON.stringify(dirty));
+  // 機能の commit に入る
+  assert.equal(run(root, 'add', '--slug', 'book-room').status, 0);
+  const staged = () => git('diff', '--cached', '--name-only').trim().split('\n').sort();
+  assert.deepEqual(staged(), ['.agents/memory/index.md', '.agents/memory/upstream-notes/n1.md']);
+  git('reset', '-q');
+  // 上流の段の commit にも入る
+  assert.equal(run(root, 'add-upstream').status, 0);
+  assert.deepEqual(staged(), ['.agents/memory/index.md', '.agents/memory/upstream-notes/n1.md']);
+});

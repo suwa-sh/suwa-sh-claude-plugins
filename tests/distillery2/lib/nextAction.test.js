@@ -569,6 +569,16 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   assert.deepEqual(NA.decide(root).postponed, { due: false, issues: ['p-new'], handled: ['p0'] });
   fs.rmSync(path.join(root, '.distillery/postponed/book-room.json'));
   commitAll(root, 'marker removed');
+  // 名指しでも、この機能の入口でまとめて直すと決めた課題が課題の置き場に残っていれば、先に直す (要求だけ直した時点で機能を始めない)
+  w(root, '.distillery/postponed/book-room.json', '{"uc":"book-room","issues":["dec1"]}\n');
+  issue(root, 'dec1', 'target_step: decide');
+  commitAll(root, 'batch half done');
+  assert.equal(NA.decide(root, { uc: 'book-room' }).action, 'decide-diff');
+  fs.rmSync(path.join(root, 'docs/feedback/dec1.md'));
+  commitAll(root, 'batch done');
+  assert.equal(NA.decide(root, { uc: 'book-room' }).action, 'uc');
+  fs.rmSync(path.join(root, '.distillery/postponed/book-room.json'));
+  commitAll(root, 'marker removed again');
   // 唯一の取り込み済みの機能を開き直しても (一覧の done が消えても)、取り込んだ事実は退避した run に残る: まとめて直す時期は来たまま
   w(root, 'docs/requirements/use-cases.yaml', UCS({}));
   w(root, '.distillery/archive/runs/view-rooms-1/events.jsonl', '{}\n');

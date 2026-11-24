@@ -1271,7 +1271,7 @@ test('記憶に置く指摘: 上流の直しのレビューは、その直しの
   // 記憶に置いたままの指摘は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
   assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の指摘のファイル \(`\.agents\/memory\/upstream-notes\/<id>\.md`。古い形は `docs\/feedback\/<id>\.md`\) の絶対パスを 1 行ずつ\) を添える/);
   // 点検が出した止めない課題は、機能の branch の上で記憶に置く
-  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で記憶に置く/);
+  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) か、担当がリポの中で回避できると書いたプラグインの課題 \(`issues\.plugin_noted`\) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で書く \(止めない課題は記憶に置く/);
   assert.match(pre, /`due: true` なら `既知の課題 \(記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(記憶に置いた指摘。この機能の入口では直さず、次の機能の入口でまとめて直す。/);
   // 記憶に置いた指摘の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
   assert.match(pre, /記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);

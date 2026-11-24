@@ -535,6 +535,21 @@ function cmdTakePostponed(root, opts) {
   // 書く前に全件を確かめる: 記憶の指摘と同じ名前の課題が課題の置き場にあれば、上書きせずに止まる
   const clash = targets.filter((x) => x.note && fs.existsSync(feedbackPath(root, x.id))).map((x) => x.id);
   if (clash.length) throw new Fail(`記憶に置いた指摘と同じ名前の課題ファイルがある (上書きしない): ${clash.join(', ')}。どちらかの名前を変えてから、同じコマンドでやり直す`);
+  // 控えと「直す」の記録を、移す前に書く (移した後は印が残らないので、途中で切れると、回し直しても何を扱ったかが分からなくなる。
+  // 先に書けば、回し直しが残りを移す。記録は同じ ID を二重に足さない)
+  const decisionLog = require('./decisionLog');
+  let marker = null;
+  if (slug) {
+    marker = postponedMarker(slug);
+    const file = path.join(root, marker);
+    const prev = readJson(file, null);
+    const issues = [...new Set([...((prev && Array.isArray(prev.issues)) ? prev.issues : []), ...targets.map((x) => x.id)])];
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ uc: slug, issues })}\n`);
+  }
+  // 記憶に置いた時点で、直すことは決まっている。課題ごとの「直すか」を人に聞かないように、規則で決めたこととして記録する
+  // (確認ページに載せるのは、その直しの承認の問いだけ。記録は、同じ branch の commit に入る)
+  const decided = targets.map((x) => decisionLog.add({ root, page: `page:upstream:${x.id}`, question: '記憶に置いた指摘を直すか (記憶に置いた時点で、機能を取り込んだ後にまとめて直すと決まっている)', answer: '直す', by: 'rule' }).added);
   for (const x of targets) {
     const src = path.join(root, x.rel);
     const { fm, body } = splitFrontMatter(fs.readFileSync(src, 'utf8'));
@@ -547,19 +562,6 @@ function cmdTakePostponed(root, opts) {
     if (x.note) fs.rmSync(src);
     taken.push(x.id);
   }
-  let marker = null;
-  if (slug) {
-    marker = postponedMarker(slug);
-    const file = path.join(root, marker);
-    const prev = readJson(file, null);
-    const issues = [...new Set([...((prev && Array.isArray(prev.issues)) ? prev.issues : []), ...taken])];
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify({ uc: slug, issues })}\n`);
-  }
-  // 後回しにした時点で、直すことは決まっている。課題ごとの「直すか」を人に聞かないように、規則で決めたこととして記録する
-  // (確認ページに載せるのは、その直しの承認の問いだけ。記録は、同じ branch の commit に入る)
-  const decisionLog = require('./decisionLog');
-  const decided = taken.map((id) => decisionLog.add({ root, page: `page:upstream:${id}`, question: '後回しの課題を直すか (後回しにした時点で、次に機能へ入るときに直すと決まっている)', answer: '直す', by: 'rule' }).added);
   return { taken, marker, decided };
 }
 

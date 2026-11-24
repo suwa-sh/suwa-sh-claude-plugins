@@ -208,17 +208,22 @@ const squashTitle = (t) => String(t || '').replace(/^止まった:\s*/, '').repl
 
 /** 既にある課題 (下書き・その場で直した下書き・課題ファイル) の 戻し先 + 題名 の組。同じ組の課題を重ねて書かない (0.3.0) */
 function existingKeys(dirs) {
-  const keys = new Set();
+  return new Set(existingFiles(dirs).filter((x) => !x.postponed).map((x) => x.key));
+}
+
+/** 既にある課題・指摘のファイル ({path, key, postponed})。postponed: 記憶に置いた指摘 (記憶の置き場のファイルと、課題の置き場の古い形の印付き) */
+function existingFiles(dirs, { note = false } = {}) {
+  const out = [];
   for (const d of dirs) {
     if (!fs.existsSync(d)) continue;
     for (const f of fs.readdirSync(d).filter((x) => x.endsWith('.md') && x !== 'README.md')) {
       const m = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(d, f), 'utf8'));
       if (!m) continue;
       const fm = parseYaml(m[1]) || {};
-      if (fm.title) keys.add(`${fm.target_step || KIND_TO_STEP[fm.kind] || ''}\n${squashTitle(fm.title)}`);
+      if (fm.title) out.push({ path: path.join(d, f), key: `${fm.target_step || KIND_TO_STEP[fm.kind] || ''}\n${squashTitle(fm.title)}`, postponed: note || Boolean(fm.postponed) });
     }
   }
-  return keys;
+  return out;
 }
 const KIND_TO_STEP = Object.fromEntries(Object.entries(KIND_OF).map(([k, v]) => [v, k]));
 
@@ -244,7 +249,10 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
   const notesDir = path.join(repo, NOTES_REL);
   // 記憶に置いた指摘の題名。止める課題 (blocking: true) は、これとの重なりでは捨てない
   // (前提を置いて進めた指摘が、後で「直さないと進めない」に変わったら、課題として起こす)
-  const knownNotes = existingKeys([notesDir]);
+  // 課題の置き場の古い形 (postponed: true) も、記憶に置いた指摘として同じに扱う
+  const noteFiles = [...existingFiles([notesDir], { note: true }), ...existingFiles([path.join(repo, 'docs', 'feedback')]).filter((x) => x.postponed)];
+  const knownNotes = new Set(noteFiles.map((x) => x.key));
+  const superseded = [];
   // 記憶の置き場は機能をまたいで共有する。別の機能の同じ名前の引き継ぎファイル・同じ ID を取り違えないように、入力のファイルの場所を名前に入れる
   const origin = crypto.createHash('sha256').update(path.relative(repo, path.resolve(file))).digest('hex').slice(0, 8);
   const known = existingKeys([path.join(repo, 'docs', 'feedback'), ...(run ? [path.join(path.resolve(run), 'issues'), path.join(path.resolve(run), 'issues', 'consumed')] : [])]);
@@ -274,8 +282,9 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
       // 記憶に置く指摘: 機能の中からでも上流の段からでも、同じ置き場に書く (機能の中で書いたものは、機能と一緒に main に入る)。連鎖には数えない
       const noteName = `${origin}-${name}`;
       dest = path.join(notesDir, `${stamp()}_${step}_${noteName}`);
-      if (fs.existsSync(notesDir) && fs.readdirSync(notesDir).some((f) => f.endsWith(`_${step}_${noteName}`))) { skipped.push(name); continue; }
-      if (byTitle && (known.has(key) || knownNotes.has(key))) { duplicates.push({ id: u.id, title: u.title }); continue; }
+      // 同じ入力・同じ ID の回し直しは、題名も同じときだけ飛ばす (同じ場所の引き継ぎファイルを書き直した別の指摘は、別の指摘として書く)
+      if (noteFiles.some((x) => path.basename(x.path).endsWith(`_${step}_${noteName}`) && x.key === key)) { skipped.push(name); continue; }
+      if (known.has(key) || knownNotes.has(key)) { duplicates.push({ id: u.id, title: u.title }); continue; }
       delete fm.chain;
       delete fm.chain_depth;
       Object.assign(fm, { type: 'Upstream Note', postponed: true, from_uc: u.uc || (run ? path.basename(path.resolve(run)) : null), status: 'open', created: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
@@ -294,11 +303,15 @@ function fileDrafts(file, data, { run, root, chainFrom = null, byTitle = true, b
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, `---\n${stringifyYaml(fm).trimEnd()}\n---\n${issueBody(u)}`);
-    (isNote(u) ? knownNotes : known).add(key);
+    if (isNote(u)) { knownNotes.add(key); noteFiles.push({ path: dest, key, postponed: true }); } else {
+      known.add(key);
+      // 止める課題が、記憶に置いた同じ題名の指摘に取って代わる: 古い指摘 (置いた前提) を消す (残すと、直した後も次の担当が古い前提で作り、次の入口でもう一度直す対象になる)
+      for (const x of noteFiles.filter((n) => n.key === key && fs.existsSync(n.path))) { fs.rmSync(x.path); superseded.push(path.relative(repo, x.path).split(path.sep).join('/')); }
+    }
     written.push(dest);
   }
   if (notes.length) ensureNotesIndex(repo);
-  return { written, skipped, duplicates, noted, notes };
+  return { written, skipped, duplicates, noted, notes, superseded };
 }
 
 /** 記憶の入口 (.agents/memory/index.md) に、指摘の置き場への 1 行が無ければ足す (入口が無いリポでは何もしない。入口は mid-harness が作る) */

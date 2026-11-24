@@ -277,7 +277,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
    読み替えた結果を合わせて、重なりを除く。1 つも残らなければ、全ティアを点検する
 2. 受理: 各引き継ぎファイルが `<H> validate` で exit 0、`git status --porcelain` が派遣の前と同じ (追跡ファイルを書いていない)。問いは「引き継ぎファイルの処理」と同じに振り分けるが、**記録は branch を切った後に書く** (main を汚さない。3 なら run を開いた後に `--run <run>`、4 なら upstream の branch で `--root .`)
 3. 止める上流の課題 (`route` の `issues.upstream`。担当が `blocking: true` と書いたもの) が 0 件で、回避できないプラグインの課題 (`issues.plugin`) も 0 件で、ここで直す記憶に置いた指摘も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録してから `.distillery/logs/precheck-<slug>/` を消す。
-   点検が出した止めない課題 (`issues.upstream_noted`。`blocking: false`) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で記憶に置く (結果の `notes`。`.agents/memory/upstream-notes/` に書かれ、この機能の最初の commit に入る)。書いたパスを、後の段 (シナリオ・契約・実装) の派遣文に既知の指摘として添える
+   点検が出した止めない課題 (`issues.upstream_noted`。`blocking: false`) か、担当がリポの中で回避できると書いたプラグインの課題 (`issues.plugin_noted`) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で書く (止めない課題は記憶に置く: 結果の `notes`。`.agents/memory/upstream-notes/` に書かれ、この機能の最初の commit に入る。回避できる課題は下書きになる: 5 のとおり、回避に合う段の派遣文に添える)。書いたパスを、後の段 (シナリオ・契約・実装) の派遣文に既知の指摘として添える
 4. 止める上流の課題 (`issues.upstream`) があるか、ここで直す記憶に置いた指摘がある (`postponed` が `due: true`) なら (点検が出した止めない課題は、下の `file-drafts --root .` が同じ commit で記憶に置く): 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、記憶に置いた指摘の 1 件目の名前で切る)、`due: true` なら `FB take-postponed --uc <slug>` を回し (記憶の置き場から課題の置き場へ移し、この機能の入口で扱った控え `.distillery/postponed/<slug>.json` を書く。点検の課題と同じ branch・同じ確認ページでまとめて直す。記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す記憶に置いた指摘の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにし (`uc` は無くてよい: 戻し先は上流だけ)、2 の問いを `--root .` で記録する →
    `node <skills>/d2-common/scripts/genDocsReadme.js` (課題の一覧 `docs/feedback/README.md` と入口の文書を作り直す。作り直さないと commit の hook が鮮度で落ちる) → `git add -A -- docs .agents/memory .distillery/handoff .distillery/postponed .distillery/decisions.jsonl` (無いパスは名指ししない) → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 自動選択をもう一度呼ぶ (その branch の上流の差分が `continue-upstream` で続き、直した後に同じ UC が選ばれて点検からやり直す)。
    やり直した点検の時点で、この直しのレビューが出した記憶に置いた指摘が残っていても、自動選択は `due: false` を返す (控えがある)。その機能は待たずに 3 へ進む
@@ -285,7 +285,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 5. 止める上流の課題 (`issues.upstream`) が 0 件で、プラグインの課題 (戻し先が `plugin`) があり、ここで直す記憶に置いた指摘が無いなら (点検が出した止めない課題 `issues.upstream_noted` が一緒にあっても、この手順で扱う: 回避できないものがあれば、下の main の上の commit に `<H> file-drafts <写し> --root .` で記憶に置いたものも入れる)、upstream の branch を切らない (記憶に置いた指摘を直すときは、4 のとおり branch を切る)。すべて回避できる (`route` の `issues.plugin_noted` だけ) なら止めない: ④ の branch を切って run を開き、2 の問いを記録し、**`.distillery/logs/precheck-<slug>/` を消す前に**各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で下書きにしてから消して続ける (回避は機能の中でする: 下書きの絶対パスを、回避の仕方に合う段の派遣文に添える。シナリオの前ならシナリオ、実装の手当てならティアの実装。その段で回避できなかったら、担当が「回避できない: 」で始まる題名の課題を `workaround` 無しで返すので、「プラグインの不具合」の 3 で機能を止める)。
    回避できないもの (`issues.plugin`) があれば、**main の上で** (upstream の branch を切らずに) 次の順で課題ファイルにして止まる (`delivery: pr` のときは、pr-delivery.md「main の上で作る commit」の branch で commit して PR で取り込む):
    各ティアの引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写す → `<H> file-drafts <写し> --root .` (`kind: plugin`) → 2 の問いを `--root .` で記録 →
-   `node <skills>/d2-common/scripts/genDocsReadme.js` → `git add -A -- docs .distillery/handoff .distillery/decisions.jsonl` → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 「プラグインの不具合」の 3 で人に返して止まる (この UC はまだ始めない。プラグインを直して課題ファイルを `git rm` した後の起動で、同じ UC が点検からやり直す)。
+   `node <skills>/d2-common/scripts/genDocsReadme.js` → `git add -A -- docs .agents/memory .distillery/handoff .distillery/decisions.jsonl` → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 「プラグインの不具合」の 3 で人に返して止まる (この UC はまだ始めない。プラグインを直して課題ファイルを `git rm` した後の起動で、同じ UC が点検からやり直す)。
    プラグインの課題とほかの上流の課題が混ざるときは 4 のとおり (回避できないプラグインの課題も同じ commit で課題ファイルにする)。ただし 4 の `file-drafts` に `--skip-noted` を付け、機能の中でする回避 (`workaround`) の課題は課題ファイルにしない (まだ回避していないので「回避済み」の記録を残さない。上流を直した後の点検でもう一度出て、この 5 の道で機能の中へ運ばれる)。上流の差分が終わった後、回避していないプラグインの課題 (`FB scan` の `plugin_blocking`) が main に残っていれば同じく人に返して止まる
 
 ## 写し直し (上流で止めた機能を、上流を直した後の main の上で続ける)
@@ -311,7 +311,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 場所・観点・回し方は [`<skills>/d2-common/references/review-points.md`](../../d2-common/references/review-points.md)。進行役が行う (サブエージェントに待ちを任せない)。
 
-1. 担当の受理と引き継ぎファイルの処理の後に `node <skills>/d2-common/scripts/reviewStep.js run --point <場所> --target <対象> ... --out <置き場> [--known <課題ファイル> ...]` (Bash の timeout 600000 ms。`--known` は、この場所の成果物について既に課題ファイル (`docs/feedback/*.md`・`<run>/issues/*.md`) にした指摘。前のレビューで課題にしたものが出直さない)
+1. 担当の受理と引き継ぎファイルの処理の後に `node <skills>/d2-common/scripts/reviewStep.js run --point <場所> --target <対象> ... --out <置き場> [--known <課題ファイル> ...]` (Bash の timeout 600000 ms。`--known` は、この場所の成果物について既に課題ファイル (`docs/feedback/*.md`・`<run>/issues/*.md`) にした指摘と、記憶に置いた指摘 (`.agents/memory/upstream-notes/*.md` のうち、戻し先がこの場所の段のもの)。前のレビューで課題にしたものや記憶に置いたものが出直さない)
 2. `status: reviewed` で `findings` が 1 以上 → その場所の担当を **反証して直す** で派遣し直す (派遣表の「反証して直す」の行。write-set はその場所と同じ。派遣文に `round1.md` の絶対パスを添える)。引き継ぎファイルの `refutations` が全件あることを受理で確かめる。
    上流の段 (run が無い) のレビューで、反証の結果がほかの段へ戻す指摘は、進行役が引き継ぎファイルを自分で書かずに `<H> file-drafts <round<k>.md> --review --target <戻し先> --root . --finding <指摘の番号> [--finding ...] --chain-from <直している課題ファイル>` で課題ファイルにする (上流の差分の中でなければ `--chain-from` は付けない。戻し先が scenario / contract / implementation なら `--uc <slug>` も付ける)。
    戻し先が前の段 (要求・決定・基盤) で、担当の反証の理由が「直さないと今の段の作業を終えられない」と書いていない指摘は、`--chain-from` の代わりに `--non-blocking --assumption-file <置いた前提のファイル>` を付ける (記憶に置く。指摘を 1 つずつ。機能の中のレビューでは `--root .` の代わりに `--run <run>`。「記憶に置く指摘」)
@@ -337,7 +337,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 
 記憶に置いた指摘は、課題の置き場 (`docs/feedback/`) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない (件数と題名だけを載せる)。
 機能の中で書いたものは、その機能の commit に入れる (`git add` に `.agents/memory` を足す)。記憶の入口 `.agents/memory/index.md` への 1 行は、スクリプトが足す。
-`blocking: true` の課題と、プラグイン宛の課題は、今までどおり止める (「前のステップの課題」)。記憶に置いた指摘と同じ題名でも、担当が `blocking: true` と書けば課題になる (前提を置いて進めた指摘が、後で「直さないと進めない」に変わったとき。記憶のほうは、その課題を直す上流の差分の担当が、直したら消す)。
+`blocking: true` の課題と、プラグイン宛の課題は、今までどおり止める (「前のステップの課題」)。記憶に置いた指摘と同じ題名でも、担当が `blocking: true` と書けば課題になる (前提を置いて進めた指摘が、後で「直さないと進めない」に変わったとき)。そのとき `file-drafts` が、取って代わられた古い指摘 (置いた前提) を記憶から消す (結果の `superseded`。担当は消さない。消したファイルも、同じ commit に入れる)。
 
 上流の直しのレビュー (差分に関わる指摘だけを、その branch の中で扱う):
 

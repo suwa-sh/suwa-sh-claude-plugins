@@ -619,7 +619,8 @@ function carryAssumptions(runDir, tiers, { from = null, to = null } = {}) {
 }
 
 // どの UC も書く簿記のファイル (検証役に渡す変更ファイルの一覧から除く)
-const BOOKKEEPING = [/^docs\/README\.md$/, /^docs\/requirements\/use-cases\.yaml$/, /^docs\/feedback\//];
+// .agents/memory: 記憶に置いた前の段への指摘 (実装者が置いた前提の本文)。検証役は、前提を見る前に仕様から独立に確かめる
+const BOOKKEEPING = [/^docs\/README\.md$/, /^docs\/requirements\/use-cases\.yaml$/, /^docs\/feedback\//, /^\.agents\/memory\//];
 
 /**
  * 検証役と実装のレビューに渡す変更ファイルの一覧を .distillery/logs/verify-<slug>-attempt-<n>.txt に書く。

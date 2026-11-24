@@ -76,7 +76,10 @@ test('prereq: ひな形を展開しただけで commit していない (git が�
   const half = run(root, { home, skillDirs: dirs });
   assert.deepEqual([half.code, half.json.next], [1, 'mid-harness-init']);
   assert.deepEqual(half.json.harness, { applied: false, missing: [], untracked: ['.agents/harness.yaml', '.agents/memory/index.md', 'AGENTS.md', 'docs/README.md'] });
+  // stage しただけ (commit の前に切れた) も、そろっていない (次の段の commit に、中ハーネスの一式が混ざらない)
   git('add', '-A');
+  assert.equal(run(root, { home, skillDirs: dirs }).json.harness.untracked.length, 4);
+  git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'chore: mid-harness');
   const done = run(root, { home, skillDirs: dirs });
   assert.deepEqual([done.code, done.json.harness.untracked], [0, []]);
 });

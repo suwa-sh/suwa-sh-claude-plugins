@@ -334,6 +334,21 @@ test('記憶に置いた指摘と同じ題名でも、止める課題 (blocking:
   const promoted = H.fileDrafts(fb, hard, { run: runA });
   assert.deepEqual([promoted.written.length, promoted.notes.length, promoted.duplicates.length], [1, 0, 0]);
   assert.ok(promoted.written[0].startsWith(path.join(runA, 'issues')));
+  // 取って代わられた古い指摘 (置いた前提) は消す (残すと、直した後も次の担当が古い前提で作る)
+  assert.equal(promoted.superseded.length, 1);
+  assert.equal(fs.readdirSync(path.join(root, '.agents', 'memory', 'upstream-notes')).length, 0);
+  // 課題の置き場の古い形 (postponed: true) の指摘と同じ題名でも、止める課題は捨てずに課題にし、古い指摘を消す
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-handoff-promote-old-'));
+  fs.mkdirSync(path.join(root2, 'docs', 'feedback'), { recursive: true });
+  fs.writeFileSync(path.join(root2, 'docs', 'feedback', 'old.md'), '---\nkind: rule\ntarget_step: decide\ntitle: 時刻の丸め\npostponed: true\n---\n\n本文\n');
+  const fo = path.join(root2, 'decide.json');
+  fs.writeFileSync(fo, JSON.stringify(hard));
+  const old = H.fileDrafts(fo, hard, { root: root2 });
+  assert.deepEqual([old.written.length, old.duplicates.length, old.superseded], [1, 0, ['docs/feedback/old.md']]);
+  // 同じ場所の引き継ぎファイルを、同じ ID・違う題名に書き直した指摘は、別の指摘として記憶に置く (名前の重なりで捨てない)
+  const again = hand([issue({ title: '締めの時刻', blocking: false, assumption: '17 時' })]);
+  fs.writeFileSync(fa, JSON.stringify(again));
+  assert.deepEqual([H.fileDrafts(fa, again, { run: runA }).notes.length, H.fileDrafts(fa, again, { run: runA }).skipped.length], [1, 1]);
   // 別の機能の、同じ名前の引き継ぎファイル・同じ ID・違う題名の指摘は、別の指摘として記憶に置く
   const runB = mk('beta');
   const fc = path.join(runB, 'attempt-1', 'findings.api.json');

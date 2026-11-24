@@ -293,8 +293,11 @@ function versionKey(p) { return (p.match(/toolbox\/([^/]+)\//) || [, '0'])[1].sp
 function findRunner(o) {
   const explicit = o.runner || process.env.D2_REVIEW_RUNNER;
   if (explicit) return fs.existsSync(explicit) ? explicit : null;
+  // 前提の確認 (prereq.js) と同じ場所から探す: リポや ~/.agents/skills に平置きしたスキルも見つける
+  const viaPrereq = require('./prereq').check(o.cwd || process.cwd()).skills.find((s) => s.name === 'review-refute-loop');
+  const flat = viaPrereq && viaPrereq.found ? path.join(viaPrereq.found, 'scripts', 'codex-review-job.sh') : null;
   const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache');
-  if (!fs.existsSync(cache)) return null;
+  if (!fs.existsSync(cache)) return flat && fs.existsSync(flat) ? flat : null;
   const found = [];
   for (const mk of fs.readdirSync(cache)) {
     const tb = path.join(cache, mk, 'toolbox');
@@ -304,7 +307,7 @@ function findRunner(o) {
       if (fs.existsSync(f)) found.push(f);
     }
   }
-  return found.sort((a, b) => (versionKey(a) < versionKey(b) ? -1 : 1)).pop() || null;
+  return found.sort((a, b) => (versionKey(a) < versionKey(b) ? -1 : 1)).pop() || (flat && fs.existsSync(flat) ? flat : null);
 }
 
 // runner (codex-review-job.sh) が同じ workspace の別のジョブで起動を断るときの文言

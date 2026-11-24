@@ -5,7 +5,7 @@
  * Usage:
  *   node prereq.js <root>
  *   出力: JSON 1 行 {ok, next, skills[{name, required, found}], harness{applied, missing[], untracked[]}}
- *     harness.untracked: 在るが git が追跡していないファイル (展開の途中で切れた。展開の続きから commit までやり直す)
+ *     harness.untracked: 在るが今の commit (HEAD) に入っていないファイル (展開の途中で切れた。stage しただけも含む。展開の続きから commit までやり直す)
  *     next: ok (そろっている) | install-skills (要るスキルが無い。入れ方を示して止まる) | mid-harness-init (リポに中ハーネスが無い。mid-harness の init を回す)
  *
  * 前提:
@@ -62,7 +62,7 @@ function check(rootArg) {
   });
   const missing = HARNESS_FILES.filter((f) => !fs.existsSync(path.join(root, f)));
   // 展開の途中で切れた状態 (ひな形はあるが commit していない) を、そろっていると見ない。git のリポでなければ見ない
-  const tracked = (f) => spawnSync('git', ['ls-files', '--error-unmatch', '--', f], { cwd: root, stdio: 'ignore' }).status === 0;
+  const tracked = (f) => spawnSync('git', ['cat-file', '-e', `HEAD:${f}`], { cwd: root, stdio: 'ignore' }).status === 0;
   const inGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, stdio: 'ignore' }).status === 0;
   const untracked = inGit ? HARNESS_FILES.filter((f) => !missing.includes(f) && !tracked(f)) : [];
   const harness = { applied: missing.length === 0 && untracked.length === 0, missing, untracked };

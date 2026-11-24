@@ -64,8 +64,9 @@ const existsAt = (root, rev, p) => git(root, ['cat-file', '-e', `${rev}:${p}`]).
 const showAt = (root, rev, p) => { const r = git(root, ['show', `${rev}:${p}`]); return r.ok ? r.out : null; };
 const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, b]).ok;
 const ls = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
-/** 決定の記録のファイル名 (validateAdr.js の ADR_FILE_RE と同じ形) */
-const adrFiles = (names) => names.filter((f) => /^\d{4}-[a-z0-9-]+\.md$/.test(f));
+/** 決定の記録のファイル名 (決定の段の受理の検査 validateAdr.js と同じ形で見る。形が食い違うと、受理された決定を「まだ無い」と読む) */
+const { ADR_FILE_RE } = require('../../d2-decide/scripts/validateAdr');
+const adrFiles = (names) => names.filter((f) => ADR_FILE_RE.test(f));
 
 /**
  * 機能を 1 つでも取り込んだことがあるか。UC 一覧の done だけでなく、取り込みの記録 (run の deliver.done.yaml) と、
@@ -239,6 +240,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // 途中の上流の直しが名指しした UC に由来するかは見ない: 上流の直しは main を進める共有の作業で、終わるまでどの UC も始められない。
   // 拒んでも、名指し無しで呼び直して同じ直しを続けるだけになる (外部レビューの指摘への答え)。for_uc を返し、進行役が完了報告に載せる
   let namedWaiting = null;
+  let namedNew = null;
   if (uc || stage) {
     const pending = [...active.map((f) => `進行中の機能 ${f.slug}`), ...journals.map((f) => `途中の写し直し ${f.slug}`), ...(uc ? [] : openUpstream.map((b) => `途中の上流の直し ${b}`)), ...ready.map((f) => `写し直し待ちの機能 ${f.slug}`)]
       .filter((p) => !(uc && (p.endsWith(` ${uc}`))));
@@ -254,7 +256,14 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
         const known = useCases(root).find((u) => u && u.slug === uc);
         if (!known) return { action: 'refuse', reason: 'UC 一覧に無い', slug: uc };
         if (String(known.status) === 'done' && !(f && f.state === 'active')) return { action: 'delivered', slug: uc };
-        return f ? { action: 'continue-feature', slug: uc } : withPostponed(root, { action: 'uc', slug: uc });
+        if (f) return { action: 'continue-feature', slug: uc };
+        // まだ始めていない機能の名指し: この機能の入口でまとめて直すと決めた課題 (控えに載っているもの) が、まだ課題の置き場に残っていれば、
+        // 下の共通の順へ進んで先に直す (要求と決定にまたがるまとめての直しで、要求だけを直した時点で機能を始めない)。
+        // 残っていなければ、今までどおり名指しした機能を返す (ほかの機能が待っている上流の課題では、名指しを待たせない)
+        const mine = new Set(handledIssues(root, postponedMarker(uc)));
+        const left = listFeedback(root).filter((x) => !x.postponed && mine.has(x.id));
+        if (!left.length) return withPostponed(root, { action: 'uc', slug: uc });
+        namedNew = uc;
       }
     }
   }
@@ -290,6 +299,8 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   if (namedWaiting) return { action: 'refuse', reason: '上流の課題の反映待ち', slug: uc, waiting_on: namedWaiting.waiting_on };
   // stage=decide / foundation の直接指定で課題が無ければ、その段をやり直す (② / ③)
   if (stage === 'decide' || stage === 'foundation') return { action: stage, notes };
+  // 名指しした、まだ始めていない機能: 上流の課題が無くなったので始める (プラグインの課題・開き直しより先。名指しは人の指示)
+  if (namedNew) return withPostponed(root, { action: 'uc', slug: namedNew, notes });
   // 10 回避していないプラグインの課題: 新しい機能 (開き直しも) を始める前に人に返す。
   // 進行中の機能・上流の直しは上で先に選ぶ (止めない)。名指し (--uc) は人の指示なので、ここまで来ない (上で uc を返す)
   if (scan.plugin_blocking.length) return { action: 'plugin-blocked', issues: scan.plugin_blocking, notes };

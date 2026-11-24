@@ -380,4 +380,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { parseFrontMatter, loadAdrDir, misnamedAdrFiles, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, deliveryErrors, validateAdrDir };
+module.exports = { ADR_FILE_RE, parseFrontMatter, loadAdrDir, misnamedAdrFiles, crossAdrErrors, tierStructureErrors, testingCapabilityErrors, testingStackErrors, ruleCoverageErrors, checksErrors, deliveryErrors, validateAdrDir };
