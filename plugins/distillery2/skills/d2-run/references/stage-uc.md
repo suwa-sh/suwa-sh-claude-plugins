@@ -253,7 +253,7 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 |---|---|
 | あるティアの範囲 | 「tier の手順」「integrate の手順」のとおり (ティアの再派遣か attempt++) |
 | integrate の範囲 (`features/step_definitions/**`・`features/support/**` など) | integrate の担当に差し戻す (attempt は上げない) |
-| 契約の範囲 (`contracts/**`。生成物は除く) | 契約の段へ巻き戻す: 戻し先 `contract` の下書き (対象のファイルと static の出力) を、進行役が `<run>/issues/` に書き (進行役のゲートで初めて見つかる落ちで、担当の引き継ぎファイルに無い。「起票は引き継ぎファイルからだけ」の例外)、routing.md「前のステップの課題」と同じ `runState.js rewind <run> contract --issue <下書き> --reason "<題名>"` で巻き戻す (下書きを `--issue` で渡さないと、取り込みのときに直し済みの課題が起票される。進行役は整形を直さない。static は回し直さない) |
+| 契約の範囲 (`contracts/**`。生成物は除く) | 契約の段へ巻き戻す: 戻し先 `contract` の下書き (対象のファイルと static の出力) を、進行役が `<run>/issues/` に書き (進行役のゲートで初めて見つかる落ちで、担当の引き継ぎファイルに無い。「起票は引き継ぎファイルからだけ」の例外)、routing.md「前のステップの課題」と同じ `runState.js rewind <run> contract --issue <下書き> --reason "<題名>"` で巻き戻す (下書きを `--issue` で渡さないと、取り込みのときに直し済みの課題が起票される。`rewind` の結果の `consumed_all` のファイルを、attempt が上がらなくても、次の契約の派遣文に添える。進行役は整形を直さない。static は回し直さない) |
 | どの派遣の範囲でもない (依存の一覧・検査の設定・ワークフローなど) | main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる (人が feature に `impl(<slug>): <内容>` で commit して再開) |
 
 ## attempt を上げるとき

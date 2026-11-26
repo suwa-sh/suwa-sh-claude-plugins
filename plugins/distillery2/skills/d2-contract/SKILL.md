@@ -83,7 +83,7 @@ contracts/
 | 3 | examples を書く | requestBody と、各 2xx/4xx response に example を付ける。コマンドには、起動するコマンドと、終了コードごとの例を付ける。下の「examples の書き方」に従う |
 | 4 | uc-index を更新する | `uc-index.yaml` の該当 `slug` に `operations` / `messages` / `tables` / `commands` を書く |
 | 5 | compile と validate をする | 先に、入口ファイルと `uc-index.yaml` の basis の行を書き換える (下の「basis の行」)。次に `compileContracts.js` → `compileRdbSchema.js` → `validateUcIndex.js`。examples の不足や参照のずれは、validate が exit 1 で止める |
-| 6 | 整形の検査を通す | 書いた・変えた `contracts/**` のファイル (生成物 `contracts/generated/**` は除く) に、実行設定 (`.distillery/config.yaml`) の `commands.format` を回して通す (`{files}` があればそのファイルを入れる)。落ちたら、その整形器でそのファイルだけを整形して直す。`commands.format` が無い構成では、この手順を飛ばす。ファイルを選べないコマンド (`{files}` が無い) では、`contracts/**` のファイルへの指摘だけを見る (ほかのファイルへの指摘は、この段では直さず、完了の条件にもしない)。整形の検査は実装の後のゲートで初めて回るので、ここで通さないと、実装の後に契約の段まで巻き戻る |
+| 6 | 整形の検査を通す | 書いた・変えた `contracts/**` のファイル (生成物 `contracts/generated/**` は除く) に、実行設定 (`.distillery/config.yaml`) の `commands.format` を回して通す (`{files}` があればそのファイルを入れる)。落ちたら、その整形器でそのファイルだけを整形して直す。`commands.format` が無い構成では、この手順を飛ばす。ファイルを選べないコマンド (`{files}` が無い) では、`contracts/**` のファイルへの指摘だけを見る (ほかのファイルへの指摘は、この段では直さず、完了の条件にもしない)。直すのも完了の条件にするのも、どちらの場合も、今回書いた・変えたファイルへの指摘だけである。整形の検査は実装の後のゲートで初めて回るので、ここで通さないと、実装の後に契約の段まで巻き戻る |
 | 7 | 変えた要素を報告する | 足した・変えた・消した要素 (operation・メッセージ・表・コマンド) の ID を、報告に書く。機能の担当が、その要素の契約テストと移行ファイルを書く・直す |
 
 手順 2 で足すもの:

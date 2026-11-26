@@ -145,7 +145,8 @@ test('機能の担当の手順: 契約テストは担当が書く (scaffold が�
   assert.match(uc, /\*\*static の落ちの戻り先\*\* \(tier・contract-gate・integrate の runGates\)/);
   assert.equal((uc.match(/下の「static の落ちの戻り先」の表で戻り先を決める/g) || []).length, 2);
   assert.match(read('skills/d2-implement/references/gates.md'), /static が実装者の書き込み範囲の外のファイルで落ちたときの戻り先は、d2-run の stage-uc\.md「static の落ちの戻り先」/);
-  assert.match(uc, /\| 契約の範囲 \(`contracts\/\*\*`。生成物は除く\) \| 契約の段へ巻き戻す: .*`runState\.js rewind <run> contract --issue <下書き> --reason/);
+  assert.match(uc, /\| 契約の範囲 \(`contracts\/\*\*`。生成物は除く\) \| 契約の段へ巻き戻す: .*進行役が `<run>\/issues\/` に書き .*`runState\.js rewind <run> contract --issue <下書き> --reason.*`consumed_all` のファイルを、attempt が上がらなくても、次の契約の派遣文に添える/);
+  assert.match(contract, /直すのも完了の条件にするのも、どちらの場合も、今回書いた・変えたファイルへの指摘だけである。/);
   assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器は持たない。担当が、決定の記録に従って書く。/);
   assert.doesNotMatch(contract, /genContractTests|genApiClient|genRdbDdl/);
   const rules = read('skills/d2-common/references/contract-tests.md');

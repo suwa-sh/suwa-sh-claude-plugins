@@ -615,6 +615,11 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   // Feature のタグと見出しだけが残ったファイル・タグの行のコメントの中の @acceptance は、受入に数えない。続けて書いたタグは分けて読む
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n');
   assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  // Feature に付けた @acceptance は、タグの無いシナリオが継ぐ (日本語の見出しでも)
+  fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n\n  Scenario: 受入\n    Given x\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+  fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 x\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   fs.writeFileSync(ucFeature, '@uc:book-room # 受入は @acceptance の専用のファイルに置く\nFeature: 予約\n\n  Scenario: 予約\n    Given x\n');
   assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
   fs.writeFileSync(ucFeature, '@uc:book-room\nFeature: 予約\n\n  @acceptance@acceptance:SPEC-001-1\n  Scenario: 受入\n    Given x\n');

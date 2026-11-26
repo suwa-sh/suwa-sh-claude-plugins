@@ -239,8 +239,9 @@ function deliveredSlugs() {
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
 // シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。need があるときは、シナリオの見出しでだけ数える
-// (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しの語は lib/gherkin.js と同じ
-const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ)\\s*:/;
+// (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しは、語の直後にコロン (英語と日本語)。
+// 見るのは見出しとタグまで (例の行が 0 件のアウトライン・コマンドのタグ式に当たる本数は見ない)
+const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ|テンプレ):/;
 function tagSlugs(f, need) {
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
