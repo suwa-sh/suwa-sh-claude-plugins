@@ -237,7 +237,8 @@ function deliveredSlugs() {
   return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
-// need: そのファイルのタグの行に、このタグもあるときだけ数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)
+// need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
+// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり
 function tagSlugs(f, need) {
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
@@ -251,17 +252,25 @@ function tagSlugs(f, need) {
       if (e.isDirectory()) { walk(p); continue; }
       if (!include.test(p) || exclude.some((re) => re.test(p))) continue;
       let doc = null;
-      const here = new Set();
-      let has = !need;
+      let featureTags = null;
+      let pending = [];
+      const close = () => {
+        const tags = featureTags === null ? pending : [...featureTags, ...pending];
+        if (featureTags === null) featureTags = pending;
+        if (!need || tags.includes(need)) for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4));
+        pending = [];
+      };
       for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
         const line = raw.trim();
         const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
         if (doc) { if (fence === doc) doc = null; continue; }
         if (fence) { doc = fence; continue; }
-        if (!line.startsWith('@')) continue;
-        for (const t of line.split(/\\s+/)) { if (t.startsWith('@uc:')) here.add(t.slice(4)); if (t === need) has = true; }
+        if (!line || line.startsWith('#')) continue;
+        if (line.startsWith('@')) { pending.push(...line.split(/\\s+/)); continue; }
+        // タグのかたまりの次の行 (Feature・Scenario などの見出し) で、かたまりを閉じる
+        if (pending.length || featureTags === null) close();
       }
-      if (has) for (const s of here) found.add(s);
+      if (pending.length) close();
     }
   };
   walk(f.root);

@@ -604,7 +604,12 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   const before = fs.readFileSync(ucFeature, 'utf8');
   fs.writeFileSync(ucFeature, `${before}\n  @acceptance @acceptance:SPEC-001-01-1\n  Scenario: 受入\n    Given x\n`);
   const inUc = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(inUc.status, 0, inUc.stdout + inUc.stderr);
   assert.doesNotMatch(inUc.stdout, /acceptance delivered/, inUc.stdout);
+  // 同じファイルの別の機能のシナリオに @acceptance があっても、この機能の受入には数えない (シナリオごとに見る)
+  fs.writeFileSync(ucFeature, 'Feature: 共有\n\n  @uc:book-room\n  Scenario: 予約\n    Given x\n\n  @uc:other-uc @acceptance\n  Scenario: ほかの機能の受入\n    Given x\n');
+  const mixed = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.match(mixed.stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /, mixed.stdout);
   fs.writeFileSync(ucFeature, before);
   // 機能で絞らない受入のコマンドでは見ない
   reconfigure(root, (cfg) => { cfg.commands.acceptance_api = 'node -e "process.exit(0)"'; });

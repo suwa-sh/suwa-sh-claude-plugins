@@ -149,7 +149,7 @@ exit 1 なら、出たファイルを添えて画面のティアを再派遣す�
 ### integrate の手順
 
 1. sub `d2-implement mode=integrate`
-2. `runGates.js --uc <slug> --tiers <関与ティア> --from static` (落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す。verify / review / as-built はこの後なので、直した実装も検証と記録の対象になる)
+2. `runGates.js --uc <slug> --tiers <関与ティア> --from static` (落ちたら報告の分析に従い `rewind <run> implementation` で該当ティアを tier に戻す。static の落ちは、下の「static の落ちの戻り先」の表で戻り先を決める。verify / review / as-built はこの後なので、直した実装も検証と記録の対象になる)
 3. 受理して done を書き `impl(<slug>): integrate` で commit する
 4. 他 UC への回帰を回す (下)
 
@@ -253,7 +253,7 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 |---|---|
 | あるティアの範囲 | 「tier の手順」「integrate の手順」のとおり (ティアの再派遣か attempt++) |
 | integrate の範囲 (`features/step_definitions/**`・`features/support/**` など) | integrate の担当に差し戻す (attempt は上げない) |
-| 契約の範囲 (`contracts/**`。生成物は除く) | 前のステップの課題と同じく、戻し先 `contract` の課題を書いて `runState.js rewind <run> contract` で巻き戻す (進行役は整形を直さない。static は回し直さない) |
+| 契約の範囲 (`contracts/**`。生成物は除く) | 契約の段へ巻き戻す: 戻し先 `contract` の下書き (対象のファイルと static の出力) を `<run>/issues/` に置き、routing.md「前のステップの課題」と同じ `runState.js rewind <run> contract --issue <下書き> --reason "<題名>"` で巻き戻す (下書きを `--issue` で渡さないと、取り込みのときに直し済みの課題が起票される。進行役は整形を直さない。static は回し直さない) |
 | どの派遣の範囲でもない (依存の一覧・検査の設定・ワークフローなど) | main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる (人が feature に `impl(<slug>): <内容>` で commit して再開) |
 
 ## attempt を上げるとき
