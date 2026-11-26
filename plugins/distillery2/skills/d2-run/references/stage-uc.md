@@ -253,6 +253,7 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 |---|---|
 | あるティアの範囲 | 「tier の手順」「integrate の手順」のとおり (ティアの再派遣か attempt++) |
 | integrate の範囲 (`features/step_definitions/**`・`features/support/**` など) | integrate の担当に差し戻す (attempt は上げない) |
+| 契約の範囲 (`contracts/**`。生成物は除く) | 前のステップの課題と同じく、戻し先 `contract` の課題を書いて `runState.js rewind <run> contract` で巻き戻す (進行役は整形を直さない。static は回し直さない) |
 | どの派遣の範囲でもない (依存の一覧・検査の設定・ワークフローなど) | main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる (人が feature に `impl(<slug>): <内容>` で commit して再開) |
 
 ## attempt を上げるとき

@@ -138,7 +138,7 @@ test('機能の担当の手順: 契約テストは担当が書く (scaffold が�
   // 契約の担当は、契約テストを作らない
   const contract = read('skills/d2-contract/SKILL.md');
   assert.match(contract, /書き込むのは `contracts\/\*\*` だけである。契約テスト \(提供するティアの下\)・移行ファイル・契約から作るコードには書かない。/);
-  assert.match(contract, /\| 6 \| 変えた要素を報告する \|/);
+  assert.match(contract, /\| 7 \| 変えた要素を報告する \|/);
   assert.match(contract, /契約テスト・クライアント・移行ファイルの生成器は持たない。担当が、決定の記録に従って書く。/);
   assert.doesNotMatch(contract, /genContractTests|genApiClient|genRdbDdl/);
   const rules = read('skills/d2-common/references/contract-tests.md');

@@ -237,7 +237,8 @@ function deliveredSlugs() {
   return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
-function tagSlugs(f) {
+// need: そのファイルのタグの行に、このタグもあるときだけ数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)
+function tagSlugs(f, need) {
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
   const found = new Set();
@@ -250,14 +251,17 @@ function tagSlugs(f) {
       if (e.isDirectory()) { walk(p); continue; }
       if (!include.test(p) || exclude.some((re) => re.test(p))) continue;
       let doc = null;
+      const here = new Set();
+      let has = !need;
       for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
         const line = raw.trim();
         const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
         if (doc) { if (fence === doc) doc = null; continue; }
         if (fence) { doc = fence; continue; }
         if (!line.startsWith('@')) continue;
-        for (const t of line.split(/\\s+/)) if (t.startsWith('@uc:')) found.add(t.slice(4));
+        for (const t of line.split(/\\s+/)) { if (t.startsWith('@uc:')) here.add(t.slice(4)); if (t === need) has = true; }
       }
+      if (has) for (const s of here) found.add(s);
     }
   };
   walk(f.root);
@@ -394,10 +398,11 @@ if (mode === 'ci') {
       // (機能のシナリオのタグが残っていると、受入のシナリオを消しても、受入を 1 本も回さないまま通る)
       // 機能で絞らない受入のコマンド ({slug} が無い) は、機能ごとに回らないので見ない
       if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
-        const acc = new Set(PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs));
+        // 受入のシナリオは、機能のシナリオのファイルにも置ける (タグ @acceptance を持つファイル。lib/scenarios.js「機能のシナリオのファイルは常に含む」)
+        const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, '@acceptance').slugs]);
         const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s));
         if (noAcc.length) {
-          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
+          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無く、機能のシナリオのファイルにもタグ @acceptance が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
           results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });
           console.log(\`[test] scenarios: FAIL (\${note})\`);
         }

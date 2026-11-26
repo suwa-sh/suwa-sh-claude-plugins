@@ -599,6 +599,13 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   const bad = check(root, ['--mode', 'ci', '--only', 'test']);
   assert.equal(bad.status, 1, bad.stdout + bad.stderr);
   assert.match(bad.stdout, /FAIL \[test\] acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  // 実地確認 T5: 受入のシナリオを機能のシナリオのファイルに置く構成 (タグ @acceptance) は、受入があると数える
+  const ucFeature = path.join(root, 'features/rooms/book-room.feature');
+  const before = fs.readFileSync(ucFeature, 'utf8');
+  fs.writeFileSync(ucFeature, `${before}\n  @acceptance @acceptance:SPEC-001-01-1\n  Scenario: 受入\n    Given x\n`);
+  const inUc = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.doesNotMatch(inUc.stdout, /acceptance delivered/, inUc.stdout);
+  fs.writeFileSync(ucFeature, before);
   // 機能で絞らない受入のコマンドでは見ない
   reconfigure(root, (cfg) => { cfg.commands.acceptance_api = 'node -e "process.exit(0)"'; });
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
