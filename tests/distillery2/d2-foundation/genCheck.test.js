@@ -608,8 +608,17 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   assert.doesNotMatch(inUc.stdout, /acceptance delivered/, inUc.stdout);
   // 同じファイルの別の機能のシナリオに @acceptance があっても、この機能の受入には数えない (シナリオごとに見る)
   fs.writeFileSync(ucFeature, 'Feature: 共有\n\n  @uc:book-room\n  Scenario: 予約\n    Given x\n\n  @uc:other-uc @acceptance\n  Scenario: ほかの機能の受入\n    Given x\n');
+  w(root, '.distillery/runs/other-uc/stages/deliver.done.yaml', 'stage: deliver\n');
   const mixed = check(root, ['--mode', 'ci', '--only', 'test']);
-  assert.match(mixed.stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /, mixed.stdout);
+  assert.match(mixed.stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room \(/, mixed.stdout);
+  fs.rmSync(path.join(root, '.distillery/runs/other-uc'), { recursive: true });
+  // Feature のタグと見出しだけが残ったファイル・タグの行のコメントの中の @acceptance は、受入に数えない。続けて書いたタグは分けて読む
+  fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n');
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  fs.writeFileSync(ucFeature, '@uc:book-room # 受入は @acceptance の専用のファイルに置く\nFeature: 予約\n\n  Scenario: 予約\n    Given x\n');
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  fs.writeFileSync(ucFeature, '@uc:book-room\nFeature: 予約\n\n  @acceptance@acceptance:SPEC-001-1\n  Scenario: 受入\n    Given x\n');
+  assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   fs.writeFileSync(ucFeature, before);
   // 機能で絞らない受入のコマンドでは見ない
   reconfigure(root, (cfg) => { cfg.commands.acceptance_api = 'node -e "process.exit(0)"'; });

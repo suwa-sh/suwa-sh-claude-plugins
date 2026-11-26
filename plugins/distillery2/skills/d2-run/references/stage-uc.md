@@ -144,7 +144,7 @@ exit 1 なら、出たファイルを添えて画面のティアを再派遣す�
 
 `runGates.js --uc <slug> --tiers <関与ティア> --upto contract`。
 契約の照合は既定の厳しさで回す (`--contract-elements` と `--contract-tests` を付けない): この機能が使う契約の要素ごとに、通った契約テストが 1 件以上あること。保留のままの要素は落ちる (基盤か scaffold が書いた保留を、提供するティアの担当が外していない)。
-落ちたら `runState.js rewind <run> implementation` で tier に戻し、提供側ティアだけ再派遣する (他ティアは下の carry-forward。上限の exit 3 は人に返す)
+落ちたら `runState.js rewind <run> implementation` で tier に戻し、提供側ティアだけ再派遣する (落ちたのが static なら、下の「static の落ちの戻り先」の表で戻り先を決める。他ティアは下の carry-forward。上限の exit 3 は人に返す)
 
 ### integrate の手順
 
@@ -247,13 +247,13 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 
 **依存の脆弱性** (どの段階の runGates でも。ティアごとの `security` と生成物の鮮度の `generate` も、落ちたら job に `advisory` を残して通す。CI と hook は止める): static の quality が依存の脆弱性の指摘 (osv-scanner) だけで落ちたときは、runGates が通して job に `advisory` を残す (脆弱性情報の更新で UC と無関係に毎回落ちるため。CI は `commands.quality` をそのまま回すので、main の CI では落ちる)。`advisory` は止めずに、人レビューの材料と完了報告 (④ の main マージ) に載せる
 
-**static の落ちの戻り先** (tier・integrate の runGates): 指摘の対象ファイル (`output_tail`) の書き込み範囲 (派遣表) で決める。
+**static の落ちの戻り先** (tier・contract-gate・integrate の runGates): 指摘の対象ファイル (`output_tail`) の書き込み範囲 (派遣表) で決める。
 
 | 指摘の対象ファイルの範囲 | 戻り先 |
 |---|---|
 | あるティアの範囲 | 「tier の手順」「integrate の手順」のとおり (ティアの再派遣か attempt++) |
 | integrate の範囲 (`features/step_definitions/**`・`features/support/**` など) | integrate の担当に差し戻す (attempt は上げない) |
-| 契約の範囲 (`contracts/**`。生成物は除く) | 契約の段へ巻き戻す: 戻し先 `contract` の下書き (対象のファイルと static の出力) を `<run>/issues/` に置き、routing.md「前のステップの課題」と同じ `runState.js rewind <run> contract --issue <下書き> --reason "<題名>"` で巻き戻す (下書きを `--issue` で渡さないと、取り込みのときに直し済みの課題が起票される。進行役は整形を直さない。static は回し直さない) |
+| 契約の範囲 (`contracts/**`。生成物は除く) | 契約の段へ巻き戻す: 戻し先 `contract` の下書き (対象のファイルと static の出力) を、進行役が `<run>/issues/` に書き (進行役のゲートで初めて見つかる落ちで、担当の引き継ぎファイルに無い。「起票は引き継ぎファイルからだけ」の例外)、routing.md「前のステップの課題」と同じ `runState.js rewind <run> contract --issue <下書き> --reason "<題名>"` で巻き戻す (下書きを `--issue` で渡さないと、取り込みのときに直し済みの課題が起票される。進行役は整形を直さない。static は回し直さない) |
 | どの派遣の範囲でもない (依存の一覧・検査の設定・ワークフローなど) | main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる (人が feature に `impl(<slug>): <内容>` で commit して再開) |
 
 ## attempt を上げるとき

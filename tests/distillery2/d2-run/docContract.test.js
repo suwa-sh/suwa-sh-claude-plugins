@@ -833,7 +833,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
 test('0.1.35 R1/R2/R11/R12/R13: static は ④ のどこでも回し直さない。static の落ちの戻り先は対象ファイルの書き込み範囲で決める。再開で止まった段の成果物は受理の検査から。integrate の完了条件に static', () => {
   const s = read(SKILL);
   assert.match(s, /\*\*ゲートの回し直し\*\*:[^\n]*\*\*static は回し直さない\*\* \(検査器の決定論的な指摘で、順番や並列に左右されない。④ のどこでも同じ/);
-  assert.match(s, /\*\*static の落ちの戻り先\*\* \(tier・integrate の runGates\): 指摘の対象ファイル \(`output_tail`\) の書き込み範囲 \(派遣表\) で決める/);
+  assert.match(s, /\*\*static の落ちの戻り先\*\* \(tier・contract-gate・integrate の runGates\): 指摘の対象ファイル \(`output_tail`\) の書き込み範囲 \(派遣表\) で決める/);
   assert.match(s, /integrate の範囲 \(`features\/step_definitions\/\*\*`・`features\/support\/\*\*` など\) \| integrate の担当に差し戻す \(attempt は上げない\)/);
   assert.match(s, /どの派遣の範囲でもない \(依存の一覧・検査の設定・ワークフローなど\) \| main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる/);
   assert.match(s, /④ の再開では、対象の変更がすべて `runState\.js status` の `next_stage` の派遣の書き込み範囲 \(派遣表\) の中なら、止まった段の成果物なので整理を依頼せず、その段の受理の検査からやり直す \(範囲の外が 1 つでもあれば止まる/);

@@ -238,7 +238,9 @@ function deliveredSlugs() {
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
-// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり
+// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。need があるときは、シナリオの見出しでだけ数える
+// (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しの語は lib/gherkin.js と同じ
+const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ)\\s*:/;
 function tagSlugs(f, need) {
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
@@ -254,23 +256,21 @@ function tagSlugs(f, need) {
       let doc = null;
       let featureTags = null;
       let pending = [];
-      const close = () => {
-        const tags = featureTags === null ? pending : [...featureTags, ...pending];
-        if (featureTags === null) featureTags = pending;
-        if (!need || tags.includes(need)) for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4));
-        pending = [];
-      };
+      const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
       for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
         const line = raw.trim();
         const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
         if (doc) { if (fence === doc) doc = null; continue; }
         if (fence) { doc = fence; continue; }
         if (!line || line.startsWith('#')) continue;
-        if (line.startsWith('@')) { pending.push(...line.split(/\\s+/)); continue; }
-        // タグのかたまりの次の行 (Feature・Scenario などの見出し) で、かたまりを閉じる
-        if (pending.length || featureTags === null) close();
+        // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
+        if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
+        if (featureTags === null) { featureTags = pending; if (!need) add(pending); pending = []; continue; }
+        if (SCENARIO_HEAD.test(line)) { const tags = [...featureTags, ...pending]; if (!need || tags.includes(need)) add(tags); pending = []; continue; }
+        // そのほかの見出し (Rule・Examples など) の前のタグ
+        if (pending.length) { if (!need) add(pending); pending = []; }
       }
-      if (pending.length) close();
+      if (!need) add(pending);
     }
   };
   walk(f.root);
