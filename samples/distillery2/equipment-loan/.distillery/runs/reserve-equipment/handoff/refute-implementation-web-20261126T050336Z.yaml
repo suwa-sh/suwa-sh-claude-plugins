@@ -1,0 +1,49 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: refuted
+    reason: "指摘の事実は正しいが、既に記憶に置いた指摘 (.agents/memory/upstream-notes/20261126_042130_refute_175f39a1-refute-implementation-web-20261126T041249Z_reservation-messages-validation.md) と同じである。届かなかった失敗の文を決めるのは共通部品の既存ファイル (packages/ui/components/domain/reservationMessages.ts の default の分岐) で、画面のティアは変えられない。契約の例に無い文を画面で足すことも、開発の手順が禁じている。画面はその指摘の前提のとおりに作ってある。欄の値を残すので、同じ内容で送り直せる。送り直しは成立済みの予約を返すので、成立したかを確かめられる (前提 A-001 と A-004)。課題は出し直さない"
+  - finding: "指摘 2"
+    result: refuted
+    reason: "指摘 1 と同じ記憶に置いた指摘 (VALIDATION_ERROR に送り直しの案内が出る、日付の欄に上限が無い) と同じである。文は共通部品の reservationMessages.ts が決め、日付の欄は共通部品の ReservationForm.tsx が持つ。どちらも既存ファイルで、画面のティアは変えられない。課題は出し直さない"
+    change: "その指摘の前提どおりに動くことを確かめる単体テストを足した。400 の VALIDATION_ERROR を受けたら既定の文を出し、欄の値を残す (apps/web/src/pages/EquipmentReservationPage.test.tsx)"
+  - finding: "指摘 3"
+    result: accepted
+    reason: "契約は createReservation の 409 の code を RESERVATION_OVERLAP の 1 つに決めている。本文が切れても、重なる予約で拒まれたことは status から分かる"
+    change: "エラーの本文の code を先に使い、読めないときだけ、status で code が 1 つに決まるもの (409 は RESERVATION_OVERLAP、400 は VALIDATION_ERROR) にする。422 は code が 3 つあるので status では決めない (apps/web/src/api/reservations.ts の CODE_BY_STATUS)。409 と 422 の本文が切れた場合の単体テストを足した。前提 A-007 を足し、A-001 を直した"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "開発ルールは、画面が予期しない失敗を console.error に出すと決めている。読める 500 では何も出していなかった"
+    change: "予期しない失敗 (status が 400・409・422 以外、本文の code を読めない、201 の本文を予約として読めない) を console.error に 1 行出す。出すのは操作・status・trace_id・固定の理由だけにした。trace_id は X-Request-Id のヘッダを先に使い、無ければ本文の trace_id を使う (apps/web/src/api/reservations.ts)。氏名と本文の title がログに出ないこと、契約どおりの理由のエラーではログを出さないことを確かめる単体テストを足した。前提 A-008 を足した"
+  - finding: "指摘 5"
+    result: accepted
+    reason: "選択肢の表示は前後の空白を落とし、続く空白をまとめる。そのため空白だけ違う名前が同じに見えるのに、比べるときは元の文字のまま比べていた"
+    change: "名前と種類を、前後の空白を落とし、続く空白を 1 つにまとめてから比べる (apps/web/src/pages/reserveEquipment.ts の displayKey)。表示する名前・送る ID・並び順は変えない。社員と備品の単体テストを足した。前提 A-006 を直した"
+  - finding: "指摘 6"
+    result: accepted
+    reason: "201 の本文を JSON として読めれば、形を確かめずに予約として扱っていた。そのため {} では項目が空のまま出て、null では例外になった"
+    change: "201 の本文が契約の Reservation の必須の項目をすべて持ち、status が reserved かを確かめる。そろわなければ createdUnreadable を返し、送った値で成立を出す (apps/web/src/api/reservations.ts の isReservation)。{}・null・状態の違い・項目の欠けの単体テストを足した。前提 A-005 を直した"
+decisions:
+  - id: D1
+    topic: "届かなかった失敗と VALIDATION_ERROR の文"
+    choice: "記憶に置いた指摘の前提のまま、共通部品の既定の文を出す。画面で文を足さず、課題も出し直さない"
+    reason: "文を決める共通部品は既存ファイルで変えられない。契約の例に無い文を画面で足すことは禁じられている。前の回の D5 を壊さない"
+  - id: D2
+    topic: "エラーの本文の code を読めないときの理由"
+    choice: "契約の schema が status に code を 1 つだけ決めているもの (409 と 400) だけ、その code にする。422 は決めない (前提 A-007)"
+    reason: "契約の const に基づくので、新しい分け方を足さない。422 は code が 3 つあり、status だけでは決まらない"
+  - id: D3
+    topic: "予期しない失敗のログの中身"
+    choice: "操作・status・trace_id・固定の理由だけを 1 行で出す。trace_id はヘッダの X-Request-Id を先に使い、無ければ本文の trace_id を使う (前提 A-008)"
+    reason: "画面のエラーと API のログを結べる。trace_id は個人の情報を含まないので、氏名と本文を出さない決まりを守れる"
+  - id: D4
+    topic: "名前が同じに見えるかの比べ方"
+    choice: "前後の空白を落とし、半角の空白・タブ・改行の続きを 1 つにまとめて比べる。全角の空白はまとめない (前提 A-006)"
+    reason: "HTML の option の label がまとめるのは、この空白だけである。見え方と同じ比べ方にする"
+  - id: D5
+    topic: "201 の本文を予約として扱う条件"
+    choice: "契約の Reservation の必須の 7 項目がそろい、status が reserved のときだけ予約として扱う (前提 A-005)"
+    reason: "形の崩れた本文で項目が空のまま出たり、例外になったりしない。そろわなければ、送った値で成立を出せる"

@@ -1,0 +1,34 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: 指摘 1
+    result: accepted
+    reason: "400 は入力の形の誤りで、予約の処理を呼ばずに返る (apps/api/internal/handler/reservations.go:57)。記憶の指摘も、同じ入力の送り直しでは 400 が続くと書く。対処を送り直しだけにした行は誤りだった"
+    change: "要約ブロック「課題」の 3 行目の対処を、400 は入力を直して送り直す、届かなかったときは同じ内容で送り直す、に書き分けた。送り直しの結果 (成立済みなら既存の予約、届かず空いていれば成立) と根拠の位置を足した"
+  - finding: 指摘 2
+    result: accepted
+    reason: "最終ゲートの API 単体は 4 つのパッケージがすべて (cached) だった (reports/gates.json:139)。単体のコマンドに -count=1 が無く (.distillery/config.yaml:31)、実行日で日付を決める単体テストがある (reserve_equipment_test.go:100)。証跡は抽出節なので手で直せない"
+    change: "要約ブロック「課題」に、API 単体 92/92 も前の成功の再利用である行を足した。記憶の指摘に無い新しい事柄なので、課題の下書き issues/20261129T003026Z_asbuilt_reserve-equipment.md を書き、抽出と検査を回し直した"
+decisions:
+  - id: D1
+    topic: API 単体のキャッシュの記録の置き場
+    choice: "証跡は直さず、要約ブロック「課題」に 1 行足して、課題の下書きを 1 件書く"
+    reason: "証跡は抽出節で手で直せない。単体のキャッシュは記憶の指摘 (契約テストだけが対象) にも人レビューにも載っていない"
+  - id: D2
+    topic: API 単体のキャッシュを道具の課題にするか
+    choice: 道具の課題にしない
+    reason: "92/92 の件数は正しい。前のラウンドで、契約テストの (cached) も同じ理由で道具の課題にしなかった"
+  - id: D3
+    topic: 課題の下書きのファイル名
+    choice: "20261129T003026Z_asbuilt_reserve-equipment.md にした"
+    reason: "派遣文の write-set が <slug> を reserve-equipment に置き換えている。課題の中身は題と本文で表す"
+  - id: D4
+    topic: 下書きの課題を upstream_issues に重ねて書くか
+    choice: 書かない
+    reason: "手順 5 の下書きが課題ファイルになる。同じ課題が二重に起票されないようにする"
+  - id: D5
+    topic: 3 行目の背景の古くなった文
+    choice: "「未決の課題 なし」に載っていない、を「未決の課題は、記憶の指摘を数えない」に直した"
+    reason: "下書きが抽出に載り、結果の表が「4 件」になったので、元の文が事実と合わなくなった"

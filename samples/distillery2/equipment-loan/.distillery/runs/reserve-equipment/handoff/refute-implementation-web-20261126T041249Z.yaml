@@ -1,0 +1,66 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues:
+  - id: reservation-messages-validation
+    target_step: foundation
+    title: "予約の知らせに、入力の誤りと結果不明の文が無い"
+    detail: "予約の知らせの共通部品は、VALIDATION_ERROR と届かなかった失敗に、既定の「予約できませんでした」を出す。既定の文は「時間をおいて、もう一度押す」と案内する。VALIDATION_ERROR は入力を直さない限り、送り直しても同じ 400 になる。届かなかった失敗は、予約が成立したかどうかが分からない。"
+    evidence: "packages/ui/components/domain/reservationMessages.ts の default の分岐。契約の VALIDATION_ERROR の範囲 (日付が YYYY-MM-DD の形でない。例 10000-01-01)。予約の欄 (packages/ui/components/domain/ReservationForm.tsx) は日付の欄に上限を付けず、5 桁の年をそのまま送る。レビューの指摘 1 と 2 (.distillery/runs/reserve-equipment/reviews/implementation-web/1/round1.md)"
+    recommended_fix: "reservationMessages.ts に 2 つの文を足す。VALIDATION_ERROR には「入力を確かめて直してください」と出す。届かなかった失敗には「予約が成立したか確かめられませんでした。同じ内容でもう一度押すと確かめられます」と出す。予約の欄の開始日と終了日に、4 桁の年に収まる上限を付ける"
+    blocking: false
+    assumption: "VALIDATION_ERROR と届かなかった失敗には、今の共通部品の既定の文をそのまま出す。届かなかった失敗では、欄の値を残すので、同じ内容で送り直せる。送り直しは成立済みの予約を返すので、成立したかを確かめられる"
+  - id: same-name-identifier
+    target_step: requirements
+    title: "同じ名前の社員と備品を見分ける項目が要求に無い"
+    detail: "社員と備品は、名前が重なりうる。一覧の契約が、同じ名前のときの並び順を決めている。社員情報と備品の項目には、利用者が照らし合わせられる見分けの項目 (社員番号・管理番号) が無い。画面では ID を添えるしかない。"
+    evidence: "契約の listEmployees と listEquipment の説明 (同じ名前は ID の順)。docs/requirements/requirements.yaml の SPEC-001-01 と RDRA の情報に、見分けの項目が無い。レビューの指摘 3"
+    recommended_fix: "備品に管理番号、社員に社員番号を持たせるかを要求で決める。持たせるなら、情報と契約に項目を足し、画面は名前と一緒に出す"
+    blocking: false
+    assumption: "同じ氏名の社員と、同じ種類で同じ名前の備品だけ、名前の後ろに「(ID <ID>)」を添えて出す (前提 A-006)"
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "201 は予約の成立を表すのに、本文を読めないと不成立と出していた。届かなかった失敗の文の変更は、共通部品の既存ファイルの変更になるので、画面では直さず課題にした"
+    change: "201 の本文を読めないときは createdUnreadable を返す (apps/web/src/api/reservations.ts)。画面は送った値から成立した予約を出す (apps/web/src/pages/reserveEquipment.ts の submitReservation)。前提 A-005 を足し、A-001 から 201 の場合を外した。届かなかった失敗の文は、課題 reservation-messages-validation に書いた"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "VALIDATION_ERROR に送り直しの案内が出るのは誤りである。文を決める共通部品と、予約の欄は既存ファイルで、画面のティアでは変えられない"
+    change: "画面のコードは変えていない。戻し先を基盤にした課題 reservation-messages-validation に書いた"
+  - finding: "指摘 3"
+    result: accepted
+    reason: "契約は同じ名前の社員と備品を許すのに、画面は同じ文字の選択肢を並べていた"
+    change: "名前が重なる社員と、同じ種類で同じ名前の備品だけ、名前に ID を添える (apps/web/src/pages/reserveEquipment.ts の distinguishEmployees と distinguishEquipment)。選ぶ欄と成立した予約の表示の両方に効く。前提 A-006 を足した。見分けの項目が要求に無いことは、課題 same-name-identifier に書いた"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "例外の文に、壊れた本文 (氏名) が入り、console.error に残っていた"
+    change: "console.error には、操作 (パス)・status・固定の理由だけを出す。例外は渡さない (apps/web/src/api/masterData.ts と apps/web/src/api/reservations.ts)。壊れた本文で氏名がログに出ないことを確かめる単体テストを足した"
+  - finding: "指摘 5"
+    result: accepted
+    reason: "送っている間に、前の成立や前のエラーが残って出ていた"
+    change: "「予約する」を押したら、応答を待つ前に、前の成立と理由の表示を消す (apps/web/src/pages/EquipmentReservationPage.tsx)。2 件目の応答を待つ間に、どちらも出ないことを確かめる単体テストを足した"
+  - finding: "指摘 6"
+    result: accepted
+    reason: "story の Reserved は成立した予約と空の欄を出すのに、実装は成立後も欄の値を残していた"
+    change: "成立したら予約の欄を作り直して空にする。成立しなかったときは値を残す (apps/web/src/pages/EquipmentReservationPage.tsx の formKey)。前提 A-004 の内容と理由を書き直した"
+decisions:
+  - id: D1
+    topic: "201 の本文を読めないときの表示"
+    choice: "不成立にせず成立として出す。成立した予約の表示は、送った社員・備品・開始日・終了日から作る (前提 A-005)"
+    reason: "201 の予約は、送り直しでも要求と同じ内容を持つ。新しい文言を足さずに story の Reserved の形で出せる"
+  - id: D2
+    topic: "同じ名前の社員と備品の見分け方"
+    choice: "同じ氏名の社員と、同じ種類で同じ名前の備品だけ、名前の後ろに「(ID <ID>)」を添える (前提 A-006)"
+    reason: "契約の項目で名前のほかに見分けられるのは ID だけである。名前が重ならない項目の表示は変えない"
+  - id: D3
+    topic: "続けて予約するときの画面の状態"
+    choice: "押したら前の結果を消す。成立したら欄を作り直して空にし、成立しなかったら値を残す (前提 A-004)"
+    reason: "story の Submitting と Reserved の状態に合わせた。不成立のときは、直して送り直せるようにする"
+  - id: D4
+    topic: "予期しない失敗のログの中身"
+    choice: "console.error には、操作 (パス)・status・固定の理由だけを出し、例外と本文を渡さない"
+    reason: "ログに氏名と要求の本文を出さない決まり (ADR 0012) を守る。失敗した操作は、パスと status で分かる"
+  - id: D5
+    topic: "VALIDATION_ERROR と届かなかった失敗の文"
+    choice: "画面では直さず、共通部品の既定の文のまま出す。直し方は戻し先を基盤にした課題に書いた"
+    reason: "文を決める共通部品と予約の欄は既存ファイルで、変えられない。契約の例に無い文を画面で足さない"

@@ -1,0 +1,22 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "決定の記録は、まだ機能が無い入口に 501 と NOT_IMPLEMENTED を返すと決めている (docs/adr/0006-testing-strategy.md・docs/adr/0011-error-handling.md・基盤の決めごと F1)。3 つの operation は、入口を足すまでこの応答を返すので、契約に書く"
+    change: "createReservation・listEmployees・listEquipment の responses に、501 として共通応答 NotImplemented への参照を足した。NotImplemented の説明に、その operation の入口を足すまでの間だけ返すことを書いた。例とテスト用データは置かない (500 と同じ扱い)。bundle と slice を作り直した"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "冪等性の決定は、送り直しに最初と同じ 201 と本文を返すと決めている (docs/adr/0014-idempotency-and-retry.md)。照合する項目に created_at が無いと、送り直しで時刻を作り直す誤りを見逃す"
+    change: "createReservation の x-test-requests.resend.expect に created_at を足した。文字列の照合が環境で揺れないように、Reservation の created_at の説明に、UTC にして末尾に Z を付けて返すことを書いた。bundle と slice を作り直した"
+decisions:
+  - id: D9
+    topic: "501 を 3 つの operation に書くか"
+    choice: "書く。共通応答 NotImplemented を参照し、例とテスト用データは置かない"
+    reason: "決定の記録が、入口がまだ無い間は 501 を返すと決めている。例を置かない 5xx は契約テストの対象外なので、入口を足した後のテストに影響しない"
+  - id: D10
+    topic: "created_at を返す形"
+    choice: "UTC にして末尾に Z を付けた RFC 3339 の文字列で返す (例 2026-11-20T00:00:00Z)"
+    reason: "決定の記録は時刻の型 (timestamptz) だけを決め、返す形を決めていない。送り直しの例は created_at を例の値と照合するので、時差の書き方で結果が変わらないように 1 つに決めた"

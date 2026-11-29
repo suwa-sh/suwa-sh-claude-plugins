@@ -1,0 +1,106 @@
+schema_version: "2.1"
+uc: "reserve-equipment"
+tier: "web"
+attempt: 2
+extraction:
+  candidate_count: 12
+  excluded_as_explicit: 4
+  recorded_count: 8
+assumptions:
+  - id: A-001
+    category: error_handling
+    title: "code の無い失敗は想定外の失敗として出す"
+    assumption: "予約の API が届かなかったときと、201 以外のエラーの本文から code を読めず status でも決まらなかったときは、理由のコードを INTERNAL_ERROR にする。画面には「予約できませんでした」と、もう一度「予約する」を押す案内を出す。自動では送り直さない。欄の値は残すので、同じ内容でそのまま送り直せる。status で code が決まる場合は前提 A-007 による"
+    target: "apps/web/src/pages/reserveEquipment.ts:23"
+    reason: "契約の例とシナリオが言い分けるのは、code のある失敗 (RESERVATION_OVERLAP・INVALID_PERIOD など) だけである。届かない失敗と、本文の読めない失敗の表示は、どこにも無い。画面部品は空のコードでは何も出さないので、契約の ErrorCode の「想定外のこと」に寄せた。同じ内容の送り直しは成立済みの予約を返す (ADR 0014) ので、送り直しの案内で成立したかを確かめられる"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses"
+      - "features/uc/reserve-equipment.feature"
+      - "docs/rules/tier-frontend.md#ADR 0011"
+      - "docs/rules/tier-frontend.md#ADR 0014"
+      - "packages/ui/components/domain/reservationMessages.ts"
+  - id: A-002
+    category: data_format
+    title: "一覧に無い ID の予約は ID をそのまま出す"
+    assumption: "成立した予約の ID が、画面を開いたときに読んだ社員と備品の一覧に無ければ、備品名と氏名の代わりに ID の文字をそのまま出す。備品の種類は出さない。一覧に有るときは、契約の説明のとおり一覧の name を出す"
+    target: "apps/web/src/pages/reserveEquipment.ts:122"
+    reason: "契約の 201 の説明は、一覧の id と照合して name を使うと決めた。一覧に無いときの表示は、契約にもシナリオにも無い。読んだ後に足された備品や社員でも、成立した予約を隠さずに出すため"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses/201/description"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/components/schemas/Reservation"
+      - "features/uc/reserve-equipment.feature#予約が無い備品を予約すると、成立した予約が画面に表示される"
+      - "docs/design/screens.yaml#EquipmentReservation"
+  - id: A-003
+    category: error_handling
+    title: "一覧を読めなければ予約の欄を押せなくする"
+    assumption: "社員と備品の一覧のどちらかが 200 の配列で返らなければ、読み込めなかったことを出し、予約の欄とボタンを押せなくする。読み直しのボタンは置かず、画面を開き直してもらう。自動では読み直さない"
+    target: "apps/web/src/pages/reserveEquipment.ts:100"
+    reason: "story の LoadError は文と欄の押せなさを示すが、片方だけ読めたときの扱いと、読み直しの有無は決まっていない。要求とシナリオにも一覧を読めないときの扱いが無い"
+    confidence: medium
+    spec_refs:
+      - "packages/ui/stories/EquipmentReservation.stories.tsx#LoadError"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1employees"
+      - "features/uc/reserve-equipment.feature"
+      - "docs/requirements/requirements.yaml#SPEC-001-01"
+  - id: A-004
+    category: error_handling
+    title: "送るたびに前の結果を消し、成立したら欄を空にする"
+    assumption: "「予約する」を押したら、応答を待つ前に、前の成立の表示と理由の表示を消す。成立したら、成立した予約を出して欄を空にする。成立しなかったら、理由を出して欄の値を残す"
+    target: "apps/web/src/pages/EquipmentReservationPage.tsx:67"
+    reason: "story は状態ごとに 1 つの結果だけを出す。Submitting は前の結果を出さず、Reserved は成立した予約と空の欄を出す。続けて予約したときに前の結果が残ると、今の申込みが成立したと読み違える。成立後に欄が残ると、次の人が前の社員のまま予約しうる。成立しなかったときは、直して送り直せるように値を残す"
+    confidence: medium
+    spec_refs:
+      - "packages/ui/stories/EquipmentReservation.stories.tsx#Submitting"
+      - "packages/ui/stories/EquipmentReservation.stories.tsx#Reserved"
+      - "features/uc/reserve-equipment.feature"
+      - "docs/rules/tier-frontend.md"
+  - id: A-005
+    category: error_handling
+    title: "201 の本文を読めなくても成立として出す"
+    assumption: "予約の API が 201 を返したのに本文を予約として読めなかったときは、不成立にせず成立として出す。読めないとは、JSON でないときと、JSON でも契約の Reservation の必須の項目 (id・equipment_id・employee_id・created_at が文字列、start_date・end_date が契約の日付の形 YYYY-MM-DD (年は 0001〜9999) で暦に実在する日、status が reserved) がそろわないときである。成立した予約の表示は、送った社員・備品・開始日・終了日から作る。名前は、契約の説明のとおり一覧の name と照合する"
+    target: "apps/web/src/api/reservations.ts:114"
+    reason: "201 は予約が成立したことを表す。同じ内容の送り直しでも、成立済みの予約は要求と同じ社員・備品・開始日・終了日を持つ。不成立と出すと、社員が別の備品を取り直して両方を押さえうる。新しい文言を足さずに、story の Reserved の形で出せる"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses/201/description"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/description"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/components/schemas/Reservation"
+      - "packages/ui/stories/EquipmentReservation.stories.tsx#Reserved"
+  - id: A-006
+    category: data_format
+    title: "名前が重なる社員と備品は名前に ID を添える"
+    assumption: "同じ氏名に見える社員と、同じ種類で同じ名前に見える備品は、選ぶ欄と成立した予約の表示で、名前の後ろに「(ID <社員ID か備品ID>)」を添える。同じに見えるかは、前後の空白を落とし、続く空白 (半角の空白・タブ・改行) を 1 つにまとめて比べる。全角の空白はまとめない。名前が重ならない項目と、並び順はそのままにする。選んだ値は ID のままにする"
+    target: "apps/web/src/pages/reserveEquipment.ts:61"
+    reason: "一覧の契約は、同じ名前のときの並び順を ID の順と決めており、名前が重なることを許す。契約の項目で名前のほかに見分けられるのは ID だけである。選択肢の表示 (HTML の option の label) は前後の空白を落とし、続く空白をまとめるので、空白だけ違う名前も同じに見える。種類が違う備品は、種類の見出しで見分けられる"
+    confidence: low
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1employees/get/description"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1equipment/get/description"
+      - "packages/ui/components/domain/ReservationForm.tsx"
+      - "packages/ui/components/ui/Select.tsx"
+  - id: A-007
+    category: error_handling
+    title: "code が読めなければ status で決める"
+    assumption: "予約の API のエラーの本文から code を読めたら、それを使う。code が空の文字のときは、読めなかったものとして扱う。読めなかったときだけ、契約がその status に code を 1 つだけ決めているもの (409 は RESERVATION_OVERLAP、400 は VALIDATION_ERROR) をその code にする。422 は code が 3 つあるので status だけでは決めず、前提 A-001 のとおり INTERNAL_ERROR にする"
+    target: "apps/web/src/api/reservations.ts:53"
+    reason: "契約の createReservation の 409 と 400 の応答の schema は、code を const で 1 つに決めている。本文が途中で切れても、拒まれた理由は status から分かる。重なる予約のときに送り直しを案内すると、社員が備品か期間を選び直せない"
+    confidence: high
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses/409"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses/400"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/paths/~1api~1reservations/post/responses/422"
+      - "features/uc/reserve-equipment.feature"
+  - id: A-008
+    category: error_handling
+    title: "予期しない失敗は trace_id を添えて出す"
+    assumption: "予約の API の失敗のうち、届かなかったもの、status が 400・409・422 以外のもの、エラーの本文の code を読めなかったもの、201 の本文を予約として読めなかったものを、予期しない失敗として console.error に 1 行出す。出すのは操作 (POST /api/reservations)・status・trace_id・固定の理由だけで、本文の detail・title・氏名は出さない。trace_id は応答のヘッダ X-Request-Id を先に使い、無ければ本文の trace_id、どちらも無ければ「不明」と出す。届かなかったときは応答が無いので、いつも「不明」と出す"
+    target: "apps/web/src/api/reservations.ts:169"
+    reason: "開発ルールは、画面は予期しない失敗だけを console.error に出し、氏名と要求の本文を出さないと決めている。契約は、すべての応答に X-Request-Id (本文の trace_id と同じ値) を付けると決めている。trace_id を添えると、画面のエラーと API のログを結べる。契約が理由を言い分ける 400・409・422 は、利用者の操作で起きるので予期しない失敗にしない"
+    confidence: medium
+    spec_refs:
+      - "docs/rules/tier-frontend.md#ADR 0012"
+      - "docs/rules/common.md#ADR 0011"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/components/headers/RequestId"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#/openapi/components/responses/InternalError"

@@ -1,0 +1,10 @@
+schema_version: distillery2.handoff/v1
+step: scaffold
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "契約の変更が求める新しい振る舞いの有無"
+    choice: "新しい振る舞いは無いと判断し、どのティアにも red を書かない。完了条件 2 は回さない"
+    reason: "変わった中身は整形と 201 の説明の 2 文だけである。説明が求める「一覧の id と照合して name を引く」は、画面の toReservedReservation (apps/web/src/pages/reserveEquipment.ts) が既に行い、単体テスト 2 本 (reserveEquipment.test.ts の toReservedReservation) が確かめている。API の応答の形・例・スキーマは変わらず、契約テストも直す所が無い"

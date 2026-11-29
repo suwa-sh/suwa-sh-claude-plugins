@@ -1,0 +1,11 @@
+# basis: requirements@1922bda77cbaa5d5a6c1c8018ee66abd81184cd2 adr@587d8f68abf3a48c9951a843cb82195baf6ea8ff
+schema_version: distillery2.rdb-split/v1
+datastore: rdb
+version: "0.1.0"
+domains:
+  - id: reservation
+    file: domains/reservation.yaml
+  - id: equipment
+    file: domains/equipment.yaml
+  - id: employee
+    file: domains/employee.yaml

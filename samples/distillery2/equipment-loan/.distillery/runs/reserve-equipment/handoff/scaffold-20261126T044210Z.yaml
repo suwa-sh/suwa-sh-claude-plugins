@@ -1,0 +1,26 @@
+schema_version: distillery2.handoff/v1
+step: scaffold
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "red を書くティア"
+    choice: "api だけに red を書く。web には書かない"
+    reason: "API の入口 (apps/api/internal/handler/reservations.go) は Content-Type を確かめずに受ける。本文の上限 (65536 バイト) と年 0000 の拒否は既に実装があり、テストを足しても落ちない。画面は常に application/json で送り (apps/web/src/api/reservations.ts の 70 行)、VALIDATION_ERROR の扱いも変わらないので、画面に新しい振る舞いは無い"
+  - id: D2
+    topic: "単体テストの置き場"
+    choice: "既存のテストのファイルは変えず、新しいファイル apps/api/internal/handler/reservations_media_test.go に足す"
+    reason: "既存のテストを残す決まりを守り、変わった振る舞い (メディアタイプと本文の大きさ) を 1 つのファイルにまとめて見つけやすくする"
+  - id: D3
+    topic: "メディアタイプの red の範囲"
+    choice: "落ちるテストは text/plain・Content-Type 無し・application/problem+json の 3 件にする。charset 付きと大文字の application/json は 201 を返すことを確かめる (今も通る)"
+    reason: "契約の担当の決定 D3 (引数と大文字小文字を許し、無いときは VALIDATION_ERROR) の両側を押さえ、tier で受け過ぎも断り過ぎも見つけられるようにする"
+  - id: D4
+    topic: "本文の大きさの境目のテスト"
+    choice: "ちょうど 65536 バイトは 201、65537 バイトは VALIDATION_ERROR を確かめる 2 件を足す (今も通る)"
+    reason: "契約の担当の決定 D2 の境目を単体で押さえ、tier の変更で上限がずれないようにする"
+  - id: D5
+    topic: "createReservation の契約テスト"
+    choice: "契約テストのファイルは直さない"
+    reason: "契約テスト (apps/api/contracttest/operation_examples_test.go) は、契約のまとめの例をすべて読んで送る。例の x-headers の Content-Type も送るので、新しい 3 つの例は直さずに照合される"

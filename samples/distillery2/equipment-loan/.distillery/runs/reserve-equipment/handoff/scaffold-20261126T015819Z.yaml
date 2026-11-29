@@ -1,0 +1,34 @@
+schema_version: distillery2.handoff/v1
+step: scaffold
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: operation の契約テストの置き方
+    choice: "TestOperations の t.Run (名前は operationId) から、operationId の名前のファイル (<operationId>_test.go) の関数を呼ぶ。例ごとの共通の手順は operation_examples_test.go に置く"
+    reason: 基盤の決めごと (TestOperations に t.Run を足す) を守りつつ、契約の変更の分類がファイル名の要素の ID で契約テストを見分けられるようにする
+  - id: D2
+    topic: 応答の本文の schema の検証
+    choice: "契約テストの部品として、小さな JSON Schema の検証器 (jsonschema_test.go) を contracttest に置く。知らないキーワードと format は黙って通さずに落とす"
+    reason: 検証のライブラリを足すと go.mod が変わり、足場の段の書き込み範囲を出る
+  - id: D3
+    topic: 2xx の例の照合の範囲
+    choice: "expect の無い 2xx の例は、応答の本文の全体を例の値と照合する (listEmployees と listEquipment)。expect があればその項目だけを照合する"
+    reason: "一覧の並び順は契約の説明が決めており、fixture で中身が決まるので、全体の照合で並び順まで確かめられる。後の機能で、2xx の例が 1 つだけで作るたびに変わる値 (id・created_at) を持つなら、契約に expect を書く (書かないとこの照合で落ちる)"
+  - id: D4
+    topic: 契約の例の fixture の入れ方
+    choice: "master-data と existing-reservation を fixtures.go の関数で SQL で入れ、support.go の fixtures の表に名前で足す。ID・期間・記録した時刻は契約の説明の文のとおりにする"
+    reason: 基盤の決めごとが fixtures の表に名前ごとの関数を足すと決めている。resend の例は予約 ID と記録した時刻まで照合する
+  - id: D5
+    topic: API の red の単体テストの対象
+    choice: "domain の期間 (NewPeriod と Overlaps) と業務のエラーの型 (domain.Error) のスタブを新しいファイルで置き、期間の正しさと重なりの判定の単体テストを書く。開始日が実行日の前日の予約が成立する usecase の単体テストは tier の段で書く"
+    reason: 期間の値オブジェクトと判定の名前は決定の記録が決めており、tier の段が名前を変えずに実装できる。usecase の口の形はまだ決まっておらず、足場で決めない
+  - id: D6
+    topic: 画面の red の単体テストの対象
+    choice: "画面の「予約する」の入口関数 submitReservation(values, createReservation) を pages/reserveEquipment.ts に、API の口の型とスタブを api/reservations.ts に置き、要求への変換と結果のコードへの変換を確かめる"
+    reason: 開発ルールが、画面の操作を描画と切り離したブラウザ無しで呼べる入口関数にし、API の口を注入できるようにすると決めている
+  - id: D7
+    topic: 件数の step の受け方
+    choice: "「記録されている貸出予約は N 件だけである」と「N 件である」は {int} で受ける。ほかの文の中の件数 (元の 1 件など) は文のまま受ける"
+    reason: 同じ文を数字だけ変えて使う step を 1 つの定義にまとめ、文字の数字の定義と {int} の定義が重なって曖昧にならないようにする

@@ -1,0 +1,39 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues:
+  - id: past-start-acceptance-date
+    target_step: requirements
+    title: "過去日の受入基準が固定の日付で、実行日により未来になる"
+    detail: "SPEC-001-01 の受入基準「今日は 2026-12-02 … 開始日が今日より前の日でも予約が成立する」は、固定の日付で書かれている。2026-12-02 より前に受入を回すと、開始日 2026-12-01 は未来の日になる。今日の日付で断る誤った画面や API でも、この受入基準を通ってしまう"
+    evidence: "docs/requirements/requirements.yaml の SPEC-001-01 の 7 番目の受入基準。今日は 2026-11-26 で、開始日 2026-12-01 は未来の日である"
+    recommended_fix: "受入基準の Given を「開始日は実行日の前日、終了日は実行日の翌日」に書き換える。受入基準に ID を付け、決定の受入のシナリオ (@acceptance:<ID>) から指せるようにする"
+    blocking: false
+    assumption: "受入基準の「今日は 2026-12-02」は、開始日を実行日の前日・終了日を実行日の翌日に置き換えて確かめる。画面から予約する @browser のシナリオ 1 本を、この受入基準の受入のシナリオ (@acceptance) にする (0006-testing-strategy.md)"
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "要求の側への反映は、記憶にある前の段への指摘 (resend-acceptance) で扱い済みなので起票し直さない。ただ決定の側には、要求が直るまでどちらを受入の正解とするかが書かれていなかった"
+    change: "0014-idempotency-and-retry.md に、要求が直るまでは決定の受入の例の表を送り直しの受入の正解とすることと、前の段への指摘へのリンクを足した。重なりの受入基準の例はどれも別の社員か別の期間で、表と食い違わないことも書いた"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "受入基準の Given が固定の日付で、追加したブラウザのシナリオは受入基準に結びついていなかった。受入のタグだけで回すと、実行日によっては過去日の場面を一度も確かめない"
+    change: "0006-testing-strategy.md で、画面から予約するシナリオを、この受入基準の受入のシナリオ (@browser・@acceptance・@acceptance:<受入基準の ID>) にした。開始日を実行日の前日・終了日を翌日に置き換えて確かめ、固定の日付では書かない決まりにした。要求の Given の書き換えは、前の段への課題 (past-start-acceptance-date、blocking なし) にした"
+  - finding: "指摘 3"
+    result: accepted
+    reason: "前の書き方では、開始日が別の日の予約まで次の応答に入るように読める。SPEC-002-01 の受入基準は、開始日が指定した日付と一致する予約だけを返すと定めている"
+    change: "0014-idempotency-and-retry.md の一覧の取得の決まりと本文を、「各回の応答は、照会の時点で成立済みで、かつ開始日が指定した日付と一致する予約だけを返す」にした"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "C.1.1.1 が監視の時間を運用時間 (A.1.1.1) と同じにすると定めており、通知のために運用時間を延ばすと監視も夜まで延びる。前の問い (notification-call-time) の「夜の監視はしない」と食い違う"
+    change: "nfr-grade.yaml の C.1.1.1 の理由を、運用時間を延ばしても監視は 9 時〜17 時のままにし、夜に止まったら翌営業日に直す (止まってよい時間の仮置きに頼る) と書き換え、確信度を low にした。A.1.1.1 の理由にも監視を延ばさないことを足した。_review-summary.md の確認してほしいことにも足した"
+  - finding: "指摘 5"
+    result: accepted
+    reason: "0011 の「だけを残す」がログ全体に掛かって読め、0012 が全ログに求める共通の項目 (trace_id など) と両立しない"
+    change: "0011-error-handling.md の決まりを、共通の項目 (time・level・msg・trace_id・handler) を必ず入れ、エラーの詳細は共通の項目に加えて op・err_kind・sqlstate (PostgreSQL が SQLSTATE を返したときだけ) だけを残す、にした。0012-logging.md のシステムのエラーの決まりにも「共通の項目に加えて」と、trace_id を応答と同じ値にすることを足した"
+decisions:
+  - {id: D1, topic: "送り直しの受入の正解", choice: "要求が直るまでは、0014 の受入の例の表 (同じ社員は 201 で成立を表示、別の社員は 409 で重なりを表示) を正解とする", reason: "要求の受入基準に例外がまだ無く、受入と実装で正解が分かれないようにする"}
+  - {id: D2, topic: "今日より前の開始日の受入のシナリオ", choice: "画面から予約する @browser のシナリオ 1 本をその受入基準の受入のシナリオにし、開始日を実行日の前日・終了日を翌日にして確かめる", reason: "固定の日付では、実行日によって開始日が未来の日になり、断る誤りを見逃す"}
+  - {id: D3, topic: "貸出開始の予約一覧の再取得", choice: "各回の応答は、照会の時点で成立済みで、かつ開始日が指定した日付と一致する予約だけを返す", reason: "SPEC-002-01 は開始日の一致する予約だけを返すと定めている"}
+  - {id: D4, topic: "監視の時間", choice: "非機能グレード C.1.1.1 は、運用時間を延ばしても 9 時〜17 時のままにする (確信度 low)", reason: "夜に止まっても、止まってよい時間の仮置き (1 営業日以内) の中で翌営業日に直せる"}
+  - {id: D5, topic: "システムのエラーのログの項目", choice: "共通の項目 (time・level・msg・trace_id・handler) に加えて、op・err_kind・sqlstate (PostgreSQL が返したときだけ) を残す", reason: "社員に返した trace_id から、担当者が該当のエラーを探せるようにする"}

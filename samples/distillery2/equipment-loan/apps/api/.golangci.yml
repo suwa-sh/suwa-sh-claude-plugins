@@ -1,0 +1,24 @@
+# golangci-lint の設定 (ADR 0013)。qlty の golangci-lint が読む
+version: "2"
+
+linters:
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      # domain と usecase は今日の日付や時刻を読まない (ADR 0006)
+      forbid:
+        - pattern: ^time\.Now$
+          msg: "domain と usecase は今日の日付や時刻を読まない (ADR 0006)"
+        - pattern: ^time\.Since$
+          msg: "domain と usecase は今日の日付や時刻を読まない (ADR 0006)"
+      analyze-types: true
+  exclusions:
+    rules:
+      # forbidigo は internal/domain と internal/usecase だけに効かせる (*_test.go は対象外)
+      - path-except: internal/(domain|usecase)/
+        linters:
+          - forbidigo
+      - path: _test\.go
+        linters:
+          - forbidigo

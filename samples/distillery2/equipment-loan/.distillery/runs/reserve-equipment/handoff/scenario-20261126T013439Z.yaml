@@ -1,0 +1,38 @@
+schema_version: distillery2.handoff/v1
+step: scenario
+asks: []
+upstream_issues:
+  - id: structure-criteria-unassigned
+    target_step: requirements
+    title: 構成の前提の受入基準が、どの UC にも割り当てられていない
+    detail: "画面の操作で確かめる構成の前提の受入基準が、どの UC の spec_ids にも入っていない。そのため、どの UC のシナリオもこれらの受入基準を覆わない。該当するのは次の 4 件である。SPEC-003-02 の 3 件目 (画面で成立した予約が通知の仕組みの一覧に含まれる)。SPEC-003-04 (登録の操作をせずに備品と社員を選べる)。SPEC-003-05 (ログインを求められずに予約できる)。SPEC-003-07 (社員 30 人と備品 50 点のどれも選べる)。"
+    evidence: "docs/requirements/use-cases.yaml の reserve-equipment の spec_ids は SPEC-001-01 だけで、SPEC-003 の仕様はどの UC の spec_ids にも無い。docs/requirements/requirements.yaml の SPEC-003-02・SPEC-003-04・SPEC-003-05・SPEC-003-07 の acceptance_criteria。"
+    recommended_fix: "SPEC-003-04・SPEC-003-05・SPEC-003-07 を reserve-equipment の spec_ids に足す。SPEC-003-02 の 3 件目は、2 つの UC をまたぐ受入基準として、features/acceptance/SPEC-003-02.feature に両方の UC のタグを付けて置けるように、2 つの UC に割り当てる。"
+    blocking: false
+    assumption: "この UC のシナリオは SPEC-001-01 の受入基準 8 件だけを覆う。構成の前提の受入基準 4 件には、この UC のシナリオで @acceptance のタグを付けない。"
+refutations: []
+decisions:
+  - id: D1
+    topic: シナリオのキーワードの言語
+    choice: "Feature や Scenario などの英語のキーワードで書き、step の文は日本語にする"
+    reason: "既存の features/uc/foundation-sample.feature と書き方をそろえる"
+  - id: D2
+    topic: "@browser を付けるシナリオ"
+    choice: "受入基準 1・2・5・6・7・8 の 6 本に付ける。受入基準 3・4 と、受入基準に無いシナリオには付けない"
+    reason: "テスト方針の決定に従い、画面に表示されることを確かめる受入基準と、開始日が今日より前の受入基準だけを画面で確かめる"
+  - id: D3
+    topic: 受入基準に無いシナリオの追加
+    choice: "条件「予約期間の重なり判定」から 3 本を足す。1 日でも重なる期間の境界 (Scenario Outline の 4 例)、開始日と終了日が同じ日の予約、期間の誤りを重なりより先に確かめる順番"
+    reason: "業務条件ごとに成立する場合と成立しない場合を網羅するため。どれも条件の説明に書かれた決まりで、新しい業務ルールではない"
+  - id: D4
+    topic: 同じ社員の同じ内容の送り直し
+    choice: シナリオに書かない
+    reason: "要求に受入基準が無く、記憶に置いた指摘 (resend-acceptance) で要求の段に直してもらう予定のため。ふるまいは決定の記録に従って実装の段で作る"
+  - id: D5
+    topic: シナリオの前提のデータ
+    choice: "社員は社員A・社員B・社員C の 3 人、備品はプロジェクターA (種類: プロジェクター) とカメラB (種類: カメラ) の 2 点を Background で入れる"
+    reason: "受入基準に出る備品の名前を使い、2 人や 3 人の社員が要る受入基準を同じ前提で書けるようにする"
+  - id: D6
+    topic: 開始日が今日より前の受入基準の日付
+    choice: "固定の日付で書かず、開始日を実行日の前日、終了日を実行日の翌日にする"
+    reason: "テスト方針の決定と、記憶に置いた指摘 (past-start-acceptance-date) の前提に従う"

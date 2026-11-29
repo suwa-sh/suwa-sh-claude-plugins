@@ -1,0 +1,26 @@
+schema_version: distillery2.handoff/v1
+step: integrate
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "@browser でないシナリオの入口"
+    choice: "予約の操作は API の入口 (POST /api/reservations) から入る。画面の入口は通さない"
+    reason: "テスト方針の決定 (ADR 0006) は、@browser でないシナリオで画面のプレビューを起こさない。API は画面が使うのと同じ入口である"
+  - id: D2
+    topic: 画面での成立と不成立の見分け方
+    choice: "「予約する」を押した後、成立の領域 (role=status、名前「予約が成立しました」) か知らせ (role=alert) のどちらかが出るまで待つ。知らせの見出しは画面部品の文言と照合する"
+    reason: 画面部品 (ReservationResult・reservationMessages・Alert) が、この役割と文言で結果を出すため
+  - id: D3
+    topic: 同時に届く 2 件の申込みの作り方
+    choice: "2 件分の画面 (API のシナリオでは要求の本文) を先に用意し、欄を埋め終えてから 2 件を同時に送る"
+    reason: 欄を埋める時間の差で、送る時刻がずれないようにするため
+  - id: D4
+    topic: 実行日の前日と翌日の決め方
+    choice: シナリオを回す手元の時計の日付から、前日と翌日を YYYY-MM-DD で計算する
+    reason: "API は今日の日付を読まない (ADR 0006)。日付をずらさないよう、UTC に直さずに計算する"
+  - id: D5
+    topic: 予約の結果の持ち方
+    choice: "結果は World の outcomes に操作の順に積む。直前の API の応答は this.response に、直前の画面は this.page に入れる"
+    reason: "同時の 2 件を社員ごとに確かめるため。this.response と this.page は基盤の決めごと (docs/foundation/conventions.md の F5) に合わせる"

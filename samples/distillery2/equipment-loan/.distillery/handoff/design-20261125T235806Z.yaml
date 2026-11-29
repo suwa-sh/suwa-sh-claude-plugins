@@ -1,0 +1,49 @@
+schema_version: distillery2.handoff/v1
+step: design
+asks: []
+upstream_issues:
+  - id: capture-playwright-resolve
+    target_step: plugin
+    title: "撮影のスクリプトが部品一式の playwright を見つけない"
+    detail: "captureStories.js は playwright をリポのルートと git のルートからだけ探す。手順書は docs/design の中だけに道具を入れるよう求めるので、docs/design/storybook-app に入れた playwright が --cwd . では見つからない"
+    evidence: "skills/d2-common/scripts/lib/resolveDep.js の探索先が cwd・git のルート・プラグインだけで、--storybook-dir を含まない"
+    recommended_fix: "captureStories.js が playwright を探す先に --storybook-dir を足す"
+    workaround: "先に --cwd . --build-only でビルドし、次に --cwd docs/design/storybook-app --storybook-dir . --build-dir ../../../.distillery/logs/storybook-static --out ../screenshots で撮影を回す (今回は、この後でブラウザの実体が無く撮影できず、目視未実施)"
+refutations: []
+decisions:
+  - id: D1
+    topic: "画面の名前とパス"
+    choice: "備品貸出予約画面を EquipmentReservation とし、パスを / にする"
+    reason: "RDRA の画面は 1 枚だけで、開いてすぐ予約できる"
+  - id: D2
+    topic: "画面の状態の見本"
+    choice: "Default・Loading・LoadError・Submitting・Reserved・Overlap・InvalidPeriod・SubmitError の 8 つにする"
+    reason: "受入基準の成立・重なり・期間の誤りに、一覧の読み込みと送信中と予期しない失敗を足した"
+  - id: D3
+    topic: "部品の分け方"
+    choice: "共通は Button・Badge・Card・Input・Select・Alert・AppHeader、業務は ReservationForm・ReservationResult・ReservationStatusBadge にする"
+    reason: "社員と備品は選ぶ欄、誤りは知らせの枠が要る。部品は API を呼ばず、引数と呼び出し側の関数だけでつなぐ"
+  - id: D4
+    topic: "成立しなかった理由の表示"
+    choice: "RESERVATION_OVERLAP は琥珀の注意で「重なる予約があります」、INVALID_PERIOD は赤で「期間の指定が誤っています」、ほかのコードは「予約できませんでした」にする"
+    reason: "決定の記録 0011 がコードで分けて表示し detail を出さないと定め、0007 が強調の色を重なりの注意に充てている"
+  - id: D5
+    topic: "備品と日付の欄"
+    choice: "備品は種類ごとに optgroup で並べ、日付の欄には最小の日を付けない"
+    reason: "備品の種類は見分けるために使う。開始日が今日より前の日でも制限しない要求に合わせる"
+  - id: D6
+    topic: "配置"
+    choice: "社員の画面だけの 1 つのポータルにし、PC の 1 段 (64rem) だけを持ち、予約の欄を幅 42rem で中央に置く"
+    reason: "アクターは社員だけで、決定の記録 0007 が PC だけを対象にしている"
+  - id: D7
+    topic: "部品の引数の名前"
+    choice: "部品の引数は camelCase (employeeId・startDate など) にし、API の snake_case との読み替えは画面の側で行う"
+    reason: "React の部品の慣習に合わせ、契約が変わっても部品を変えずに済む"
+  - id: D8
+    topic: "部品一式の道具と版"
+    choice: "Vite 8.3.8・React 19.2.9・TypeScript 5.9.3・Tailwind CSS 4.3.5・Storybook 10.6.9 (react-vite) に固定し、Storybook の利用状況の送信を止める"
+    reason: "決定の記録 0002 と 0007 が React 19・TypeScript 5・Vite・Tailwind の SPA を定めている。外部への送信をしない"
+  - id: D9
+    topic: "暗い表示"
+    choice: "暗い表示のトークンを定め、OS が暗い表示なら画面も暗くする。html に light のクラスがあれば明るい表示に固定する"
+    reason: "トークンの手順書が、dark のクラスと OS の設定の両方で暗い表示を定めるよう求める"

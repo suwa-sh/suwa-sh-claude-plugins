@@ -1,0 +1,31 @@
+basis: "requirements@1922bda77cbaa5d5a6c1c8018ee66abd81184cd2 adr@587d8f68abf3a48c9951a843cb82195baf6ea8ff"
+screens:
+  - name: EquipmentReservation
+    route: /
+    uc_slugs:
+      - reserve-equipment
+    story: stories/EquipmentReservation.stories.tsx
+    variants:
+      - Default
+      - Loading
+      - LoadError
+      - Submitting
+      - Reserved
+      - Overlap
+      - InvalidPeriod
+      - UnknownEquipment
+      - UnknownEmployee
+      - SubmitError
+    components:
+      - AppHeader
+      - Alert
+      - Card
+      - Select
+      - Input
+      - Button
+      - Badge
+      - ReservationForm
+      - ReservationResult
+      - ReservationStatusBadge
+tokens:
+  file: tokens/tokens.json

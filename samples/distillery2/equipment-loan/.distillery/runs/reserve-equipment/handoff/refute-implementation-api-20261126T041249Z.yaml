@@ -1,0 +1,56 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues:
+  - id: date-year-zero
+    target_step: contract
+    title: "年 0000 の日付を受けるかが契約に無い"
+    detail: "契約の Date は format date だけで、年 0000 を受けるかを決めていない。VALIDATION_ERROR にする範囲は「YYYY-MM-DD の形でないか暦に無い日」とだけ書く。記録する PostgreSQL の date は年 0000 を受け付けない。API は年 0000 を暦に無い日として 400 にした。画面が同じ基準で検査するかは、契約が決めないとそろわない。"
+    evidence: "contracts/generated/slices/reserve-equipment/contract-slice.json の components.schemas.Date と paths./api/reservations.post.description。レビューの指摘 4 (reviews/implementation-api/1/round1.md)。"
+    recommended_fix: "createReservation の VALIDATION_ERROR にする範囲に「年が 0001 から 9999 の外の日付」を足す。Date の説明にも同じ範囲を書く。"
+  - id: request-body-limits
+    target_step: contract
+    title: "要求のメディアタイプと本文の上限が契約に無い"
+    detail: "契約は要求の本文を application/json と宣言する。違うメディアタイプと大きすぎる本文に返すコードと status は、契約に無い。API は本文を 64 KiB までにし、超えたら VALIDATION_ERROR の 400 にする。メディアタイプは確かめずに受ける。どちらも呼び出し側から読み取れない。"
+    evidence: "contracts/generated/slices/reserve-equipment/contract-slice.json の paths./api/reservations.post の requestBody と description。前提の記録 A-003 と A-004 (attempt-1/assumptions.api.yaml)。レビューの指摘 5。"
+    recommended_fix: "createReservation の VALIDATION_ERROR にする範囲に、本文が 64 KiB を超えるときと、Content-Type が application/json でないときを足す。それぞれの例を 1 件ずつ足す。"
+  - id: contract-bundle-cache
+    target_step: decide
+    title: "契約のまとめの変更でも契約テストが前の成功を再利用する"
+    detail: "契約のまとめだけを変えても、契約テストは前の成功を再利用する。契約のまとめ (contracts/generated/) は Go のモジュール (apps/api) の外にあり、go test は結果の再利用の判定で、モジュールの外のファイルを確かめ直さない。記憶の指摘「契約テストのコマンドが前の成功を再利用する」は、契約のまとめを変えると再実行されると前提に書くが、この前提は成り立たない。直し方は記憶の指摘と同じである。"
+    evidence: "レビューの指摘 3 (reviews/implementation-api/1/round1.md)。Go の test.go の結果の再利用の判定 (https://github.com/golang/go/blob/go1.26.0/src/cmd/go/internal/test/test.go#L1878-L1885)。.distillery/runs/reserve-equipment/reports/gates.json の 190 行の contracttest (cached)。記憶の指摘 .agents/memory/upstream-notes/20261126_011059_refute_bb150cef-refute-foundation-20261126T005416Z_contract-test-cache.md。"
+    recommended_fix: "決定の記録 (docs/adr/0013-machine-checks.md) の api の契約テストのコマンドに -count=1 を付け、実行設定と一括チェックを作り直す。"
+    blocking: false
+    assumption: "契約のまとめだけを変えたときは、契約テストが前の成功を再利用する。契約のまとめを変えた後の確かめは、試し回しの前に Go のテストのキャッシュを消すか、-count=1 を付けて回す。移行ファイル (apps/api/migrations/) を変えたときは、モジュールの中なので再実行される。"
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "同時の記録が排他の制約を確かめ合ってデッドロック (40P01) になり、一方が 500 になっていた。API のログと DB のログで確かめた。"
+    change: "store の InsertReservation が、デッドロックで打ち切られた記録を 3 回まで出し直すようにした (retryOnDeadlock)。出し直した記録は先の記録の確定を待って 23P01 になり、usecase が送り直しなら 201、重なりなら 409 を返す。出し直しの単体テストを足した。前提 A-011 を足した。"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "openPool は接続と疎通しか確かめず、契約の例ごとに表を空にしていた。"
+    change: "openPool が、表を空にする前に接続先を確かめるようにした (checkTestDB)。DB の名前が _test で終わること、接続先が loopback であること、DB の置き場がリポの .tmp/test-db/data のクラスタであることを確かめる。準備のスクリプトと同じ基準にした。前提 A-013 を足した。"
+  - finding: "指摘 3"
+    result: needs_info
+    reason: "直し方 (契約テストのコマンドに -count=1 を付ける) は、まだ直していない前の段への指摘 .agents/memory/upstream-notes/20261126_011059_refute_bb150cef-refute-foundation-20261126T005416Z_contract-test-cache.md と同じで、決定の記録 (docs/adr/0013-machine-checks.md) と実行設定を直す必要がある。どちらも api の担当の書き込み範囲の外である。指摘のとおり、契約のまとめは Go のモジュールの外にあり、テストの結果の再利用の判定に入らない。記憶の指摘の前提 (契約のまとめを変えると再実行される) と両立しないので、課題 contract-bundle-cache に書いた。"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "年 0000 は Go の time.Parse を通り、PostgreSQL の date で失敗して 500 になっていた。"
+    change: "handler の parseDate が、年 0000 を暦に無い日として VALIDATION_ERROR の 400 にするようにした。単体テストを 1 件足した。前提 A-012 を足した。年 0000 の扱いを契約で決める課題 (date-year-zero) を書いた。"
+  - finding: "指摘 5"
+    result: needs_info
+    reason: "受けるメディアタイプと本文の上限は、契約が決めることである。実装の側で 415 や 413 を足すと、契約に無い分け方になる。ふるまいは変えずに、前提 A-003 と A-004 の理由を、食い違わない書き方に直した。A-003 の上限は資源の守りで、A-004 は返すコードが無いので確かめない。契約で決める課題 (request-body-limits) を書いた。"
+decisions:
+  - id: D1
+    topic: "同時の記録のデッドロックの扱い"
+    choice: "デッドロック (40P01) で打ち切られた記録を、最初の 1 回を含めて 3 回まで出し直す"
+    reason: "出し直すと先の記録の確定を待って排他の制約の違反になり、送り直しと重なりを見分けられる。409 と決めつけると、同じ内容の同時の送り直しを誤って断る"
+  - id: D2
+    topic: "年 0000 の日付"
+    choice: "暦に無い日として VALIDATION_ERROR の 400 にする"
+    reason: "西暦に 0 年は無く、記録する DB も受け付けない。契約の VALIDATION_ERROR にする範囲の「暦に無い日」に当たる"
+  - id: D3
+    topic: "契約テストの接続先の守り"
+    choice: "表を空にする前に、DB の名前・loopback・DB の置き場を確かめ、違えば書き込まずに落とす"
+    reason: "go test を直接回しても、使い捨てのテスト用の DB の外を消さない。準備のスクリプトと同じ基準にした"

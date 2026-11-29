@@ -1,0 +1,104 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues:
+  - id: contract-test-cache
+    target_step: decide
+    title: "契約テストのコマンドが前の成功を再利用する"
+    detail: "契約テストのコマンドは、go test の結果の再利用 (キャッシュ) を止めない。キャッシュの鍵は、テストの中で開いたファイルと読んだ環境変数で、DB の中身は鍵に入らない。基盤では、契約テストが移行ファイルも読むようにした。写しで、移行ファイルか契約のまとめを変えると再実行されることを確かめた。DB を手で変えたときは、まだ前の成功を再利用する。"
+    evidence: "docs/adr/0013-machine-checks.md の checks.tiers.api.contract.cmd。.distillery/logs/checkFoundation-2.json の一括チェックの記録に、空の DB の用意と移行の後で contracttest (cached) が出ている。go help test の「-count=1 がキャッシュを止める慣用の書き方」。"
+    recommended_fix: "契約テストのコマンドを go -C {dir} tool gotestsum --junitfile {report} -- -count=1 ./contracttest/... にし、実行設定と一括チェックを作り直す。"
+    blocking: false
+    assumption: "契約テストは、開くと鍵に入るように、移行ファイル (apps/api/migrations/) の一覧と中身を毎回読む (contracttest の openPool)。移行ファイルか契約のまとめを変えたときは再利用しない。"
+  - id: acceptance-places-uc-features
+    target_step: plugin
+    title: "取り込み済みの受入を受入の置き場だけで探す"
+    detail: "一括チェックは、取り込み済みの機能の受入のシナリオを features/acceptance/ の下だけで探す。テスト方針の決定は受入のシナリオを機能のシナリオのファイル (features/uc/<slug>.feature) に置くので、最初の機能を取り込んだ後の一括チェック (ci) は「受入のシナリオが無い」で落ちる。実行設定の形の文書とシナリオの置き場の部品は、機能のシナリオのファイルを受入の探索範囲に常に入れると書いており、genCheck.js だけがそれと食い違う。"
+    evidence: "skills/d2-foundation/scripts/genCheck.js の 131 行 (acceptance_places を layout.acceptance だけから作る)。skills/d2-common/scripts/lib/scenarios.js の 16 行と d2-common/references/config-schema.md の 134 行 (機能のシナリオのファイルは常に含む)。scripts/check.mjs の 70〜77 行と 466〜473 行。docs/adr/0006-testing-strategy.md の 46 行。"
+    recommended_fix: "genCheck.js の acceptance_places に、機能のシナリオの置き場 (layout.uc) を足す。受入の有無は、そのファイルの @uc:<slug> の Feature に @acceptance のシナリオがあるかで見る。"
+  - id: eslint-outside-web
+    target_step: decide
+    title: "ESLint の設定が画面のフォルダの中だけを見る"
+    detail: "機械チェックの決定は、lint を qlty でリポ全体に回すと決め、同時に ESLint の設定の置き場を apps/web/eslint.config.js に決めている。この設定は画面のフォルダの外のファイルを読まないので、シナリオの step と support (features/)、補助のスクリプト (scripts/*.mjs) と cucumber.js が lint されない。どこに Node.js 用の設定を置くかは決定の記録に無く、置き場を変えると決定の決まりと食い違う。"
+    evidence: "docs/adr/0013-machine-checks.md の rules (整形・lint はリポ全体に対して回す / eslint は apps/web/eslint.config.js で設定する)。.qlty/qlty.toml の eslint の prefix = \"apps/web\"。"
+    recommended_fix: "ESLint の設定をリポのルートの eslint.config.js に置き、apps/web の TypeScript (ブラウザ) と features/・scripts/・cucumber.js (Node.js) の 2 つの設定を持たせ、qlty の eslint の prefix を外す。機械チェックの決定の決まりを、その置き場に書き換える。"
+    blocking: false
+    assumption: "ESLint は apps/web の中だけに回す。features/ の step と support は、シナリオを回して誤りを見つける。"
+  - id: unknown-route-behavior
+    target_step: decide
+    title: "契約に無い経路と画面の一覧に無い route の扱い"
+    detail: "テスト方針の決定は、まだ機能が無い入口に 501 と NOT_IMPLEMENTED、まだ無い画面に「準備中」を出すと決めている。契約に無い経路・メソッドと、画面の一覧に無い route に何を返すかは決めていない。エラーの決定のコードにも「見つからない」が無い。利用者 (部署のチャットの通知・社員) に見える応答と表示なので、基盤では決めない。"
+    evidence: "docs/adr/0006-testing-strategy.md の 64 行。docs/adr/0011-error-handling.md の 42〜50 行 (コードの一覧に 404 と 405 が無い)。apps/api/internal/app/app.go の 28 行 (/api/ の下を全部受ける)。apps/web/src/App.tsx の 12 行。"
+    recommended_fix: "エラーの決定に、契約に無い経路は 404 と NOT_FOUND、契約にある経路の契約に無いメソッドは 405 と METHOD_NOT_ALLOWED を返すと足す。UI の決定に、画面の一覧に無い route は「ページが見つからない」を表示すると足す。"
+    blocking: false
+    assumption: "契約に無い経路とメソッドにも今は 501 と NOT_IMPLEMENTED を返し、画面の一覧に無い route も準備中を表示する。後の段は、このふるまいをテストの期待に書かない (docs/foundation/conventions.md の F1 と F7)。"
+  - id: browsers-path-override
+    target_step: decide
+    title: "ブラウザの置き場を外から渡せることが決定と違う"
+    detail: "テスト方針と機械チェックの決定は、chromium をリポの node_modules の下に入れると決めている。基盤の部品は、PLAYWRIGHT_BROWSERS_PATH が外から渡されたときはその置き場を使う。この実行環境は外の置き場の chromium を使い、リポの node_modules の下には chromium が無いので、置き場を固定すると画面の受入を回せない。入れるときと動かすときで変数の値が違うと、入れた chromium を起動できない。"
+    evidence: "docs/adr/0006-testing-strategy.md の 38 行と docs/adr/0013-machine-checks.md の 91 行。scripts/setup-browsers.mjs の 10 行と features/support/browser.js の 7 行。node_modules/playwright-core/.local-browsers が無い。"
+    recommended_fix: "決定に「PLAYWRIGHT_BROWSERS_PATH が渡された実行環境では、その置き場に入れて、その置き場から起動する。入れるときと動かすときは同じ値で回す」を足す。"
+    blocking: false
+    assumption: "PLAYWRIGHT_BROWSERS_PATH が無いときだけ 0 (リポの node_modules の下) にする。入れるときと動かすときは同じ値で回す (docs/foundation/conventions.md の F8)。"
+refutations:
+  - finding: 指摘 1
+    result: accepted
+    reason: "正しい。キャッシュを止めないのは決定の記録 (ADR 0013 の契約テストのコマンド) が元で、実行設定は distillery2 が作るので直さない。前の段への課題 (戻し先 decide、contract-test-cache) にした。blocking は false: 基盤の中で移行ファイルを鍵に入れる手当てをしたので、今の段の作業は終えられる"
+    change: "contracttest の openPool が移行ファイルの一覧と中身を読むようにした (apps/api/contracttest/support.go)。写しで、2 回目が cached になり、移行ファイルだけを変えると再実行されて落ちることを確かめた"
+  - finding: 指摘 2
+    result: plugin
+    reason: "正しい。distillery2 のスクリプト (genCheck.js) の作りが元で、自分の書き込み範囲では回避できない (決定に受入の置き場を書くと、機能のシナリオの置き場が探索から外れる)。課題 acceptance-places-uc-features に書いた。今の段は見本しか無く取り込み済みの機能が無いので、今の段の作業は止まらない。最初の機能を取り込んだ後の一括チェックが落ちる"
+  - finding: 指摘 3
+    result: accepted
+    reason: "正しい。稼働の判定は .tmp/test-db/data を見るが、削除は DATABASE_URL の接続先に送っていた"
+    change: "scripts/db/test-db.sh の prepare が、作り直す前に同じ接続で SHOW data_directory を読み、.tmp/test-db/data と同じ (実体のパスで比べる) でなければ消さずに止めるようにした。写しで 2 つのクラスタを起こし、別のクラスタの port を指すと止まり、その DB が残ることを確かめた。F9 に書き足した"
+  - finding: 指摘 4
+    result: accepted
+    reason: "正しい。archcheck は自モジュールの外の読み込みを見ていなかった"
+    change: "apps/api/tools/archcheck/main.go に、domain のパッケージが go list std の標準のパッケージと domain の中だけを読み込むことの検査を足した。写しで domain に gopkg.in/yaml.v3 を読み込ませると落ちることを確かめた"
+  - finding: 指摘 5
+    result: accepted
+    reason: "正しい。ただし、決定の記録が ESLint の設定の置き場を apps/web/eslint.config.js に決めており、画面のフォルダの外を lint する設定を置くと決定と食い違うので、基盤では直さない。前の段への課題 (戻し先 decide、eslint-outside-web) にした。blocking は false: シナリオを回せば step の誤りは見つかり、今の段の作業は終えられる"
+  - finding: 指摘 6
+    result: refuted
+    reason: "hook は通さない仕組みではない (git commit --no-verify でどの hook も飛ばせる)。決定の記録の決まりは「コミットの前に node scripts/check.mjs --mode hook が通る状態にする」で、通す義務はコミットする人にある (docs/adr/0013-machine-checks.md の 83 行)。件名で飛ばす分岐は d2-run が記録付きのゲートを自分で回すための作りで、hook の中の注記にそう書いてある (.githooks/commit-msg の 4 行)。取り込む前の一括チェック (check.mjs --mode ci) は件名と関係なく全部を回す。今の段の作業も止まらない"
+  - finding: 指摘 9
+    result: accepted
+    reason: "正しい。式の中の文字列だけでは IN と <> を見分けられない"
+    change: "apps/api/contracttest/rdb_schema_test.go に probeEnumCheck を足した。同じ名前と型の列だけを持つ一時の表に DB の CHECK の定義を付け、契約の列挙値が全部通り、契約に無い値が CHECK 違反 (23514) になることを、取引ごと戻して確かめる。写しで CHECK (status <> 'reserved') にすると落ちることを確かめた。F4 に書いた"
+  - finding: 指摘 10
+    result: refuted
+    reason: "テスト方針の決定が「@browser のシナリオは、BeforeAll で画面をビルドし」と決めている (docs/adr/0006-testing-strategy.md の 36 行)。今の hooks.js はこのとおりに作っている。cucumber-js の BeforeAll は、選ばれたシナリオのタグを知らない"
+  - finding: 指摘 11
+    result: accepted
+    reason: "正しい。契約に無い経路と画面の一覧に無い route の扱いは、利用者に見えるふるまいで、決定へ返す線に当たる。前の段への課題 (戻し先 decide、unknown-route-behavior) にした。blocking は false: 今のふるまいのままでも、今の段の検査は通る"
+    change: "docs/foundation/conventions.md の F1 と F7 を、契約にあってまだ実装の無い入口・画面のふるまいと足し方だけにし、契約に無い経路・route のふるまいには後の段が頼らないと書いた"
+  - finding: 指摘 12
+    result: accepted
+    reason: "正しい。写しから契約への向きだけを確かめ、契約にだけ足された既定値を見逃していた。テストに写すこと自体が決定と食い違う点は、記憶に置いた前の段への指摘 (表の契約に既定値と排他の制約の欄が無い) と同じなので、もう一度課題にしない"
+    change: "apps/api/contracttest/rdb_schema_test.go の写し (copied) をやめ、既定値・排他の制約・外部キーの名前を、実行のたびに契約のまとめの説明の決まった言い方から読むようにした。読めない言い方の既定値と、外部キーの数と名前の数の食い違いは落とす。写しで、契約の列の説明にだけ既定値を足すと落ちることを確かめた。F4 を書き直した"
+  - finding: 指摘 13
+    result: accepted
+    reason: "正しい。F8 は決定の記録 (置き場をリポの node_modules の下に固定) と食い違う。ただし、この実行環境は外の置き場の chromium を使い、リポの中に chromium が無いので、固定すると画面の受入を回せない。前の段への課題 (戻し先 decide、browsers-path-override) にした。blocking は false: 今の作りで今の段の作業は終えられる"
+    change: "docs/foundation/conventions.md の F8 に、決定と食い違うことと、入れるときと動かすときは同じ値で回すことを書き足した"
+decisions:
+  - id: D1
+    topic: domain が標準ライブラリだけを使うことの検査
+    choice: "archcheck に、domain のパッケージの読み込みが go list std の標準のパッケージか domain の中だけであることの検査を足す (決まりの文は ADR 0003 から写した 1 件)"
+    reason: "arch_test は自モジュールの中の向きしか書けない"
+    convention: none
+  - id: D2
+    topic: 契約テストのキャッシュの鍵
+    choice: "openPool が移行ファイルの一覧と中身を読み、go test のキャッシュの鍵に入れる"
+    reason: "実行設定のコマンドを変えずに、移行ファイルだけを変えたときの再利用を止める"
+    convention: none
+  - id: D3
+    topic: 表の契約テストの既定値・排他の制約・外部キーの名前と、列挙値の試し方
+    choice: "テストに写さず、契約のまとめの説明の決まった言い方から読む。列挙値の CHECK は一時の表で試す"
+    reason: "期待する値を書き写さない決まりに近づけ、契約にだけ足された値を見逃さない"
+    convention: F4
+  - id: D4
+    topic: テスト用の DB を作り直す前の確かめ
+    choice: "接続先の data_directory が .tmp/test-db/data と同じときだけ作り直す"
+    reason: "手元の別のクラスタの DB を消さない"
+    convention: F9

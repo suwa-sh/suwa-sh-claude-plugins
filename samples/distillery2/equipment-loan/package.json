@@ -1,0 +1,20 @@
+{
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web",
+    "packages/ui"
+  ],
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "setup:browsers": "node scripts/setup-browsers.mjs"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "13.3.0",
+    "@redocly/cli": "2.51.1",
+    "dependency-cruiser": "18.9.0",
+    "pg": "8.23.1",
+    "playwright": "1.65.1",
+    "yaml": "2.9.0"
+  }
+}

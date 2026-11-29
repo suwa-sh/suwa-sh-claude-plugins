@@ -1,0 +1,143 @@
+schema_version: "2.1"
+uc: "reserve-equipment"
+tier: "api"
+attempt: 1
+extraction:
+  candidate_count: 17
+  excluded_as_explicit: 4
+  recorded_count: 13
+assumptions:
+  - id: A-001
+    category: data_format
+    title: "記録した時刻は秒までの UTC で返す"
+    assumption: "応答の created_at は、UTC にして秒までの RFC 3339 (末尾 Z) で返し、秒より細かい桁を切り捨てる。形はハンドラの formatCreatedAt の 1 か所で決める"
+    target: "apps/api/internal/handler/reservations.go:148"
+    reason: "契約は UTC と末尾 Z を決めるが、秒より細かい桁の扱いを決めていない。共通ルールは時刻精度を 1 か所に集めて記録するよう求める"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#components.schemas.Reservation.created_at"
+      - "docs/rules/common.md#推奨"
+      - "contracts/generated/slices/reserve-equipment/rdb-slice.yaml#reservations.created_at"
+  - id: A-002
+    category: input_validation
+    title: "UUID は大文字も受け、小文字にそろえる"
+    assumption: "要求の equipment_id と employee_id は、16 進の大文字と小文字のどちらも UUID の形として受け、小文字にそろえて usecase に渡す。送り直しの判定は小文字どうしで比べる"
+    target: "apps/api/internal/handler/reservations.go:113"
+    reason: "契約の Uuid は format uuid だけで、大文字の扱いを決めていない。DB は小文字で返すので、そろえないと送り直しを見分けられない"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#components.schemas.Uuid"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.description"
+  - id: A-003
+    category: input_validation
+    title: "要求の本文は 64 KiB まで"
+    assumption: "予約の要求の本文は 64 KiB まで読み、超えたら VALIDATION_ERROR の 400 にする"
+    target: "apps/api/internal/handler/reservations.go:22"
+    reason: "契約と決定に本文の大きさの上限が無い。上限は、大きすぎる本文を読み続けないための資源の守りで、契約の分け方を足すものではない。契約の形の 4 つの項目の本文は 64 KiB に届かない。上限と、超えたときの応答を契約で決めるよう、引き継ぎファイルの課題に書いた"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.requestBody"
+      - "docs/rules/tier-backend.md#ADR 0011"
+  - id: A-004
+    category: input_validation
+    title: "要求の Content-Type を確かめない"
+    assumption: "予約の要求の Content-Type を確かめず、本文が契約の形の JSON なら受ける"
+    target: "apps/api/internal/handler/reservations.go:72"
+    reason: "契約は要求の本文を application/json と宣言するが、違うメディアタイプに返すコードと status が契約に無い。返すコードが無いので、確かめずに受ける。受けるメディアタイプと違反の応答を契約で決めるよう、引き継ぎファイルの課題に書いた"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.description"
+      - "docs/rules/tier-backend.md#ADR 0011"
+  - id: A-005
+    category: error_handling
+    title: "INTERNAL_ERROR の文言"
+    assumption: "INTERNAL_ERROR の title は「システムの中で失敗した」、detail は「要求を処理できなかった。時間をおいてやり直す」にする"
+    target: "apps/api/internal/handler/errors.go:25"
+    reason: "契約の InternalError の応答に例の文言が無い。決定は汎用の文にすることだけを決めている"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#components.responses.InternalError"
+      - "docs/rules/tier-backend.md#ADR 0011"
+  - id: A-006
+    category: error_handling
+    title: "備品と社員は備品から先に確かめる"
+    assumption: "備品と社員がどちらもいないときは UNKNOWN_EQUIPMENT を返す。備品がいるかを先に、社員がいるかを後に確かめる"
+    target: "apps/api/internal/usecase/reserve_equipment.go:59"
+    reason: "判定の順番は「3. 備品と社員がいるか」とまとめて書かれ、2 つの間の順番が無い"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.description"
+      - "docs/rules/tier-backend.md#ADR 0011"
+  - id: A-007
+    category: persistence
+    title: "確かめと記録を 1 つの取引にしない"
+    assumption: "備品と社員の確かめ・重なりの事前の確認・記録を、1 つの取引にまとめず別々の文で行う。重複は排他の制約、いない備品と社員は外部キーが最後に止め、違反は業務のエラーに変える"
+    target: "apps/api/internal/usecase/reserve_equipment.go:81"
+    reason: "決定は重複の最後の砦を排他の制約にすると決めるが、取引の境界を決めていない。備品と社員はこのシステムで変えないので、確かめた後に消えることは無い"
+    confidence: medium
+    spec_refs:
+      - "docs/rules/tier-backend.md#ADR 0014"
+      - "docs/rules/tier-backend.md#ADR 0011"
+      - "docs/rules/common.md#ADR 0005"
+  - id: A-008
+    category: performance
+    title: "重なりの確認で読む予約を SQL で絞る"
+    assumption: "重なりの事前の確認では、同じ備品で start_date <= 終了日 かつ end_date >= 開始日 の予約だけを読み、重なりの判定そのものは usecase が Period.Overlaps で行う"
+    target: "apps/api/internal/store/store.go:60"
+    reason: "追記だけの表は行が増え続けるので、備品の予約を全部読まない。判定の正本は domain の Period.Overlaps に置く"
+    confidence: high
+    spec_refs:
+      - "docs/rules/tier-backend.md#ADR 0010"
+      - "docs/rules/tier-backend.md#ADR 0006"
+  - id: A-009
+    category: error_handling
+    title: "DB の待ちの 5 秒はハンドラで付ける"
+    assumption: "DB の待ちの 5 秒の打ち切りは、3 つの入口のハンドラが要求の context に付け、usecase と store はその context を使う。打ち切りは db_timeout、接続の失敗は db_unavailable、ほかの DB の失敗は db_error のシステムのエラーにする"
+    target: "apps/api/internal/handler/reservations.go:19"
+    reason: "決定は 5 秒で打ち切ることと err_kind の 4 つの値を決めるが、打ち切りを付ける層と、失敗の種類の見分け方を決めていない。usecase は時刻を扱わない決まりがある"
+    confidence: medium
+    spec_refs:
+      - "docs/rules/tier-backend.md#ADR 0014"
+      - "docs/rules/tier-backend.md#ADR 0012"
+      - "docs/rules/tier-backend.md#ADR 0006"
+  - id: A-010
+    category: data_format
+    title: "予約の型に記録した時刻を持たせる"
+    assumption: "domain の Reservation は、決定が挙げる 5 つの項目に加えて、記録した時刻 (CreatedAt) を持つ。送り直しの応答で、成立済みの予約の時刻を返すため"
+    target: "apps/api/internal/domain/reservation.go:28"
+    reason: "決定の Reservation の項目に記録した時刻が無いが、契約の応答は created_at を必ず持つ"
+    confidence: high
+    spec_refs:
+      - "docs/rules/tier-backend.md#ADR 0010"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#components.schemas.Reservation"
+  - id: A-011
+    category: error_handling
+    title: "デッドロックの記録は 3 回まで出し直す"
+    assumption: "予約の記録が DB のデッドロックの検出 (SQLSTATE 40P01) で打ち切られたら、最初の 1 回を含めて 3 回まで同じ記録を出し直す。出し直しで排他の制約の違反 (23P01) になれば、重なる予約を読み直して送り直しなら 201、別の予約との重なりなら RESERVATION_OVERLAP の 409 にする。3 回とも打ち切られたか、DB の待ちの 5 秒を過ぎたら INTERNAL_ERROR の 500 にする"
+    target: "apps/api/internal/store/store.go:108"
+    reason: "同じ備品への同時の記録は、排他の制約を確かめ合ってデッドロックになり、一方が 500 になっていた。決定は重複の最後の砦を排他の制約にすると決めるが、デッドロックの扱いと出し直しの回数を決めていない。出し直すと、先に記録した側の確定を待って違反になるので、送り直しと重なりを見分けられる"
+    confidence: medium
+    spec_refs:
+      - "docs/rules/tier-backend.md#ADR 0014"
+      - "docs/rules/tier-backend.md#ADR 0011"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.description"
+  - id: A-012
+    category: input_validation
+    title: "年 0000 の日付は暦に無い日とする"
+    assumption: "要求の開始日と終了日の年が 0000 なら、契約の「暦に無い日」として VALIDATION_ERROR の 400 にする。受ける年は 0001 から 9999 まで"
+    target: "apps/api/internal/handler/reservations.go:127"
+    reason: "契約の Date は format date で、年 0000 を受けるかを決めていない。西暦に 0 年は無く、記録する PostgreSQL の date も年 0000 を受け付けないので、受けると記録の時に 500 になる。年 0000 の扱いを契約で決めるよう、引き継ぎファイルの課題に書いた"
+    confidence: medium
+    spec_refs:
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#components.schemas.Date"
+      - "contracts/generated/slices/reserve-equipment/contract-slice.json#paths./api/reservations.post.description"
+  - id: A-013
+    category: security
+    title: "契約テストはテスト用の DB の時だけ書く"
+    assumption: "契約テストは、表を空にする前に接続先を確かめ、DB の名前が _test で終わり、接続先が 127.0.0.1 か ::1 で、DB の置き場がリポの .tmp/test-db/data のクラスタのときだけ続ける。どれかが違えば、書き込まずにテストを落とす"
+    target: "apps/api/contracttest/support.go:135"
+    reason: "テストの規約は使い捨ての DB を使うと決めるが、go test を直接回したときの守りを決めていない。準備のスクリプト (scripts/db/test-db.sh) と同じ基準にした"
+    confidence: high
+    spec_refs:
+      - "docs/rules/testing.md#ADR 0006"
+      - "docs/rules/tier-backend.md#ADR 0004"

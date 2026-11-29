@@ -1,0 +1,31 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="画面と UC の対応" />
+
+# 画面と UC の対応
+
+画面は 1 枚です。もう 1 つの UC「貸出開始の予約一覧を取得する」は、部署チャット通知が API で呼ぶもので、画面を持ちません。
+
+<table>
+  <thead>
+    <tr>
+      <th>画面</th>
+      <th>パス</th>
+      <th>UC</th>
+      <th>状態 (Story)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>備品貸出予約画面 (Screens/EquipmentReservation)</td>
+      <td>
+        <code>/</code>
+      </td>
+      <td>備品の貸出を予約する</td>
+      <td>
+        Default / Loading / LoadError / Submitting / Reserved / Overlap /
+        InvalidPeriod / UnknownEquipment / UnknownEmployee / SubmitError
+      </td>
+    </tr>
+  </tbody>
+</table>

@@ -1,0 +1,22 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: 指摘 7
+    result: accepted
+    reason: >-
+      共通の応答 (BadRequest・Conflict・UnprocessableEntity・InternalError・NotImplemented) は、本文がどれも Problem だけを参照していた。
+      Problem の code は 7 つのコードのどれでも通るので、409 の応答に INTERNAL_ERROR の本文が来ても照合を通る。
+      ADR 0011 のコードと status の対応表と両立しない。
+    change: >-
+      contracts/openapi/openapi.yaml の 5 つの共通の応答の本文を、allOf で Problem と、status と code を絞る条件の組にした。
+      BadRequest は 400 と VALIDATION_ERROR、Conflict は 409 と RESERVATION_OVERLAP、
+      UnprocessableEntity は 422 と INVALID_PERIOD・UNKNOWN_EQUIPMENT・UNKNOWN_EMPLOYEE のどれか、
+      InternalError は 500 と INTERNAL_ERROR、NotImplemented は 501 と NOT_IMPLEMENTED。
+      契約のまとめ (contracts/generated/openapi.bundle.yaml) を作り直した。
+decisions:
+  - id: D1
+    topic: 共通の応答で status と code を絞る書き方
+    choice: Problem を allOf で参照し、2 つ目の条件に status の const と code の const か enum だけを書く
+    reason: Problem の定義を 1 つに保ったまま、応答ごとに ADR 0011 の対応表を守らせられる。Problem の additionalProperties false は Problem の項目だけに効くので、2 つ目の条件と食い違わない

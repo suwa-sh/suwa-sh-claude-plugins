@@ -1,0 +1,18 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: 指摘 8
+    result: accepted
+    reason: "決定の記録 0011 は UNKNOWN_EQUIPMENT と UNKNOWN_EMPLOYEE を 422 として定め、画面はエラーのコードで分けて理由を出すと定めている。reservationMessages.ts の分岐は重なりと期間の誤りの 2 つだけで、備品や社員が無いときも「時間をおいて、もう一度押す」と案内していた。同じ指定で送り直しても同じ理由で断られるので、指摘のとおり"
+    change: "reservationMessages.ts に UNKNOWN_EQUIPMENT と UNKNOWN_EMPLOYEE の文を足した (対象の欄の名前と、画面を開き直して一覧を読み込み直し、選び直す案内)。types.ts のコードの型に 2 つを足した。備品貸出予約画面の見本に UnknownEquipment と UnknownEmployee の状態を足し、screens.yaml・ScreenMapping.mdx・_review-summary.md の状態の一覧をそろえた"
+decisions:
+  - id: D1
+    topic: 備品や社員が無いときの文と色
+    choice: "赤の知らせで「選んだ備品が見つかりません」「選んだ社員が見つかりません」と出し、本文で対象の欄の名前と「画面を開き直して一覧を読み込み直し、選び直す」ことを案内する"
+    reason: "選んだ値が誤りなので、期間の誤りと同じ赤にした。部品は API を呼ばないので、一覧の読み込み直しは画面の開き直しで案内する (一覧を読み込めないときの文と同じ方法)"
+  - id: D2
+    topic: 見本の状態の追加
+    choice: "備品貸出予約画面の見本に UnknownEquipment と UnknownEmployee の 2 つの状態を足し、ReservationForm 部品の見本には足さない"
+    reason: "画面の状態の正は画面の見本である。部品の見本は代表の状態だけを持ち、新しい文の表示は画面の見本で確かめられる"

@@ -1,0 +1,50 @@
+subdomain_id: reservation
+tables:
+  - name: reservations
+    description: "貸出予約。どの社員がどの備品をどの期間借りるかの記録で、追記だけにする (UPDATE と DELETE をしない)。排他の制約: 名前は reservations_no_overlap で、EXCLUDE USING gist (equipment_id WITH =, daterange(start_date, end_date, '[]') WITH &&) とする (拡張 btree_gist が要る)。外部キーの名前は reservations_equipment_id_fkey と reservations_employee_id_fkey とする (store が違反を UNKNOWN_EQUIPMENT と UNKNOWN_EMPLOYEE に変える)。"
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        description: "予約ID。既定値は gen_random_uuid()。"
+      - name: equipment_id
+        type: uuid
+        nullable: false
+        description: "予約する備品の備品ID。"
+      - name: employee_id
+        type: uuid
+        nullable: false
+        description: "予約した社員の社員ID。画面で選んだ社員をそのまま記録する。"
+      - name: start_date
+        type: date
+        nullable: false
+        description: "開始日。期間に含む。今日より前の日でもよい。"
+      - name: end_date
+        type: date
+        nullable: false
+        description: "終了日。期間に含む。開始日より前にならない。"
+      - name: status
+        type: text
+        nullable: false
+        description: "貸出予約の状態。今回は予約済み (reserved) だけを持つ。既定値は持たず、API が reserved を書く。"
+        enum:
+          - reserved
+      - name: created_at
+        type: datetime
+        nullable: false
+        description: "記録した時刻。既定値は now()。業務の日付 (開始日と終了日) とは別に持つ。"
+    primary_key:
+      - id
+    foreign_keys:
+      - columns:
+          - equipment_id
+        references:
+          table: equipment
+          columns:
+            - id
+      - columns:
+          - employee_id
+        references:
+          table: employees
+          columns:
+            - id

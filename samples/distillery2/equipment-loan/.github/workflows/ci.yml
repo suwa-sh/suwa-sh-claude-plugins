@@ -1,0 +1,42 @@
+# CI の定義 (ADR 0013)。GitHub に置かないので手元では動かない。取り込む前は、手元で node scripts/check.mjs --mode ci を回して代える
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    steps:
+      - name: リポを取り出す
+        uses: actions/checkout@v4.2.2
+        with:
+          # 生成物の鮮度の検査が、基準の commit を git の履歴から引くので、全履歴で取り出す
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Go を入れる
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+      - name: Node.js を入れる
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: PostgreSQL を入れる
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql postgresql-contrib
+      - name: qlty を入れる
+        run: curl -fsSL https://qlty.sh | bash && echo "$HOME/.qlty/bin" >> "$GITHUB_PATH"
+      - name: JavaScript の依存を入れる
+        run: npm ci
+      - name: ブラウザを入れる
+        run: npm run setup:browsers && npx playwright install-deps chromium
+      - name: 一括チェック
+        env:
+          DATABASE_URL: postgresql://equipment@127.0.0.1:54329/equipment_test
+        run: node scripts/check.mjs --mode ci

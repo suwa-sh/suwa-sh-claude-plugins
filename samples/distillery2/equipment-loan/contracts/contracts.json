@@ -1,0 +1,19 @@
+{
+  "schema_version": "distillery2.contracts/v1",
+  "contracts": [
+    {
+      "id": "api-http",
+      "type": "openapi",
+      "source": "openapi/openapi.yaml",
+      "provider": "api",
+      "consumers": ["web"]
+    },
+    {
+      "id": "api-rdb",
+      "type": "rdb-schema",
+      "source": "db/rdb-schema.yaml",
+      "provider": "api",
+      "consumers": []
+    }
+  ]
+}

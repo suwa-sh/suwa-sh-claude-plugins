@@ -1,0 +1,17 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: refuted
+    reason: "400 の detail は、利用者が読む文ではないので、項目ごとの文に変えない。createReservation を呼ぶのは画面だけである (contracts/contracts.json の api-http の consumers は web だけ)。画面は code で分岐し、detail をそのまま出さない (docs/adr/0011-error-handling.md の tier:frontend の rule、contracts/openapi/openapi.yaml の Problem の説明)。VALIDATION_ERROR にする範囲は、operation の説明に全部書いてある。「利用者が直せる言葉」は推奨の品質基準で、契約の値を決める rule ではない (docs/rules/common.md の 31 行)。"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "201 の応答には備品名と氏名が無い。画面がそれをどこから得るかが、契約に書かれていなかった。"
+    change: "createReservation の 201 の説明に、名前の引き方を足した。equipment_id は listEquipment の id と、employee_id は listEmployees の id と照合して、それぞれの name を表示に使う。Reservation のスキーマと例は変えていない。"
+decisions:
+  - id: D11
+    topic: "成立した予約の備品名と氏名の渡し方"
+    choice: "201 の応答に名前の項目を足さない。201 の説明に、一覧の id と照合して name を引く手順を書く"
+    reason: "画面は予約を作る前に 2 つの一覧を取得済みで、ID から名前を引ける。応答の形を保つので、commit 済みの API と画面の実装と契約テストを作り直さずに済む"

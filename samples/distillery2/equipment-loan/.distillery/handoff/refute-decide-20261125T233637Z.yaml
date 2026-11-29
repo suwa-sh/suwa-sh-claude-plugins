@@ -1,0 +1,98 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks:
+  - id: recovery-time
+    kind: choice
+    question: "障害のときに、API と画面が止まってよい時間はどれだけか"
+    options:
+      - label: "1 営業日以内"
+        impact: "止まっている間の貸出は、手で調整する。復旧の手順を前もって試さなくてよい"
+      - label: "数時間以内"
+        impact: "同じ日の貸出に間に合う。配備の側で、復旧の手順を前もって用意して試す必要がある"
+    recommended: "1 営業日以内"
+    reason: "部署の中の備品の予約で、止まっても当日の貸出は手で調整できる"
+  - id: disaster-recovery
+    kind: choice
+    question: "建物ごと失うような災害のときにも、予約を取り戻すか"
+    options:
+      - label: "対策しない"
+        impact: "災害のときは予約のデータを失い、表計算シートで代える"
+      - label: "バックアップを別の場所にも置く"
+        impact: "配備の側に、別の場所の保管が要る"
+    recommended: "対策しない"
+    reason: "社会的な影響がほとんど無い部署の中の道具で、災害のときは予約より業務の再開が先になる"
+  - id: cutover-reservations
+    kind: unknown_fact
+    question: "切替の日に、共有の表計算シートに切替日以降の予約が残るか。残るなら、だれが新しいシステムに入れるか"
+    options:
+      - label: "予約した社員が画面で入れ直す"
+        impact: "新しい仕組みは要らない。入れ直すときも重なりの判定が働く"
+      - label: "配備の側が DB に一括で入れる"
+        impact: "表計算シートから取り込む手順と、重なりの点検が要る"
+      - label: "切替日以降の予約は残らない"
+        impact: "移行は要らない"
+    recommended: "予約した社員が画面で入れ直す"
+    reason: "社員 30 人・備品 50 点で、残る予約の件数は少ない。画面で入れ直せば、重なる予約も切替の時点で見つかる"
+  - id: notification-call-time
+    kind: unknown_fact
+    question: "部署チャット通知は、何時に貸出開始の予約一覧を取りに来るか (失敗したときに呼び直す時間帯も含む)"
+    options:
+      - label: "業務の時間 (9 時から 17 時) の中で呼ぶ"
+        impact: "API の運用時間は 9 時〜17 時のまま (非機能グレード A.1.1.1 の水準 1)"
+      - label: "始業の前か夜に呼ぶ"
+        impact: "API を夜も止めずに動かす (A.1.1.1 を水準 4 の 9時〜翌8:55 以上に上げる)。夜の監視はしない"
+    recommended: "業務の時間 (9 時から 17 時) の中で呼ぶ"
+    reason: "通知を受ける社員も業務の時間にチャットを読む。時刻が分かれば運用時間をそれに合わせる"
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "同じ日付でも、間に予約が成立すれば一覧は変わる。「何度呼んでも結果は変わらない」は受入基準 (SPEC-003-02) と両立しない"
+    change: "0014-idempotency-and-retry.md の一覧の取得の決まりと本文を、「予約のデータを変えず、呼び直してよい。各回の応答には照会の時点で成立済みの予約を含める」に書き換えた"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "要求との食い違いは、記憶にある前の段への指摘 (upstream-notes の resend-acceptance) と、記録済みの回答 (decisions.jsonl の resend-same-reservation) で扱い済み。要求への反映は書き込み範囲の外なので重ねて起票しない。決定の側で受入の例の対が無かった点だけ直した"
+    change: "0014-idempotency-and-retry.md に、同じ社員なら 201 で成立済みの予約を返し、別の社員なら 409 で断る受入の例の表 (記録の件数はどちらも 1 件のまま) を足した"
+  - finding: "指摘 3"
+    result: accepted
+    reason: "今日は 2026-11-26 で、受入の開始日 2026-12-01 は今は未来の日になる。今日の日付で断る誤った実装も、今の決まりでは受入を通りうる"
+    change: "0006-testing-strategy.md に、domain と usecase で time.Now と time.Since を golangci-lint の forbidigo で禁止する決まりを足した。実行日の前日を開始日にした usecase の単体テスト 1 本と、画面から予約する @browser のシナリオ 1 本 (受入基準に結びつけない) を置く決まりも足し、画面・handler・usecase のどこで断っても落ちるようにした。時計の固定は却下した案に足した"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "週次のフルだけでは、前日までの復旧 (A.4.1.1) を満たせない"
+    change: "nfr-grade.yaml の C.1.2.1 を水準 2 (フル+差分バックアップ、日次) に上げ、0004-datastore-and-migrations.md の影響に日に 1 回のバックアップを書いた"
+  - finding: "指摘 5"
+    result: accepted
+    reason: "go -C apps/api build はパッケージの指定が無く、apps/api の直下だけをビルドする。入口は apps/api/cmd/api にある"
+    change: "0006-testing-strategy.md のシナリオの API の決まりを、go -C apps/api build -o dist/api ./cmd/api で apps/api/dist/api を作り、Before の hook がそれを起こす形にした (dist は 0013 の除外の対象)"
+  - finding: "指摘 6"
+    result: accepted
+    reason: "「社員や備品で応答を出し分けない」は、重なりと送り直しの業務の判定まで禁じてしまう"
+    change: "0008-no-authentication.md の決まりを「呼ぶ側の身元や権限で、使える入口・応答・一覧の絞り込みを変えない」にし、指定した社員・備品による業務の判定は対象外とする決まりを足した"
+  - finding: "指摘 7"
+    result: accepted
+    reason: "同じ内容の要求が同時に届くと、後の要求が送り直しの判定を通った後に、重なりの事前の確認で先の予約を見つけて 409 を返しうる"
+    change: "0014-idempotency-and-retry.md に、重なる予約を見つけたときは事前の確認でも制約の違反の後の読み直しでも、同じ社員・備品・期間なら 201 を返す決まりを足した。0011-error-handling.md の判定の順番にも同じことを書いた"
+  - finding: "指摘 8"
+    result: accepted
+    reason: "元のエラーの文には、接続先やユーザ名が入りうる。ログに出さない項目の決まりと両立しない"
+    change: "0012-logging.md で、システムのエラーを op・err_kind・sqlstate で示し、元のエラーの文をそのまま出さない決まりにした。0011-error-handling.md の「ログに残す」決まりも同じ項目にそろえた"
+  - finding: "指摘 9"
+    result: needs_info
+    reason: "切替日以降の予約が共有の表計算シートに残るか、だれが入れるかは、業務の担当しか知らない。推奨 (社員が画面で入れ直す) を仮置きし、nfr-grade.yaml の D.2.1.1 と D.5.1.1 の理由を直して確信度を low にした"
+  - finding: "指摘 10"
+    result: needs_info
+    reason: "部署チャット通知が呼ぶ時刻は、通知の担当しか知らない。業務の時間に呼ぶと仮置きし、nfr-grade.yaml の A.1.1.1 の理由に通知を足して確信度を low にした"
+  - finding: "指摘 11"
+    result: accepted
+    reason: "前の問いは復旧の地点だけを選ばせ、止まってよい時間と災害対策を個別に答えられなかった"
+    change: "止まってよい時間 (recovery-time) と災害のときの扱い (disaster-recovery) を別々の問いにし、_review-summary.md の確認してほしいことも 3 つに分けた。復旧の地点は回答済みなので聞き直さない"
+decisions:
+  - {id: D1, topic: "貸出開始の予約一覧の再取得", choice: "取得は予約のデータを変えず、呼び直してよい。各回の応答には照会の時点で成立済みの予約を含める", reason: "予約の成立を挟むと、同じ日付でも一覧が変わる"}
+  - {id: D2, topic: "重なる予約を見つけたときの返し方", choice: "事前の確認でも、制約の違反の後の読み直しでも、同じ社員・備品・開始日・終了日なら成立済みの予約を 201 で返し、違えば 409 で断る", reason: "同じ内容の要求が同時に届いたときも、送り直しを成功で返す"}
+  - {id: D3, topic: "今日より前の開始日の確かめ方", choice: "domain と usecase で time.Now と time.Since を forbidigo で禁止する。実行日の前日を開始日にした usecase の単体テストと、画面から予約する @browser のシナリオを 1 本ずつ置く。時計は固定しない", reason: "実行日によらず、今日より前の開始日で成立することを確かめる"}
+  - {id: D4, topic: "バックアップの方式", choice: "非機能グレード C.1.2.1 を水準 2 (週のフルと日ごとの差分) にする", reason: "前日のバックアップまでの復旧には、日に 1 回の取得が要る"}
+  - {id: D5, topic: "シナリオの API のビルド", choice: "go -C apps/api build -o dist/api ./cmd/api で apps/api/dist/api を作り、Before の hook がそれを起こす", reason: "入口は cmd/api にあり、dist は検査の除外の対象に入っている"}
+  - {id: D6, topic: "認証を置かないときの応答の決まり", choice: "呼ぶ側の身元や権限で入口・応答・一覧の絞り込みを変えない。指定した社員・備品による業務の判定は対象外", reason: "重なりと送り直しの判定は、指定の値で応答が変わるのが正しい"}
+  - {id: D7, topic: "システムのエラーのログ", choice: "op・err_kind・sqlstate で示し、元のエラーの文をそのまま出さない", reason: "接続の失敗の文に接続先やユーザ名が入りうる"}
+  - {id: D8, topic: "運用時間と移行の仮置き", choice: "通知は業務の時間に呼ぶ (A.1.1.1 は水準 1 のまま)、切替日以降の予約は社員が画面で入れ直す (D.2.1.1) と仮置きし、どちらも確信度を low にした", reason: "どちらも業務の担当しか知らない事実で、問いにして返した"}

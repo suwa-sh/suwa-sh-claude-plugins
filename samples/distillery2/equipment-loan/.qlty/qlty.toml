@@ -1,0 +1,78 @@
+# qlty の設定 (ADR 0013)。整形 (gofmt・prettier)・lint (golangci-lint・eslint)・秘密情報 (trufflehog) をリポ全体に回す
+config_version = "0"
+
+# 依存とビルドの出力は、全部の検査器から外す
+exclude_patterns = [
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/coverage/**",
+  ".distillery/**",
+  ".tmp/**",
+]
+
+[[source]]
+name = "default"
+default = true
+
+# golangci-lint が go.mod (go 1.26) を読めるように、qlty が使う Go の版を手元と同じにする
+[runtimes.enabled]
+go = "1.26.4"
+
+[[plugin]]
+name = "golangci-lint"
+version = "2.15.0"
+prefix = "apps/api"
+
+[[plugin]]
+name = "eslint"
+version = "9.39.5"
+prefix = "apps/web"
+package_file = "package.json"
+package_filters = ["eslint", "@eslint/js", "typescript-eslint", "globals"]
+
+[[plugin]]
+name = "gofmt"
+
+[[plugin]]
+name = "prettier"
+
+[[plugin]]
+name = "trufflehog"
+
+# distillery2 の生成物 (d2-common/references/generated-files.md の一覧) を、整形器と lint の検査器から外す。
+# 秘密情報の検出 (trufflehog) からは外さない
+[[exclude]]
+plugins = ["gofmt", "prettier", "golangci-lint", "eslint"]
+file_patterns = [
+  ".agents/**",
+  ".claude/**",
+  ".codex/**",
+  ".cursor/**",
+  ".grok/**",
+  ".github/hooks/**",
+  ".github/agents/**",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "scripts/agent-hooks/**",
+  "scripts/check.mjs",
+  ".dependency-cruiser.cjs",
+  ".githooks/**",
+  "contracts/contracts.json",
+  "contracts/generated/**",
+  "docs/README.md",
+  "docs/feedback/**",
+  "docs/rules/**",
+  "docs/input/**",
+  "docs/requirements/**",
+  "docs/nfr/**",
+  "docs/adr/**",
+  "docs/as-built/**",
+  "packages/ui/**",
+  # 一覧に無いが、画面部品の撮影のスクリプト (captureStories.js) が書く生成物 (プラグインへの課題に書いた回避)
+  "docs/design/screenshots/index.md",
+]
+
+# lockfile は整形器の対象から外す
+[[exclude]]
+plugins = ["prettier"]
+file_patterns = ["**/package-lock.json"]

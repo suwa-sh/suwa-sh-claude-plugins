@@ -75,7 +75,7 @@ version の正本は `.claude-plugin/plugin.json`。
 - 進行役は、起動の最初に前提を確かめる (`d2-common/scripts/prereq.js`): 使うスキル (`human-html-review`・`mid-harness` は必須、`review-refute-loop` は無ければ同じモデルで代わりにレビュー) と、リポの中ハーネス。スキルが無ければ入れ方を示して止まり、中ハーネスが無ければ `mid-harness` の init を回して `chore: mid-harness` で commit してから進む
 - 中ハーネスのファイル (`.agents/**`・生成された製品別の設定・`AGENTS.md` など) は、整形と lint から外すパスの決まりに入れた
 
-この節の直しは、実地確認でまだ確かめていない。
+この節の直しは、5 回目の実地確認 (4 回目と同じ題材) で確かめた: 決定の直しと基盤の直しは 0 回 (4 回目は 6 回ずつ)、前の段への課題 13 件は記憶に置かれて機能を止めず、機能 1 つが main に入った (見本 `samples/distillery2/equipment-loan/`)。記憶に置いた指摘を次の機能の入口でまとめて直す所は、2 つ目の機能を回していないので、まだ確かめていない。
 
 ### Fixed (5 回目の実地確認で見つかったもの)
 

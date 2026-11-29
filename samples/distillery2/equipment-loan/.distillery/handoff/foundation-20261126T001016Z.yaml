@@ -1,0 +1,109 @@
+schema_version: distillery2.handoff/v1
+step: foundation
+asks: []
+upstream_issues:
+  - id: screenshots-index-unlisted
+    target_step: plugin
+    title: "撮影の一覧の文書が整形の対象外の一覧に無い"
+    detail: "画面部品の撮影のスクリプト (captureStories.js) が書く docs/design/screenshots/index.md が、整形の検査 (prettier) で落ちる。distillery2 が作るファイルなのに、整形と lint の対象から外すファイルの一覧 (generated-files.md) に無い。"
+    evidence: "skills/d2-design/scripts/captureStories.js の 118〜123 行が index.md を書く。受理の検査の gates (static) の format が、このファイル 1 件だけで落ちた。"
+    recommended_fix: "generated-files.md の一覧に docs/design/screenshots/index.md を足すか、captureStories.js が prettier の書式で書く。"
+    workaround: ".qlty/qlty.toml の生成物の [[exclude]] (整形器と lint の検査器だけ) の file_patterns に docs/design/screenshots/index.md を足した。秘密情報の検出からは外していない。"
+  - id: ci-qlty-install-unpinned
+    target_step: decide
+    title: "CI の qlty の入れ方が版とハッシュを固定しない"
+    detail: "機械チェックの決定の CI の準備は、qlty を curl でその時点の最新版を取って入れる。基盤の決まりは、外から取る実行ファイルの版を固定し、ハッシュを確かめることを求める。決定に版の欄が無いので、CI の定義は決定の手順をそのまま並べた。"
+    evidence: "docs/adr/0013-machine-checks.md の checks.ci.setup の「qlty を入れる」(curl -fsSL https://qlty.sh | bash)。決定の影響の節も、手元の 0.618.0 と挙動が違うときは版を固定すると書いている。"
+    recommended_fix: "CI の準備の qlty の手順を、版 (0.618.0) を指定して入れ、取ったファイルのハッシュを確かめる手順に書き換える。"
+    blocking: false
+    assumption: "CI の定義は、決定の CI の準備の手順を、文字を変えずに順に並べた。CI は GitHub に置くまで動かないので、版の違いは手元の一括チェックで代える。"
+  - id: rdb-datetime-name
+    target_step: decide
+    title: "記録した時刻の型の名前が決定と契約で違う"
+    detail: "データストアの決定は、契約の型 date-time を timestamptz に対応させると書く。契約のまとめは、記録した時刻の列 (reservations.created_at) の型を datetime と書く。"
+    evidence: "docs/adr/0004-datastore-and-migrations.md の最後の決まりと、contracts/generated/rdb-schema.bundle.yaml の created_at。"
+    recommended_fix: "データストアの決定の型の対応に、datetime を timestamptz に対応させる 1 語を足す。"
+    blocking: false
+    assumption: "表の契約テストは、datetime と date-time の両方を timestamp with time zone に対応させる (docs/foundation/conventions.md の F4)。"
+refutations: []
+decisions:
+  - id: D1
+    topic: 未実装の API の入口
+    choice: "/api/ の下の経路の無い要求に 501 と NOT_IMPLEMENTED を返し、機能の入口は契約の経路の型で mux に足す"
+    reason: 契約のエラーのコードに「見つからない」が無い
+    convention: F1
+  - id: D2
+    topic: trace_id とログの包み
+    choice: "handler.WithRequest・LoggerFrom・WriteProblem を基盤で置く"
+    reason: 機能ごとに作ると trace_id の付け方が食い違う
+    convention: F2
+  - id: D3
+    topic: operation の契約テストのまとめ方
+    choice: "TestOperations に operationId ごとの t.Run を足し、部品は contracttest/support.go に置く"
+    reason: テスト方針の決定は部品の名前だけを決めている
+    convention: F3
+  - id: D4
+    topic: 表の契約テストの写し
+    choice: "既定値・排他の制約・外部キーの名前だけを写し、契約の説明の文にあることも確かめる。datetime は timestamptz に対応させる"
+    reason: 記憶に置いた前の段への指摘の前提に合わせ、写しのずれも見つける
+    convention: F4
+  - id: D5
+    topic: step から使う部品の細目
+    choice: "apiRequest は headers も返し、JSON でない本文は null。date は文字列。制限時間は 60 秒"
+    reason: 決定は呼び方だけを決めている
+    convention: F5
+  - id: D6
+    topic: シナリオの API と画面の結線
+    choice: "vite の proxy の宛先を API_PROXY_TARGET で受け、シナリオは 18080 を渡す。vite preview は @browser のシナリオごとに起こす"
+    reason: 宛先を画面のコードに書かない
+    convention: F6
+  - id: D7
+    topic: 画面の切り替え
+    choice: "routes.tsx の表で route から画面を選び、無い route は準備中を表示する"
+    reason: 画面が 1 枚で、ルーターのライブラリが要らない
+    convention: F7
+  - id: D8
+    topic: ブラウザの実体の置き場
+    choice: "PLAYWRIGHT_BROWSERS_PATH が無いときだけ 0 にする"
+    reason: 入れるときと動かすときで同じ置き場を読む。外の置き場を使う実行環境でも動く
+    convention: F8
+  - id: D9
+    topic: テスト用の DB の置き場と接続先の制限
+    choice: ".tmp/test-db/ に置き、loopback で名前が _test の DB だけを扱い、TCP だけで待ち受ける"
+    reason: 本番の DB に触れない作りにする
+    convention: F9
+  - id: D10
+    topic: prettier の設定
+    choice: "リポ直下の .prettierrc.json で、JS と TS だけを単引用符・120 字にする"
+    reason: 取り込んだ画面部品と同じ書き方にそろえ、YAML と Markdown は既定のままにする
+    convention: none
+  - id: D11
+    topic: qlty の検査器の細目
+    choice: "golangci-lint 2.15.0 (prefix apps/api、qlty の Go は 1.26.4)、eslint 9.39.5 (prefix apps/web、apps/web/package.json の版)"
+    reason: qlty の既定の Go では go.mod の go 1.26 を読めなかった
+    convention: none
+  - id: D12
+    topic: 入れた道具の版
+    choice: "cucumber-js 13.3.0・pg 8.23.1・playwright 1.65.1・dependency-cruiser 18.9.0・yaml 2.9.0・vitest 5.1.2・jsdom 31.0.1・Testing Library 16.3.3・ESLint 9.39.5・typescript-eslint 8.74.0・pgx 5.13.0・yaml.v3 3.0.1・gotestsum 1.13.0。React・Vite・Tailwind・TypeScript は画面部品と同じ版"
+    reason: 決定の記録に版が無い道具は、その時点の版を固定した
+    convention: none
+  - id: D13
+    topic: CI の細目
+    choice: "checkout は v4.2.2 の版で固定し、全履歴で取り出し、認証情報を残さない"
+    reason: 決定に checkout の手順と版が無い
+    convention: none
+  - id: D14
+    topic: 起動のログの共通の項目
+    choice: "要求の外のログは trace_id を - 、handler を main にする"
+    reason: ログの決定は全部のログに 2 つの項目を求める
+    convention: none
+  - id: D15
+    topic: 開発の初期データ
+    choice: "scripts/db/seed-dev.sql は作らない"
+    reason: 基盤で使う人がいない。最初に要る機能が作る
+    convention: none
+  - id: D16
+    topic: 撮影の一覧の文書の整形
+    choice: "docs/design/screenshots/index.md を、qlty の生成物の [[exclude]] (整形器と lint) に足す"
+    reason: distillery2 の撮影のスクリプトが書く生成物で、一覧に無い。プラグインへの課題に書いて回避した
+    convention: none

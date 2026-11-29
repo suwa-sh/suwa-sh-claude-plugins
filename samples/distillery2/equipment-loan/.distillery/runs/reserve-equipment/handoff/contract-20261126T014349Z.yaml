@@ -1,0 +1,38 @@
+schema_version: distillery2.handoff/v1
+step: contract
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "この UC の入口"
+    choice: "予約は POST /api/reservations (createReservation)。社員の一覧は GET /api/employees (listEmployees)、備品の一覧は GET /api/equipment (listEquipment) にする"
+    reason: "ティア構成の決定が、パスの例に /api/reservations・/api/employees・/api/equipment を挙げている。画面は社員と備品を一覧から選ぶ"
+  - id: D2
+    topic: "予約の 201 の本文の項目"
+    choice: "id・equipment_id・employee_id・start_date・end_date・status・created_at の 7 項目にする。氏名と備品名は入れない"
+    reason: "作成した資源をそのまま返す決まりに合わせる。画面は、表示に要る氏名と備品名を、選ぶときに読んだ一覧から引ける"
+  - id: D3
+    topic: "VALIDATION_ERROR (400) にする範囲"
+    choice: "本文の形の誤り 6 つを 400 にする。6 つは、JSON の object でない・項目が無いか null・型が文字列でない・ID が UUID の形でない・日付が YYYY-MM-DD でないか暦に無い・知らない項目がある。UUID の形で、いない備品・社員は 422 にする"
+    reason: "エラーの決定は「必須が無い・形式が違う」を 400 と決めている。知らない項目も断ると、項目名の書き違いがそのまま見つかる"
+  - id: D4
+    topic: "社員と備品の一覧の並び順"
+    choice: "社員は氏名の順、同じ氏名は社員 ID の順。備品は種類・備品名の順、同じなら備品 ID の順。文字の比べ方は照合順序 C (文字のコードの順) にする"
+    reason: "画面は備品を種類ごとにまとめて見せる。照合順序 C なら DB の設定によらず同じ順になる。並びは operation の説明に書き、例がその順を示す。契約テストは並びを照合しないので、実装者が単体テストかシナリオで確かめる"
+  - id: D5
+    topic: "一覧をページに分けるか"
+    choice: "分けない。社員と備品を全部返し、いなければ空の配列を返す"
+    reason: "社員 30 人と備品 50 点が要求の規模で、ページに分けなくても画面で全部選べる"
+  - id: D6
+    topic: "契約テストのテスト用データ"
+    choice: "テスト用データは 2 つにする。master-data は、社員A〜C と備品 3 点を決まった UUID で入れる。existing-reservation は、加えて社員A のプロジェクターA 2030-12-01〜2030-12-03 の予約を 1 件入れる"
+    reason: "シナリオの前提と同じ顔ぶれにする。現在時刻を固定しないテスト用データは、実行日で結果が変わらない遠い未来の日付にする決まりに従う"
+  - id: D7
+    topic: "送り直しの例"
+    choice: "createReservation に resend の例を置く。existing-reservation と同じ内容を送ると、成立済みの予約 (ID 30000000-0000-4000-8000-000000000001) を 201 で返すことを id まで確かめる"
+    reason: "冪等性の決定は、同じ内容の送り直しに成立済みの予約を 201 で返すと決めている。シナリオに無いので、契約テストで確かめる"
+  - id: D8
+    topic: "500 の例"
+    choice: "3 つの operation の 500 (INTERNAL_ERROR) は応答の形だけを書き、例を置かない"
+    reason: "DB の失敗を起こすテスト用データを、本番と同じ入口のまま用意できない。テストのための分岐を本番のコードに入れない決まりに従う"
