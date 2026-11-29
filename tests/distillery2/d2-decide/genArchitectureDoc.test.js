@@ -219,9 +219,9 @@ test('契約を commit してから contracts= を渡すと basis に契約が�
   assert.ok(basisLib.check(out, { contracts: 'contracts' }, dir).entries.some((e) => e.name === 'contracts' && e.stale));
 });
 
-test('実サンプル (library-loan) の ADR・RDRA・contracts から C4 図を決定論的に生成する', () => {
+test('実サンプル (equipment-loan) の ADR・RDRA・contracts から C4 図を決定論的に生成する', () => {
   // 読み取り専用の実サンプルを入力にし、build は純粋関数なのでファイルは書かない
-  const sample = path.resolve(__dirname, '../../../samples/distillery2/library-loan');
+  const sample = path.resolve(__dirname, '../../../samples/distillery2/equipment-loan');
   if (!fs.existsSync(sample)) return; // サンプル未同梱の環境ではスキップ
   const o = {
     cwd: sample, adrDir: 'docs/adr', contracts: 'contracts/contracts.json',
@@ -232,7 +232,7 @@ test('実サンプル (library-loan) の ADR・RDRA・contracts から C4 図を
   assert.match(a, /## コンテナ図\n\n```mermaid\ngraph LR\n  subgraph sys/);
   assert.doesNotMatch(a, /C4Context|C4Container/);
   // 契約辺は consumer → provider
-  assert.match(a, /frontend -->\|"library-api \(openapi\)"\| backend_api/); // 0.1.13 の実走: ティアは frontend / backend-api / worker、契約 id は library-api
+  assert.match(a, /web -->\|"api-http \(openapi\)"\| api/); // 0.5.0 の実走: ティアは web / api、契約 id は api-http
   // 2 回の生成がバイト一致 (環境非依存の決定論)
   const b = build(o);
   assert.equal(a, b);

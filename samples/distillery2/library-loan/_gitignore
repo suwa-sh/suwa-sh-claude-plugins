@@ -1,8 +1,0 @@
-node_modules/
-dist/
-*.log
-
-# distillery2 実行状態 (reports / traces / logs は生成物なので追跡しない)
-.distillery/runs/*/reports/
-.distillery/runs/*/traces/
-.distillery/logs/

@@ -1,7 +1,0 @@
-stage: integrate
-completed_at: "2026-09-26T02:08:41.669Z"
-attempt: 2
-uc_bdd: pass
-acceptance: pass
-gates: pass
-note: step 結線は attempt-1 のまま変更不要。全段を再実行して pass
