@@ -1,0 +1,124 @@
+# スクリプトの入出力
+
+各スクリプトは `node <スキル>/scripts/<ファイル名> --repo <Git リポのルート>` で呼ぶ。全件で標準出力に JSON を 1 件出し、`ok: false` なら終了コードは 1。点検と写しの検査では `errors` に理由が入る。
+
+`--source <仕様の置き場>` は絶対パスか、呼び出し元の作業ディレクトリからの相対パス。省略時は旧版の実装設定の `specs_root`、次にリポ内の `docs` を見る。`--ref <復旧用の Git 参照>` を付けると、実装リポにあった旧版のファイルをそのコミットから読む。別の仕様リポから読み込む場合は `--source` を引き続き渡す。
+
+| ファイル | 追加の引数 | 主な出力 |
+|---|---|---|
+| `inspect.js` | `--source`。控えを作る場合は `--write-scope <JSON>`。変更する設定はファイルごとに `--allow-setting <リポ相対パス>` | `kind` は `documents-only`、`prepared`、`implemented` のいずれか。ほかに `source`、`repo`、`old_shape`、`dirty`、`copy`、`remove`、`retain`、`missing`、`cross_cutting`、`instructions`、`counts`、確かめていない項目の `unchecked`。控えを書いた場合は `scope.file`、`scope.commit`、`settings_files` |
+| `copyDocuments.js` | `--source`、`--ref` | `files`、`count`、派生文書を再生成する `regenerate` の引数配列 (先頭はスキル群からの相対パス) |
+| `copyUseCases.js` | 同上 | `files`、`count`、`missing` |
+| `copyContracts.js` | 同上 | `files`、`count`、`mappings: {supplied, explicit_pairs, planned, completed}`。明示の範囲は `explicit_pairs: [[機能 ID, 契約の種類]]` |
+| `tagScenarios.js` | 同上。先に `copyUseCases.js` で機能一覧を写し、担当が点検で挙がった欄を補う | タグを足した `files`、確認したファイルの `count` |
+| `copyRecords.js` | 同上 | `files`、`counts`、承認判断のない判定の一覧 `notes`。現在の試行や人の承認を確かめられない場合は `errors` |
+| `copyIssues.js` | 同上 | `files`、`count` |
+| `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
+| `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
+| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` |
+| `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
+
+`files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
+
+Git の読み込み元では、存在確認・読み取り・列挙をコミットにある通常ファイルにそろえる。点検で要求、RDRA の `BUC.tsv` と `システム概要.json`、非機能の表を読めなければ止まる。文書の一致検査は、これらが移行先にあることも写しの一覧とは別に確かめる。
+
+テストのレポート一覧は `[{ "suite": "工程名", "file": "レポートへの相対パス", "format": "tap" }]`。
+結果へのパスは一覧のディレクトリから解決し、リポ内の通常ファイルから読み取る。
+`format` の省略時は本文で形式を判定する。
+0 件、名前や結果を特定できない場合、TAP の節の計画や JUnit の宣言が結果件数と合わない場合は控えを作れない。
+
+各結果には `name` と `status` がある。
+TAP は親を `kind: group` で区別し、親からの名前の配列を `path` に入れる。
+JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。Vitest/Jest に親グループ名とテスト名が分けて記録されていれば、階層を維持する。
+Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名、シナリオ名、step の名前を記録する。ファイルや step の名前がない控えでは該当箇所は空にする。step の結果を確定できないときは工程名とシナリオを表示し、控えの作成と比較を止める。
+
+## 点検で作る範囲の控え
+
+控えの保存先には仕様の置き場の外にあるファイルを指定する。
+仕様のディレクトリから Git のルートを求める。実装リポ内に入れ子になった別のリポも含め、別の Git リポにある場合はその実体ルートの外を指定する。
+写しや削除の対象が別の仕様リポに入る場合も処理を止める。
+削除と保護対象の検査では、点検した commit を指す `--ref` と同じ控えを渡す。
+
+| 欄 | 内容 |
+|---|---|
+| `version` | 控えの形式の版。現在は `1` |
+| `source` | 仕様を読む実体のルート `root` と、その中の相対パス `prefix` |
+| `repo`・`commit` | 乗り換え先の実体パスと点検時の Git commit ID |
+| `copy`・`remove` | 写すものの一覧と、削除を認める旧版の通常ファイルの一覧 |
+| `settings`・`settings_files` | 点検で許可した設定ファイルのパス一覧 |
+
+設定には、点検時の commit にある通常ファイルを 1 件ずつ指定する。
+シナリオ、削除対象、[旧版の配置で保護するファイル](../scripts/lib/protected-layout.json)を指定すると点検が止まる。旧版の実装設定にあるティアのフォルダに本番コード・単体テスト・step 定義・データ移行の配置を当てはめる。
+確認ページでは `settings_files` を 1 件ずつ表示する。
+削除候補、シナリオ、指定した設定のいずれにも当たらない既存ファイルは、内容と実行属性を保護する。
+
+| 実装リポで削除するもの | 出所の確かめ方 |
+|---|---|
+| 旧版の実装の置き場 `docs/impl` の `latest` 直下にある設定・機能一覧・契約 lock・準備完了の記録 | 旧版の実装設定と機能一覧があり、旧版が定めた名前のファイルが点検時点に存在する |
+| 機能ごとの状態、入力の控え、段の完了・前提・検証の記録 | 旧版の機能一覧に ID があり、その機能の状態が読め、記録のパスが旧版の規約に合う |
+| 実装イベント | 旧版の実装の置き場にある `events/<ID>/event.yaml` のイベント ID が親フォルダと一致し、種類が記録されている |
+| `docs/dev-rules` の開発ルール | 旧版 bootstrap が配った原本と名前・SHA-256 が一致する |
+
+仕様の置き場が別の場合、実装リポの同名の文書やローカル編集済みの開発ルールは保持し、旧版の置き場と重なるものは `retain` に出す。
+
+## 写しを照合する時点
+
+| `--phase` | 照合するもの |
+|---|---|
+| `copied` | 旧版で確定した機能一覧の欄と未着手の契約対応。点検が挙げた未確定の欄は、補完前または妥当な補完後の値を受け付ける |
+| `final` | 未確定だった欄の補完。旧版に明示の対応がある機能と契約種別の組ごとに、予定に残る分は 5 項目、正本へ移した分は正本の形式で照合する。API カタログは HTTP・非同期だけを照合する |
+
+旧版に明示の対応がない場合は契約対応の比較を省略し、理由を `skipped` に出す。
+文書だけの乗り換えで機能一覧が無い場合も、最後の検査に比較を省略した理由を出す。
+
+`contracts/planned/` 以下には、旧版の契約を読み込み元のルートからの相対パスで置く。旧版の機能一覧にある明示の対応 `contract_elements: [{contract, element}]` と、契約カタログ `contracts.json` の `provides` / `consumes` を拾う。未完了分を `uc-index.yaml` の `version: "1.0"` と `mappings: [{uc_id, contract, element, role?, tier?}]` に書く。完了済み分も同じ欄で標準出力の `completed` に返す。
+カタログがある場合は、各機能の `provides` と `consumes` が配列であることを確かめる。
+
+## 完了済み機能の証拠
+
+`.distillery/runs/<slug>/adopted/` に現在の試行の証拠を元のバイト列で保管する。
+
+```text
+adopted/
+  index.yaml
+  events/<承認イベントID>/event.yaml
+  tiers/<ティア>/S4_tier-impl.<ティア>.assumptions.yaml
+  tiers/<ティア>/S4_tier-impl.<ティア>.done.yaml
+  tiers/<ティア>/S5_verify.<ティア>.findings.yaml
+  tiers/<ティア>/S5_verify.<ティア>.done.yaml
+```
+
+| 索引の欄 | 内容 |
+|---|---|
+| `uc_id`、`attempt`、`tiers` | 旧版の機能 ID、試行番号、関与ティア |
+| `files` | コピーしたファイルの `path`（索引からの相対パス）と `sha256` |
+| `assumptions`、`verdicts` | 前提と検証判定の件数 |
+| `decisions` | `tier`、`id`、旧版での `decision` の一覧 |
+| `without_decision` | 承認判断がない判定の `tier` と `id`。点検では `missing.assumption_decisions` に機能 ID を添えて表示する |
+
+`stages/deliver.done.yaml` の `adopted_from` に `kind`、`uc_id`、`review_event`、`attempt`、機能の実行フォルダから索引への相対パス `index: adopted/index.yaml` を書く。
+一致検査は旧版からファイルと索引を照合する。移行先のすべての実行フォルダで `attempt-*` の混入を検査し、完了印を持つ機能は旧版の完了済み機能と一致させる。
+承認判断の件数は `counts.legacy_decisions` に出す。
+[旧版の記録の点検範囲](legacy-evidence.md) は `inspect.js` の `unchecked` とあわせて確認ページに示す。
+
+## 旧版の形
+
+[旧版の形の検査表](../scripts/lib/current-shape.json) の `guide` が、旧版の変更ガイドの導入版と項目を示す。点検の `old_shape` に読めないファイルや不一致の理由が出る。機能別の詳細仕様・契約要約・切り出し・仕様イベント内の欄の版は入口条件に含めない。
+
+| 入力 | 条件と旧版の変更ガイド |
+|---|---|
+| 要求・RDRA・非機能の表 | コピーに必要なファイルと欄の形。旧版の対応表に該当する変更項目なし |
+| HTTP・非同期の分割契約 | カタログ、入口、正本の参照先ファイル、まとめのローカル参照先（同一ファイル内を含む）、正本とまとめの操作・型・非同期のメッセージとチャネルの名前の集合。distillery 1.10.0 API-CATALOG、1.11.0 HTTP-SPLIT、1.12.0 ASYNC-RDB-SPLIT、1.13.6 API-DIRECTORIES |
+| 分割 DB | 入口・領域正本・所有索引・bundle の表と構造の対応。distillery 1.12.0 ASYNC-RDB-SPLIT、1.12.1 RDB-OWNER-INDEX |
+| DB の文字列列 | RDRA の状態・バリエーションに値があり `enum` が無い列の候補を `missing.rdb_enum_candidates` に出す。distillery 1.15.0 RDB-ENUM |
+| 実装設定と契約 lock | 宣言の ID・種別・入力パスと実ファイルのハッシュ、読み取り範囲・生成物。distillery-impl 0.13.2 UC-CONTRACT-SLICE、0.13.3 LATEST-HTTP-SOURCE、0.13.4 ASYNC-RDB-SOURCE、0.13.5 RDB-OWNER-READ、0.13.7 API-SOURCE-PROBE |
+| 機能一覧・シナリオ | 機能 ID、関与ティア、受入の割り当て、機能・ティアのファイル名と確定した `branch_slug` の一致。distillery-impl 状態スキーマと 0.14.1 BDD-FEATURE-SLUG |
+| 実装・検証・承認の記録 | 現在の試行・各ティアの完了・人の承認と指紋。distillery-impl 0.13.0 ASSUMPTION-EVIDENCE |
+
+準備の完了条件は旧版 `dist-impl-bootstrap/SKILL.md` に沿う。
+
+| 段 | 省略できる条件 |
+|---|---|
+| P1 事前点検、P2 設定、P3 骨格、P4 契約 | 省略不可 |
+| P5 UI | 実装設定で `has_design_system: false` かつ取り込み元の Storybook が無い場合 |
+| P6 CI、P7 受入 | 省略不可 |
