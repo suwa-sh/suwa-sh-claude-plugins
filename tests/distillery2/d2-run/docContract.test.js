@@ -29,6 +29,28 @@ const RUN_STATE = 'skills/d2-run/references/run-state.md';
 const DELIVERY = 'skills/d2-run/references/git-delivery.md';
 const DIRECT_IO = 'skills/d2-run/references/direct-io.md';
 
+test('要求の手順は、理由付きで受入基準が 0 件なら仕様が空でも実装へ進める', () => {
+  const skill = read('skills/d2-requirements/SKILL.md');
+  const guide = read('skills/d2-requirements/references/use-cases.md');
+  assert.match(skill, /`acceptance_ids: \[\]` と `no_acceptance_reason`[^\n]*`spec_ids` が空でも実装に進める/);
+  assert.match(guide, /警告を出すのは、受入基準が 0 件と確定しておらず、`spec_ids` が空の UC/);
+  assert.match(guide, /それ以外で `spec_ids` が空なら、`no_spec_reason` と `status: blocked` が必要/);
+  for (const doc of [skill, guide]) assert.doesNotMatch(doc, /`spec_ids` が空の UC を残さない/);
+});
+
+test('シナリオ執筆・結合・検証・テスト規則で受入の網羅対象をそろえる', () => {
+  for (const file of [
+    'skills/d2-implement/references/scenario.md',
+    'skills/d2-implement/references/integrate.md',
+    'skills/d2-verify/references/viewpoints.md',
+    'skills/d2-foundation/references/rule-templates/testing.md',
+  ]) {
+    const doc = read(file);
+    assert.match(doc, /`acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準/, file);
+    assert.doesNotMatch(doc, /UC の spec_ids の受入基準を全部覆|UC の spec_ids が指す受入基準が/, file);
+  }
+});
+
 /** 派遣表の「派遣ごとの write-set」(正本から生成した管理ブロック。0.1.31) の行を返す */
 function wsRow(name) {
   const t = read(TEMPLATE);

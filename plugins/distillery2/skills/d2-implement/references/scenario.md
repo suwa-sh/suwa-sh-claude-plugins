@@ -82,12 +82,10 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 ## 規則
 
-1. **受入基準との対応**: UC の spec_ids が持つ `acceptance_criteria` の各項目を、少なくとも 1 つのシナリオに
+1. **受入基準との対応**: UC の `acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準を、それぞれ少なくとも 1 つのシナリオに
    `@acceptance:<SPEC-ID>-<連番>` タグで対応させる (受入基準の文言を意訳せず、シナリオの Then に反映する)。
-   use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、UC の受入基準はその ID だけである
-   (その ID だけを対応させる。欄に無い ID の `@acceptance:` タグを付けると checkScenario がエラーにする)。
-   `acceptance_ids: []` と `no_acceptance_reason` がある UC は受入基準が 0 件で、`@acceptance` のタグを付けるシナリオは無い (UC のシナリオは書く)。
-   そのシナリオには印として **`@acceptance` も併記する** (Cucumber のタグ式にワイルドカードは無いので、受入ゲートは
+   `acceptance_ids: []` と `no_acceptance_reason` がある UC には、機能のシナリオだけを書く。
+   受入基準のタグを付けたシナリオには印として **`@acceptance` も併記する** (Cucumber のタグ式にワイルドカードは無いので、受入ゲートは
    `@uc:<slug> and @acceptance` で選ぶ。`@acceptance:` だけで `@acceptance` が無い、またはその逆は checkScenario がエラーにする)。
    UC をまたぐ受入基準 (この UC だけでは確かめられないもの) は `features/acceptance/<SPEC-ID>.feature` に書くか、
    既にあればそのシナリオに `@uc:<slug>` を追加する (`@uc:<slug>` が無いシナリオは対応として数えない)

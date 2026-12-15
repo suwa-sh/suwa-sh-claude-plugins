@@ -150,7 +150,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 ## やり直し (main マージ済みの UC に新しい受入基準が付いたとき)
 
-`FB scan` の `uncovered_done` は、`status: done` の UC のうち、シナリオ (`features/**/<slug>.feature`) が UC の仕様の受入基準を網羅しないもの (`checkScenario.js` の `missing`) と、
+`FB scan` の `uncovered_done` は、`status: done` の UC のうち、シナリオ (`features/**/<slug>.feature`) が UC に割り当てた受入基準 (`acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準) を網羅しないもの (`checkScenario.js` の `missing`) と、
 受入基準の文面が main マージの時点から変わったもの (`acceptance_changed: true`。main マージの done の受入基準の指紋と比べる。0.1.34 までに main マージした UC は指紋が無いので、番号が増えたときだけ出る)。
 `error` 付きの UC は feature が無いか検査が落ちた UC で、やり直さずに報告する。
 
