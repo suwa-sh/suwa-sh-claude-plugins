@@ -4,13 +4,18 @@ const { parseYaml, BLOCK_SCALAR_RE } = require('../../../d2-common/scripts/lib/y
 
 // 同じ列から始まるシーケンスだけを字下げする。ブロックスカラーの本文は構文として見ない。
 function parseLegacyYaml(text) {
+  // 共通の読み取りは本文の先頭にあるコメント形の行を飛ばす。本文内の印だけ一時的に置き換える。
+  let marker = '\uE000';
+  while (text.includes(marker)) marker += '\uE000';
   const sequences = [];
   let key = null;
   let scalar = null;
   const normalized = text.split('\n').map((line) => {
     if (!line.trim()) return line;
     const indent = line.search(/\S/);
-    if (scalar && indent > scalar.column) return scalar.pad + line;
+    if (scalar && indent > scalar.column) {
+      return scalar.pad + (line[indent] === '#' ? line.slice(0, indent) + marker + line.slice(indent) : line);
+    }
     scalar = null;
     const content = line.trim();
     if (content.startsWith('#')) return line;
@@ -29,9 +34,18 @@ function parseLegacyYaml(text) {
     if (entry && BLOCK_SCALAR_RE.test(value)) scalar = { column, pad };
     // 旧版には数字だけのハッシュ ID も引用せず書かれている。先頭の 0 を含めて文字列で読む。
     const id = /^(\s*(?:- +)?uc_id:\s*)([0-9]{8}|[0-9]{12})(\s*(?:#.*)?)$/.exec(line);
+    if (entry && value.startsWith('#')) return pad + line.slice(0, indent + entry[0].length - entry[2].length).trimEnd();
     return pad + (id ? `${id[1]}"${id[2]}"${id[3]}` : line);
   }).join('\n');
-  return parseYaml(normalized);
+  const restore = (value) => {
+    if (typeof value === 'string') return value.replaceAll(marker, '');
+    if (value && typeof value === 'object') {
+      for (const key of Object.keys(value)) value[key] = restore(value[key]);
+    }
+    return value;
+  };
+  const parsed = parseYaml(normalized);
+  return normalized.includes(marker) ? restore(parsed) : parsed;
 }
 
 module.exports = { parseLegacyYaml };

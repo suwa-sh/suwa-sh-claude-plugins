@@ -7,7 +7,7 @@ const { IMPL, openSource, shapeErrors, removalPaths } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
-const { completedRecords } = require('./records');
+const { completedRecords, checkDecisionCoverage } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { catalogMetricIds } = require('../../../d2-decide/scripts/validateNfrGrade');
 
@@ -253,6 +253,11 @@ function verifyCopies(source, groups) {
       for (const record of target.list(dir).filter((p) => /\/attempt-\d+\/(?:assumptions|findings)\./.test(p))) {
         if (!files.has(record)) errors.push(`別の試行の記録が混ざっています: ${record}`);
       }
+    }
+    if (source.useCases.length) {
+      const coverage = checkDecisionCoverage(source);
+      errors.push(...coverage.errors);
+      counts.legacy_decisions = coverage.total;
     }
     counts.records = records;
     counts.record_notes = notes;

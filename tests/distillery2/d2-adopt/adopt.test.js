@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const PLUGIN = path.join(ROOT, 'plugins/distillery2/skills');
 const SCRIPTS = path.join(PLUGIN, 'd2-adopt/scripts');
 const { stringifyYaml, parseYaml } = require(path.join(PLUGIN, 'd2-common/scripts/lib/yaml'));
+const { parseYaml: parseApprovalYaml } = require(path.join(SCRIPTS, 'lib/approvalYaml'));
 const { parseLegacyYaml } = require(path.join(SCRIPTS, 'lib/legacyYaml'));
 const { tagScenario } = require(path.join(SCRIPTS, 'lib/scenarios'));
 const { canonicalHash, evidenceHash, RECORD_HASH_KEYS, VERDICT_HASH_KEYS } =
@@ -173,12 +174,18 @@ integration_commands:
     writeYaml(repo, `${final}/S5_verify.service.findings.yaml`, {
       uc_id: '01234567', tier: 'service', attempt: 2, assumption_verdicts: verdicts, findings: [],
     });
+    for (const [stage, name] of [['S4', 'S4_tier-impl'], ['S5', 'S5_verify']]) {
+      writeYaml(repo, `${final}/${name}.service.done.yaml`, { stage, uc_id: '01234567', tier: 'service', attempt: 2, result: 'pass' });
+    }
+    edit(repo, `${final}/S4_tier-impl.service.assumptions.yaml`, (text) =>
+      text.replace('形式の指定がない', String.raw`"値は \n で区切る"`));
     const digest = evidenceHash([{ tier: 'service',
-      assumptions_sha256: canonicalHash(parseYaml(read(repo, `${final}/S4_tier-impl.service.assumptions.yaml`)).assumptions, RECORD_HASH_KEYS),
+      assumptions_sha256: canonicalHash(parseApprovalYaml(read(repo, `${final}/S4_tier-impl.service.assumptions.yaml`)).assumptions, RECORD_HASH_KEYS),
       assumption_verdicts_sha256: canonicalHash(verdicts, VERDICT_HASH_KEYS),
     }]);
     writeYaml(repo, `docs/impl/events/${REVIEW}/event.yaml`, { type: 'review_approved', event_id: REVIEW, uc_id: '01234567',
       created_at: '2026-11-01T00:00:00Z', payload: {
+        user_answer: '実装を承認',
         implementation_review_evidence: { assumption_evidence_sha256: digest },
         assumption_decisions: [{ tier: 'service', id: 'A-001', decision: 'confirmed' }],
       } });
@@ -210,6 +217,58 @@ contracts:
   ]);
   assert.equal(yaml.tiers.length, 1);
   assert.equal(yaml.contracts.length, 1);
+});
+
+test('公式の親コメント 3 例を読み、引用とブロック内の # を保つ', () => {
+  assert.deepEqual(parseLegacyYaml(`tiers: # impl-config のティア
+- id: service
+contracts: # impl-config と同じ id
+  - id: source-api
+phases: # 準備の段
+  P1_preflight: {status: done}
+use_cases: # 順番
+- id: example
+  literal: "a # b"
+  block: |-
+    # 本文
+`), { tiers: [{ id: 'service' }], contracts: [{ id: 'source-api' }],
+    phases: { P1_preflight: { status: 'done' } },
+    use_cases: [{ id: 'example', literal: 'a # b', block: '# 本文' }] });
+});
+
+test('承認を旧版の指紋で確かめ、現行形式に写し、判断の欠落を検出する', (t) => {
+  const { repo } = fixture(t);
+  assert.equal(call(repo, 'copyRecords', ref).counts.decisions, 1);
+  const args = [...ref, '--only', 'records'];
+  assert.equal(call(repo, 'verifyCopies', args).counts.legacy_decisions, 1);
+  const event = '.distillery/runs/send-notice/events.jsonl';
+  edit(repo, event, (text) => JSON.stringify({ ...JSON.parse(text), assumption_decisions: [] }) + '\n');
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /旧版と先の承認判断/);
+});
+
+test('現在の試行・ティア・段の完了・人の承認が欠けた機能で止まる', (t) => {
+  const { repo } = fixture(t);
+  call(repo, 'inspect');
+  const status = `${IMPL}/01234567/status.yaml`;
+  const done = `${IMPL}/01234567/stages/attempt-2/S5_verify.service.done.yaml`;
+  const event = `docs/impl/events/${REVIEW}/event.yaml`;
+  const mutations = [
+    [status, (text) => text.replace('current_attempt: 2', 'current_attempt: 3'), /試行/],
+    [status, (text) => text.replace(/S5_verify:[\s\S]*?  S9_review:/, 'S5_verify: {}\n  S9_review:'), /ティア/],
+    [done, (text) => text.replace('attempt: 2', 'attempt: 1'), /完了の記録/],
+    [event, (text) => text.replace(/^.*user_answer:.*\n/m, ''), /人の回答/],
+    [event, (text) => text.replace('id: A-001', 'id: A-999'), /承認判断/],
+  ];
+  for (const [file, mutate, reason] of mutations) {
+    const before = read(repo, file);
+    const after = mutate(before);
+    assert.notEqual(after, before);
+    write(repo, file, after);
+    commit(repo, '実装記録の不整合');
+    assert.match(call(repo, 'inspect', [], 1).errors.join(' '), reason);
+    write(repo, file, before);
+    commit(repo, '実装記録の復元');
+  }
 });
 
 test('文書だけの pipeline 見本を点検し、要求・契約・課題の写しを照合する', (t) => {

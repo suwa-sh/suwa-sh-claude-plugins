@@ -1,5 +1,6 @@
 'use strict';
 
+const { parseYaml: parseApprovalYaml } = require('./approvalYaml');
 const { createHash } = require('node:crypto');
 const { asYaml, demand, relative, yaml } = require('./io');
 const { IMPL, REQUIREMENTS, shapeErrors } = require('./source');
@@ -22,6 +23,27 @@ function loadEvent(source, id, ucId, type) {
   return event;
 }
 
+function approvalFor(source, ucId) {
+  const status = source.status.get(ucId);
+  const review = status.stages?.S9_review;
+  demand(review?.status === 'approved' || (review?.status === 'done' && review.state === 'approved'),
+    `S9 の人の承認がありません: ${ucId}`);
+  const id = review.approval_event || review.approved_event || review.event;
+  const event = loadEvent(source, id, ucId, 'review_approved');
+  demand(typeof event.payload?.user_answer === 'string' && event.payload.user_answer.trim(),
+    `S9 の人の回答がありません: ${ucId}`);
+  demand(event.attempt === undefined || event.attempt === status.current_attempt, `S9 が別の試行です: ${ucId}`);
+  return event;
+}
+
+const decisionKey = ({ tier, id }) => JSON.stringify([tier, id]);
+
+function sourceDecisions(approval) {
+  const decisions = approval.payload.assumption_decisions ?? [];
+  demand(Array.isArray(decisions), `前提の承認判断を読めません: ${approval.event_id}`);
+  return decisions;
+}
+
 function acceptanceDigest(uc, requirements) {
   // runState の acceptance_ids 形式と同じ指紋を旧版の読み取り専用データから作る。
   const items = ucAcceptance(uc, requirements).items.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -38,25 +60,51 @@ function completedRecords(source) {
   for (const uc of useCaseData(source).doc.use_cases.filter((entry) => entry.status === 'done')) {
     counts.completed++;
     const status = source.status.get(uc.uc_id);
-    const review = status.stages?.S9_review;
-    const reviewId = review?.approval_event || review?.approved_event || (review?.status === 'approved' && review.event);
-    const approval = loadEvent(source, reviewId, uc.uc_id, 'review_approved');
+    const approval = approvalFor(source, uc.uc_id);
+    const reviewId = approval.event_id;
     const run = `.distillery/runs/${uc.slug}`;
     const hashes = [];
+    const oldHashes = [];
     const eligible = new Map();
-    const approvalTiers = approval.payload?.implementation_review_evidence?.tiers || [];
-    for (const [tier, verify] of Object.entries(status.stages?.S5_verify || {})) {
+    const evidence = approval.payload.implementation_review_evidence;
+    const approvalTiers = evidence.tiers;
+    const attempt = status.current_attempt;
+    const tiers = uc.tiers || [];
+    const verifyTiers = status.stages?.S5_verify || {};
+    const implTiers = status.stages?.S4_tier_impl || {};
+    const sameTiers = (ids) => ids.length === tiers.length && new Set(ids).size === tiers.length
+      && tiers.every((tier) => ids.includes(tier));
+    demand(Number.isInteger(attempt) && attempt > 0 && new Set(tiers).size === tiers.length
+      && sameTiers(Object.keys(implTiers)) && sameTiers(Object.keys(verifyTiers)),
+    `現在の試行に必要な実装・検証ティアがそろっていません: ${uc.uc_id}`);
+    demand(approvalTiers === undefined || (Array.isArray(approvalTiers) && sameTiers(approvalTiers.map(({ tier }) => tier))),
+      `承認のティアが一致しません: ${uc.uc_id}`);
+    for (const tier of tiers) {
       segment(tier);
-      const attempt = verify.attempt;
-      const impl = status.stages?.S4_tier_impl?.[tier];
-      demand(impl?.status === 'done' && verify.status === 'done' && Number.isInteger(attempt)
-        && attempt > 0 && impl.attempt === attempt && attempt <= status.current_attempt,
-      `有効な実装と検証の試行を特定できません: ${uc.uc_id}/${tier}`);
+      const impl = implTiers[tier];
+      const verify = verifyTiers[tier];
+      demand(impl?.status === 'done' && verify?.status === 'done' && impl.attempt === attempt && verify.attempt === attempt,
+        `有効な実装と検証の試行を特定できません: ${uc.uc_id}/${tier}`);
       const dir = `${IMPL}/${uc.uc_id}/stages/attempt-${attempt}`;
       const errors = shapeErrors(source, 'attempt', { dir, tier });
       demand(!errors.length, `古い実装記録です。dist-impl-migre を実行してください: ${errors.join('、')}`);
-      const record = yaml(source.original, `${dir}/S4_tier-impl.${tier}.assumptions.yaml`);
-      const findings = yaml(source.original, `${dir}/S5_verify.${tier}.findings.yaml`);
+      const recordFile = `${dir}/S4_tier-impl.${tier}.assumptions.yaml`;
+      const findingsFile = `${dir}/S5_verify.${tier}.findings.yaml`;
+      for (const [stage, name] of [['S4', 'S4_tier-impl'], ['S5', 'S5_verify']]) {
+        const done = yaml(source.original, `${dir}/${name}.${tier}.done.yaml`);
+        demand(done.stage === stage && done.uc_id === uc.uc_id && done.tier === tier
+          && done.attempt === attempt && done.result === 'pass', `完了の記録が一致しません: ${uc.uc_id}/${tier}/${stage}`);
+      }
+      const oldRecord = parseApprovalYaml(source.original.read(recordFile).toString('utf8'));
+      const oldFindings = parseApprovalYaml(source.original.read(findingsFile).toString('utf8'));
+      const oldHash = {
+        tier,
+        assumptions_sha256: canonicalHash(oldRecord.assumptions, RECORD_HASH_KEYS),
+        assumption_verdicts_sha256: canonicalHash(oldFindings.assumption_verdicts, VERDICT_HASH_KEYS),
+      };
+      oldHashes.push(oldHash);
+      const record = yaml(source.original, recordFile);
+      const findings = yaml(source.original, findingsFile);
       for (const value of [record, findings]) {
         demand(value.uc_id === uc.uc_id && value.tier === tier && value.attempt === attempt,
           `別の試行の記録です: ${uc.uc_id}/${tier}/${attempt}`);
@@ -76,14 +124,13 @@ function completedRecords(source) {
       }
       const assumptions_sha256 = canonicalHash(record.assumptions, RECORD_HASH_KEYS);
       const assumption_verdicts_sha256 = canonicalHash(findings.assumption_verdicts, VERDICT_HASH_KEYS);
-      const proof = approvalTiers.find((item) => item.tier === tier);
-      demand(!proof || proof.attempt === attempt, `承認が別の試行を参照しています: ${uc.uc_id}/${tier}`);
-      const recheck = approval.payload?.assumption_hash_recheck;
-      const approvedProof = proof || (Object.keys(status.stages.S5_verify).length === 1 ? recheck : null);
-      const sameProof = !approvedProof || (approvedProof.assumptions_sha256 === assumptions_sha256
-        && approvedProof.assumption_verdicts_sha256 === assumption_verdicts_sha256);
-      if (!sameProof) notes.push({ uc_id: uc.uc_id, tier, attempt, reason: '承認時の指紋と現存する検証記録が異なるため、前提ごとの承認を持ち込めません。' });
-      eligible.set(tier, { attempt, hasProof: Boolean(approvedProof), verdicts: sameProof ? verdictsById : new Map() });
+      const proof = approvalTiers?.find((item) => item.tier === tier);
+      const recheck = tiers.length === 1 ? approval.payload.assumption_hash_recheck : null;
+      const sameHashes = (entry) => entry.assumptions_sha256 === oldHash.assumptions_sha256
+        && entry.assumption_verdicts_sha256 === oldHash.assumption_verdicts_sha256;
+      demand((!proof || (proof.attempt === attempt && sameHashes(proof))) && (!recheck || sameHashes(recheck)),
+        `旧版の承認時の指紋または試行が一致しません: ${uc.uc_id}/${tier}`);
+      eligible.set(tier, verdictsById);
       if (findings.assumptions_sha256 && findings.assumptions_sha256 !== assumptions_sha256) {
         findings.legacy_assumptions_sha256 = findings.assumptions_sha256;
       }
@@ -95,19 +142,17 @@ function completedRecords(source) {
       counts.assumptions += recordsById.size;
       counts.verdicts += verdictsById.size;
     }
-    demand(hashes.length || !uc.tiers?.length, `完了した機能の検証記録がありません: ${uc.uc_id}`);
     const digest = evidenceHash(hashes);
-    const oldDigest = approval.payload.implementation_review_evidence.assumption_evidence_sha256;
-    if (digest !== oldDigest) for (const [tier, record] of eligible) {
-      if (record.hasProof) continue;
-      record.verdicts.clear();
-      notes.push({ uc_id: uc.uc_id, tier, attempt: record.attempt,
-        reason: '承認時と現存する検証記録の全体の指紋が異なり、このティアの承認時の指紋がありません。' });
-    }
+    demand(evidenceHash(oldHashes) === evidence.assumption_evidence_sha256,
+      `旧版の承認時の全体の指紋が一致しません: ${uc.uc_id}`);
     const decisions = [];
-    for (const decision of approval.payload?.assumption_decisions || []) {
-      const relevant = eligible.get(decision.tier);
-      if (!relevant?.verdicts.has(decision.id) || (decision.attempt !== undefined && decision.attempt !== relevant.attempt)) continue;
+    const seen = new Set();
+    for (const decision of sourceDecisions(approval)) {
+      const key = decisionKey(decision);
+      demand(eligible.get(decision.tier)?.has(decision.id) && !seen.has(key)
+        && (decision.attempt === undefined || decision.attempt === attempt),
+      `旧版の承認判断の行き先を特定できません: ${uc.uc_id}/${decision.tier}/${decision.id}`);
+      seen.add(key);
       if (decision.decision === 'auto_confirmed') {
         decisions.push({ ...decision, decision: 'confirmed', by: 'recommended', legacy_decision: 'auto_confirmed' });
       } else {
@@ -136,4 +181,24 @@ function completedRecords(source) {
   return { files, counts, notes };
 }
 
-module.exports = { completedRecords };
+// 変換結果から件数を逆算せず、旧版の S9 イベントを直接読む。
+function checkDecisionCoverage(source) {
+  const errors = [];
+  let total = 0;
+  for (const uc of useCaseData(source).doc.use_cases.filter((entry) => entry.status === 'done')) {
+    const expected = sourceDecisions(approvalFor(source, uc.uc_id)).map(decisionKey).sort();
+    total += expected.length;
+    const file = `.distillery/runs/${uc.slug}/events.jsonl`;
+    if (!source.target.has(file)) {
+      errors.push(`承認判断の記録がありません: ${file}`);
+      continue;
+    }
+    const actual = source.target.read(file).toString('utf8').trim().split('\n')
+      .map((line) => JSON.parse(line)).filter((event) => event.type === 'review_approved')
+      .flatMap((event) => event.assumption_decisions || []).map(decisionKey).sort();
+    if (JSON.stringify(expected) !== JSON.stringify(actual)) errors.push(`旧版と先の承認判断の対応が一致しません: ${uc.uc_id}`);
+  }
+  return { errors, total };
+}
+
+module.exports = { completedRecords, checkDecisionCoverage };
