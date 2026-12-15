@@ -23,7 +23,7 @@ function checkReferences(tree, entry, root) {
     for (const ref of localReferences(yaml(tree, file))) {
       demand(!posix.isAbsolute(ref), `分割契約に絶対パスの参照があります: ${file}`);
       const next = relative(posix.normalize(posix.join(posix.dirname(file), ref)));
-      demand(next.startsWith(`${root}/`), `分割契約の参照が契約の外を指しています: ${file} → ${next}`);
+      demand(!root || next.startsWith(`${root}/`), `分割契約の参照が仕様の置き場の外を指しています: ${file} → ${next}`);
       pending.add(next);
     }
   }
@@ -46,8 +46,8 @@ function splitApiErrors(source) {
       demand(pointer === entry && Array.isArray(catalog.use_cases), `契約カタログが現在の入口を指していません: ${file}`);
       demand(typeof optionalYaml(specs, file)?.[kind] === 'string', `分割契約の入口を読めません: ${file}`);
       demand(typeof optionalYaml(specs, bundle)?.[kind] === 'string', `分割契約のまとめを読めません: ${bundle}`);
-      checkReferences(specs, file, base);
-      checkReferences(specs, bundle, base);
+      checkReferences(specs, file, source.prefix);
+      checkReferences(specs, bundle, source.prefix);
     } catch (error) {
       errors.push(`${error.message} (API-CATALOG / API-DIRECTORIES)`);
     }

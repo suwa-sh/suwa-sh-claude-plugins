@@ -307,6 +307,7 @@ test('文書だけの pipeline 見本を点検し、要求・契約・課題の�
   for (const script of ['copyDocuments', 'copyContracts', 'copyIssues']) call(repo, script, ref);
   const check = call(repo, 'verifyCopies', ref);
   assert.ok(check.counts.contracts > 0 && check.counts.issues > 0);
+  call(repo, 'verifyCopies', [...ref, '--phase', 'final']);
   t.diagnostic(JSON.stringify({ ...info.counts, ...check.counts }));
 });
 
