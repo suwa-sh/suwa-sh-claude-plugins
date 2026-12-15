@@ -140,6 +140,13 @@ if (fs.existsSync('fail-' + kind + '-' + slug)) process.exit(1);
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
   assert.match(failed.stdout, /FAIL \[test\] acceptance book-room/);
   assert.deepEqual(scenarios(), [...expected, ...expected]);
+  fs.unlinkSync(path.join(root, 'fail-acceptance-book-room'));
+  fs.unlinkSync(path.join(root, 'features/acceptance/book-room.feature'));
+  const missing = run();
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /FAIL \[test\] acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room \(/);
+  assert.doesNotMatch(missing.stdout, /FAIL \[test\] acceptance book-room/);
+  assert.deepEqual(scenarios(), [...expected, ...expected, ...expected]);
 });
 
 test('同じ slug の行が重複すると、片方だけの理由で受入を飛ばさない', () => {
