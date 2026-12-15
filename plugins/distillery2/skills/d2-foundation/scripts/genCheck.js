@@ -70,7 +70,7 @@ function parseArgs(argv) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * 設定のコマンドを一括チェック用に整える。一括チェックの判定は終了コードなので、レポートは読まない。
+ * 終了コードだけで判定するコマンドを一括チェック用に整える。
  *  - 標準出力をレポートへ書く形 (シェルの `>{report}`) は落とす (結果を画面に出す)
  *  - 残った {report} はそのまま残す。一括チェックが回すときに、管理外の置き場 (リポのルートの .distillery/logs/check/ の下の絶対パス) に置き換える。
  *    道具ごとの引数は読まない・落とさない・足さない (言語ごとの決まりをプラグインに持たない。0.5.0)。
@@ -130,7 +130,7 @@ function buildPlan(config) {
     tiers,
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
-    scenarios: { use_cases: path.join(config.docs_root || 'docs', 'requirements', 'use-cases.yaml'), uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
+    scenarios: { use_cases: path.join(config.docs_root || 'docs', 'requirements', 'use-cases.yaml'), uc_bdd: cmds.uc_bdd?.trim() || null, uc_bdd_report: config.reports?.uc_bdd || null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
     // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
     all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
@@ -158,6 +158,11 @@ ${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').t
 })();
 ${hasAcceptanceIds.toString()}
 ${hasNoAcceptance.toString()}
+const { summarize, summarizeJson, isNativeJson } = (() => {
+  const module = { exports: {} };
+${plan.scenarios.uc_bdd?.includes('{report}') ? fs.readFileSync(require.resolve('../../d2-common/scripts/lib/testReport'), 'utf8').trimEnd() : ''}
+  return module.exports;
+})();
 
 const PLAN = ${JSON.stringify(plan, null, 2)};
 const ASPECTS = ['generate', 'format', 'lint', 'build', 'test', 'security'];
@@ -174,7 +179,7 @@ process.chdir(root);
 
 const q = (s) => \`'\${String(s).replace(/'/g, \`'\\\\''\`)}'\`;
 const results = [];
-// コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする (判定は終了コード。レポートは読まない)。
+// コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする。
 // 絶対パスにするのは、コマンドが別のフォルダへ移って回っても、追跡されないファイルをティアの中に残さないため
 const reportDir = path.join(root, '.distillery', 'logs', 'check');
 const reportOf = (aspect, name) => path.join(reportDir, \`\${aspect}-\${name}\`.replace(/[^A-Za-z0-9._-]+/g, '-'));
@@ -184,18 +189,29 @@ function withReport(aspect, name, cmd) {
   fs.rmSync(reportOf(aspect, name), { force: true });
   return cmd.replace(/\\{report\\}/g, () => q(reportOf(aspect, name)));
 }
-function step(aspect, name, rawCmd, { skip = null, env = null } = {}) {
+function scenarioReportProblem(file) {
+  let summary;
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    const format = PLAN.scenarios.uc_bdd_report;
+    summary = format && !isNativeJson(format) ? summarize(text, format) : summarizeJson(JSON.parse(text));
+  } catch {}
+  if (!summary) return '機能のシナリオのレポートが書かれていないか読めない';
+  return summary.total > 0 ? null : 'タグに当たる機能のシナリオが 0 本';
+}
+function step(aspect, name, rawCmd, { skip = null, env = null, countScenarios = false } = {}) {
   if (only && aspect !== only) return false;
   if (skip) { results.push({ aspect, name, status: 'skip', note: skip }); console.log(\`[\${aspect}] \${name}: skip (\${skip})\`); return false; }
   const cmd = withReport(aspect, name, rawCmd);
   console.log(\`[\${aspect}] \${name}: \${cmd}\`);
   const r = spawnSync(cmd, { shell: true, stdio: 'inherit', env: env ? { ...process.env, ...env } : process.env });
-  const ok = r.status === 0;
-  results.push({ aspect, name, status: ok ? 'pass' : 'fail' });
+  const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
+  const note = r.status !== 0 ? \`exit \${r.status}\` : countScenarios && report ? scenarioReportProblem(report) : null;
+  const ok = note === null;
+  results.push({ aspect, name, status: ok ? 'pass' : 'fail', ...(note ? { note } : {}) });
   if (!ok) {
-    console.log(\`[\${aspect}] \${name}: FAIL (exit \${r.status})\`);
+    console.log(\`[\${aspect}] \${name}: FAIL (\${note})\`);
     // レポートをファイルに書くコマンドは、画面に何も出さないことがある。落ちたときは、レポートの末尾を画面に出す
-    const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
     if (report && fs.existsSync(report) && fs.statSync(report).isFile()) console.log(\`[\${aspect}] \${name}: レポートの末尾 (\${report})\\n\${fs.readFileSync(report, 'utf8').slice(-4000)}\`);
   }
   return ok;
@@ -263,8 +279,10 @@ const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
 // シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。
 // (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しは、語の直後にコロン (英語と日本語)。
-// 見るのは見出しとタグまで (例の行が 0 件のアウトライン・コマンドのタグ式に当たる本数は見ない)
+// 取り込み済みの機能のシナリオを数えるときは、アウトラインに例のデータ行があることも確かめる。
 const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ|テンプレ):/;
+const OUTLINE_HEAD = /^(Scenario Outline|Scenario Template|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|テンプレ):/;
+const EXAMPLES_HEAD = /^(Examples|Scenarios|例|サンプル):/;
 function tagSlugs(f, { need, scenariosOnly = false } = {}) {
   const includeLooseTags = !need && !scenariosOnly;
   const include = new RegExp(f.include);
@@ -281,6 +299,8 @@ function tagSlugs(f, { need, scenariosOnly = false } = {}) {
       let doc = null;
       let featureTags = null;
       let pending = [];
+      let outlineTags = null;
+      let exampleRows = null;
       const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
       for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
         const line = raw.trim();
@@ -291,7 +311,19 @@ function tagSlugs(f, { need, scenariosOnly = false } = {}) {
         // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
         if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
         if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
-        if (SCENARIO_HEAD.test(line)) { const tags = [...featureTags, ...pending]; if (!need || tags.includes(need)) add(tags); pending = []; continue; }
+        if (SCENARIO_HEAD.test(line)) {
+          const tags = [...featureTags, ...pending];
+          outlineTags = scenariosOnly && OUTLINE_HEAD.test(line) ? tags : null;
+          exampleRows = null;
+          if (!outlineTags && (!need || tags.includes(need))) add(tags);
+          pending = [];
+          continue;
+        }
+        if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
+        if (outlineTags && EXAMPLES_HEAD.test(line)) exampleRows = 0;
+        if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
+          if (++exampleRows === 2) add(outlineTags);
+        }
         // そのほかの見出し (Rule・Examples など) の前のタグ
         if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
       }
@@ -449,11 +481,14 @@ if (mode === 'ci') {
         if (!c.includes('{slug}')) {
           if (slugs.length) {
             const skip = acceptance && slugs.every(slug => exempt.has(slug)) ? '対象なし: すべての機能で受入基準が 0 件' : null;
-            step('test', name, whole(c), { env, skip });
+            step('test', name, whole(c), { env, skip, countScenarios: name === 'uc-bdd' && delivered.length > 0 });
           }
           continue;
         }
-        for (const slug of slugs) step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env, skip: acceptance && exempt.has(slug) ? \`対象なし: \${exempt.get(slug)}\` : null });
+        for (const slug of slugs) {
+          const skip = acceptance && exempt.has(slug) ? \`対象なし: \${exempt.get(slug)}\` : null;
+          step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env, skip, countScenarios: name === 'uc-bdd' && delivered.includes(slug) });
+        }
       }
     }
   }

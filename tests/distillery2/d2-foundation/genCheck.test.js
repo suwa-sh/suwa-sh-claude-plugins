@@ -622,6 +622,41 @@ test('T4 hook: 整形や lint のコマンドを持たないティアのファ�
   assert.match(check(root, ['--mode', 'hook', '--only', 'lint']).stdout, /\[lint\] repo: skip \(リポ全体のファイルの変更なし\)/);
 });
 
+test('取り込み済みの機能にはデータ行のあるアウトラインか通常のシナリオが必要', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  w(root, 'docs/requirements/use-cases.yaml', 'use_cases:\n  - slug: book-room\n    acceptance_ids: []\n    no_acceptance_reason: 予約枠の初期化だけ\n');
+  const header = '@uc:book-room\nFeature: 予約\n';
+  const outline = `${header}  Scenario Outline: 予約する\n    Given 利用者 <name>\n      | step の表 |\n      | データ |\n    Examples:\n      | name |\n`;
+  const cases = [header, outline, `${outline}      | 甲 |\n`,
+    `${outline}    Examples:\n      | name |\n`];
+  const statuses = cases.map(feature => {
+    w(root, 'features/rooms/book-room.feature', feature);
+    return check(root, ['--mode', 'ci', '--only', 'test']).status;
+  });
+  assert.deepEqual(statuses, [1, 1, 0, 1]);
+});
+
+test('取り込み済みの機能の実行レポートを読み、0 本・欠落は落とす', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  w(root, 'report.cjs', "const fs = require('node:fs'); if (fs.existsSync('scenario.json')) process.stdout.write(fs.readFileSync('scenario.json'));\n");
+  reconfigure(root, (cfg) => { cfg.commands.uc_bdd = 'node report.cjs {slug} > {report}'; });
+  const run = () => check(root, ['--mode', 'ci', '--only', 'test']);
+  w(root, 'scenario.json', JSON.stringify([{ elements: [{ type: 'scenario', name: '予約する', steps: [] }] }]));
+  assert.equal(run().status, 0);
+  w(root, 'scenario.json', '[]');
+  const empty = run();
+  assert.equal(empty.status, 1, empty.stdout);
+  assert.match(empty.stdout, /タグに当たる機能のシナリオが 0 本/);
+  fs.unlinkSync(path.join(root, 'scenario.json'));
+  const missing = run();
+  assert.equal(missing.status, 1, missing.stdout);
+  assert.match(missing.stdout, /レポートが書かれていないか読めない/);
+});
+
 test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオが消えたら落とす (機能のシナリオのタグが残っていても通さない)。受入のコマンドが機能で絞らない構成では見ない', () => {
   const root = repo();
   const accCmd = `node -e "require('fs').appendFileSync('check.log','acc '+process.argv[1]+'\\n')" {slug}`;
@@ -653,7 +688,7 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   // Feature に付けた @acceptance は、タグの無いシナリオが継ぐ (日本語の見出しでも)
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n\n  Scenario: 受入\n    Given x\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
-  fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 x\n');
+  fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 <x>\n    例:\n      | x |\n      | 甲 |\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   fs.writeFileSync(ucFeature, '@uc:book-room # 受入は @acceptance の専用のファイルに置く\nFeature: 予約\n\n  Scenario: 予約\n    Given x\n');
   assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
