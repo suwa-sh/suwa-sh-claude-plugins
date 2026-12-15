@@ -15,6 +15,7 @@
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` (`docs/rules/index.md` から辿る) |
 | 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が、決定の記録に無い細部を決めて作ったことの記録。`頼る段` に tier がある件に従う: 未実装の入口のふるまい、契約テストの保留の外し方など) |
 | シナリオ | `features/<業務>/<slug>.feature` と `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ (自ティアが担う step を知る) |
+| シナリオの置き場 | `.distillery/config.yaml` の `testing.scenarios` (上のパスは既定値。読み替えは scenario.md の「置き場とタグの決まり」) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
 | 要求 | `docs/requirements/use-cases.yaml` の該当行、`docs/requirements/requirements.yaml` の `spec_ids` に対応する仕様と `acceptance_ids` が指す受入基準の本文 (`acceptance_ids` が無ければ `spec_ids` の受入基準)、RDRA の `条件.tsv` / `状態.tsv` の該当行 |
 | 画面 (画面のティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story (`packages/ui/.imported.yaml` の一覧に無いファイルは、前の機能が足した部品) |

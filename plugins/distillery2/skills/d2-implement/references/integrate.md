@@ -11,7 +11,7 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 ## 読むもの
 
 - `features/<業務>/<slug>.feature`、`features/step_definitions/<slug>.steps.<ext>` (pending の骨格)、`features/support/**`
-- `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ (置き場は実行設定に従う)
+- `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ
   (既定の置き場の表記。設定に `testing.scenarios` があればその置き場。読み替えは scenario.md の「置き場とタグの決まり」)
 - `docs/rules/testing.md` (シナリオと step の決まり。決定の記録の「step から使う部品の呼び方」が出る)
 - `docs/foundation/conventions.md` (基盤の決めごと。`頼る段` に integrate がある件。決定の記録に無い「step から使う部品の呼び方」は、ここに出る)

@@ -265,7 +265,7 @@ test('足場・実装・結合・検証は、当該機能の受入シナリオ�
   ]) {
     const readSet = section(file, heading);
     const process = procs.get(id);
-    for (const input of ['use-cases', 'acceptance', 'req-usdm']) assert.ok(process.reads.includes(input), `${id}: ${input}`);
+    for (const input of ['config', 'use-cases', 'acceptance', 'req-usdm']) assert.ok(process.reads.includes(input), `${id}: ${input}`);
     assert.match(readSet, /features\/acceptance\/\*\*.*@uc:<slug>/, id);
     assert.match(readSet, /requirements\.yaml.*acceptance_ids.*本文/, id);
   }
