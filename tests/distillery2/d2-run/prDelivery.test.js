@@ -156,6 +156,22 @@ test('自動選択: 控えた PR があれば、ほかの判定より先に pr �
   assert.match(s, /機能の PR は、載せ直して作り直している間 \(作業ブランチの先頭に完了の記録が無い間\) は取り込み待ちに数えない。/);
 });
 
+test('機能の PR の通常取り込みは、merge 後に点検ログを片付けてから完了報告に進む', () => {
+  const normal = section(pr(), '## 機能の取り込み');
+  assert.match(normal, /^8\. `<PR> merge <リポのルート> --branch feature\/<slug>`。main-merge\.md「取り込み後の片付け」を行い、[^\n]+完了報告に載せる/m);
+});
+
+test('取り込み待ちの PR の再開は、merge と finish から点検ログの片付けを経て自動選択に戻る', () => {
+  const doc = pr();
+  const resume = section(doc, '## 取り込み待ちの PR (自動選択の `pr`)');
+  for (const step of ['merge', 'finish']) {
+    const row = resume.split('\n').find((line) => line.startsWith(`| \`${step}\` |`));
+    assert.match(row, /`<PR> merge [^\n]+→ 下の「再開からの取り込み後の手順」/);
+  }
+  const cleanup = section(doc, '### 再開からの取り込み後の手順');
+  assert.match(cleanup, /取り込みが成功して手元の main が進んだ後、自動選択に戻る前に main-merge\.md「取り込み後の片付け」を行う/);
+});
+
 test('トラブルシューティング: CI が落ちたとき・PR が閉じられたとき・main が進んだとき・PR の操作が使えないときの見方がある', () => {
   const t = read(`${RUN}/references/troubleshooting.md`);
   const ci = section(t, '## PR の CI が落ちた (`delivery: pr`)');

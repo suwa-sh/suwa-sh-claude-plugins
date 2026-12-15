@@ -1039,6 +1039,16 @@ test('代替レビューはモードと同意の再利用を順に判定して�
   assert.match(startup, /`review-refute-loop` が `found: null` の場合のレビュー方法は \[routing\.md\]\(routing\.md\)「別系統のレビューを回せないとき」に従う/);
 });
 
+test('page-open: 承認の問いを同時に載せる一般則からレビュー方法だけを聞くページを除く', () => {
+  const page = section(ROUTING, '### 確認ページの置き場と、止まった後の再開', '#### 止まる前に');
+  assert.match(page, /^\| 2 \| `<D> page-open [^\n]+レビュー方法だけを聞くページ \(「別系統のレビューを回せないとき」\) を除き、人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/m);
+});
+
+test('page-close: レビュー方法だけを聞いたときは承認へ進む前に代替レビューの節へ戻る', () => {
+  const resume = section(ROUTING, '答え待ちの控えがあれば', '### 確認ページの問いの ID と推奨');
+  assert.match(resume, /^\| 3 \| `<D> page-close [^\n]+\n\| 4 \| レビュー方法だけを聞いたときは「別系統のレビューを回せないとき」から続ける。それ以外は、答えに従って、その段の手順の、確認ページの次から続ける。承認なら commit へ進む/m);
+});
+
 test('0.2.0 / 0.3.0: 自動選択は上流の課題 (要求 → 決定 → 基盤) を先に 1 つだけ選び、次に main マージ済みの UC への課題で開き直す (reopen_targets。上限の exit 3 は人に返す)。上流で止めた機能は消さず、写し直して続ける', () => {
   const a = autoSelect();
   assert.match(a, /\| `requirements-diff` \/ `decide-diff` \/ `foundation-diff` \| stage-requirements\.md「要求の差分」\/ routing\.md「上流の差分」 \|/);

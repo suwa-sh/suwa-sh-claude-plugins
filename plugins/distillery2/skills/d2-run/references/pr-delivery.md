@@ -175,15 +175,18 @@ commit の後、`open` の前に止まったら、自動選択が `pr` (`step: o
 | `step` | すること |
 |---|---|
 | `check` | `<PR> status <リポのルート>` を回し、自動選択を `--pr-status .distillery/logs/pr-status.json` を付けて呼び直す (名指しの引数も同じに付ける) |
-| `finish` | `<PR> merge <リポのルート> --branch <branch>` (取り込み済みなので、手元の main を進めて片付けるだけ) → 自動選択をもう一度 (`--pr-status` は付けない) |
+| `finish` | `<PR> merge <リポのルート> --branch <branch>` (取り込み済みなので、手元の main を進めて片付けるだけ) → 下の「再開からの取り込み後の手順」 |
 | `wait` | `<PR> wait <リポのルート> --branch <branch>` → 上の「3 つの操作」の `state` の表のとおり |
-| `merge` | `<PR> merge <リポのルート> --branch <branch>` → 自動選択をもう一度 |
+| `merge` | `<PR> merge <リポのルート> --branch <branch>` → 下の「再開からの取り込み後の手順」 |
 | `rebase` | 上の「main が進んだとき」(`kind` が `feature` なら機能の作業ブランチ、ほかは機能以外) |
 | `open` | `<PR> open <リポのルート> --branch <branch>` (push し直すか、PR を開く。`kind` が `feature` なら `--from-commit <branch>~1` を付けて、題名と本文を今の commit に合わせる) → `wait` から |
 | `failed` | CI が落ちた。作業は完了していないので、止まらずに直す。先に `<PR> wait <リポのルート> --branch <branch>` を回し、その結果の `state` で、上の「3 つの操作」の表を引き直す (待つ間に、CI の回し直しが通った・取り込まれた・main が進んだ、がありうる)。`ci_failed` のままなら、その結果 (`failure_file`・`checks.pending`・ログの末尾) で直す (自動選択の結果の `failing` だけでは決めない) |
 | `closed` / `stop` | 止まって報告する (`state` を添える) |
 
+### 再開からの取り込み後の手順
+
 この表から機能の PR を取り込んだときも、取り込みが成功して手元の main が進んだ後、自動選択に戻る前に main-merge.md「取り込み後の片付け」を行う。
+取り込みが成功し、必要な片付けが済んだら、自動選択をもう一度呼ぶ (`--pr-status` は付けない)。
 
 機能の PR は、載せ直して作り直している間 (作業ブランチの先頭に完了の記録が無い間) は取り込み待ちに数えない。自動選択は `continue-feature` を返し、main マージのやり直しが PR を開き直す。
 
