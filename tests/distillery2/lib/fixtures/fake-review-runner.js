@@ -17,13 +17,19 @@ const RESULT = `| # | 観点 | 判定 | 該当指摘 | 一言根拠 |
 
 ### 指摘 1
 - **perspective**: P1
+- **対象**: docs/requirements/
 - **severity**: high
 - **claim**: 出し直しの UC が無い
+- **evidence**: UC 一覧に出し直しの行が無い
+- **why_raised**: 出し直しの要求が実装に渡らない
 
 ### 指摘 2
 - **perspective**: P2
+- **対象**: docs/requirements/
 - **severity**: medium
 - **claim**: 自分の申請の一覧が無い
+- **evidence**: UC 一覧に自分の申請を探す行が無い
+- **why_raised**: 申請者が申請の状態を確かめられない
 
 (3) below-threshold
 なし

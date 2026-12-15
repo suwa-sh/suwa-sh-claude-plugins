@@ -6,7 +6,7 @@
  *   node reviewStep.js run --point <場所> --target <パス> [--target ...] [--run <機能の run>] [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
  *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
  *   node reviewStep.js prompt --point <場所> --target <パス> ... [--run <機能の run>] [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
- *   node reviewStep.js summarize <round<k>.md> [--cwd <repo>] [--diff-base <rev>]               # 結果の md を読んで、run と同じ集計を出す (同じモデルで代わりにレビューした結果を集計するとき)
+ *   node reviewStep.js summarize <round<k>.md> --point <場所> [--cwd <repo>] [--diff-base <rev>]   # 同じモデルで代わりにレビューした結果を、run と同じ基準で確かめて集計する
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
  * 上流は .distillery/reviews/<場所>。機能のレビューには --run <run> を渡し、<run>/reviews/<場所>[-<tier>] を使う。--out を渡した場合は正規の置き場と一致する必要がある。
@@ -220,6 +220,9 @@ function buildPrompt(o, perspectives, fallbackResult = null) {
   const outputPermission = fallbackResult
     ? `- 書き込みは結果ファイル \`${fallbackResult}\` の新規作成だけを許可します。すでにあれば上書きせず止まってください。ほかのファイルの追記・編集・削除は禁止です。`
     : '- ただし **ファイルの追記・編集・削除は禁止**。指摘のみ。';
+  const outputInstruction = fallbackResult
+    ? `必ず【出力形式】どおりの Markdown 全文を結果ファイル \`${fallbackResult}\` に書き出してください。書き出したら、そのパスを報告して終了すること。`
+    : '必ず【出力形式】で直接出力して終了すること。';
   return `あなたはシニアレビュアー。以下の対象を第三者視点でレビューしてください。
 
 【対象】
@@ -267,7 +270,7 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 
 【重要な制約】
 - あなた自身がレビューを完結させること。**サブエージェント・別セッション・スキル (review-refute-loop 等) によるクロスレビューの起動は禁止**。
-- 調査は **7 分以内**で切り上げ、その時点の指摘を必ず【出力形式】で直接出力して終了すること。
+- 調査は **7 分以内**で切り上げること。${outputInstruction}
 `;
 }
 
@@ -301,6 +304,23 @@ function summarize(md, { changed = null, hunks = null } = {}) {
   // FAIL の観点のうち、その観点の指摘がすべて後回しのものは数えない (指摘の無い FAIL は数える)
   const hasFail = Object.entries(perspectives).some(([id, v]) => v === 'FAIL' && !((byPerspective[id] || []).length && byPerspective[id].every(Boolean)));
   return { perspectives, findings: blocks.length, in_scope: blocks.length - postponed.length, postponed, high_or_critical: highOrCritical, has_fail: hasFail };
+}
+
+function validateResult(md, perspectives, diff) {
+  const sum = summarize(md, diff);
+  const missing = perspectives.map((p) => p.id).filter((id) => !sum.perspectives[id]);
+  // 欄が途中で切れたり、値が空だったりする指摘を受理しない。
+  const required = ['perspective', '対象', 'claim', 'evidence', 'why_raised'].map((name) => new RegExp(`^-[ \\t]+\\*\\*${name}\\*\\*:[ \\t]*\\S`, 'm'));
+  required.push(/^-[ \t]+\*\*severity\*\*:[ \t]*(critical|high|medium|low|nit)[ \t]*\r?$/m);
+  const broken = md.split(/^### 指摘 /m).slice(1)
+    .filter((block) => !/^\d+\b/.test(block) || required.some((field) => !field.test(block)))
+    .map((block) => `指摘 ${(block.match(/^(\d+)/) || [, '?'])[1]}`);
+  if (broken.length) return { status: 'failed', reason: `指摘の欄が足りない: ${broken.join(', ')}` };
+  const hasFindingsSection = sum.findings > 0 || /^[ \t]*No findings\.[ \t]*\r?$/m.test(md);
+  if (missing.length || !hasFindingsSection) {
+    return { status: 'failed', reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${hasFindingsSection ? 'あり' : 'なし'})` };
+  }
+  return { status: 'reviewed', ...sum };
 }
 
 function versionKey(p) { return (p.match(/toolbox\/([^/]+)\//) || [, '0'])[1].split('.').map((x) => x.padStart(6, '0')).join('.'); }
@@ -440,32 +460,40 @@ function run(o) {
   if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, ...(fs.existsSync(resultFile) ? { result: setAside() } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
   const md = fs.readFileSync(resultFile, 'utf8');
   // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
-  const sum = summarize(md, { changed: o.changed || null, hunks: o.hunks || null });
-  const want = (loadPoints()[o.point] || []).map((p) => p.id);
-  const missing = want.filter((id) => !sum.perspectives[id]);
-  // 指摘ごとに perspective・severity・claim が要る (途中で切れた結果を、読めない指摘のまま受理しない)
-  const broken = md.split(/^### 指摘 /m).slice(1).filter((b) => !/\*\*perspective\*\*:/.test(b) || !/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/.test(b) || !/\*\*claim\*\*:\s*\S/.test(b)).map((b) => `指摘 ${(b.match(/^(\d+)/) || [, '?'])[1]}`);
-  if (broken.length) return { ...base, status: 'failed', job, result: setAside(), reason: `指摘の欄が足りない: ${broken.join(', ')}` };
-  if (missing.length || !(/^### 指摘 \d+/m.test(md) || /No findings\./.test(md))) {
-    return { ...base, status: 'failed', job, result: setAside(), reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${/^### 指摘 \d+/m.test(md) || /No findings\./.test(md) ? 'あり' : 'なし'})` };
-  }
-  return { ...base, status: 'reviewed', job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
+  const sum = validateResult(md, perspectivesFor(o.point), { changed: o.changed, hunks: o.hunks });
+  if (sum.status === 'failed') return { ...base, job, result: setAside(), ...sum };
+  return { ...base, job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
 }
 
 function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd === 'summarize') {
     // 結果の md を集計するだけ (同じモデルで代わりにレビューした round<k>.md にも、run と同じ分け方を使う)
-    const s = { cwd: process.cwd(), file: null, diffBase: null };
+    const s = { cwd: process.cwd() };
     for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === '--cwd') s.cwd = path.resolve(rest[++i]);
-      else if (rest[i] === '--diff-base') s.diffBase = rest[++i];
-      else if (rest[i].startsWith('--')) throw new Fail(`不明な引数: ${rest[i]}`);
-      else s.file = rest[i];
+      const arg = rest[i];
+      const v = () => {
+        if (!rest[i + 1] || rest[i + 1].startsWith('--')) throw new Fail(`${arg} に値が要る`);
+        return rest[++i];
+      };
+      if (arg === '--cwd') s.cwd = path.resolve(v());
+      else if (arg === '--diff-base') s.diffBase = v();
+      else if (arg === '--point') s.point = v();
+      else if (arg.startsWith('--') || s.file) throw new Fail(`不明な引数: ${arg}`);
+      else s.file = arg;
     }
-    if (!s.file || !fs.existsSync(path.resolve(s.cwd, s.file))) throw new Fail(`レビューの結果が無い: ${s.file}`);
-    const md = fs.readFileSync(path.resolve(s.cwd, s.file), 'utf8');
-    return { out: { status: 'reviewed', result: path.relative(s.cwd, path.resolve(s.cwd, s.file)), ...summarize(md, s.diffBase ? { changed: changedFiles(s.cwd, s.diffBase), hunks: changedHunks(s.cwd, s.diffBase) } : {}), ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
+    if (!s.point || !s.file) throw new Fail('summarize には結果ファイルと --point が要る');
+    const perspectives = perspectivesFor(s.point);
+    const file = path.resolve(s.cwd, s.file);
+    const result_path = path.relative(s.cwd, file);
+    let md;
+    try { md = fs.readFileSync(file, 'utf8'); }
+    catch (err) { return { out: { status: 'failed', result_path, reason: `レビューの結果を読めない: ${result_path} (${err.code})` }, code: 4 }; }
+    const changed = s.diffBase ? changedFiles(s.cwd, s.diffBase) : null;
+    const hunks = s.diffBase ? changedHunks(s.cwd, s.diffBase, changed) : null;
+    const sum = validateResult(md, perspectives, { changed, hunks });
+    if (sum.status === 'failed') return { out: { ...sum, result_path }, code: 4 };
+    return { out: { ...sum, result_path, result: result_path, ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
   }
   const o = parseArgs(rest);
   if (cmd === 'prompt') {

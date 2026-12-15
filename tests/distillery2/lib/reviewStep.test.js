@@ -46,6 +46,7 @@ test('run: 起動 → 待ち → 回収を 1 回で行い、観点の判定・�
   assert.match(prompt, /- docs\/requirements\//);
   assert.match(prompt, /ファイルの追記・編集・削除は禁止/);
   assert.doesNotMatch(prompt, /新規作成だけを許可/);
+  assert.match(prompt, /【出力形式】で直接出力して終了すること/);
   // 締め切りまでの残り秒数を渡す。全件を並べて回すと起動に 1 秒かかることがあるので 539 も許す
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
   assert.deepEqual(calls.map((l) => l.split(' ')[0]), ['start', 'status', 'status', 'result']);
@@ -96,6 +97,8 @@ test('2 ラウンド目は前回の結果を添えた依頼文になり、--prev
   const text = fs.readFileSync(path.join(cwd, '.distillery/runs/sample-review/reviews/scenario', '1', 'prompt-round2.md'), 'utf8');
   assert.equal(r.out.result_path, '.distillery/runs/sample-review/reviews/scenario/1/round2.md');
   assert.ok(text.includes(`結果ファイル \`${path.join(cwd, r.out.result_path)}\` の新規作成だけを許可`));
+  assert.ok(text.includes(`Markdown 全文を結果ファイル \`${path.join(cwd, r.out.result_path)}\` に書き出してください。書き出したら、そのパスを報告`));
+  assert.doesNotMatch(text, /直接出力して終了/);
   assert.ok(!fs.existsSync(path.join(cwd, r.out.result_path)));
   assert.ok(text.includes(`前回 (1 ラウンド目) の結果は ${first.out.result_path}`));
   const bad = run(['prompt', '--point', 'scenario', '--target', 'x', '--run', '.distillery/runs/sample-review', '--cwd', cwd, '--round', '2']);
@@ -285,6 +288,42 @@ function diffRepo() {
   return { cwd, g, w };
 }
 
+test('summarize: 代替レビューは通常レビューと同じ検査を通し、不完全なら exit 4', () => {
+  const cwd = repo();
+  const prompt = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--cwd', cwd]);
+  const file = prompt.out.result_path;
+  const args = ['summarize', file, '--point', 'decide', '--cwd', cwd];
+  const missing = run(args);
+  assert.equal(missing.code, 4);
+  assert.match(missing.out.reason, /レビューの結果を読めない/);
+  const report = DIFF_RESULT([[1, 'P1', 'docs/adr/x.md:1', 'medium', null]]);
+  const table = report.split('### 指摘 1')[0];
+  for (const [md, reason] of [
+    ['', /判定の無い観点: P1, P2, P3/],
+    ['レビューできませんでした\n', /判定の無い観点: P1, P2, P3/],
+    [report.replace(/^\| P2[^\n]+\n/m, ''), /判定の無い観点: P2/],
+    [table + '前回の結果は No findings. でした。', /指摘の節: なし/],
+    [report.replace(/^- \*\*evidence\*\*:.*\n/m, ''), /指摘の欄が足りない: 指摘 1/],
+    [report.replace('- **perspective**: P1', '- **perspective**:'), /指摘の欄が足りない: 指摘 1/],
+    [report.replace('- **severity**: medium', '- **severity**: たぶん medium'), /指摘の欄が足りない: 指摘 1/],
+  ]) {
+    fs.writeFileSync(path.join(cwd, file), md);
+    const bad = run(args);
+    assert.equal(bad.code, 4, JSON.stringify(bad.out));
+    assert.equal(bad.out.status, 'failed');
+    assert.match(bad.out.reason, reason);
+  }
+  for (const [md, findings] of [[table + '(2) 指摘\nNo findings.\n(3) below-threshold\nなし\n', 0], [report, 1]]) {
+    fs.writeFileSync(path.join(cwd, file), md);
+    const good = run(args);
+    assert.equal(good.code, 0, JSON.stringify(good.out));
+    assert.equal(good.out.status, 'reviewed');
+    assert.equal(good.out.findings, findings);
+    assert.equal(good.out.result, file);
+  }
+  assert.equal(run(['summarize', file, '--cwd', cwd]).code, 2);
+});
+
 test('--diff-base: 依頼文にこの直しで変わったファイル (commit 済み・未 commit・未追跡) と、指摘ごとの diff_related の欄が載る', () => {
   const { cwd } = diffRepo();
   const r = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--target', 'docs/nfr/', '--cwd', cwd, '--diff-base', 'main']);
@@ -313,7 +352,7 @@ test('summarize --diff-base: 後回しにするのは、レビュアーが差分
   fs.mkdirSync(path.join(cwd, '.distillery/reviews/decide/1'), { recursive: true });
   const file = path.join(cwd, '.distillery/reviews/decide/1/round1.md');
   fs.writeFileSync(file, md);
-  const r = run(['summarize', file, '--cwd', cwd, '--diff-base', 'main']);
+  const r = run(['summarize', file, '--point', 'decide', '--cwd', cwd, '--diff-base', 'main']);
   assert.equal(r.code, 0, JSON.stringify(r.out));
   assert.equal(r.out.findings, 5);
   assert.deepEqual(r.out.postponed, ['指摘 1']);
@@ -324,10 +363,10 @@ test('summarize --diff-base: 後回しにするのは、レビュアーが差分
   // 観点の FAIL が後回しの指摘だけによるなら、2 ラウンド目の条件に数えない
   const only = DIFF_RESULT([[1, 'P1', 'docs/nfr/nfr-grade.yaml:3', 'medium', 'no'], [3, 'P3', 'docs/adr/0002-auth.md:4', 'medium', 'yes']]).replace('| P2 | ADR どうしの横の整合 | FAIL | 指摘 2, 3 | x |', '| P2 | ADR どうしの横の整合 | PASS | — | x |');
   fs.writeFileSync(file, only);
-  const o = run(['summarize', file, '--cwd', cwd, '--diff-base', 'main']).out;
+  const o = run(['summarize', file, '--point', 'decide', '--cwd', cwd, '--diff-base', 'main']).out;
   assert.deepEqual([o.postponed, o.in_scope, o.has_fail], [['指摘 1'], 1, false]);
   // --diff-base が無ければ、どの指摘も後回しにしない
-  const p = run(['summarize', file, '--cwd', cwd]).out;
+  const p = run(['summarize', file, '--point', 'decide', '--cwd', cwd]).out;
   assert.deepEqual([p.postponed, p.in_scope, p.has_fail], [[], 2, true]);
   // R.summarize (関数) も同じ
   assert.deepEqual(R.summarize(only).postponed, []);

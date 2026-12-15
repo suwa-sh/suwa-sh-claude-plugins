@@ -1023,10 +1023,12 @@ test('代替レビューは答えの範囲・依頼文・出力先・承認の�
   assert.match(rev, /答えを受け取った起動内の同じリポで、`status` と `reason` がともに同じ未レビューにだけ使う/);
   assert.match(rev, /人の答えを使い回した場合はその答えの記録の場所と時刻/);
   assert.match(rev, /結果のパスを手で組み立てない/);
-  assert.match(rev, /今回の `run` と同じ対象・既知の課題・差分の基準・ラウンドを渡して `reviewStep\.js prompt` を回す。前の依頼文は流用しない/);
+  assert.match(rev, /今回の `run` と同じ場所・対象・機能の run・ティア・既知の課題・差分の基準・ラウンドを渡して `reviewStep\.js prompt` を回す。前の依頼文は流用しない/);
   assert.match(rev, /承認の問いを載せない/);
   assert.match(rev, /反証と直しが終わってから、その段の承認に進む/);
-  assert.match(rev, /`result_path` の新規作成だけを書き込み禁止の例外にする/);
+  assert.match(rev, /`result_path` に結果の全文を書き出し、そのパスを報告する/);
+  assert.match(rev, /`reviewStep\.js summarize <result_path> --point <元の場所>` で、通常のレビューと同じ検査/);
+  assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。失敗の理由を報告して止まり、承認へ進まない/);
 });
 
 test('0.2.0 / 0.3.0: 自動選択は上流の課題 (要求 → 決定 → 基盤) を先に 1 つだけ選び、次に main マージ済みの UC への課題で開き直す (reopen_targets。上限の exit 3 は人に返す)。上流で止めた機能は消さず、写し直して続ける', () => {
