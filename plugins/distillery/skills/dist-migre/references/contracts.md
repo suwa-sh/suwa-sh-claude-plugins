@@ -57,6 +57,14 @@ RDBのdomain分割は文書の所有境界。物理DB・トランザクション
 3. 編集ファイルと相対`$ref`、catalogの入口、UC/tier/README/還流要求等の現在の参照を更新する。過去イベントのリンクは変更しない。
 4. bundleとsliceを再生成し、操作・型・制約が移動前と一致するか確認する。リンク切れも確認する。
 
+## RDB-ENUM — 1.15.0
+
+| 観点 | ガイド |
+|---|---|
+| 判断 | RDBを使う場合、統合`rdb-schema.yaml`または分割入口が指す各domainの正本で列挙列を確認する。型・説明に値があり`enum`が無い列、または`enum`が正本と食い違う列を対象とする |
+| 修正 | RDRAの状態・バリエーション、既存の列定義、実装で使われるコード値を照合する。各列の`enum`に実際のコード値を空でない重複のない文字列配列で記録し、`description`には意味を残す。値や業務上の制約を確定できない列は要確認とする |
+| 確認 | 統合形式では`validateRdbSchema.js`で検証する。分割形式ではdomain正本を直し、`compileRdbSchema.js`で派生物を再生成して`--check`を実行し、bundleを`validateRdbSchema.js`で検証する。列挙値不足の警告と既存の既定値・制約・実装との整合を確認する |
+
 ## dist-implへの接続
 
 実装出力の移行は`dist-impl-migre`へ引き継ぐ。本スキルは移行したspec・契約・未解決項目を示し、実装側のconfig・lock・codegen・stage状態を変更しない。
