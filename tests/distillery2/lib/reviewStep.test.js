@@ -87,6 +87,17 @@ test('run: 止めようとしたジョブが完了済み (cancel が exit 3) な
   assert.ok(!fs.existsSync(path.join(cwd, '.distillery/reviews/requirements', '2', 'round1.md')));
 });
 
+test('run: 締め切り後の回収で runner が形式不一致とした結果も退避する', () => {
+  const cwd = repo();
+  const late = run(['run', '--point', 'requirements', '--target', 'docs/', '--cwd', cwd,
+    '--runner', FAKE, '--poll', '0.2', '--deadline', '0.05'], { FAKE_MODE: 'invalid-late' });
+  assert.equal(late.code, 4);
+  assert.equal(late.out.status, 'timed_out');
+  assert.equal(late.out.lock_may_remain, undefined);
+  assert.equal(late.out.result, path.join(late.out.dir, 'round1.failed.md'));
+  assert.deepEqual(fs.readdirSync(path.join(cwd, late.out.dir)).sort(), ['prompt-round1.md', 'round1.failed.md']);
+});
+
 test('2 ラウンド目は前回の結果を添えた依頼文になり、--previous が無ければ拒む。prompt は依頼文だけを書く', () => {
   const cwd = repo();
   const first = run(['prompt', '--point', 'scenario', '--target', 'features/x.feature', '--run', '.distillery/runs/sample-review', '--cwd', cwd]);
@@ -478,6 +489,13 @@ test('summarize: 未完成の正規の結果だけを退避し、代替の 2 ラ
   assert.equal(fs.readFileSync(path.join(cwd, bad.out.result), 'utf8'), '書きかけ\n');
   assert.ok(!fs.existsSync(path.join(cwd, file)));
   assert.equal(run(prompt).out.result_path, file);
+  fs.writeFileSync(path.join(cwd, file), '2 回目の書きかけ\n');
+  const second = run(args);
+  assert.equal(second.code, 4);
+  assert.equal(second.out.result, '.distillery/reviews/decide/1/round2.failed-2.md');
+  assert.equal(fs.readFileSync(path.join(cwd, second.out.result), 'utf8'), '2 回目の書きかけ\n');
+  assert.equal(fs.readFileSync(path.join(cwd, bad.out.result), 'utf8'), '書きかけ\n');
+  assert.equal(run(prompt).out.result_path, file);
   fs.writeFileSync(path.join(cwd, file), report);
   assert.equal(run(args).code, 0);
 
@@ -499,6 +517,47 @@ test('summarize: 未完成の正規の結果だけを退避し、代替の 2 ラ
   assert.ok(fs.lstatSync(link).isSymbolicLink());
 });
 
+test('run: runner が形式不一致で退避した結果も共通の検査に通し、同じ回を再試行できる', () => {
+  const cwd = repo();
+  const args = ['run', '--point', 'contract', '--target', 'contracts/', '--run', '.distillery/runs/book-room',
+    '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'];
+  const first = run(args);
+  assert.equal(first.code, 0, JSON.stringify(first.out));
+  args.push('--round', '2', '--previous', first.out.result);
+  for (const [mode, suffix] of [['invalid-incomplete', '.failed.md'], ['invalid-unchecked', '.failed-2.md'], ['invalid-multiline', '.md']]) {
+    const result = run(args, { FAKE_MODE: mode });
+    assert.equal(result.code, suffix === '.md' ? 0 : 4, JSON.stringify(result.out));
+    assert.equal(result.out.result, `${first.out.dir}/round2${suffix}`);
+    assert.ok(fs.statSync(path.join(cwd, result.out.result)).isFile());
+    assert.ok(!fs.existsSync(path.join(cwd, `${result.out.result_path}.invalid.md`)));
+    if (mode === 'invalid-incomplete') assert.match(result.out.reason, /指摘の欄が足りない/);
+    if (mode === 'invalid-unchecked') assert.deepEqual(result.out.unchecked, ['P1']);
+  }
+});
+
+test('コードフェンス内の節・指摘・欄・観点の例は、結果の構造として数えない', () => {
+  const cwd = repo();
+  const file = path.join(cwd, 'result.md');
+  const args = ['summarize', file, '--point', 'decide', '--cwd', cwd];
+  const report = DIFF_RESULT([[1, 'P1', 'docs/adr/x.md:1', 'medium', null]]);
+  const comment = report.replace('- **evidence**: 事実', '- **evidence**:\n```sh\n# 実行方法\nnode sync.js\n```');
+  for (const newline of ['\n', '\r\n']) {
+    fs.writeFileSync(file, comment.replaceAll('\n', newline));
+    assert.equal(run(args).code, 0, 'コード内のコメントの後に why_raised があれば受理する');
+  }
+  for (const fence of ['````', '~~~']) {
+    const example = ['- **evidence**:', `  ${fence}sh`, '# 実行方法', '### 指摘 98', '```',
+      '(3) below-threshold', '- **severity**: critical', '| P1 | 例 | UNCHECKED | | 例 |', ` ${fence}`].join('\n');
+    const body = report.replace('- **evidence**: 事実', example);
+    fs.writeFileSync(file, body);
+    const good = run(args);
+    assert.equal(good.code, 0, JSON.stringify(good.out));
+    assert.equal(good.out.findings, 1);
+    assert.deepEqual(good.out.high_or_critical, []);
+    fs.writeFileSync(file, body.replace('- **why_raised**: 理由', '## 別の節\n- **why_raised**: 理由'));
+    assert.match(run(args).out.reason, /指摘の欄が足りない: 指摘 1/);
+  }
+});
 test('summarize: 必須欄は次の欄・指摘・節までを読み、複数行の箇条書きと空欄を区別する', () => {
   const cwd = repo();
   const file = path.join(cwd, 'result.md');

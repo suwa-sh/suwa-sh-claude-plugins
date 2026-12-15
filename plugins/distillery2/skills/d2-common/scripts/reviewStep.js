@@ -273,17 +273,40 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 `;
 }
 
-function findingBlocks(md) {
-  return md.split(/^(?:#{1,2}[ \t]+(?:\(3\)[ \t]*)?below-threshold\b|\(3\)[ \t]+below-threshold\b)/mi, 1)[0]
-    .split(/^### 指摘 /m).slice(1);
+/** 構造を探す間だけフェンスを隠す。元の本文を切り出せるよう、改行と各行の長さは保つ。 */
+function outsideFences(md) {
+  let fence = null;
+  return md.split('\n').map((line) => {
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/.exec(line);
+      if (close?.[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/.exec(line);
+      if (!open || (open[1][0] === '`' && open[2].includes('`'))) return line;
+      fence = open[1];
+    }
+    return ' '.repeat(line.length);
+  }).join('\n');
+}
+
+function findingBlocks(md, structure) {
+  const end = structure.search(/^(?:#{1,2}[ \t]+(?:\(3\)[ \t]*)?below-threshold\b|\(3\)[ \t]+below-threshold\b)/mi);
+  const top = end < 0 ? md.length : end;
+  const headings = [...structure.slice(0, top).matchAll(/^ {0,3}### 指摘 /gm)];
+  return headings.map((heading, i) => {
+    const start = heading.index + heading[0].length;
+    const end = headings[i + 1]?.index ?? top;
+    return { body: md.slice(start, end), structure: structure.slice(start, end) };
+  });
 }
 
 /** 欄の見出しから次の欄・指摘・節の手前までを値として読む。 */
-function findingFields(block) {
-  const body = block.split(/^#{1,6}[ \t]+/m, 1)[0];
-  const labels = [...body.matchAll(/^-[ \t]+\*\*([^*\r\n]+)\*\*:[ \t]*/gm)];
+function findingFields({ body, structure }) {
+  const heading = structure.search(/^ {0,3}#{1,6}[ \t]+/m);
+  const end = heading < 0 ? body.length : heading;
+  const labels = [...structure.slice(0, end).matchAll(/^-[ \t]+\*\*([^*\r\n]+)\*\*:[ \t]*/gm)];
   return Object.fromEntries(labels.map((m, i) => [
-    m[1], body.slice(m.index + m[0].length, labels[i + 1]?.index).trim(),
+    m[1], body.slice(m.index + m[0].length, labels[i + 1]?.index ?? end).trim(),
   ]));
 }
 
@@ -295,18 +318,22 @@ const SEVERITY = /^(critical|high|medium|low|nit)$/;
  * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
  * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
  */
-function summarize(md, { changed = null, hunks = null } = {}) {
+function summarize(md, diff = {}) {
+  const structure = outsideFences(md);
+  return summarizeResult(structure, findingBlocks(md, structure), diff);
+}
+
+function summarizeResult(structure, blocks, { changed, hunks }) {
   const perspectives = {};
-  for (const [, id, verdict] of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) {
+  for (const [, id, verdict] of structure.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) {
     // 観点の行が重複しても、後の行で未確認の判定を消さない。
     if (perspectives[id] !== 'UNCHECKED') perspectives[id] = verdict;
   }
-  const blocks = findingBlocks(md);
   const highOrCritical = [];
   const postponed = [];
   const byPerspective = {};
   for (const b of blocks) {
-    const n = b.match(/^(\d+)/);
+    const n = b.body.match(/^(\d+)/);
     const fields = findingFields(b);
     const sev = fields.severity;
     const heavy = sev === 'high' || sev === 'critical';
@@ -326,20 +353,22 @@ function summarize(md, { changed = null, hunks = null } = {}) {
 }
 
 function validateResult(md, perspectives, diff) {
-  const sum = summarize(md, diff);
+  const structure = outsideFences(md);
+  const blocks = findingBlocks(md, structure);
+  const sum = summarizeResult(structure, blocks, diff);
   const missing = perspectives.map((p) => p.id).filter((id) => !sum.perspectives[id]);
   const unchecked = perspectives.map((p) => p.id).filter((id) => sum.perspectives[id] === 'UNCHECKED');
   if (unchecked.length) return { status: 'failed', unchecked, reason: `確かめていない観点: ${unchecked.join(', ')}` };
   // 欄が途中で切れたり、値が空だったりする指摘を受理しない。
   const required = ['perspective', '対象', 'claim', 'evidence', 'why_raised'];
-  const broken = findingBlocks(md)
+  const broken = blocks
     .filter((block) => {
       const fields = findingFields(block);
-      return !/^\d+\b/.test(block) || !SEVERITY.test(fields.severity) || required.some((name) => !fields[name]);
+      return !/^\d+\b/.test(block.body) || !SEVERITY.test(fields.severity) || required.some((name) => !fields[name]);
     })
-    .map((block) => `指摘 ${(block.match(/^(\d+)/) || [, '?'])[1]}`);
+    .map((block) => `指摘 ${(block.body.match(/^(\d+)/) || [, '?'])[1]}`);
   if (broken.length) return { status: 'failed', reason: `指摘の欄が足りない: ${broken.join(', ')}` };
-  const hasFindingsSection = sum.findings > 0 || /^[ \t]*No findings\.[ \t]*\r?$/m.test(md);
+  const hasFindingsSection = sum.findings > 0 || /^[ \t]*No findings\.[ \t]*\r?$/m.test(structure);
   if (missing.length || !hasFindingsSection) {
     return { status: 'failed', reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${hasFindingsSection ? 'あり' : 'なし'})` };
   }
@@ -456,10 +485,31 @@ function isReviewResult(o, file) {
   }
 }
 
-function setAside(cwd, file) {
-  const failed = file.replace(/\.md$/, '.failed.md');
-  fs.renameSync(file, failed);
-  return path.relative(cwd, failed);
+function isRegularFile(file) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
+}
+
+function moveWithoutOverwrite(from, to) {
+  fs.linkSync(from, to);
+  fs.unlinkSync(from);
+}
+
+function setAside(cwd, file, canonical = file) {
+  const stem = canonical.slice(0, -'.md'.length);
+  for (let n = 1; ; n++) {
+    const failed = `${stem}.failed${n === 1 ? '' : `-${n}`}.md`;
+    try { moveWithoutOverwrite(file, failed); return path.relative(cwd, failed); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+}
+
+/** toolbox は形式不一致の場合だけ <出力>.invalid.md を残し、置き場を stderr に報告する。 */
+function runnerInvalidResult(callResult, output) {
+  const invalid = `${output}.invalid.md`;
+  if (callResult.status !== 1 || !isRegularFile(invalid)) return null;
+  // runner は出力先の親を pwd -P で正規化してから報告する (/var などを含むパスでも照合する)。
+  const reported = path.join(fs.realpathSync(path.dirname(invalid)), path.basename(invalid));
+  return (callResult.stderr || '').split(/\r?\n/).includes(`Invalid result preserved at: ${reported}`) ? invalid : null;
 }
 
 function run(o) {
@@ -499,19 +549,28 @@ function run(o) {
       if (c.status === 3) {
         if (left() >= 0) break; // 締め切りの内なら、完了として下で回収する (終わり際の「stuck」の誤判定を含む)
         // 締め切りを過ぎた完了は受理しないが、ロックを外すために別名へ回収する
-        const late = call(runner, ['result', job, path.join(out, `round${o.round}.late.md`), o.cwd], env);
+        const lateFile = path.join(out, `round${o.round}.late.md`);
+        const late = call(runner, ['result', job, lateFile, o.cwd], env);
+        const invalid = runnerInvalidResult(late, lateFile);
+        if (invalid) {
+          // 形式不一致なら runner はロックを解放済み。締め切り後の応答は形式によらず退ける。
+          return { ...base, status: 'timed_out', job, result: setAside(o.cwd, invalid, resultFile), reason: '締め切り後の結果を退避した' };
+        }
         if (late.status !== 0) return { ...base, status: 'timed_out', job, lock_may_remain: true, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒。完了したジョブを回収できず、workspace のロックが残っているおそれがある: ${(late.stderr || late.stdout || '').trim().split('\n').pop()}` };
       }
       return { ...base, status: verdict === 'failed' ? 'failed' : 'timed_out', job, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒` };
     }
   }
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
+  const invalid = runnerInvalidResult(r, resultFile);
+  const recovered = invalid || (r.status === 0 && isRegularFile(resultFile) ? resultFile : null);
   // 回収が途中で失敗した場合にも、回し直しを妨げる未完成の結果を退ける。
-  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, ...(fs.existsSync(resultFile) ? { result: setAside(o.cwd, resultFile) } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
-  const md = fs.readFileSync(resultFile, 'utf8');
+  if (!recovered) return { ...base, status: 'failed', job, ...(isRegularFile(resultFile) ? { result: setAside(o.cwd, resultFile) } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
+  const md = fs.readFileSync(recovered, 'utf8');
   // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
   const sum = validateResult(md, perspectivesFor(o.point), { changed: o.changed, hunks: o.hunks });
-  if (sum.status === 'failed') return { ...base, job, result: setAside(o.cwd, resultFile), ...sum };
+  if (sum.status === 'failed') return { ...base, job, result: setAside(o.cwd, recovered, resultFile), ...sum };
+  if (invalid) moveWithoutOverwrite(invalid, resultFile);
   return { ...base, job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
 }
 

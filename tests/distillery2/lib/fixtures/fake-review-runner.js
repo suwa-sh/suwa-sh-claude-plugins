@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const [cmd, a1, a2] = process.argv.slice(2);
 const mode = process.env.FAKE_MODE || 'done';
+const finishing = mode === 'finishing' || mode === 'invalid-late';
 const log = process.env.FAKE_LOG;
 if (log) fs.appendFileSync(log, `${cmd} ${process.env.CODEX_REVIEW_TIMEOUT_SECONDS || ''}\n`);
 const RESULT = `| # | 観点 | 判定 | 該当指摘 | 一言根拠 |
@@ -41,10 +42,20 @@ if (cmd === 'start') {
   console.log('task-fake-1');
 } else if (cmd === 'status') {
   const n = log ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('status')).length : 2;
-  const verdict = mode === 'stuck' ? 'healthy' : mode === 'finishing' ? 'stuck' : (n >= 2 ? 'done' : 'healthy');
+  const verdict = mode === 'stuck' ? 'healthy' : finishing ? 'stuck' : (n >= 2 ? 'done' : 'healthy');
   console.log(JSON.stringify({ job_id: a1, verdict }));
 } else if (cmd === 'result') {
   if (mode === 'badresult') { console.error('output contract mismatch'); process.exit(1); }
+  if (mode.startsWith('invalid-')) {
+    const invalid = `${a2}.invalid.md`;
+    const multiline = RESULT.replace('- **evidence**: UC 一覧', '- **evidence**:\n  - UC 一覧');
+    const output = mode === 'invalid-incomplete' ? multiline.replace(/^- \*\*why_raised\*\*:.*\n/m, '')
+      : mode === 'invalid-unchecked' ? multiline.replace('| FAIL |', '| UNCHECKED |') : multiline;
+    fs.writeFileSync(invalid, output);
+    console.error(`Invalid result preserved at: ${fs.realpathSync(invalid)}`);
+    console.error(`Codex result does not satisfy the review output contract: ${a1}`);
+    process.exit(1);
+  }
   if (mode === 'partialresult') {
     fs.writeFileSync(a2, '書きかけの結果\n');
     console.error('回収の途中で失敗');
@@ -53,6 +64,6 @@ if (cmd === 'start') {
   fs.writeFileSync(a2, mode === 'emptyresult' ? 'レビューできませんでした\n' : RESULT);
   console.log(a2);
 } else if (cmd === 'cancel') {
-  if (mode === 'finishing') { console.error('job completed before cancellation; recover it with result: task-fake-1'); process.exit(3); }
+  if (finishing) { console.error('job completed before cancellation; recover it with result: task-fake-1'); process.exit(3); }
   console.log('cancelled');
 }
