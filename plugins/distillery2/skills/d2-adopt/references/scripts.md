@@ -106,7 +106,7 @@ adopted/
 | 入力 | 条件と旧版の変更ガイド |
 |---|---|
 | 要求・RDRA・非機能の表 | コピーに必要なファイルと欄の形。旧版の対応表に該当する変更項目なし |
-| HTTP・非同期の分割契約 | カタログ、入口、ローカル参照先、正本とまとめの ID 集合。distillery 1.10.0 API-CATALOG、1.11.0 HTTP-SPLIT、1.12.0 ASYNC-RDB-SPLIT、1.13.6 API-DIRECTORIES |
+| HTTP・非同期の分割契約 | カタログ、入口、正本の参照先ファイル、まとめのローカル参照先（同一ファイル内を含む）、正本とまとめの操作・型・非同期のメッセージとチャネルの名前の集合。distillery 1.10.0 API-CATALOG、1.11.0 HTTP-SPLIT、1.12.0 ASYNC-RDB-SPLIT、1.13.6 API-DIRECTORIES |
 | 分割 DB | 入口・領域正本・所有索引・bundle の表と構造の対応。distillery 1.12.0 ASYNC-RDB-SPLIT、1.12.1 RDB-OWNER-INDEX |
 | DB の文字列列 | RDRA の状態・バリエーションに値があり `enum` が無い列の候補を `missing.rdb_enum_candidates` に出す。distillery 1.15.0 RDB-ENUM |
 | 実装設定と契約 lock | 宣言の ID・種別・入力パスと実ファイルのハッシュ、読み取り範囲・生成物。distillery-impl 0.13.2 UC-CONTRACT-SLICE、0.13.3 LATEST-HTTP-SOURCE、0.13.4 ASYNC-RDB-SOURCE、0.13.5 RDB-OWNER-READ、0.13.7 API-SOURCE-PROBE |

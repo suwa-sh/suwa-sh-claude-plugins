@@ -217,6 +217,28 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘10: 分割契約の型・チャネルの消失と同一ファイルの参照切れを拒む', () => {
+  const { openSource, shapeErrors } = require(path.join(SCRIPTS, 'lib/source'));
+  const { verifyCopies } = require(path.join(SCRIPTS, 'lib/checks'));
+  const source = openSource({ repo: ROOT, source: path.join(ROOT, 'samples/distillery/pipeline'), ref: 'HEAD' });
+  assert.deepEqual(shapeErrors(source, 'spec'), []);
+  for (const [kind, change] of [
+    ['openapi', (doc) => { delete doc.components.schemas; }],
+    ['asyncapi', (doc) => { delete doc.channels; }],
+    ['openapi', (doc) => { doc.info['x-proof'] = { $ref: '#/missing' }; }],
+    ['asyncapi', (doc) => { doc.channels.extra = { address: 'unused' }; }],
+  ]) {
+    const bundle = source.specPath(`specs/latest/_cross-cutting/api/generated/${kind}.bundle.yaml`);
+    const doc = parseLegacyYaml(source.specs.read(bundle).toString());
+    change(doc);
+    const specs = { ...source.specs, read: (file) => file === bundle
+      ? Buffer.from(stringifyYaml(doc)) : source.specs.read(file) };
+    const bad = { ...source, specs };
+    assert.match(shapeErrors(bad, 'spec').join(' '), /schemas|channels|参照先/);
+    assert.match(verifyCopies(bad, new Set(['contracts']), 'final').errors[0], /schemas|channels|参照先/);
+  }
+});
+
 test('第3回・指摘9: 条件付きの単一ファイルは現物と存在・ハッシュを照合する', (t) => {
   for (const mode of ['same', 'different', 'no-hash', 'no-row', 'false', 'gone', 'absent']) {
     const { repo } = fixture(t, { implemented: false, change(target) {
@@ -862,7 +884,8 @@ test('分割契約の入口・各領域・所有索引・まとめと HTTP/非�
     const changed = mutate(current.toString('utf8'));
     assert.notEqual(changed, current.toString('utf8'));
     const specs = { ...source.specs, read: (file) => file === bundle ? Buffer.from(changed) : source.specs.read(file) };
-    assert.match(shapeErrors({ ...source, specs }, 'spec').join(' '), new RegExp(`まとめの ${group} が正本の ID と一致しません`));
+    assert.match(shapeErrors({ ...source, specs }, 'spec').join(' '),
+      new RegExp(`まとめの ${group} が正本の ID と一致しません|参照先がありません: .*#/components/${group}/`));
   }
 });
 

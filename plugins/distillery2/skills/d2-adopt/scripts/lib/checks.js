@@ -10,7 +10,7 @@ const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, document
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
-const { DATASTORE, enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
+const { DATASTORE, enumCandidates, resolvePointer, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { KINDS, kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
@@ -291,9 +291,7 @@ function verifyFinalMappings(source, completed, explicit, targetYaml) {
   });
   const bundleFile = source.specPath(`${API}/generated/asyncapi.bundle.yaml`);
   const asyncBundle = optionalYaml(source.specs, bundleFile);
-  const dereference = (ref) => ref?.startsWith('#/') ? ref.slice(2).split('/')
-    .map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'))
-    .reduce((node, key) => node && Object.hasOwn(node, key) ? node[key] : undefined, asyncBundle) : undefined;
+  const dereference = (ref) => ref?.startsWith('#/') ? resolvePointer(asyncBundle, ref.slice(1)) : undefined;
   const tuples = ({ uc_id, contract, element }) => {
     const type = declarations.get(contract) || contract;
     demand(kindOf(type) && typeof uc_id === 'string' && typeof element === 'string' && element,

@@ -16,23 +16,57 @@ function referencePath(file, ref, root) {
   return next;
 }
 
-function localReferences(data) {
+function referenceValues(data) {
   if (!data || typeof data !== 'object') return [];
-  return Object.entries(data).flatMap(([key, value]) => {
-    if (key !== '$ref' || typeof value !== 'string') return localReferences(value);
-    const [file] = value.split('#');
-    return file && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file) ? [decodeURIComponent(file)] : [];
-  });
+  return Object.entries(data).flatMap(([key, value]) =>
+    key === '$ref' && typeof value === 'string' ? [value] : referenceValues(value));
 }
 
-function checkReferences(tree, entry, root) {
+const remote = (ref) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(ref);
+
+function localReferences(data) {
+  return referenceValues(data).filter((ref) => !remote(ref)).map((ref) => ref.split('#')[0])
+    .filter(Boolean).map((ref) => decodeURIComponent(ref));
+}
+
+function resolvePointer(doc, fragment) {
+  const pointer = decodeURIComponent(fragment);
+  if (!pointer) return doc;
+  if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return undefined;
+  const tokens = pointer.slice(1).split('/').map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'));
+  return tokens.reduce((value, key) => {
+    if ((!object(value) && !Array.isArray(value)) || !Object.hasOwn(value, key)) return undefined;
+    if (Array.isArray(value) && !/^(?:0|[1-9]\d*)$/.test(key)) return undefined;
+    return value[key];
+  }, doc);
+}
+
+function referenceTarget(file, ref, root) {
+  const separator = ref.indexOf('#');
+  const name = separator < 0 ? ref : ref.slice(0, separator);
+  return {
+    file: name ? referencePath(file, decodeURIComponent(name), root) : file,
+    fragment: separator < 0 ? '' : ref.slice(separator + 1),
+  };
+}
+
+function checkReferences(tree, entry, root, bundled = false) {
   const pending = new Set([entry]);
   const documents = new Map();
+  const references = [];
   for (const file of pending) {
     demand(tree.has(file), `分割契約の参照先がありません: ${file}`);
     const doc = yaml(tree, file);
     documents.set(file, doc);
-    for (const ref of localReferences(doc)) pending.add(referencePath(file, ref, root));
+    for (const ref of referenceValues(doc).filter((value) => !remote(value))) {
+      const target = referenceTarget(file, ref, root);
+      pending.add(target.file);
+      if (bundled) references.push({ from: file, ref, target });
+    }
+  }
+  for (const { from, ref, target } of references) {
+    demand(resolvePointer(documents.get(target.file), target.fragment) !== undefined,
+      `分割契約の参照先がありません: ${from} → ${ref}`);
   }
   return documents;
 }
@@ -40,32 +74,32 @@ function checkReferences(tree, entry, root) {
 function resolveDefinition(node, file, documents, seen = new Set()) {
   demand(object(node), `分割契約の要素がオブジェクトではありません: ${file}`);
   if (!Object.hasOwn(node, '$ref')) return { node, file };
-  const [ref, fragment = ''] = node.$ref.split('#');
-  const next = ref ? referencePath(file, decodeURIComponent(ref)) : file;
+  demand(typeof node.$ref === 'string' && !remote(node.$ref), `分割契約の要素の参照先を読めません: ${file}`);
+  const { file: next, fragment } = referenceTarget(file, node.$ref);
   const key = JSON.stringify([next, fragment]);
-  demand(!seen.has(key) && documents.has(next) && (!fragment || fragment.startsWith('/')),
+  demand(!seen.has(key) && documents.has(next),
     `分割契約の参照から要素を特定できません: ${file} → ${node.$ref}`);
   seen.add(key);
-  const parts = fragment ? fragment.slice(1).split('/').map((part) => decodeURIComponent(part)
-    .replaceAll('~1', '/').replaceAll('~0', '~')) : [];
-  const resolved = parts.reduce((value, part) => value && Object.hasOwn(value, part) ? value[part] : undefined, documents.get(next));
-  return resolveDefinition(resolved, next, documents, seen);
+  return resolveDefinition(resolvePointer(documents.get(next), fragment), next, documents, seen);
 }
 
 function apiIds(kind, entry, documents) {
   const doc = documents.get(entry);
-  function definitions(section, type) {
-    const entries = section ?? {};
+  function sectionEntries(section, type) {
+    const entries = section === undefined ? {} : section;
     demand(object(entries), `分割契約の ${type} を読めません: ${entry}`);
-    return Object.entries(entries).map(([id, value]) => {
-      demand(Boolean(id.trim()), `分割契約の ${type} に ID がありません: ${entry}`);
-      return { id, ...resolveDefinition(value, entry, documents) };
-    });
+    demand(Object.keys(entries).every((id) => id.trim()), `分割契約の ${type} に ID がありません: ${entry}`);
+    return Object.entries(entries);
   }
+  const definitions = (section, type) => sectionEntries(section, type)
+    .map(([id, value]) => ({ id, ...resolveDefinition(value, entry, documents) }));
+  const schemas = sectionEntries(doc.components?.schemas, 'schemas').map(([id]) => id).sort();
   if (kind === 'asyncapi') {
     return {
       operations: definitions(doc.operations, 'operations').map(({ id }) => id).sort(),
       messages: definitions(doc.components?.messages, 'messages').map(({ id }) => id).sort(),
+      channels: definitions(doc.channels, 'channels').map(({ id }) => id).sort(),
+      schemas,
     };
   }
   const ids = new Set();
@@ -77,7 +111,7 @@ function apiIds(kind, entry, documents) {
       ids.add(id);
     }
   }
-  return { operations: [...ids].sort() };
+  return { operations: [...ids].sort(), schemas };
 }
 
 function splitApiErrors(source) {
@@ -98,7 +132,9 @@ function splitApiErrors(source) {
       demand(typeof optionalYaml(specs, file)?.[kind] === 'string', `分割契約の入口を読めません: ${file}`);
       demand(typeof optionalYaml(specs, bundle)?.[kind] === 'string', `分割契約のまとめを読めません: ${bundle}`);
       const canonical = apiIds(kind, file, checkReferences(specs, file, source.prefix));
-      const generated = apiIds(kind, bundle, checkReferences(specs, bundle, source.prefix));
+      // 分割正本の AsyncAPI は、外部参照でつないだチャネルを横断する。
+      // まとめでは、その展開が済んだファイル上で参照先を一つずつ確かめる。
+      const generated = apiIds(kind, bundle, checkReferences(specs, bundle, source.prefix, true));
       for (const [group, ids] of Object.entries(canonical)) {
         demand(isDeepStrictEqual(ids, generated[group]), `分割契約のまとめの ${group} が正本の ID と一致しません: ${bundle}`);
       }
@@ -203,4 +239,4 @@ function enumCandidates(source) {
   return candidates;
 }
 
-module.exports = { API, DATASTORE, localReferences, splitApiErrors, rdbShapeErrors, enumCandidates };
+module.exports = { API, DATASTORE, localReferences, resolvePointer, splitApiErrors, rdbShapeErrors, enumCandidates };
