@@ -1,0 +1,8 @@
+[
+  {"scope":"tier","dir":"src","purpose":"本番コード","source":"repo-layout.md"},
+  {"scope":"tier","dir":"test","purpose":"単体テスト","source":"repo-layout.md / dev-rules/test-strategy.md"},
+  {"scope":"tier","dir":"features/steps","purpose":"ティア BDD の step 定義","source":"repo-layout.md / dev-rules/test-strategy.md"},
+  {"scope":"repo","dir":"features/uc/steps","purpose":"機能 BDD の step 定義","source":"repo-layout.md / dev-rules/test-strategy.md"},
+  {"scope":"repo","dir":"features/atdd/steps","purpose":"受入の step 定義","source":"repo-layout.md / dev-rules/test-strategy.md"},
+  {"scope":"datastore","dir":"migrations","purpose":"移行ファイル","source":"repo-layout.md / dev-rules/tier-rules.md（所有ティア）。migrations は題材で確認した配置"}
+]

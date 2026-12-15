@@ -6,22 +6,31 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
+const protectedLayout = require('./protected-layout.json');
 
 const plainFile = ({ mode }) => /^100[67]/.test(mode);
 
-function settingFiles(source, paths, entries, removal, onDisk = false) {
+function protectedDirectories(config) {
+  const tiers = config?.tiers || [];
+  const dataTiers = new Set([config?.datastore_owner,
+    ...(config?.contracts || []).filter(({ type }) => type === 'rdb-schema').map(({ provider }) => provider)].filter(Boolean));
+  return protectedLayout.flatMap(({ scope, dir }) => {
+    if (scope === 'repo') return [dir];
+    return tiers.filter((tier) => scope === 'tier' || dataTiers.has(tier.id))
+      .map((tier) => tier.dir === '.' ? dir : `${relative(tier.dir)}/${dir}`);
+  });
+}
+
+function settingFiles(source, paths, entries, removal) {
   demand(Array.isArray(paths), '設定を変更できるパスの一覧が不正です');
-  const tierDirs = (source.config?.tiers || []).map(({ dir }) => dir === '.' ? '' : relative(dir));
+  const directories = protectedDirectories(source.config);
   return [...new Set(paths)].sort().map((file) => {
     relative(file);
     demand(!/[?*\[\]{}]/.test(file), `設定には個別のファイルを指定してください: ${file}`);
     const entry = entries.get(file);
     demand(entry && plainFile(entry), `設定が追跡済みの通常ファイルではありません: ${file}`);
     demand(!removal.has(file) && !file.endsWith('.feature'), `シナリオや削除対象を設定に指定できません: ${file}`);
-    if (tierDirs.some((dir) => !dir || file.startsWith(`${dir}/`))) {
-      const mode = onDisk ? lstat(locate(source.target.root, file))?.mode : 0;
-      demand(entry.mode !== '100755' && !(mode & 0o111), `ティア内の実行可能ファイルを設定に指定できません: ${file}`);
-    }
+    demand(!directories.some((dir) => file.startsWith(`${dir}/`)), `保護対象を設定に指定できません: ${file}`);
     return file;
   });
 }
@@ -51,7 +60,7 @@ function saveScope(source, inspection, file, settings, commit) {
   const entries = snapshot(source.target.root, commit).entries;
   const remove = inspection.remove.map(relative).sort();
   demand(remove.every((entry) => entries.has(entry) && plainFile(entries.get(entry))), '点検した commit に通常ファイルとして存在しない削除候補があります');
-  const allowed = settingFiles(source, settings, entries, new Set(remove), true);
+  const allowed = settingFiles(source, settings, entries, new Set(remove));
   const scope = { version: 1, source: inspection.source, repo: inspection.repo, commit,
     copy: inspection.copy, remove, settings: allowed, settings_files: allowed };
   const absolute = scopeLocation(source.target.root, file);

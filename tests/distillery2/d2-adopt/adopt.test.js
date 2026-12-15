@@ -216,6 +216,24 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘1: 実行属性が無くても旧版の配置で設定指定を拒む', (t) => {
+  const paths = ['service/src/main.txt', 'service/test/main.test', 'service/features/steps/main.steps',
+    'features/uc/steps/main.steps', 'features/atdd/steps/main.steps', 'service/migrations/001.sql'];
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    for (const file of paths) write(target, file, '保護');
+    edit(target, CONF, (text) => text + 'datastore_owner: service\n');
+    write(target, 'service/runner.conf', '設定');
+    fs.chmodSync(path.join(target, 'service/runner.conf'), 0o755);
+  } });
+  const results = paths.map((file) => spawnSync(process.execPath, [
+    path.join(SCRIPTS, 'inspect.js'), '--repo', repo, '--allow-setting', file,
+    '--write-scope', path.join(tmp(t), 'scope.json'),
+  ], { encoding: 'utf8' }));
+  assert.deepEqual(results.map((result) => result.status), paths.map(() => 1));
+  assert.ok(results.every(({ stdout }) => /保護対象/.test(JSON.parse(stdout).errors[0])));
+  inspectScope(t, repo, ['--allow-setting', 'service/runner.conf']);
+});
+
 function inspectScope(t, repo, flags = []) {
   const scope = path.join(tmp(t), 'scope.json');
   const info = call(repo, 'inspect', ['--write-scope', scope, ...flags]);
@@ -727,11 +745,10 @@ test('実行設定は保護を緩めず、控えの設定一覧と新規ファ�
   const { repo } = fixture(t, { implemented: false, change(target) {
     write(target, 'service/settings/custom.def', 'before');
     write(target, 'package.json', '{}');
-    fs.chmodSync(path.join(target, 'service/src/main.txt'), 0o755);
   } });
   const rejected = new Map([
     ['service/**', /個別のファイル/], ['service', /通常ファイル/], ['unknown.conf', /通常ファイル/],
-    [ACCEPTANCE, /シナリオ/], [REQ, /削除対象/], ['service/src/main.txt', /実行可能ファイル/],
+    [ACCEPTANCE, /シナリオ/], [REQ, /削除対象/], ['service/src/main.txt', /保護対象/],
   ]);
   for (const [file, reason] of rejected) {
     const out = call(repo, 'inspect', ['--write-scope', path.join(tmp(t), 'scope.json'), '--allow-setting', file], 1);
