@@ -1533,3 +1533,10 @@ test('機能の回答待ちでは進行役の記録を許し、担当の範囲�
   assert.match(resume, /当該段について、進行役が作ったレビューの記録[^\n]*と `<run>\/decisions\.jsonl` を判定で許す。担当の書き込み範囲は広げない/);
   assert.match(resume, /ほかの変更には上の範囲の判定を適用し、通ったら routing\.md「確認ページの置き場と、止まった後の再開」に従う/);
 });
+
+test('基盤の差分もレビュー後に共通手順を回し、受理と既存契約の比較元を使い分ける', () => {
+  const diff = routingSection('### 基盤の差分 (`upstream.foundation`)');
+  assert.match(diff, /基盤のレビュー[^\n]*\n +レビュー後に契約や画面部品を直したら、stage-foundation\.md「契約・画面を直した後の手順」/);
+  assert.match(diff, /`checkFoundation\.js --base` は共通手順で更新した比較元を使う/);
+  assert.match(diff, /`validateUcIndex\.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する[^\n]*確認ページ/);
+});
