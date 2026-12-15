@@ -13,8 +13,8 @@ function main() {
     if (command === 'update') Object.assign(options, { step: { type: 'string' }, 'pending-page': { type: 'string' } });
     if (command === 'finish') options.counts = { type: 'string' };
     const { values } = parseArgs({ args, options });
-    if (!['detect', 'begin', 'update', 'finish', 'abort'].includes(command) || !values.repo) {
-      throw new Error('adoptionState.js detect|begin|update|finish|abort --repo <リポのルート>');
+    if (!['detect', 'begin', 'update', 'finish', 'abort', 'integrate'].includes(command) || !values.repo) {
+      throw new Error('adoptionState.js detect|begin|update|finish|abort|integrate --repo <リポのルート>');
     }
     output = { ok: true, ...commands[command](values) };
   } catch (error) {

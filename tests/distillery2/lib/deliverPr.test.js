@@ -332,11 +332,28 @@ test('merge: CI が今の先頭で通っていれば merge commit で取り込�
   assert.equal(r.run('merge', r.root, '--branch', 'feature/book-room').code, 2, '控えが無ければ取り込みの操作をしない');
 });
 
-test('乗り換えの作業ブランチは機能の完了 commit を作らなくても PR で取り込める', (t) => {
+test('乗り換えの記録が無いか進行中なら PR を開けず、完了 commit だけを取り込める', (t) => {
   const r = makeRepo();
   t.after(() => fs.rmSync(path.dirname(r.root), { recursive: true, force: true }));
   const name = 'adopt/legacy';
-  const head = branch(r.root, name, 'adopted.md', 'chore: 乗り換えを完了する');
+  const file = '.distillery/adoption.json';
+  const base = g(r.root, 'rev-parse', 'main');
+  branch(r.root, name, 'adopted.md');
+  const open = () => r.run('open', r.root, '--branch', name);
+  assert.equal(open().json.reason, 'adoption_not_completed');
+  g(r.root, 'switch', '-q', name);
+  const record = { version: 1, kind: 'documents-only', source_tag: 'distillery2/pre-adopt/12345678-abcd-abcd-abcd-123456789abc' };
+  w(r.root, file, JSON.stringify({ ...record, status: 'in-progress' }));
+  const incomplete = commitAll(r.root, '乗り換え中');
+  w(r.root, file, JSON.stringify({ ...record, status: 'completed', counts: { completed: 0 } }));
+  const before = g(r.root, 'status', '--porcelain=v1');
+  assert.equal(open().json.reason, 'adoption_not_completed');
+  assert.equal(g(r.root, 'status', '--porcelain=v1'), before);
+  assert.equal(g(r.root, 'rev-parse', 'HEAD'), incomplete);
+  assert.equal(g(r.bare, 'rev-parse', 'main'), base);
+  assert.equal(g(r.bare, 'for-each-ref', 'refs/heads/adopt/'), '');
+  assert.deepEqual(r.gh().prs, []);
+  const head = commitAll(r.root, 'chore: 乗り換えを完了する');
   const opened = r.run('open', r.root, '--branch', name);
   assert.equal(opened.code, 0, JSON.stringify(opened.json));
   assert.equal(opened.json.kind, 'adoption');
@@ -345,6 +362,58 @@ test('乗り換えの作業ブランチは機能の完了 commit を作らなく
   assert.equal(merged.code, 0, JSON.stringify(merged.json));
   assert.equal(merged.json.branch_deleted, true);
   assert.equal(g(r.root, 'rev-parse', 'main^2'), head);
+});
+
+test('PR 作成後に先頭が未完了になった場合、CI が通っても取り込みと片付けを拒む', (t) => {
+  const r = makeRepo();
+  t.after(() => fs.rmSync(path.dirname(r.root), { recursive: true, force: true }));
+  const name = 'adopt/legacy';
+  const file = '.distillery/adoption.json';
+  const base = g(r.root, 'rev-parse', 'main');
+  const open = () => r.run('open', r.root, '--branch', name);
+  const merge = () => r.run('merge', r.root, '--branch', name);
+  g(r.root, 'switch', '-qc', name);
+  const record = { version: 1, kind: 'documents-only', source_tag: 'distillery2/pre-adopt/12345678-abcd-abcd-abcd-123456789abc' };
+  const completed = { ...record, status: 'completed', counts: { completed: 0 } };
+  const writeRecord = state => w(r.root, file, JSON.stringify(state));
+  writeRecord(completed);
+  commitAll(r.root, '乗り換えを完了する');
+  assert.equal(open().code, 0);
+
+  for (const progress of [false, true]) {
+    if (progress) writeRecord({ ...record, status: 'in-progress' });
+    else fs.unlinkSync(path.join(r.root, file));
+    const badHead = commitAll(r.root, 'PR の先頭を書き換える');
+    g(r.root, 'push', '-q', 'origin', name);
+    checks(r, badHead, 'pass');
+    const before = D.readRecord(r.root, name);
+    const denied = merge();
+    assert.equal(denied.json.reason, 'adoption_not_completed');
+    assert.equal(g(r.bare, 'rev-parse', 'main'), base);
+    assert.equal(g(r.root, 'rev-parse', 'main'), base);
+    assert.equal(g(r.root, 'rev-parse', 'HEAD'), badHead);
+    assert.deepEqual(D.readRecord(r.root, name), before);
+    assert.equal(r.gh().prs[0].state, 'OPEN');
+    assert.ok(!r.gh().calls.some(c => c[0] === 'pr' && c[1] === 'merge'));
+    // 旧スクリプト等で取り込み済みになっていた場合も、手元への反映と控えの削除を止める。
+    r.setGh(s => Object.assign(s.prs[0], { state: 'MERGED', head: badHead }));
+    assert.equal(merge().json.reason, 'adoption_not_completed');
+    assert.equal(g(r.root, 'rev-parse', 'main'), base);
+    assert.deepEqual(D.readRecord(r.root, name), before);
+    r.setGh(s => { s.prs[0].state = 'OPEN'; });
+  }
+
+  writeRecord(completed);
+  const head = commitAll(r.root, '乗り換えを再度完了する');
+  assert.equal(open().code, 0);
+  // GitHub での取り込み後、片付け前に中断した状態を作る。
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { cwd: r.root, env: r.env });
+  const resumed = merge();
+  assert.equal(resumed.code, 0, JSON.stringify(resumed.json));
+  assert.equal(resumed.json.already, true);
+  assert.equal(g(r.root, 'rev-parse', 'main^2'), head);
+  assert.deepEqual(JSON.parse(g(r.root, 'show', `main:${file}`)), completed);
+  assert.equal(D.readRecord(r.root, name), null);
 });
 
 test('merge: 土台が今の origin/main の先頭でなければ、CI が通っていても取り込まずに「載せ直しが要る」を返す', () => {

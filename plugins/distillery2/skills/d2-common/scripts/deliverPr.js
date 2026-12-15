@@ -64,6 +64,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const D = require('./lib/delivery');
 const CI = require('./lib/ciWorkflows');
+const { requireCompleted } = require('../../d2-adopt/scripts/lib/adoptionState');
 
 const BASE = 'main';
 const ORIGIN_MAIN = `refs/remotes/origin/${BASE}`;
@@ -361,12 +362,21 @@ function requireDeliverable(root, branch) {
   throw new Fail(`${branch} が「機能をまとめた commit + 完了の記録の commit (${want})」の形でない (origin/${BASE} から ${subjects.length} commit、先頭の件名「${subjects[0] || ''}」)。main マージの手順 1 からやり直してから開く`, 5, { reason: 'not_deliverable', branch, kind: 'feature', slug, commits: subjects.length });
 }
 
+function requireAdoptionCommit(root, head, kind) {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) {
+    throw new Fail('取り込む commit を確認できません', 5, { reason: 'no_delivery_commit' });
+  }
+  try { requireCompleted(root, head, { required: kind === 'adoption' }); }
+  catch (error) { throw new Fail(error.message, 5, { reason: 'adoption_not_completed', head }); }
+}
+
 function cmdOpen(root, o) {
   requirePr(root);
   const kind = requireBranch(o);
   const branch = o.branch;
   const head = revParse(root, `refs/heads/${branch}`);
   if (!head) throw new Fail(`手元に ${branch} が無い`);
+  requireAdoptionCommit(root, head, kind);
   const { title, bodyFile, explicit } = titleAndBody(root, o, branch, kind);
   const pre = preflight(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。載せ直してから開く`, 5, { reason: 'rebase_needed', branch, kind, main: pre.origin_main });
@@ -463,16 +473,18 @@ function deleteRemoteBranch(root, branch, merged) {
 
 /** 取り込み済みの PR の、手元の片付け: main を進め、作業ブランチ (手元と origin) と控えを消す。何度回しても同じ */
 function finishMerged(root, rec, v, { already }) {
-  fetchMain(root);
+  const main = fetchMain(root);
   const branch = rec.branch;
+  requireAdoptionCommit(root, v.headRefOid || rec.head, D.kindOf(branch));
+  requireAdoptionCommit(root, main, D.kindOf(branch));
   const result = { ok: true, action: 'merge', merged: true, already, branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null, head: rec.head };
   if (currentBranch(root) === branch) {
     const dirty = trackedDirty(root);
     if (dirty.length) throw new Fail(`PR #${rec.number} は取り込み済みだが、手元の片付けができない (作業ブランチに追跡済みの変更がある)。人が退避するか戻してから、同じコマンドを回す: ${dirty.join(', ')}`, 1, { merged: true, reason: 'local_dirty' });
-    git(root, ['switch', '-q', BASE]);
+    git(root, ['switch', '-q', '--no-overwrite-ignore', BASE]);
   }
   const ff = currentBranch(root) === BASE
-    ? git(root, ['merge', '-q', '--ff-only', ORIGIN_MAIN], { allowFail: true })
+    ? git(root, ['merge', '-q', '--ff-only', '--no-overwrite-ignore', ORIGIN_MAIN], { allowFail: true })
     : git(root, ['fetch', '-q', '.', `${ORIGIN_MAIN}:refs/heads/${BASE}`], { allowFail: true });
   if (!ff.ok) throw new Fail(`PR #${rec.number} は取り込み済みだが、手元の ${BASE} を origin/${BASE} へ早送りできない (手元の ${BASE} に、origin に無い commit がある)。人が確かめる: ${ff.err}`, 1, { merged: true, reason: 'main_diverged' });
   result.main = revParse(root, BASE);
@@ -508,6 +520,7 @@ function cmdMerge(root, o) {
   const head = revParse(root, `refs/heads/${branch}`);
   if (!head) throw new Fail(`PR #${rec.number} は開いているが、手元に ${branch} が無い`, 5, { reason: 'no_local_branch', merged: false, ...info });
   if (v.headRefOid !== head) throw new Fail(`手元の ${branch} の先頭 (${head}) が PR の先頭 (${v.headRefOid}) と違う。open で push し直す`, 5, { reason: 'needs_push', merged: false, head, pr_head: v.headRefOid, ...info });
+  requireAdoptionCommit(root, head, D.kindOf(branch));
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。取り込まずに載せ直す`, 5, { reason: 'rebase_needed', merged: false, head, main: pre.origin_main, ...info });
   const c = checksFor(root, rec.number, head);
   if (c.state !== 'ci_passed') throw new Fail(`PR #${rec.number} の CI が、今の先頭の commit (${head}) で通っていない (${c.state})`, 5, { reason: c.state, merged: false, head, checks: c.checks, ...info });

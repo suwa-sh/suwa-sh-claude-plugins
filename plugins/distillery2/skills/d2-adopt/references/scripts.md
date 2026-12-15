@@ -30,20 +30,28 @@
 
 | 操作 | 追加の引数 | 主な出力と使い方 |
 |---|---|---|
-| `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。読むだけ。 `adopt` に `source: {root, prefix}`、 `stop` に `errors` (exit 1) |
-| `begin` | 同上 | 確認ページ 1 の承認後に呼ぶ。点検をやり直し、変更のない main に復旧用タグを作り、`adopt/legacy` の最初の commit に進行の記録を入れて切り替える。再実行時は続きの記録を返す |
-| `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | 答え待ちは `{"number":2,"url":"https://…"}` (ページ 2 または 3)、答えを処理したら `null`。更新した記録はその手順の commit に入れる |
-| `finish` | `--counts '<件数名と整数の JSON オブジェクト>'` | 手順 10 の完了後、同じファイルを取り込み用の記録に置き換える。取り込み前に commit する |
-| `abort` | — | `action: aborted, commit` または `action: unchanged`。確認ページ 1 の前後で `begin` 前なら何もしない。開始後は main と復旧用タグの一致を確かめ、作業ブランチの変更を捨てて main に戻り、手元の設定を戻して作業ブランチとタグを削除する。PR の控えがある場合は閉じた PR の控えを片付けてから呼ぶ |
+| `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。読むだけ。 `adopt` に `source: {root, prefix}`、 `stop` に `errors` (exit 1)。作業ブランチの commit の記録と復旧用タグから乗り換えを見つける |
+| `begin` | 同上 | 確認ページ 1 の承認後に呼ぶ。点検をやり直し、変更のない main から復旧用タグと最初の進行記録を持つ `adopt/legacy` を作って切り替える。再実行時は続きの記録を返す |
+| `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | この手順の成果だけを `git add` してから呼ぶ。ステージしていない変更や無視対象外の未追跡ファイルがあれば止まる。ステージした成果と進行記録を一緒に commit する。答え待ちは `{"number":2,"url":"https://…"}` (ページ 2 または 3)、答えを処理したら `null` |
+| `finish` | `--counts '<件数名と 0 以上の整数の JSON オブジェクト>'` | 手順 10 と回答待ちの処理を `update` で commit した後に呼ぶ。取り込み用の記録を作り、そのファイルだけを commit する |
+| `integrate` | — | 手元で取り込む。作業ブランチの先頭の完了記録と作業ツリーが揃い、PR の控えが無いときに main を早送りする。`action: integrated, commit`。復旧用タグと作業ブランチは残す |
+| `abort` | — | `action: aborted, commit` または `action: unchanged`。確認ページ 1 の前後で `begin` 前なら何もしない。開始後は開始場所、作業ブランチの利用状況、main と復旧用タグ、作業ツリーを確かめる。未 commit の変更や無視対象外の未追跡ファイルがあれば列挙して止まる。main に切り替え、手元の hook 設定を復元し、作業ブランチとタグをまとめて削除する。中断後は同じコマンドで再試行する。PR の控えがある場合は閉じた PR の控えを片付けてから呼ぶ |
 
 `resume` (開始・更新・取り込み用の記録への置き換えを含む) は `file`、`branch`、`state`、`next` を返す。
-`next` は次の手順番号、`switch-branch`、`await-page`、`integrate` のいずれか。
-`switch-branch` では作業ツリーが clean だと確かめてから `branch` に切り替え、もう一度 `detect` を呼ぶ。
-`integrate` では取り込み用の記録の commit と PR の有無を確かめてから、取り込みを続ける。
+`state` は作業ブランチの先頭の commit にある記録。各操作は JSON 1 行を返し、成功時は `ok: true`、失敗時は `ok: false, errors: [...]` (exit 1)。
+
+| `next` | 続け方 |
+|---|---|
+| 手順番号 | その手順を続ける |
+| `switch-branch` | 開始した worktree の変更のない main から `begin` を呼ぶ |
+| `await-page` | 控えた確認ページの答えを読む |
+| `finish` | 手順 10 が commit 済み。 `finish` に件数を渡す |
+| `retry-update` / `retry-finish` | 作業ツリーかステージの記録が先頭の commit と違う。中断した操作を同じ引数で再試行する |
+| `integrate` | 完了記録が commit 済み。手元なら `integrate`、PR なら `deliverPr.js open\|merge` で取り込む。PR の作成・取り込み・取り込み済み PR の片付けで対象 commit の完了記録を確認する |
 
 記録の保存先は Git 管理下の `.distillery/adoption.json`。
 `version: 1`、`status: in-progress`、`kind`、`step` (最後に済んだ手順)、`branch`、`start_commit`、
-`source_tag`、`source: {root, prefix}`、`hooks_path: {present, values}` (ローカル設定)、`pending_page` を持つ。
+`source_tag`、`source: {root, prefix}`、`hooks_path: {present, values}` (ローカル設定)、`pending_page`、`worktree` (開始場所の絶対パス) を持つ。
 取り込み用の記録は `version: 1`、`status: completed`、`kind`、`source_tag`、`counts` を持つ。
 
 Git の読み込み元では、存在確認・読み取り・列挙をコミットにある通常ファイルにそろえる。点検で要求、RDRA の `BUC.tsv` と `システム概要.json`、非機能の表を読めなければ止まる。文書の一致検査は、これらが移行先にあることも写しの一覧とは別に確かめる。

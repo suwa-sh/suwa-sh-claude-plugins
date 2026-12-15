@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { isDeepStrictEqual } = require('node:util');
 const { demand, disk, gitRoot, locate, lstat, relative, rootDir, yaml } = require('./io');
 const { IMPL, REQUIREMENTS, openSpecs, openSource } = require('./source');
 const { legacyYamlParser } = require('./legacyYaml');
@@ -44,7 +45,13 @@ function repo(value) {
 
 const ref = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`], { allow: [1] })?.trim();
 const branch = (root) => command(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allow: [1] })?.trim();
-const status = (root) => command(root, ['status', '--porcelain=v1', '--untracked-files=all']);
+const status = (root) => command(root, ['status', '--porcelain=v1', '-z', '--no-renames',
+  '--untracked-files=all', '--ignore-submodules=none']).split('\0').filter(Boolean);
+const dirtyPaths = (entries) => [...new Set(entries.map((entry) => entry.slice(3)))].map((file) => JSON.stringify(file)).join('、');
+const requireClean = (root) => {
+  const dirty = status(root);
+  demand(!dirty.length, `未 commit の変更または未追跡のファイルがあります: ${dirtyPaths(dirty)}`);
+};
 const localHooks = (root) => command(root, ['config', '--local', '--null', '--get-all', HOOKS], { allow: [1] })?.split('\0').slice(0, -1) ?? [];
 const sourceTagRef = (record) => `refs/tags/${record.source_tag}`;
 const validCounts = (counts) => object(counts) && Object.keys(counts).length > 0
@@ -66,6 +73,7 @@ function parseRecord(text) {
   }
   demand(record.status === 'in-progress' && record.branch === BRANCH && fullId.test(record.start_commit)
     && Number.isInteger(record.step) && record.step >= 1 && record.step <= LAST_STEP
+    && typeof record.worktree === 'string' && path.isAbsolute(record.worktree)
     && object(record.source) && typeof record.source.root === 'string' && path.isAbsolute(record.source.root)
     && typeof record.source.prefix === 'string'
     && object(record.hooks_path) && Array.isArray(record.hooks_path.values)
@@ -91,24 +99,72 @@ function recordOnDisk(root) {
   return parseRecord(fs.readFileSync(file, 'utf8'));
 }
 
-function currentAdoption(root) {
+function requireCompleted(root, head, { required = true } = {}) {
+  const record = recordAt(root, head);
+  demand(record?.status === 'completed' || (!required && !record),
+    `対象 commit ${head} の ${FILE} に完了 (completed) の記録が必要です`);
+  return record;
+}
+
+function activeAdoption(root) {
   const head = ref(root, BRANCH_REF);
-  const current = branch(root);
   const main = ref(root, MAIN);
-  const incorporated = main && recordAt(root, main);
-  demand(!incorporated || incorporated.status === 'completed', `main に進行中の記録があります: ${FILE}`);
-  if (head) {
-    const record = current === BRANCH ? recordOnDisk(root) : recordAt(root, head);
-    demand(record, `${BRANCH} に乗り換えの記録がありません: ${FILE}`);
-    if (incorporated?.source_tag !== record.source_tag) {
-      return { action: 'resume', file: FILE, branch: BRANCH, state: record,
-        next: current !== BRANCH ? 'switch-branch' : record.status === 'completed' ? 'integrate'
-          : record.pending_page ? 'await-page' : record.step + 1 };
-    }
+  const incorporated = main && requireCompleted(root, main, { required: false });
+  const state = head && recordAt(root, head);
+  if (!state || incorporated?.source_tag === state.source_tag) return { incorporated };
+
+  // 完了の記録で省いた復旧情報も、作業ブランチの履歴から読む。
+  const initial = command(root, ['log', '--first-parent', '--format=%H', '--diff-filter=A', '--reverse', head, '--', FILE]).split('\n')[0];
+  const saved = initial && recordAt(root, initial);
+  demand(saved?.status === 'in-progress' && saved.source_tag === state.source_tag
+    && ref(root, `${initial}^1`) === saved.start_commit, '開始時の乗り換えの記録を確認できません');
+  const tag = sourceTagRef(saved);
+  const tagId = command(root, ['rev-parse', '--verify', '--quiet', tag], { allow: [1] })?.trim();
+  demand(tagId === saved.start_commit,
+    `復旧用のタグ ${saved.source_tag} が見つからないか、開始時の commit と違います。タグを ${saved.start_commit} を直接指す状態に戻してください`);
+  return { head, state, saved };
+}
+
+function requireWorktree(root, saved) {
+  demand(root === saved.worktree, `乗り換えを始めた worktree (${saved.worktree}) で実行してください`);
+  const worktrees = command(root, ['worktree', 'list', '--porcelain', '-z']).split('\0\0');
+  for (const entry of worktrees) {
+    const fields = entry.split('\0');
+    const worktree = fields[0].slice('worktree '.length);
+    demand(worktree === root || !fields.includes(`branch ${BRANCH_REF}`),
+      `${BRANCH} は別の worktree (${worktree}) で使われています`);
   }
-  const record = recordOnDisk(root);
+}
+
+function currentAdoption(root) {
+  const { state, saved, incorporated } = activeAdoption(root);
+  if (state) {
+    requireWorktree(root, saved);
+    const current = branch(root);
+    demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
+    let next;
+    if (current !== BRANCH) {
+      requireClean(root);
+      next = 'switch-branch';
+    } else {
+      const diskState = recordOnDisk(root);
+      const changed = status(root).some(entry => entry.slice(3) === FILE);
+      if (changed || !isDeepStrictEqual(diskState, state)) {
+        next = diskState?.status === 'completed' ? 'retry-finish' : 'retry-update';
+      } else if (state.status === 'completed') next = 'integrate';
+      else next = state.pending_page ? 'await-page' : state.step === LAST_STEP ? 'finish' : state.step + 1;
+    }
+    return { action: 'resume', file: FILE, branch: BRANCH, state, next };
+  }
+  const record = candidate(root, FILE) && recordOnDisk(root);
   demand(!record || record.status === 'completed', `進行中の記録が ${BRANCH} の外にあります: ${FILE}`);
   return incorporated || record ? { action: 'normal' } : null;
+}
+
+// 存在確認だけを先に行い、候補がある場合は locate を通してリンクを拒む。
+function candidate(root, file) {
+  try { return lstat(path.join(root, file)); }
+  catch (error) { if (error.code === 'ENOTDIR') return null; throw error; }
 }
 
 function detect(opts) {
@@ -119,8 +175,8 @@ function detect(opts) {
   if (tree.has(USE_CASES) || command(root, ['cat-file', '-e', `main:${USE_CASES}`], { allow: [1, 128] }) !== null) {
     return { action: 'normal' };
   }
-  const hasConfig = opts.source === undefined && lstat(locate(root, CONFIG));
-  if (opts.source === undefined && !hasConfig && !lstat(locate(root, `docs/${REQUIREMENTS}`))) {
+  const hasConfig = opts.source === undefined && candidate(root, CONFIG);
+  if (opts.source === undefined && !hasConfig && !candidate(root, `docs/${REQUIREMENTS}`)) {
     return { action: 'normal' };
   }
 
@@ -137,15 +193,17 @@ function begin(opts) {
   const root = repo(opts.repo);
   const action = detect(opts);
   const current = branch(root);
-  if (action.action === 'resume' && action.state.status === 'in-progress') {
+  if (action.action === 'resume') {
     if (current === 'main' && action.next === 'switch-branch') {
-      demand(!status(root), '乗り換えの再開には変更のない作業ツリーが必要です');
+      requireClean(root);
       switchTo(root, BRANCH);
     } else demand(current === BRANCH, `${BRANCH} に切り替えてください`);
     return currentAdoption(root);
   }
   demand(action.action === 'adopt', '乗り換えの対象が見つかりません');
-  demand(current === 'main' && !status(root), '乗り換えの開始には変更のない main が必要です');
+  demand(current === 'main', '乗り換えの開始には main が必要です');
+  requireClean(root);
+  demand(!ref(root, BRANCH_REF), `${BRANCH} はすでに存在します。既存のブランチを確認してください`);
   const start = ref(root, MAIN);
   demand(start, 'main に commit がありません');
   const inspected = inspect(openSource(opts));
@@ -153,12 +211,13 @@ function begin(opts) {
   const values = localHooks(root);
   const state = { version: 1, status: 'in-progress', kind: inspected.kind, step: 1, branch: BRANCH,
     start_commit: start, source_tag: `distillery2/pre-adopt/${randomUUID()}`, source: inspected.source,
-    hooks_path: { present: values.length > 0, values }, pending_page: null };
+    hooks_path: { present: values.length > 0, values }, pending_page: null, worktree: root };
   demand(command(root, ['check-ignore', '--quiet', '--', FILE], { allow: [1] }) === null,
     `乗り換えの記録が gitignore の対象です: ${FILE}`);
   locate(root, FILE);
   const commit = initialCommit(root, state);
-  demand(branch(root) === 'main' && ref(root, MAIN) === start && !status(root), '点検中に main が変わりました');
+  demand(branch(root) === 'main' && ref(root, MAIN) === start, '点検中に main が変わりました');
+  requireClean(root);
   // タグと進行記録を持つブランチを同時に公開する。切り替え前に止まっても main から見つけられる。
   command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
     input: `start\nverify ${MAIN} ${start}\ncreate ${sourceTagRef(state)} ${start}\ncreate ${BRANCH_REF} ${commit}\nprepare\ncommit\n`,
@@ -182,13 +241,14 @@ function initialCommit(root, state) {
   }
 }
 
-function switchTo(root, name, extra = []) {
-  command(root, [...NO_HOOKS, 'switch', '--no-overwrite-ignore', ...extra, '--', name]);
+function switchTo(root, name) {
+  command(root, [...NO_HOOKS, 'switch', '--no-overwrite-ignore', '--', name]);
 }
 
 function update(opts) {
   const root = repo(opts.repo);
-  const state = workingState(root);
+  const previous = workingState(root);
+  const state = { ...previous };
   demand(state.status === 'in-progress', '取り込み用の記録に置き換え済みです');
   demand(opts.step !== undefined || opts['pending-page'] !== undefined, '--step または --pending-page が必要です');
   if (opts.step !== undefined) {
@@ -201,20 +261,45 @@ function update(opts) {
     state.pending_page = JSON.parse(opts['pending-page']);
     demand(validPage(state.pending_page), '--pending-page は {"number":2 または 3,"url":"https://…"} か null を指定してください');
   }
-  writeState(root, state);
+  commitState(root, previous, state, `chore: distillery2 adoption step ${state.step}`, { stagedWork: true });
   return currentAdoption(root);
 }
 
 function workingState(root) {
   demand(branch(root) === BRANCH, `${BRANCH} で実行してください`);
-  const state = recordOnDisk(root);
+  const { state, saved } = activeAdoption(root);
   demand(state, `乗り換えの記録がありません: ${FILE}`);
+  requireWorktree(root, saved);
+  for (const refName of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
+    demand(!ref(root, refName), `進行中の Git 操作 (${refName}) を終えてください`);
+  }
   return state;
+}
+
+function commitState(root, previous, next, message, { stagedWork = false } = {}) {
+  const dirty = status(root);
+  const refused = dirty.filter(entry => entry.slice(3) !== FILE
+    && (!stagedWork || entry[1] !== ' ' || !'AMDT'.includes(entry[0])));
+  demand(!refused.length, `手順の成果だけを git add してください。commit できない変更: ${dirtyPaths(refused)}`);
+  const diskState = recordOnDisk(root);
+  demand(isDeepStrictEqual(diskState, previous) || isDeepStrictEqual(diskState, next),
+    `${FILE} が変更されています。中断したときと同じ引数で再試行するか、記録を確認してください`);
+  const staged = command(root, ['show', `:${FILE}`], { allow: [128] });
+  const stagedState = staged && parseRecord(staged);
+  demand(isDeepStrictEqual(stagedState, previous) || isDeepStrictEqual(stagedState, next),
+    `${FILE} のステージ済みの記録が違います。記録を確認してください`);
+  if (!dirty.length && isDeepStrictEqual(previous, next)) return;
+  if (!isDeepStrictEqual(diskState, next)) writeState(root, next);
+  command(root, ['add', '--', FILE]);
+  const toCommit = parseRecord(command(root, ['show', `:${FILE}`]));
+  demand(isDeepStrictEqual(toCommit, next), `${FILE} が Git の変換で書き換わりました。属性とフィルターを確認してください`);
+  command(root, [...NO_HOOKS, 'commit', '--no-gpg-sign', '-m', message]);
 }
 
 function writeState(root, state) {
   const file = locate(root, FILE);
-  const temp = fs.mkdtempSync(path.join(path.dirname(file), '.d2-adopt-'));
+  const gitDir = command(root, ['rev-parse', '--absolute-git-dir']).trimEnd();
+  const temp = fs.mkdtempSync(path.join(gitDir, 'd2-adopt-'));
   try {
     const pending = path.join(temp, 'record');
     fs.writeFileSync(pending, json(state), { flag: 'wx' });
@@ -231,37 +316,58 @@ function finish(opts) {
   demand(validCounts(counts), '--counts は件数名と 0 以上の整数の JSON オブジェクトを指定してください');
   demand(state.status === 'completed' || (state.step === LAST_STEP && state.pending_page === null),
     '手順 10 の終了を記録し、確認ページの答え待ちを閉じてください');
-  writeState(root, { version: 1, status: 'completed', kind: state.kind, source_tag: state.source_tag, counts });
+  const completed = { version: 1, status: 'completed', kind: state.kind, source_tag: state.source_tag, counts };
+  demand(state.status !== 'completed' || isDeepStrictEqual(state, completed), 'すでに別の件数で完了しています');
+  commitState(root, state, completed, 'chore: distillery2 adoption completed');
   return currentAdoption(root);
+}
+
+function requireNoPr(root) {
+  locate(root, path.relative(root, recordPath(root, BRANCH)));
+  demand(!readRecord(root, BRANCH), '取り込みを待っている PR があります。PR の取り込みを続けるか、閉じて控えを片付けてください');
+}
+
+function integrate(opts) {
+  const root = repo(opts.repo);
+  const { head, saved, incorporated } = activeAdoption(root);
+  if (incorporated && !head) return { action: 'integrated', commit: ref(root, MAIN) };
+  demand(head, '取り込む乗り換えの記録がありません');
+  requireCompleted(root, head);
+  requireWorktree(root, saved);
+  requireNoPr(root);
+  requireClean(root);
+  const current = branch(root);
+  demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
+  const main = ref(root, MAIN);
+  demand(command(root, ['merge-base', '--is-ancestor', main, head], { allow: [1] }) !== null,
+    '作業ブランチの土台が今の main に追いついていません');
+  if (current === BRANCH) switchTo(root, 'main');
+  command(root, [...NO_HOOKS, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', head]);
+  return { action: 'integrated', commit: head };
 }
 
 function abort(opts) {
   const root = repo(opts.repo);
-  const adoption = currentAdoption(root);
-  if (adoption?.action !== 'resume') return { action: 'unchanged' };
-  const head = ref(root, BRANCH_REF);
-  // 取り込み用の記録に置き換えた後も、最初の commit から手元の設定を戻せる。
-  const initial = command(root, ['log', '--format=%H', '--diff-filter=A', '--reverse', head, '--', FILE]).split('\n')[0];
-  const saved = initial && recordAt(root, initial);
-  demand(saved?.status === 'in-progress' && saved.source_tag === adoption.state.source_tag,
-    '開始時の乗り換えの記録を確認できません');
-  demand(ref(root, sourceTagRef(saved)) === saved.start_commit && ref(root, MAIN) === saved.start_commit,
-    '復旧用のタグか main が開始時から変わっています。復旧先を確認してください');
-  locate(root, path.relative(root, recordPath(root, BRANCH)));
-  demand(!readRecord(root, BRANCH), '取り込みを待っている PR があります。閉じて控えを片付けてください');
+  const { head, saved } = activeAdoption(root);
+  if (!saved) return { action: 'unchanged' };
+  requireWorktree(root, saved);
+  requireClean(root);
+  demand(ref(root, MAIN) === saved.start_commit, 'main が開始時から変わっています。復旧先を確認してください');
+  requireNoPr(root);
   const current = branch(root);
-  demand(current === BRANCH || (current === 'main' && !status(root)), `${BRANCH} に切り替えてください`);
-  if (current === BRANCH) {
-    switchTo(root, 'main', ['--discard-changes']);
-    command(root, ['clean', '-fd']);
+  demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
+  if (current === BRANCH) switchTo(root, 'main');
+  requireClean(root);
+  requireWorktree(root, saved);
+  if (!isDeepStrictEqual(localHooks(root), saved.hooks_path.values)) {
+    if (localHooks(root).length) command(root, ['config', '--local', '--unset-all', HOOKS]);
+    for (const value of saved.hooks_path.values) command(root, ['config', '--local', '--add', HOOKS, value]);
   }
-  demand(!status(root), '乗り換えの作業ファイルが残っています。git status を確認してください');
-  if (localHooks(root).length) command(root, ['config', '--local', '--unset-all', HOOKS]);
-  for (const value of saved.hooks_path.values) command(root, ['config', '--local', '--add', HOOKS, value]);
+  requireWorktree(root, saved);
   command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
     input: `start\nverify ${MAIN} ${saved.start_commit}\ndelete ${BRANCH_REF} ${head}\ndelete ${sourceTagRef(saved)} ${saved.start_commit}\nprepare\ncommit\n`,
   });
   return { action: 'aborted', commit: saved.start_commit };
 }
 
-module.exports = { detect, begin, update, finish, abort };
+module.exports = { detect, begin, update, finish, abort, integrate, requireCompleted };
