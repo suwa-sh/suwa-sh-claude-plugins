@@ -76,7 +76,7 @@ verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0
 
 **`missing` (対応づかない受入基準) があれば ok の前に分岐する** (`missing` があると `ok: false` で exit 1):
 
-- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分が仕様を UC 単位に分けた後、写し直して scenario から続ける)
+- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、受入基準の割り当ての修正案。割り当ての欄が無ければ「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける)
 - 執筆役が「この UC の振る舞い」と判断していれば (書き漏れ) 執筆役に差し戻す
 
 `missing` が無く ok なら、次の順に進める。

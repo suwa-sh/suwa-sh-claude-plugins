@@ -36,8 +36,8 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 
 ### acceptance_ids の欄
 
-新しく作る要求では、仕様を UC ごとに分けるのが基本で、この欄は書かない。
-旧版から取り込んだプロジェクトなど、受入基準の単位で UC に割り当て済みのときに使う。
+仕様単位で割り当てる UC はこの欄を省く。
+旧版からの取り込みなど、UC ごとに受入基準を指定するときや、受入基準が 0 件のときに使う。
 
 | 項目 | 内容 |
 |---|---|
@@ -46,7 +46,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | 欄が無い UC | 受入基準は、`spec_ids` の仕様が持つ全部（仕様単位）|
 | 欄がある UC | 受入基準は、欄に書いた ID だけ。シナリオの網羅の検査と、完了済みの UC のやり直しを決める指紋が、この ID だけを見る |
 | 複数の UC | 同じ ID を複数の UC に書ける。1 つの仕様の受入基準を複数の UC に分けられる |
-| `spec_ids` との関係 | ID の仕様は、すべてその UC の `spec_ids` に入れる。`spec_ids` には受入基準を割り当てない仕様も書ける。どの UC にも割り当てていない受入基準は一覧の検査ではエラーにしない |
+| `spec_ids` との関係 | `spec_ids` は実現する仕様、`acceptance_ids` は受け持つ受入基準。ID が requirements.yaml に実在すれば、`spec_ids` に無い仕様の受入基準も割り当てられる。どの UC にも割り当てていない受入基準は一覧の検査ではエラーにしない |
 | 受入基準が 0 件の UC | `acceptance_ids: []` と `no_acceptance_reason`（理由）の両方を書く（受入基準を持たない機能。例: 設定の割り当てだけの機能）。`spec_ids` は空でもよく、`status: blocked` にしない。シナリオに `@acceptance:` タグは付けない |
 
 ### 再生成で引き継がれるもの
@@ -90,5 +90,4 @@ node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-
 - `spec_ids` が原則 1 件以上ある。空を許すのは、受入基準が 0 件と確定した UC、または `no_spec_reason` があり `status: blocked` の UC
 - `spec_ids_rejected` が requirements.yaml に実在し、`spec_ids` と重複しない
 - `acceptance_ids` (欄がある UC だけ) の各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、重複しない
-- `acceptance_ids` の ID の仕様が、すべてその UC の `spec_ids` に入っている
 - `acceptance_ids: []` と `no_acceptance_reason` が、両方あるか両方無い (両方ある UC は `spec_ids` が空でもよい)

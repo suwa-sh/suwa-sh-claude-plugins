@@ -587,7 +587,7 @@ test('0.1.32 J1: 仕様は 1 つの UC で確かめられる単位に。scenario
   assert.match(sc, /checkScenario\.js features\/<業務>\/<slug>\.feature[^\n]*?を回し、結果 \(JSON 1 行。[^\n]*?\) を読む。\s+\*\*`missing` \(対応づかない受入基準\) があれば ok の前に分岐する\*\*/);
   assert.match(sc, /執筆役の報告がそれを\*\*他 UC の振る舞い\*\*と判断していれば、\*\*要求の課題にして止まる\*\*/);
   assert.match(sc, /執筆役が `<run>\/issues\/` に書いた下書き \(`target_step: requirements`。無ければ d2-run が書く/);
-  assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める \(scenario は done にしない。要求の差分が仕様を UC 単位に分けた後、写し直して scenario から続ける\)/);
+  assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める \(scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける\)/);
   assert.match(sc, /執筆役が「この UC の振る舞い」と判断していれば \(書き漏れ\) 執筆役に差し戻す/);
   assert.match(sc, /`scenario_approved \{feature, feature_sha256, acceptance: \{<path>: <sha256>\}\}` を書く。受入の feature が無ければ `acceptance: \{\}`/);
   assert.match(sc, /`node runState\.js done <run> scenario '\{"feature": "<path>"\}'`/);
@@ -598,11 +598,11 @@ test('0.1.32 J1: 仕様は 1 つの UC で確かめられる単位に。scenario
   assert.match(rs, /scenario_approved は `\{feature, feature_sha256, acceptance: \{<path>: <sha256>\}\}`/);
   const usdm = read('skills/d2-requirements/references/usdm/usdm-decompose.md');
   assert.match(usdm, /\*\*仕様 \(SPEC\) は 1 つの UC で確かめられる単位に分ける\*\* \(0\.1\.32 J1\)/);
-  assert.match(usdm, /受入基準だけを UC ごとに書いても足りない/);
+  assert.match(usdm, /`acceptance_ids` を設けない構成では、他 UC の振る舞いを含む仕様を参照した UC はシナリオの検査で止まる/);
   assert.match(usdm, /元の共有 SPEC は他の UC の `spec_ids_rejected` へ移す/);
   const req = read('skills/d2-requirements/SKILL.md');
   assert.match(req, /仕様は 1 つの UC で確かめられる単位に分ける \(複数の UC の振る舞いを 1 つの仕様に混ぜない/);
-  assert.match(read('skills/d2-requirements/references/diff-update.md'), /課題が「他の UC の振る舞いが受入基準に混ざっている」なら、仕様自体を UC ごとに分け/);
+  assert.match(read('skills/d2-requirements/references/diff-update.md'), /実在する ID を受け持つ UC に割り当て直す。欄が無い UC は、仕様自体を UC ごとに分け/);
 });
 
 test('0.1.32 手順の追記 16 件: 旧形式の自動選択 (legacy_runs)・main マージ 1 の順 (件名 → gates.json の新しさ → 条件)・再開・broken の片付け・applied で差分なし・timestamp の書式・回帰は d2-run・verify の一覧はファイル・mktemp・--data-file', () => {
@@ -760,7 +760,7 @@ test('0.1.33 P7/P8/P9/P15/P16: 「要求を直す」のコマンド列 (run は�
   const scen = read('skills/d2-implement/references/scenario.md');
   assert.match(scen, /受入基準が\*\*他 UC の振る舞い\*\* \(登録 UC の仕様に編集・削除が混ざる など\) を含み、この UC のシナリオで対応づけられないときも同じく引き継ぎファイルに戻し先 `requirements` の課題を書く/);
   assert.match(scen, /報告に「他 UC の振る舞い」と明記する。この UC で覆わない/);
-  assert.match(scen, /プラグインや検査の仕組みを変える提案 \(`acceptance_ids` のような欄の追加 など\) は書かない/);
+  assert.match(scen, /プラグインや検査の仕組みを変える提案は書かない。受入基準の割り当てや仕様を直すのは要求の差分の仕事/);
   const ts = read('skills/d2-run/references/troubleshooting.md');
   assert.match(ts, /scenario の承認のハッシュは `runState\.js scenario-approve` が計算するので、進行役が計算する場面は無い/);
   assert.match(ts, /## headless で `\/tmp` などリポの外への控えの保存が拒否される/);

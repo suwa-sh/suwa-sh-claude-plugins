@@ -16,7 +16,7 @@
 | 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が、決定の記録に無い細部を決めて作ったことの記録。`頼る段` に tier がある件に従う: 未実装の入口のふるまい、契約テストの保留の外し方など) |
 | シナリオ | `features/<業務>/<slug>.feature` (自ティアが担う step を知る) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
-| 要求 | `docs/requirements/use-cases.yaml` の該当行、`requirements.yaml` の spec_ids、RDRA の `条件.tsv` / `状態.tsv` の該当行 |
+| 要求 | `docs/requirements/use-cases.yaml` の該当行、`requirements.yaml` の `spec_ids` に対応する仕様、この UC に割り当てた受入基準、RDRA の `条件.tsv` / `状態.tsv` の該当行 |
 | 画面 (画面のティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story (`packages/ui/.imported.yaml` の一覧に無いファイルは、前の機能が足した部品) |
 | 足場 | 自ティアの単体テストのファイル (`<tier-dir>/<unit-tests>`) |
 | 指摘 (再実行時) | 引数で渡された `findings.<tier>.yaml` の blocker |

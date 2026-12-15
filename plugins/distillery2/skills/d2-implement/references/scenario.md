@@ -44,8 +44,8 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 ## 読むもの
 
-- `docs/requirements/use-cases.yaml` の該当行 (業務 / BUC / UC / slug / spec_ids / actors)
-- `docs/requirements/requirements.yaml` の spec_ids に対応する要求・仕様・受入基準 (`acceptance_criteria[]`)
+- `docs/requirements/use-cases.yaml` の該当行 (業務 / BUC / UC / slug / spec_ids / acceptance_ids / no_acceptance_reason / actors)
+- `docs/requirements/requirements.yaml` の `spec_ids` に対応する要求・仕様と、この UC に割り当てた受入基準（下の「規則」）
 - `docs/requirements/rdra/` の該当行: `条件.tsv` (業務条件)、`状態.tsv` (状態遷移)、`情報.tsv` (扱う情報)、`BUC.tsv` (フロー内の前後 UC)
 - `docs/rules/testing.md` (Gherkin の書き方・タグ規約)
 - 既存の `features/**/*.feature` (用語と step 文言を揃えるため。同じ意味の step は同じ文にする)
@@ -99,8 +99,8 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 7. 要求に無い業務ルールを発明しない。要求が曖昧で書けない箇所は引き継ぎファイルの `upstream_issues` に戻し先 `requirements` で書き、
    シナリオ側には `# TODO(issue: <課題の id>)` を残す。
    受入基準が**他 UC の振る舞い** (登録 UC の仕様に編集・削除が混ざる など) を含み、この UC のシナリオで対応づけられないときも同じく引き継ぎファイルに戻し先 `requirements` の課題を書く
-   (対応づかない受入基準、どの UC の振る舞いか、決定の案は「仕様を UC 単位に分ける」)。報告に「他 UC の振る舞い」と明記する。この UC で覆わない。
-   プラグインや検査の仕組みを変える提案 (`acceptance_ids` のような欄の追加 など) は書かない (仕様を UC 単位に分けるのは要求の差分の仕事。進行役が要求の課題にして止める。0.1.32 J1・実走 P9)
+   (対応づかない受入基準、どの UC の振る舞いか、決定の案は「受入基準の割り当てを見直す」。`acceptance_ids` の欄が無い場合は「仕様を UC 単位に分ける」)。報告に「他 UC の振る舞い」と明記する。この UC で覆わない。
+   プラグインや検査の仕組みを変える提案は書かない。受入基準の割り当てや仕様を直すのは要求の差分の仕事である (0.1.32 J1・実走 P9)
 
 ## 完了条件
 
