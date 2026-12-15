@@ -1338,7 +1338,7 @@ test('記憶に置く指摘: 上流の直しのレビューは、その直しの
   // 上流の差分の 3 つの手順が、レビューに --diff-base を付ける
   const up = routingSection('## 上流の差分');
   assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く/);
-  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」\) → 確認ページ/);
+  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」\)/);
   assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
   // 機能の最初の点検: 記憶に置いた指摘を既知として渡し、点検の課題と同じ branch で直す
   const pre = routingSection('## 機能の最初の点検');
@@ -1539,4 +1539,32 @@ test('基盤の差分もレビュー後に共通手順を回し、受理と既�
   assert.match(diff, /基盤のレビュー[^\n]*\n +レビュー後に契約や画面部品を直したら、stage-foundation\.md「契約・画面を直した後の手順」/);
   assert.match(diff, /`checkFoundation\.js --base` は共通手順で更新した比較元を使う/);
   assert.match(diff, /`validateUcIndex\.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する[^\n]*確認ページ/);
+});
+
+test('基盤の整形と lint が同時に落ちたら先に整形を直す', () => {
+  const format = section('skills/d2-run/references/stage-foundation.md',
+    '### 前の段の担当のファイルが整形で落ちたとき', '### lint で落ちたとき');
+  assert.match(format, /lint も落ちたら、整形分を直したうえで次の「lint で落ちたとき」に従う/);
+});
+
+test('基盤で解消済みの課題ファイルは削除して Feedback-Dismissed に記録する', () => {
+  const doc = 'skills/d2-run/references/stage-foundation.md';
+  const steps = section(doc, '## 手順', '## 受理の検査 (手順 5)');
+  const lint = section(doc, '### lint で落ちたとき', '### 契約・画面を直した後の手順');
+  assert.match(steps, /受理の検査で解消を確かめた課題[^\n]*`genDocsReadme\.js` の前に消し[^\n]*`Feedback-Dismissed: docs\/feedback\/<issue>\.md`/);
+  assert.match(lint, /すでに課題ファイルにしたものは手順 6 のファイルの削除と `Feedback-Dismissed` の記録を行う/);
+});
+
+test('代替方法を聞くページに元のレビューコマンドを控える', () => {
+  assert.match(routingSection('### 別系統のレビューを回せないとき'), /ページに[^\n]*元のレビューコマンドを控える/);
+});
+
+test('代替レビューの集計に元の差分基準を渡す', () => {
+  assert.match(routingSection('### 別系統のレビューを回せないとき'),
+    /`reviewStep\.js summarize[^\n]*元のレビューに `--diff-base` があれば同じ値を付ける/);
+});
+
+test('代替レビューの置き場をラウンド別に決める', () => {
+  assert.match(routingSection('### 別系統のレビューを回せないとき'),
+    /1 ラウンド目の代替は新しい回を使い、2 ラウンド目は `--previous` が指す回を使う/);
 });
