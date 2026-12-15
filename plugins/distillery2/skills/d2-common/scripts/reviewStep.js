@@ -387,7 +387,14 @@ function run(o) {
     if (verdict === 'done' && left() >= 0) break;
     const elapsed = (Date.now() - started) / 1000;
     if (['stuck', 'failed', 'timed_out', 'cancelled'].includes(verdict) || elapsed > o.deadline) {
-      call(runner, ['cancel', job, o.cwd], env);
+      const c = call(runner, ['cancel', job, o.cwd], env);
+      // cancel の exit 3 = 止める前にジョブが完了していた (runner は workspace のロックを持ったまま、result での回収を待つ)。
+      // 回収しないとロックが残り、この workspace の以後のレビューがすべて起動できなくなる
+      if (c.status === 3) {
+        if (left() >= 0) break; // 締め切りの内なら、完了として下で回収する (終わり際の「stuck」の誤判定を含む)
+        // 締め切りを過ぎた完了は受理しないが、ロックを外すために別名へ回収する
+        call(runner, ['result', job, path.join(out, `round${o.round}.late.md`), o.cwd], env);
+      }
       return { ...base, status: verdict === 'failed' ? 'failed' : 'timed_out', job, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒` };
     }
   }

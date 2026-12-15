@@ -66,6 +66,22 @@ test('run: runner が無い・起動できない・時間切れ・回収でき�
   assert.equal(bad.out.status, 'failed');
 });
 
+test('run: 止めようとしたジョブが完了済み (cancel が exit 3) なら、結果を回収する (回収しないと workspace のロックが残る)', () => {
+  const cwd = repo();
+  const log = path.join(cwd, 'calls.log');
+  const ok = run(['run', '--point', 'requirements', '--target', 'docs/requirements/', '--out', 'r', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'], { FAKE_MODE: 'finishing', FAKE_LOG: log });
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(ok.out.status, 'reviewed');
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' ')[0]), ['start', 'status', 'cancel', 'result']);
+  // 締め切りを過ぎていたら受理しないが、ロックを外すために別名へ回収する
+  const log2 = path.join(cwd, 'late.log');
+  const late = run(['run', '--point', 'requirements', '--target', 'docs/requirements/', '--out', 'r', '--cwd', cwd, '--runner', FAKE, '--poll', '0.2', '--deadline', '0.05'], { FAKE_MODE: 'finishing', FAKE_LOG: log2 });
+  assert.equal(late.out.status, 'timed_out');
+  assert.match(fs.readFileSync(log2, 'utf8'), /^result /m);
+  assert.ok(fs.existsSync(path.join(cwd, 'r', '2', 'round1.late.md')));
+  assert.ok(!fs.existsSync(path.join(cwd, 'r', '2', 'round1.md')));
+});
+
 test('2 ラウンド目は前回の結果を添えた依頼文になり、--previous が無ければ拒む。prompt は依頼文だけを書く', () => {
   const cwd = repo();
   const first = run(['prompt', '--point', 'scenario', '--target', 'features/x.feature', '--out', 'r', '--cwd', cwd]);

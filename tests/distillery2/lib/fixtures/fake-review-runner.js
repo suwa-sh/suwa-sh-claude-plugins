@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // reviewStep.js のテスト用の代役 (codex-review-job.sh と同じ start / status / result / cancel の口)。
-// FAKE_MODE: done (2 回目の status で done) / stuck / nostart / badresult / emptyresult (形の崩れた結果) / locked (1 回目の start を別のジョブのロックで断る)。FAKE_LOG に呼ばれた口を 1 行ずつ追記する
+// FAKE_MODE: done (2 回目の status で done) / stuck / nostart / badresult / emptyresult (形の崩れた結果) / locked (1 回目の start を別のジョブのロックで断る) / finishing (終わり際: status は stuck、cancel は「完了済み」の exit 3)。FAKE_LOG に呼ばれた口を 1 行ずつ追記する
 'use strict';
 const fs = require('node:fs');
 const [cmd, a1, a2] = process.argv.slice(2);
@@ -35,12 +35,13 @@ if (cmd === 'start') {
   console.log('task-fake-1');
 } else if (cmd === 'status') {
   const n = log ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('status')).length : 2;
-  const verdict = mode === 'stuck' ? 'healthy' : (n >= 2 ? 'done' : 'healthy');
+  const verdict = mode === 'stuck' ? 'healthy' : mode === 'finishing' ? 'stuck' : (n >= 2 ? 'done' : 'healthy');
   console.log(JSON.stringify({ job_id: a1, verdict }));
 } else if (cmd === 'result') {
   if (mode === 'badresult') { console.error('output contract mismatch'); process.exit(1); }
   fs.writeFileSync(a2, mode === 'emptyresult' ? 'レビューできませんでした\n' : RESULT);
   console.log(a2);
 } else if (cmd === 'cancel') {
+  if (mode === 'finishing') { console.error('job completed before cancellation; recover it with result: task-fake-1'); process.exit(3); }
   console.log('cancelled');
 }
