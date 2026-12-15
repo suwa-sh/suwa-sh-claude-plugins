@@ -165,6 +165,8 @@ adopted/
 
 [実装の記録](adopt-asbuilt.md) は、証拠の `verifyCopies.js --phase final --only records` と通常の `checkAsBuilt.js` で受け取る。
 
+`verifyCopies.js` の契約の照合は、担当が後から書く移管の表と横断文書の行き先の表を別に扱う。旧版から写したファイルは全件を照合し、2 つの表は `checkHandoff.js` で確かめる。
+
 通常の検査は次を回す。パスは対象リポのルートを基準にする。
 
 | 成果 | コマンド | 結果 |

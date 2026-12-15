@@ -48,8 +48,24 @@ function repo(t, setup) {
     const result = cli('copyContracts.js', []);
     assert.equal(result.status, 0, result.stdout);
   }
-  return { dir, write, check, copyContracts };
+  return { dir, write, check, copyContracts, cli };
 }
+
+test('予定のファイルの一致検査は担当が作った表を除き、ほかの増減を止める', (t) => {
+  const source = `${old}/api/openapi.yaml`;
+  const { write, copyContracts, cli } = repo(t, (put) => {
+    put(source, { openapi: '3.1.0', paths: {} });
+  });
+  copyContracts();
+  const args = ['--phase', 'final', '--only', 'contracts'];
+  write(`${plan}/transfers.json`, { elements: [], db_items: [] });
+  write(`${plan}/cross-cutting.json`, [{ path: source, action: 'planned' }]);
+  assert.equal(cli('verifyCopies.js', args).status, 0);
+  write(`${plan}/unrelated.json`, []);
+  const result = cli('verifyCopies.js', args);
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).errors.join('\n'), /ファイル集合が一致しません/);
+});
 
 test('決定の ID と規則の ID の対応は全件一度ずつで、ADR と規則の実在を求める', (t) => {
   const { write, check } = repo(t, (put) => {

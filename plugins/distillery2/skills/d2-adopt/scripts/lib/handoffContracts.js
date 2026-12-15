@@ -4,11 +4,10 @@ const { posix } = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
 const { API, DATASTORE, resolvePointer } = require('./contractShape');
-const { PLANNED, PLANNED_INDEX, UC_OUT, contractPaths, contractTypes, plannedMappings } = require('./artifacts');
+const { PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, UC_OUT, contractPaths, contractTypes, plannedMappings } = require('./artifacts');
 const { resolveContractInput } = require('./source');
 const { rows, keyed, sameKeys, json, nonempty } = require('./handoff');
 
-const LEDGER = `${PLANNED}/transfers.json`;
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 const KINDS = ['openapi', 'asyncapi', 'cli-command', 'rdb-schema'];
 const RDB_ENTRY = new Set(['schema_version', 'version', 'datastore', 'tables', 'domains']);
@@ -197,8 +196,9 @@ function contracts(source) {
     demand(target.read(`${PLANNED}/${file}`).equals(tree.read(file)), `予定の契約が元と一致しません: ${file}`);
   }
   const { old, canonical, residual } = inventory(source);
-  const doc = old.size || residual.size || target.has(LEDGER) ? json(target, LEDGER) : { elements: [], db_items: [] };
-  const mapped = keyed(doc.elements, (row) => elementKey(row.type, row.id), LEDGER);
+  const doc = old.size || residual.size || target.has(PLANNED_TRANSFERS)
+    ? json(target, PLANNED_TRANSFERS) : { elements: [], db_items: [] };
+  const mapped = keyed(doc.elements, (row) => elementKey(row.type, row.id), PLANNED_TRANSFERS);
   const dbItems = keyed(doc.db_items, (row) => itemKey(row.file, row.pointer), 'DB の行き先');
   sameKeys(old, mapped, '契約の移管一覧');
   sameKeys(residual, dbItems, 'DB の行き先');

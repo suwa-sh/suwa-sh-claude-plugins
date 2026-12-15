@@ -6,7 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, git, locate, lstat, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
 const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPaths, legacyPath,
   resolveContractInput, contractInputCandidates, statusFiles, orphanStatusErrors } = require('./source');
-const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
+const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
@@ -383,8 +383,11 @@ function verifyCopies(source, groups, phase) {
     demand(!shape.length, shape.join('、'));
     const original = contractPaths(source);
     for (const [file, tree] of original) bytes(`${PLANNED}/${file}`, tree.read(file));
-    const actual = target.list(PLANNED).filter((file) => file !== PLANNED_INDEX);
-    if (!isDeepStrictEqual(actual.sort(), [...original.keys()].map((file) => `${PLANNED}/${file}`).sort())) {
+    const expectedFiles = new Set([...original.keys()].map((file) => `${PLANNED}/${file}`));
+    // 担当が書いた表は受け取りの検査で確かめ、旧版から写したファイルは全件を照合する。
+    const handoffFiles = new Set([PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING]);
+    const actual = target.list(PLANNED).filter((file) => expectedFiles.has(file) || !handoffFiles.has(file));
+    if (!isDeepStrictEqual(actual.sort(), [...expectedFiles].sort())) {
       errors.push('予定の契約のファイル集合が一致しません');
     }
     const { supplied, planned, completed, explicit_pairs } = plannedMappings(source);

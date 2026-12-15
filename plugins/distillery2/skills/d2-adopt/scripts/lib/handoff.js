@@ -5,11 +5,10 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
 const { crossCutting: crossInventory, listGit } = require('./checks');
 const { removalPaths } = require('./source');
-const { UC_OUT } = require('./artifacts');
+const { UC_OUT, PLANNED_CROSS_CUTTING } = require('./artifacts');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 
 const ADR_MAP = 'docs/adr/adoption-map.json';
-const CROSS_MAP = 'contracts/planned/cross-cutting.json';
 const SCREENS = 'docs/design/screens.yaml';
 const APP = 'docs/design/storybook-app';
 const storybookOutput = (part) => ['node_modules', 'storybook-static'].includes(part);
@@ -155,9 +154,9 @@ function sameCopy(source, from, to, destinations, removed) {
 
 function crossCutting(source) {
   const expected = keyed(crossInventory(source), (row) => row.path, '点検一覧');
-  const actual = expected.size || source.target.has(CROSS_MAP)
-    ? keyed(json(source.target, CROSS_MAP), (row) => row.path, CROSS_MAP) : new Map();
-  sameKeys(expected, actual, CROSS_MAP);
+  const actual = expected.size || source.target.has(PLANNED_CROSS_CUTTING)
+    ? keyed(json(source.target, PLANNED_CROSS_CUTTING), (row) => row.path, PLANNED_CROSS_CUTTING) : new Map();
+  sameKeys(expected, actual, PLANNED_CROSS_CUTTING);
   const destinations = new Map();
   for (const [file, row] of actual) {
     if (row.action === 'copy') {

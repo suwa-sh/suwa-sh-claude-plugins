@@ -17,6 +17,8 @@ const NFR_OUT = 'docs/nfr/nfr-grade.yaml';
 const UC_OUT = 'docs/requirements/use-cases.yaml';
 const PLANNED = 'contracts/planned';
 const PLANNED_INDEX = `${PLANNED}/uc-index.yaml`;
+const PLANNED_TRANSFERS = `${PLANNED}/transfers.json`;
+const PLANNED_CROSS_CUTTING = `${PLANNED}/cross-cutting.json`;
 const NFR = 'nfr/latest/nfr-grade.yaml';
 const REQUIRED_DOCUMENTS = new Map([
   [REQUIREMENTS_OUT, REQUIREMENTS],
@@ -358,6 +360,7 @@ function issueData(source) {
   return new Map(result);
 }
 
-module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths, specCaseIds, specCases,
+module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING,
+  NFR, documentPaths, specCaseIds, specCases,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair,
   contractTypes, missingDocuments };
