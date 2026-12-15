@@ -1527,7 +1527,9 @@ test('手元の取り込みで push に失敗した後は cleanup で push と�
   const mergeDoc = read('skills/d2-run/references/main-merge.md');
   assert.match(mergeDoc, /拒否されたら止まって報告する \(force push はしない。再開は下の「取り込み後の片付け」\)/);
   assert.match(mergeDoc, /`cleanup` を返したら、対象の feature を消す前に手順 7 の 2 つの push をやり直す/);
-  assert.match(mergeDoc, /両方が通ったら feature を消し、その機能の点検ログの片付けまで行ってから自動選択に戻る/);
+  const cleanup = section('skills/d2-run/references/main-merge.md', '## 取り込み後の片付け', '## 旧形式の run');
+  assert.match(cleanup, /両方が通ったら feature を消し、次の片付けに進む/);
+  assert.match(cleanup, /`local` の手順 8 \(自動選択の `cleanup` での再開を含む\)[^\n]+だけを対象リポのルートから消す[^\n]+機能を取り込んだら「完了報告」で終了する/);
   assert.match(raw(SKILL), /\[references\/main-merge\.md\]\(references\/main-merge\.md\) \| deliver 段階の前、取り込み済み機能の `cleanup` の前/);
 });
 
