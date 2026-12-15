@@ -46,6 +46,18 @@ test('値がコメントだけなら空として読み、引用した # とブ�
   assert.equal(parseValue('# コメント'), null);
 });
 
+test('引用したキーはブロック、配列内、flow のどれでも引用の外で区切る', () => {
+  const value = { 'role:reader': 'select', 'list:grants': [{ 'role:"writer': 'insert' }], 'colon:key': 'value' };
+  assert.deepEqual(parseYaml(stringifyYaml(value)), value);
+  assert.deepEqual(parseYaml("items:\n  - 'role:''reader': 'select'\n  - 'role:writer'"), {
+    items: [{ "role:'reader": 'select' }, 'role:writer'],
+  });
+  const key = 'role:",writer';
+  assert.deepEqual(parseYaml(`flow: { "role:reader": select, ${JSON.stringify(key)}: insert, "": empty }`), {
+    flow: { 'role:reader': 'select', [key]: 'insert', '': 'empty' },
+  });
+});
+
 test('stringifyYaml round-trips through parseYaml', () => {
   const value = { stage: 'tier', completed_at: '2026-09-23T00:00:00Z', attempt: 2, ok: true, none: null, tags: ['@uc:loan', 'x'], summary: { pass: 3, fail: 0 }, items: [{ id: 'a', nested: { k: 'v' } }, { id: 'b', list: [1, 2] }], tricky: 'a: b', empty: [], emptyObj: {}, multi: 'l1\nl2' };
   const text = stringifyYaml(value);

@@ -25,6 +25,13 @@ function isArrayItem(content) { return content === '-' || content.startsWith('- 
 
 function withoutCommentOnly(value) { return value.startsWith('#') ? '' : value; }
 
+function mappingColon(text) {
+  if (!text.startsWith('"') && !text.startsWith("'")) return text.indexOf(':');
+  // 引用したキーの内部にあるコロンを区切りにしない。二重引用のエスケープと単一引用の重ね書きも飛ばす。
+  const quotedKey = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*:/.exec(text);
+  return quotedKey ? quotedKey[0].length - 1 : -1;
+}
+
 function parseNode(lines, startIdx, parentIndent) {
   let i = startIdx;
   const result = {};
@@ -36,8 +43,8 @@ function parseNode(lines, startIdx, parentIndent) {
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
     if (isArrayItem(content)) break;
-    if (content.includes(':')) {
-      const colonIdx = content.indexOf(':');
+    const colonIdx = mappingColon(content);
+    if (colonIdx !== -1) {
       const key = unquoteKey(content.slice(0, colonIdx).trim());
       const rawValue = withoutCommentOnly(content.slice(colonIdx + 1).trim());
       if (rawValue === '' || BLOCK_SCALAR_RE.test(rawValue)) {
@@ -84,9 +91,9 @@ function parseArray(lines, startIdx, parentIndent) {
     const itemIndent = indent;
     const keyCol = itemIndent + 2;
 
-    if (looksLikeMappingEntry(itemContent)) {
+    const colonIdx = arrayMappingColon(itemContent);
+    if (colonIdx !== -1) {
       const obj = {};
-      const colonIdx = itemContent.indexOf(':');
       const k = unquoteKey(itemContent.slice(0, colonIdx).trim());
       const v = withoutCommentOnly(itemContent.slice(colonIdx + 1).trim());
       if (v === '' || BLOCK_SCALAR_RE.test(v)) {
@@ -145,13 +152,12 @@ function parseArray(lines, startIdx, parentIndent) {
   return { value: arr, nextIdx: i };
 }
 
-function looksLikeMappingEntry(s) {
-  if (isQuotedString(s)) return false;
-  if (s.startsWith('[') || s.startsWith('{')) return false;
-  const idx = s.indexOf(':');
-  if (idx <= 0) return false;
+function arrayMappingColon(s) {
+  if (s.startsWith('[') || s.startsWith('{')) return -1;
+  const idx = mappingColon(s);
+  if (idx <= 0) return -1;
   const after = s.slice(idx + 1);
-  return after === '' || after.startsWith(' ');
+  return after === '' || after.startsWith(' ') ? idx : -1;
 }
 
 function parseBlockScalar(lines, startIdx, parentIndent, indicator) {
@@ -196,9 +202,10 @@ function parseValue(str) {
     const obj = {};
     if (inner === '') return obj;
     for (const part of splitFlow(inner)) {
-      const idx = part.indexOf(':');
+      const entry = part.trimStart();
+      const idx = mappingColon(entry);
       if (idx < 0) return str;
-      obj[unquoteKey(part.slice(0, idx).trim())] = parseValue(part.slice(idx + 1).trim());
+      obj[unquoteKey(entry.slice(0, idx).trim())] = parseValue(entry.slice(idx + 1).trim());
     }
     return obj;
   }
@@ -210,8 +217,14 @@ function parseValue(str) {
 function splitFlow(inner) {
   const parts = [];
   let cur = '', q = null, depth = 0;
-  for (const ch of inner) {
-    if (q) { cur += ch; if (ch === q) q = null; continue; }
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (q) {
+      cur += ch;
+      if (q === '"' && ch === '\\' && i + 1 < inner.length) cur += inner[++i];
+      else if (ch === q) q = null;
+      continue;
+    }
     if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
     if (ch === '[' || ch === '{') depth++;
     if (ch === ']' || ch === '}') depth--;

@@ -10,6 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 const C = require('../contractsDir');
 const { parseYaml } = require('../../../../d2-common/scripts/lib/yaml');
 
@@ -179,6 +180,8 @@ function compile(contractsDir) {
   const decodedNames = Array.isArray(decoded.tables) ? decoded.tables.map(t => t?.name).sort() : [];
   assert(JSON.stringify(decodedNames) === JSON.stringify([...tables.keys()].sort()),
     `${BUNDLE}: 読み戻した表の一覧が契約の正本と一致しない`);
+  assert(isDeepStrictEqual(decoded.metadata, source.metadata),
+    `${BUNDLE}: 読み戻した補足が契約の正本と一致しない`);
   files.set(BUNDLE, bundle);
   files.set('table-index.yaml', C.encodeYaml({
     schema_version: 'distillery2.rdb-table-index/v1', generated: true,

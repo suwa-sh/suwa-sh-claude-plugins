@@ -139,6 +139,38 @@ test('metadata に配列を入れ子にしても、まとめから取得でき�
   assert.deepEqual(bundle.metadata, source.metadata);
 });
 
+test('コロンを含む補足のキーを YAML と JSON の正本から保持する', () => {
+  const { contractsDir } = freshContracts();
+  const entry = path.join(contractsDir, 'db/rdb-schema.yaml');
+  const original = fs.readFileSync(entry, 'utf8');
+  const metadata = { grants: { 'role:reader': 'select', 'role:writer': 'insert' } };
+  for (const source of [
+    `${original}\nmetadata:\n  grants:\n    "role:reader": select\n    'role:writer': insert\n`,
+    JSON.stringify({ ...parseYaml(original), metadata }),
+  ]) {
+    fs.writeFileSync(entry, source);
+    compileRdbSchema.run(contractsDir);
+    const bundle = parseYaml(fs.readFileSync(path.join(contractsDir, 'generated/rdb-schema.bundle.yaml'), 'utf8'));
+    assert.deepEqual(bundle.tables.map(table => table.name), ['books', 'loans']);
+    assert.deepEqual(bundle.metadata, metadata);
+  }
+});
+
+test('読み戻した補足が変わっていれば、生成物を書き換える前に止める', (t) => {
+  const { contractsDir } = freshContracts();
+  const bundle = path.join(contractsDir, 'generated/rdb-schema.bundle.yaml');
+  const entry = path.join(contractsDir, 'db/rdb-schema.yaml');
+  fs.appendFileSync(entry, '\nmetadata:\n  grants:\n    "role:reader": select\n');
+  compileRdbSchema.run(contractsDir);
+  const previous = fs.readFileSync(bundle, 'utf8');
+  const original = contracts.encodeYaml;
+  t.mock.method(contracts, 'encodeYaml', value => original(value.datastore === 'rdb'
+    ? { ...value, metadata: { grants: {} } }
+    : value));
+  assert.throws(() => compileRdbSchema.run(contractsDir), /読み戻した補足が契約の正本と一致しない/);
+  assert.equal(fs.readFileSync(bundle, 'utf8'), previous);
+});
+
 test('読み戻したまとめから表が欠けていれば、生成物を書き換える前に止める', (t) => {
   const { contractsDir } = freshContracts();
   const bundle = path.join(contractsDir, 'generated/rdb-schema.bundle.yaml');
