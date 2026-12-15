@@ -1,14 +1,16 @@
 'use strict';
 
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, git, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
-const { IMPL, API, openSource, shapeErrors, removalPaths, legacyPath } = require('./source');
+const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPaths, legacyPath,
+  resolveContractInput } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
 const { enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
-const { completedRecords, checkDecisionCoverage } = require('./records');
+const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { KINDS, kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
 const { catalogMetricIds } = require('../../../d2-decide/scripts/validateNfrGrade');
@@ -17,6 +19,11 @@ const size = (value) => value.length;
 const listGit = (source, flags) => nulList(git(source.target.root, ['ls-files', '-z', ...flags]));
 const stable = (values) => [...new Set(values.map((v) => JSON.stringify(v)))].sort();
 const posix = path.posix;
+const unchecked = [
+  '段の完了記録どうし、および承認イベントとの入力ハッシュの一致',
+  '承認のゲート結果、未解決件数、変更要求件数などと他の記録との一致',
+  '宣言や複数ファイルから合成した入力ハッシュの再計算',
+];
 
 function crossCutting(source) {
   const dir = source.specPath('specs/latest/_cross-cutting');
@@ -71,6 +78,34 @@ function prepareErrors(source) {
     if (state === 'done' || (name === 'P5_ui' && state === 'skipped' && noStoryboard)) continue;
     errors.push(`実装準備が途中です: ${name}`);
   }
+  const hashes = done?.inputs_sha256;
+  if (!hashes || typeof hashes !== 'object' || Array.isArray(hashes)) {
+    errors.push('実装準備の完了記録に inputs_sha256 がありません');
+    return errors;
+  }
+  function verifyHash(label, tree, file, expected) {
+    if (!tree.has(file) || createHash('sha256').update(tree.read(file)).digest('hex') !== expected) {
+      errors.push(`実装準備の入力ハッシュが一致しません: ${label} (${file})`);
+    }
+  }
+  const inputs = { spec_event: SPEC_EVENT, arch: 'arch/latest/arch-design.yaml', usdm: REQUIREMENTS };
+  if (source.config?.capabilities?.has_design_system === true || Object.hasOwn(hashes, 'design')) {
+    inputs.design = 'design/latest/design-event.yaml';
+  }
+  for (const [label, file] of Object.entries(inputs)) verifyHash(label, source.specs, source.specPath(file), hashes[label]);
+  for (const { id, source: input } of Array.isArray(source.config?.contracts) ? source.config.contracts : []) {
+    try {
+      const { tree, file } = resolveContractInput(source, typeof input === 'string' ? input : input?.path);
+      verifyHash(`contracts.${id}`, tree, file, hashes.contracts?.[id]);
+    } catch (error) { errors.push(error.message); }
+  }
+  for (const [label, input] of Object.entries(hashes.conditional_inputs || {})) {
+    if (input?.exists !== true || !Object.hasOwn(input, 'sha256')) continue;
+    try {
+      const { tree, file } = resolveContractInput(source, input.path);
+      verifyHash(label, tree, file, input.sha256);
+    } catch (error) { errors.push(error.message); }
+  }
   return errors;
 }
 
@@ -122,12 +157,12 @@ function inspect(source) {
   const removal = new Set(remove);
   const output = {
     ok: !errors.length, kind: source.kind, source: { root: source.specs.root, prefix: source.prefix },
-    repo: source.target.root, errors, old_shape: shape, dirty, cross_cutting: cross, instructions,
+    repo: source.target.root, errors, old_shape: shape, dirty, cross_cutting: cross, instructions, unchecked,
     remove, retain: tracked.filter((file) => legacyPath(file) && !removal.has(file)), missing: {}, copy: {},
   };
   if (errors.length) return output;
   if (source.kind === 'implemented') {
-    try { output.record_notes = completedRecords(source).notes; }
+    try { output.missing.assumption_decisions = completedRecords(source).notes; }
     catch (e) { return { ...output, ok: false, errors: [e.message] }; }
   }
   const metrics = nfrMetrics(yaml(source.specs, source.specPath(NFR)));
@@ -140,7 +175,7 @@ function inspect(source) {
       nfr: metrics.size, use_cases: copy.use_cases.length, completed: casesDone, tiers: source.config?.tiers?.length || 0,
       declarations: source.config?.contracts?.length || 0, contracts: copy.contracts.length,
       acceptance_feature_files: copy.scenarios.filter((file) => /@atdd_SPEC-/.test(source.original.read(file).toString())).length },
-    missing: { nfr: catalogMetricIds().filter((id) => !metrics.has(id)), ...useCases?.missing, rdb_enum_candidates: enumCandidates(source) },
+    missing: { ...output.missing, nfr: catalogMetricIds().filter((id) => !metrics.has(id)), ...useCases?.missing, rdb_enum_candidates: enumCandidates(source) },
     copy,
   };
 }
@@ -296,26 +331,11 @@ function verifyCopies(source, groups, phase) {
     counts.scenarios = files.length;
   });
   check('records', () => {
-    const { files, counts: records, notes } = completedRecords(source);
-    for (const [file, value] of files) {
-      if (file.endsWith('.yaml')) {
-        const expected = parseYaml(value);
-        if (!isDeepStrictEqual(targetYaml(file), expected)) errors.push(`実装の前提・検証・完了の記録が一致しません: ${file}`);
-      } else bytes(file, value);
-    }
-    for (const file of files.keys()) if (file.endsWith('/events.jsonl')) {
-      const dir = posix.dirname(file);
-      for (const record of target.list(dir).filter((p) => /\/attempt-\d+\/(?:assumptions|findings)\./.test(p))) {
-        if (!files.has(record)) errors.push(`別の試行の記録が混ざっています: ${record}`);
-      }
-    }
-    if (source.useCases.length) {
-      const coverage = checkDecisionCoverage(source);
-      errors.push(...coverage.errors);
-      counts.legacy_decisions = coverage.total;
-    }
-    counts.records = records;
-    counts.record_notes = notes;
+    const verified = verifyRecords(source);
+    errors.push(...verified.errors);
+    if (source.useCases.length) counts.legacy_decisions = verified.counts.decisions;
+    counts.records = verified.counts;
+    counts.record_notes = verified.notes;
   });
   check('issues', () => {
     const expected = issueData(source).size;

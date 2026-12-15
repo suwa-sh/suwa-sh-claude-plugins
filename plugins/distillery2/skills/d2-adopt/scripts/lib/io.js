@@ -70,6 +70,10 @@ function disk(root) {
   }
   return {
     root, list,
+    children(dir) {
+      const absolute = locate(root, dir);
+      return lstat(absolute) ? fs.readdirSync(absolute) : [];
+    },
     has: (file) => Boolean(lstat(locate(root, file))?.isFile()),
     read(file) {
       const absolute = locate(root, file);

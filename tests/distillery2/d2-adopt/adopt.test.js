@@ -24,7 +24,8 @@ const UC_OUT = 'docs/requirements/use-cases.yaml';
 const REQ_OUT = 'docs/requirements/requirements.yaml';
 const ACCEPTANCE = 'features/atdd/criteria.feature';
 const REVIEW = '20261101_000000_review_approved';
-const ASSUMPTIONS_OUT = '.distillery/runs/send-notice/attempt-2/assumptions.service.yaml';
+const ADOPTED = '.distillery/runs/send-notice/adopted';
+const ASSUMPTIONS_OUT = `${ADOPTED}/tiers/service/S4_tier-impl.service.assumptions.yaml`;
 const STEPS = ['copyDocuments', 'copyUseCases', 'copyContracts', 'tagScenarios', 'copyRecords', 'copyIssues'];
 
 function git(repo, args, options = {}) {
@@ -159,7 +160,15 @@ integration_commands:
     }] });
 
   const phases = ['P1_preflight', 'P2_config', 'P3_skeleton', 'P4_contracts', 'P5_ui', 'P6_ci', 'P7_atdd'];
-  writeYaml(repo, `${IMPL}/bootstrap.done.yaml`, { phases: Object.fromEntries(phases.map((key) => [key, { status: 'done' }])) });
+  const inputHash = (file) => createHash('sha256').update(read(specs, file)).digest('hex');
+  writeYaml(repo, `${IMPL}/bootstrap.done.yaml`, {
+    phases: Object.fromEntries(phases.map((key) => [key, { status: 'done' }])),
+    inputs_sha256: {
+      spec_event: inputHash('docs/specs/latest/spec-event.yaml'),
+      arch: inputHash('docs/arch/latest/arch-design.yaml'), usdm: inputHash(REQ),
+      contracts: { 'source-api': inputHash(api) },
+    },
+  });
   write(repo, 'features/uc/send-notice.feature', 'Feature: 送信\n  Scenario: 送れる\n    Given 準備する\n');
   write(repo, 'features/uc/check-notice.feature', 'Feature: 確認\n  Scenario: 確認できる\n    Given 準備する\n');
   write(repo, ACCEPTANCE, 'Feature: 受入\n  @old @atdd_SPEC-001-01-1\n  Scenario: 送れる\n    Given 準備する\n'
@@ -184,7 +193,8 @@ integration_commands:
       uc_id: '01234567', tier: 'service', attempt: 2, assumption_verdicts: verdicts, findings: [],
     });
     for (const [stage, name] of [['S4', 'S4_tier-impl'], ['S5', 'S5_verify']]) {
-      writeYaml(repo, `${final}/${name}.service.done.yaml`, { stage, uc_id: '01234567', tier: 'service', attempt: 2, result: 'pass' });
+      writeYaml(repo, `${final}/${name}.service.done.yaml`, { stage, uc_id: '01234567', tier: 'service', attempt: 2, result: 'pass',
+        ...(stage === 'S4' ? { assumptions: { count: 1 } } : { assumption_verdicts_sha256: canonicalHash(verdicts, VERDICT_HASH_KEYS) }) });
     }
     edit(repo, `${final}/S4_tier-impl.service.assumptions.yaml`, (text) =>
       text.replace('形式の指定がない', String.raw`"値は \n で区切る"`));
@@ -259,14 +269,66 @@ use_cases: # 順番
     use_cases: [{ id: 'example', literal: 'a # b', block: '# 本文' }] });
 });
 
-test('承認を旧版の指紋で確かめ、現行形式に写し、判断の欠落を検出する', (t) => {
+test('前提と承認イベントをそのまま写し、索引の判断種別と試行を照合する', (t) => {
   const { repo } = fixture(t);
   assert.equal(call(repo, 'copyRecords', ref).counts.decisions, 1);
   const args = [...ref, '--only', 'records'];
   assert.equal(call(repo, 'verifyCopies', args).counts.legacy_decisions, 1);
-  const event = '.distillery/runs/send-notice/events.jsonl';
-  edit(repo, event, (text) => JSON.stringify({ ...JSON.parse(text), assumption_decisions: [] }) + '\n');
-  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /旧版と先の承認判断/);
+  const index = `${ADOPTED}/index.yaml`;
+  const before = read(repo, index);
+  const event = `events/${REVIEW}/event.yaml`;
+  assert.equal(read(repo, `${ADOPTED}/${event}`), read(repo, `docs/impl/${event}`));
+  assert.equal(read(repo, ASSUMPTIONS_OUT), read(repo, `${IMPL}/01234567/stages/attempt-2/S4_tier-impl.service.assumptions.yaml`));
+  edit(repo, index, (text) => text.replace('decision: confirmed', 'decision: auto_confirmed'));
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /索引/);
+  write(repo, index, before);
+  const unwanted = '.distillery/runs/send-notice/attempt-7';
+  fs.mkdirSync(path.join(repo, unwanted));
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /別の試行/);
+  fs.rmdirSync(path.join(repo, unwanted));
+  call(repo, 'verifyCopies', args);
+});
+
+test('2 ティアの段ごとの入力はそれぞれ保ち、判断がない判定を示す', (t) => {
+  const { repo } = fixture(t, { change(target) {
+    const uc = `${IMPL}/01234567`;
+    const dir = `${uc}/stages/attempt-2`;
+    const mapFile = `${IMPL}/uc-map.yaml`;
+    const config = parseLegacyYaml(read(target, CONF));
+    config.tiers.push({ id: 'worker', dir: 'worker' });
+    writeYaml(target, CONF, config);
+    const map = parseLegacyYaml(read(target, mapFile));
+    map.use_cases[0].tiers.push('worker');
+    writeYaml(target, mapFile, map);
+    const status = parseYaml(read(target, `${uc}/status.yaml`));
+    for (const phase of ['S4_tier_impl', 'S5_verify']) status.stages[phase].worker = { status: 'done', attempt: 2 };
+    writeYaml(target, `${uc}/status.yaml`, status);
+    for (const [name, field] of [['S4_tier-impl', 'assumptions'], ['S5_verify', 'findings']]) {
+      const done = parseLegacyYaml(read(target, `${dir}/${name}.service.done.yaml`));
+      const record = parseLegacyYaml(read(target, `${dir}/${name}.service.${field}.yaml`));
+      writeYaml(target, `${dir}/${name}.service.done.yaml`, { ...done, manifest_sha256: '1'.repeat(64) });
+      const rows = field === 'findings' ? [{ id: 'V-001', tier: 'worker', verdict: 'spec_absent' }] : [];
+      writeYaml(target, `${dir}/${name}.worker.${field}.yaml`, { ...record, tier: 'worker',
+        [field === 'findings' ? 'assumption_verdicts' : 'assumptions']: rows });
+      writeYaml(target, `${dir}/${name}.worker.done.yaml`, { ...done, tier: 'worker', manifest_sha256: '2'.repeat(64),
+        ...(field === 'findings' ? { assumption_verdicts_sha256: canonicalHash(rows, VERDICT_HASH_KEYS) } : {}) });
+    }
+    writeYaml(target, `${uc}/stages/S9_review_generated.done.yaml`, { stage: 'S9', uc_id: '01234567', manifest_sha256: '3'.repeat(64) });
+    const eventPath = `docs/impl/events/${REVIEW}/event.yaml`;
+    const event = parseLegacyYaml(read(target, eventPath));
+    event.payload.assumption_decisions[0].decision = 'auto_confirmed';
+    event.payload.implementation_review_evidence.gate_result = '5/6 pass';
+    writeYaml(target, eventPath, event);
+  } });
+  const info = call(repo, 'inspect');
+  assert.deepEqual(info.missing.assumption_decisions, [{ uc_id: '01234567', tier: 'worker', id: 'V-001' }]);
+  assert.equal(info.unchecked.length, 3);
+  assert.equal(call(repo, 'copyRecords', ref).counts.tiers, 2);
+  const index = parseYaml(read(repo, `${ADOPTED}/index.yaml`));
+  assert.deepEqual(index.decisions, [{ tier: 'service', id: 'A-001', decision: 'auto_confirmed' }]);
+  assert.deepEqual(index.without_decision, [{ tier: 'worker', id: 'V-001' }]);
+  assert.equal(index.files.length, 9);
+  call(repo, 'verifyCopies', [...ref, '--only', 'records']);
 });
 
 test('現在の試行・ティア・段の完了・人の承認が欠けた機能で止まる', (t) => {
@@ -279,6 +341,8 @@ test('現在の試行・ティア・段の完了・人の承認が欠けた機�
     [status, (text) => text.replace('current_attempt: 2', 'current_attempt: 3'), /試行/],
     [status, (text) => text.replace(/S5_verify:[\s\S]*?  S9_review:/, 'S5_verify: {}\n  S9_review:'), /ティア/],
     [done, (text) => text.replace('attempt: 2', 'attempt: 1'), /完了の記録/],
+    [done, (text) => text.replace(/assumption_verdicts_sha256: .*/, 'assumption_verdicts_sha256: incorrect'), /判定の指紋/],
+    [done.replace('S5_verify', 'S4_tier-impl'), (text) => text.replace(/assumptions:[\s\S]*/, ''), /assumptions/],
     [event, (text) => text.replace(/^.*user_answer:.*\n/m, ''), /人の回答/],
     [event, (text) => text.replace(/^attempt: 2$/m, 'attempt: 1'), /S9 が別の試行/],
     [event, (text) => text.replace('id: A-001', 'id: A-999'), /承認判断/],
@@ -456,7 +520,7 @@ test('変更された欄・順・タグ行・本文・本番コード・別試�
     [ACCEPTANCE, (text) => text.replace('@acceptance:SPEC-001-01-1', '@acceptance:SPEC-001-01-1 @unrelated'), 'verifyCopies', 'scenarios'],
     ['service/src/main.txt', (text) => text.replace('送信', '受信'), 'verifyUnchanged'],
     [ASSUMPTIONS_OUT, (text) => text.replace('保存形式を決める (2)', '保存形式を決める (1)'), 'verifyCopies', 'records'],
-    [ASSUMPTIONS_OUT.replace('attempt-2', 'attempt-1'), () => 'attempt: 1\n', 'verifyCopies', 'records'],
+    [`${ADOPTED}/attempt-1/S4_tier-impl.service.assumptions.yaml`, () => 'attempt: 1\n', 'verifyCopies', 'records'],
     ['docs/nfr/nfr-grade.yaml', (text) => text.replace('毎日確認する', '毎週確認する'), 'verifyCopies', 'documents'],
     ['contracts/planned/uc-index.yaml', (text) => text.replace('element: check', 'element: create'), 'verifyCopies', 'contracts'],
   ];
@@ -505,6 +569,9 @@ test('再実行待ち・許可外の準備スキップ・不一致の lock・古
   const mutations = [
     [status, (text) => text.replace('state: completed', 'state: invalidated'), /invalidated/],
     [done, (text) => text.replace(/(P6_ci:\s+status:) done/, '$1 skipped'), /P6_ci/],
+    [done, (text) => text.replace(/inputs_sha256:[\s\S]*/, ''), /inputs_sha256/],
+    [done, (text) => text.replace(/usdm: .*/, 'usdm: ' + 'a'.repeat(64)), /入力ハッシュ.*usdm/],
+    [done, (text) => text.replace(/source-api: .*/, 'source-api: ' + 'a'.repeat(64)), /入力ハッシュ.*contracts.source-api/],
     [lock, () => 'contracts:\n- input: {path: missing}\n', /input|schema_version/],
     [lock, (text) => text.replace('id: source-api', 'id: unexpected'), /ID・種別/],
     [lock, (text) => text.replace(/sha256: [a-f0-9]{64}/, 'sha256: ' + 'f'.repeat(64)), /入力ハッシュ/],
@@ -712,10 +779,11 @@ test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行�
   const result = call(repo, 'verifyCopies', ref);
   assert.equal(result.counts.legacy_decisions, 53);
   assert.equal(result.counts.records.decisions, 53);
-  const byFeature = info.copy.records.map((slug) => JSON.parse(read(repo, `.distillery/runs/${slug}/events.jsonl`)));
-  assert.deepEqual(byFeature.map(({ assumption_decisions }) => assumption_decisions.length).sort((a, b) => a - b), [4, 24, 25]);
-  const originalDecision = byFeature.find((event) => event.assumption_decisions.length === 24).assumption_decisions;
-  assert.deepEqual(originalDecision.filter(({ by }) => by === 'human').map(({ id }) => id).sort(), ['A-053', 'A-058']);
+  const byFeature = info.copy.records.map((slug) => parseYaml(read(repo, `.distillery/runs/${slug}/adopted/index.yaml`)));
+  assert.deepEqual(byFeature.map(({ decisions }) => decisions.length).sort((a, b) => a - b), [4, 24, 25]);
+  assert.equal(byFeature.flatMap(({ decisions }) => decisions).filter(({ decision }) => decision === 'auto_confirmed').length, 24);
+  assert.equal(info.missing.assumption_decisions.length, 6);
+  assert.equal(byFeature.flatMap(({ without_decision }) => without_decision).length, 6);
   const final = call(repo, 'verifyCopies', [...ref, '--phase', 'final'], 1);
   assert.match(final.errors.join(' '), /英語名を補ってください/);
   call(repo, 'verifyUnchanged', scoped);
