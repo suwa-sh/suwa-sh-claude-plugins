@@ -45,7 +45,7 @@ node "<skills>/d2-asbuilt/scripts/archGraph.js" --out .distillery/runs/<slug>/re
 
 依存の向きの検査の道具は、決定の記録が選ぶ (dependency-cruiser / 決定の記録のコマンド / なし)。
 このスクリプトは、基盤が作った生成物 (`.dependency-cruiser.cjs`) が在れば dependency-cruiser を回し、グラフを JSON に書く。
-グラフが書かれなかったとき (決定の記録のコマンドで検査する構成・道具なし・失敗) は、抽出が config から「決定からの図」を描く。
+実態が取れなければ、理由を記録する。一部でもティアの実態が取れなければ、抽出が実行設定から全ティアの「決定からの図」を描き、実態を描けなかったティアと理由、static の依存の向きの検査結果を載せる。
 
 ### 2. 抽出
 
@@ -56,7 +56,7 @@ node "<skills>/d2-asbuilt/scripts/extractAsBuilt.js" \
 
 - 標準出力の 1 行を、そのまま報告に転記する
 - 再実行しても、既存の要約ブロックの中身は名前で保存される
-- 抽出は、片付いた課題を未決に数えない。片付いた課題とは、上流の差分が反映か取り下げをした課題と、この UC の段に渡した課題である
+- 抽出は、未決の課題に記憶に置いた指摘を含める。単体・契約テストの証跡は機能の一覧の関与ティアだけを読む
 
 書かれるファイルと出力の決まりは [references/asbuilt-format.md](references/asbuilt-format.md) にある。
 
@@ -97,7 +97,7 @@ node "<skills>/d2-asbuilt/scripts/extractAsBuilt.js" \
 
 | 行にするもの | 出どころ |
 |---|---|
-| 未決の課題のすべて | 抽出節「課題」の表。1 課題を 1 行にする |
+| 未決の課題のすべて | 抽出節「課題」の表。1 課題を 1 行にする。「後回し」の指摘はすでに記憶にあるため下書きを作らない |
 | 検証役の major 以上の指摘 | 抽出節「決めたこと」。表の「検証」の列に `(major)` か `(blocker)` が付いた前提と、「Verifier の指摘」の先頭に `major` か `blocker` が付いた指摘 |
 | 要約の途中でコードから見つけた事柄 | 上の 2 つのどちらにも載っていないもの。手順 5 で下書きにする |
 
@@ -177,7 +177,7 @@ as-built は人レビューの後に作るので、ここで見つけた課題�
 
 | 書き手 | パス |
 |---|---|
-| depcruise | `<run>/reports/**` (依存グラフの JSON) |
+| archGraph.js | `<run>/reports/**` (依存グラフの JSON) |
 | extractAsBuilt.js | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**`、`<run>/reports/asbuilt.json` |
 | LLM (このスキル) | `docs/as-built/<業務>/<UC>/index.md` の要約ブロックの中身だけ、`<run>/issues/<ts>_asbuilt_<slug>.md` (課題の下書き。手順 5) |
 
@@ -190,7 +190,7 @@ _system 配下はスクリプトの生成物であり、LLM は書き換えな�
 - extractAsBuilt の標準出力 1 行 (そのまま)
 - 要約した 3 ブロック、各ブロックが引用したコード位置の一覧、`checkAsBuilt.js` の結果 (ok であること)
 - 課題の下書き: 書いたファイルのパスと題名の一覧 (無ければ「なし」)
-- 下書きにしなかった `課題` の行と、載っていた場所 (「決めたこと」か issues の表か)
+- 下書きにしなかった `課題` の行と、載っていた場所 (「決めたこと」、issues の表、記憶の指摘のリンクのいずれか)
 - 要約できなかった項目 (根拠がコードから得られなかったもの) があれば、その理由
 - depcruise が失敗したら、その旨とエラーの 1 行
 

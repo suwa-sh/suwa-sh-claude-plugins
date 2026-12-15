@@ -63,7 +63,7 @@ flowchart LR
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ① 要求 | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ② 決定 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
 | 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ③ 基盤 | 文書の入口と課題ファイル | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
-| 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ④ UC の縦切り | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) |
+| 起動時の移行 (UC の外。0.1.x の残りを片付ける) | ④ UC の縦切り | 実行の記録、文書の入口と課題ファイル | 実行の記録 (events / done / 退避した done) / 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成)、記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。予定の機能をすべて作り終えた後に、まとめて課題の置き場へ移して直す) と、記憶の入口 |
 
 ## 全体図: ④ 実装まで (scenario 〜 integrate)
 
@@ -738,19 +738,19 @@ flowchart LR
 ```mermaid
 flowchart LR
   p_verify["独立検証<br/>d2-verify<br/>(ティアごとに並列)"]
+  g_settings[("基盤の設定<br/>実行設定・開発ルール・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_run[("実行の記録<br/>ゲートの記録・実装者が補った前提・Verifier の指摘")]
   g_scenarios[("シナリオと step<br/>UC シナリオ")]
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)・RDRA モデル")]
-  g_settings[("基盤の設定<br/>開発ルール・基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの)")]
   g_contracts[("契約<br/>UC の契約 slice・UC ごとの契約の索引")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)・画面部品 (取り込んだ部品と、機能が足した部品)")]
   g_code[("ティアの実装<br/>ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)")]
   g_asbuilt[("as-built<br/>システム横断の as-built")]
   g_packaged[("同梱のひな形と手順書<br/>スキルの手順書 (同梱)")]
+  g_settings --> p_verify
   g_run --> p_verify
   g_scenarios --> p_verify
   g_requirements --> p_verify
-  g_settings --> p_verify
   g_contracts --> p_verify
   g_design --> p_verify
   g_code --> p_verify
@@ -761,7 +761,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `<run>/reports/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`features/<業務>/<slug>.feature`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/rules/**`<br>`docs/foundation/conventions.md`<br>`contracts/generated/slices/<slug>/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`contracts/uc-index.yaml`<br>`docs/as-built/_system/**`<br>`<skills>/**` | `<run>/attempt-<n>/findings.<tier>.yaml` |
+| `.distillery/config.yaml`<br>`<run>/reports/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`features/<業務>/<slug>.feature`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/requirements/rdra/**`<br>`docs/rules/**`<br>`docs/foundation/conventions.md`<br>`contracts/generated/slices/<slug>/**`<br>`docs/design/**`<br>`packages/ui/**`<br>`<tier-dir>/**`<br>`contracts/uc-index.yaml`<br>`docs/as-built/_system/**`<br>`<skills>/**` | `<run>/attempt-<n>/findings.<tier>.yaml` |
 
 ### ④ asbuilt
 
@@ -774,9 +774,11 @@ d2-asbuilt の派遣 1 回分。1 枚では大きすぎるので、内訳ごと�
 ```mermaid
 flowchart LR
   p_asbuilt_depcruise["依存グラフの実態<br/>script"]
+  s_config[("実行設定<br/>.distillery/config.yaml")]
   s_depcruise_config[("依存方向の検査設定<br/>.dependency-cruiser.cjs")]
   s_tier_src[("ティアの骨格・実装・単体テスト (ティアのフォルダ。置き場と単体テストのファイル名は、決定の記録が決める)<br/>#lt;tier-dir#gt;/**")]
   s_reports[("ゲートの記録<br/>#lt;run#gt;/reports/**")]
+  s_config --> p_asbuilt_depcruise
   s_depcruise_config --> p_asbuilt_depcruise
   s_tier_src --> p_asbuilt_depcruise
   p_asbuilt_depcruise --> s_reports
@@ -784,7 +786,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `.dependency-cruiser.cjs`<br>`<tier-dir>/**` | `<run>/reports/**` |
+| `.distillery/config.yaml`<br>`.dependency-cruiser.cjs`<br>`<tier-dir>/**` | `<run>/reports/**` |
 
 ##### as-built の抽出
 
@@ -795,6 +797,7 @@ flowchart LR
   g_requirements[("要求<br/>UC 一覧・要求 (USDM)")]
   g_decisions[("決定 (NFR・ADR)<br/>ADR")]
   g_run[("実行の記録<br/>ゲートの記録・実装者が補った前提・Verifier の指摘・実行の記録 (events / done / 退避した done)・仕様起因の課題・as-built の抽出の集計 (どの実行の結果か)")]
+  g_docs[("文書の入口と課題ファイル<br/>記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。予定の機能をすべて作り終えた後に、まとめて課題の置き場へ移して直す) と、記憶の入口")]
   g_contracts[("契約<br/>UC の契約 slice・UC ごとの契約の索引・契約の分割ファイル")]
   g_design[("画面<br/>デザインシステム (Storybook アプリ)")]
   g_scenarios[("シナリオと step<br/>UC シナリオ")]
@@ -803,6 +806,7 @@ flowchart LR
   g_requirements --> p_asbuilt_extract
   g_decisions --> p_asbuilt_extract
   g_run --> p_asbuilt_extract
+  g_docs --> p_asbuilt_extract
   g_contracts --> p_asbuilt_extract
   g_design --> p_asbuilt_extract
   g_scenarios --> p_asbuilt_extract
@@ -813,7 +817,7 @@ flowchart LR
 
 | 読む | 書く |
 |---|---|
-| `.distillery/config.yaml`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/adr/*.md`<br>`<run>/reports/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<run>/attempt-<n>/findings.<tier>.yaml`<br>`<run>/events.jsonl`<br>`<run>/issues/**`<br>`contracts/generated/slices/<slug>/**`<br>`contracts/uc-index.yaml`<br>`contracts/**`<br>`docs/design/**`<br>`features/<業務>/<slug>.feature`<br>`docs/as-built/<業務>/<UC>/**`<br>`docs/as-built/<業務>/<UC>/index.md`<br>`docs/as-built/_system/**` | `docs/as-built/<業務>/<UC>/**`<br>`docs/as-built/<業務>/<UC>/index.md`<br>`docs/as-built/_system/**`<br>`<run>/reports/asbuilt.json` |
+| `.distillery/config.yaml`<br>`docs/requirements/use-cases.yaml`<br>`docs/requirements/requirements.yaml`<br>`docs/adr/*.md`<br>`<run>/reports/**`<br>`<run>/attempt-<n>/assumptions.<tier>.yaml`<br>`<run>/attempt-<n>/findings.<tier>.yaml`<br>`<run>/events.jsonl`<br>`<run>/issues/**`<br>`.agents/memory/**`<br>`contracts/generated/slices/<slug>/**`<br>`contracts/uc-index.yaml`<br>`contracts/**`<br>`docs/design/**`<br>`features/<業務>/<slug>.feature`<br>`docs/as-built/<業務>/<UC>/**`<br>`docs/as-built/<業務>/<UC>/index.md`<br>`docs/as-built/_system/**` | `docs/as-built/<業務>/<UC>/**`<br>`docs/as-built/<業務>/<UC>/index.md`<br>`docs/as-built/_system/**`<br>`<run>/reports/asbuilt.json` |
 
 ##### 要約ブロックを埋める (LLM)
 
@@ -1455,7 +1459,7 @@ flowchart LR
 | 基盤の決めごと (基盤の担当が書く。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るもの) | 基盤の設定 | `docs/foundation/conventions.md` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) | 機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、契約の差分、テスト足場の生成、ティアの実装、結合、共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる)、独立検証、基盤の受理の検査 |
 | 依存方向の検査設定 | 基盤の設定 | `.dependency-cruiser.cjs` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | as-built の抽出と要約、依存グラフの実態、ゲートの実行、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除) |
 | シナリオの support (step から使う部品。基盤の担当が置き、機能の担当が使う) | テスト基盤 | `features/support/**` | 生成 | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、結合、共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる) | テスト足場の生成、結合、共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる)、基盤の受理の検査、ゲートの実行 |
-| 実行設定 | 基盤の設定 | `.distillery/config.yaml` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、結合、共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる)、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、d2-run (③)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、基盤の受理の検査、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)、文書の入口の更新 (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
+| 実行設定 | 基盤の設定 | `.distillery/config.yaml` | 生成 | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、機能の最初の点検 (読むだけ。この UC に要る上流の決めごとの不足を洗い出す)、UC シナリオの執筆、テスト足場の生成、結合、共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる)、独立検証、as-built の抽出と要約、依存グラフの実態、as-built の抽出、文書の入口の更新 (① ②)、d2-run (③)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、基盤の受理の検査、文書の入口の更新 (③)、d2-run (④)、シナリオの静的確認、足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)、契約の変更の分類、ゲートの実行、移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)、文書の入口の更新 (④)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け)、文書の入口の更新 (起動時の移行)、縦・横レビュー (上流の段: 要求・決定・基盤) |
 | CI の定義 (基盤の担当が書く) | 基盤の設定 | `.github/workflows/**` | 生成 (最終成果物) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入) | 基盤の受理の検査、PR での取り込み (作業ブランチの push・PR の作成・状態の照合・CI の待機・取り込みと手元の片付け) |
 | 機械チェックの一括実行 (genCheck.js が config から生成。CI と hook が回す。0.3.0) | 基盤の設定 | `scripts/check.mjs` | 生成 (最終成果物) | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、基盤の受理の検査 |
 | コミットのときの hook (commit-msg。genCheck.js が生成し core.hooksPath で入れる) | 基盤の設定 | `.githooks/**` | 生成 (最終成果物) | 開発ルール・実行設定・一括チェックと hook・.gitignore の管理ブロックを作る (③ の最初)、契約込みの作り直し・構成図・画面部品の取り込み (契約の骨格と画面部品の後)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、基盤の受理の検査 |
@@ -1491,7 +1495,7 @@ flowchart LR
 | システム横断の as-built | as-built | `docs/as-built/_system/**` | 生成 | as-built の抽出と要約、as-built の抽出 | 独立検証、as-built の抽出と要約、as-built の抽出、文書の入口の更新 (① ②)、文書の入口の更新 (③)、d2-run (④)、文書の入口の更新 (④)、文書の入口の更新 (起動時の移行)、縦・横レビュー (機能の中: シナリオ・契約・実装・as-built) |
 | 文書の入口 | 文書の入口と課題ファイル | `docs/README.md` | 生成 (最終成果物) | 基盤を作る (骨格・テストの土台・qlty の設定・CI・hook の導入・契約テスト・最初の移行ファイル・道具の導入)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行) | — |
 | 課題ファイルと一覧 (取り込む段階が反映したら削除する。一覧 README.md は genDocsReadme が生成) | 文書の入口と課題ファイル | `docs/feedback/**` | 生成 | 要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、d2-run (④)、UC の課題を課題ファイルにする (main マージの squash の前)、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、旧形式の run の課題を課題ファイルにする (起動時の移行)、引き継ぎファイルの検査・振り分け・課題の下書き | 要求の整理、要求の差分の取り込み (課題ファイルの削除と feature の退避。残った作業の宛先: 画面の見本の取り込み直し・前提の記録を閉じる。やり直す UC の run の退避)、文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、決定の差分の ADR、決定の差分の取り込み (結果ファイルで受理・索引と開発ルールとアーキテストの作り直し・static・実行設定の差の検査・課題ファイルの削除)、基盤の差分の取り込み (受理は ③ と同じ。課題ファイルの削除)、次に何をするかを決める (起動時の自動選択。読むだけ)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行)、途中で止まった還流のバッチの片付け (起動時の移行) |
-| 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。予定の機能をすべて作り終えた後に、まとめて課題の置き場へ移して直す) と、記憶の入口 | 文書の入口と課題ファイル | `.agents/memory/**` | 生成 | 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、引き継ぎファイルの検査・振り分け・課題の下書き | 次に何をするかを決める (起動時の自動選択。読むだけ)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) |
+| 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。予定の機能をすべて作り終えた後に、まとめて課題の置き場へ移して直す) と、記憶の入口 | 文書の入口と課題ファイル | `.agents/memory/**` | 生成 | 記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき)、引き継ぎファイルの検査・振り分け・課題の下書き | as-built の抽出と要約、as-built の抽出、次に何をするかを決める (起動時の自動選択。読むだけ)、記憶に置いた指摘を課題の置き場へ移す・載せて終える印を付ける (機能の入口と、機能がもう無いとき) |
 | 課題の一覧 (genDocsReadme が課題ファイルから生成。0 件なら消す) | 文書の入口と課題ファイル | `docs/feedback/README.md` | 生成 (最終成果物) | 文書の入口の更新 (① ②)、文書の入口の更新 (③)、文書の入口の更新 (④)、上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、文書の入口の更新 (起動時の移行) | — |
 | 引き継ぎファイル (機能の中。人に聞くこと・前のステップの課題・反証) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `<run>/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 上流で止めた機能の写し直し (新しい main の上へ統合して続きの段から)、引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |
 | 引き継ぎファイル (上流の段: ①②③・上流の差分) | 進行の記録 (引き継ぎ・決めたこと・レビュー) | `.distillery/handoff/**` | 生成 | 引き継ぎファイルを書く (派遣したすべての担当。検証役は findings が代わり) | 基盤の受理の検査、引き継ぎファイルの検査・振り分け・課題の下書き、決めたことの記録 (推奨で決めた答え・人の答え・規則で決めたこと) |

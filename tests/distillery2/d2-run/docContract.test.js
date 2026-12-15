@@ -136,7 +136,7 @@ test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は�
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
   const skill = read('skills/d2-asbuilt/SKILL.md');
-  // 依存グラフの実態は archGraph.js が、dependency-cruiser から取る (決定の記録のコマンドで検査する構成は、グラフを書かない。0.5.0)
+  // archGraph.js は実態か未取得の理由を記録し、抽出が決定からの図に補う。
   assert.match(skill, /d2-asbuilt\/scripts\/archGraph\.js" --out \.distillery\/runs\/<slug>\/reports\/depcruise\.json/);
   assert.doesNotMatch(skill, /npx depcruise/, '道具を直書きしない');
   assert.match(skill, /extractAsBuilt\.js/);

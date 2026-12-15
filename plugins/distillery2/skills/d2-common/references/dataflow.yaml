@@ -749,7 +749,7 @@ processes:
     template_row: "④ verify"
     write_set:
       - "`<run>/attempt-<n>/findings.<tier>.yaml`"
-    reads: [reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
+    reads: [config, reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
     writes: [findings]
     allowed_writes: [findings]
   - id: asbuilt
@@ -763,7 +763,7 @@ processes:
       - "`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)"
       - "`<run>/reports/**` (depcruise の結果と抽出の集計)"
       - "`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き)"
-    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system, depcruise-config, tier-src]
+    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, upstream-notes, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system, depcruise-config, tier-src]
     writes: [reports, asbuilt-uc, asbuilt-index, asbuilt-system, asbuilt-report, issues-asbuilt]
     allowed_writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
     notes:
@@ -775,7 +775,7 @@ processes:
     parent: asbuilt
     stage: asbuilt
     kind: script
-    reads: [depcruise-config, tier-src]
+    reads: [config, depcruise-config, tier-src]
     writes: [reports]
   - id: asbuilt.extract
     name: as-built の抽出
@@ -783,7 +783,7 @@ processes:
     stage: asbuilt
     kind: script
     scripts: [extractAsBuilt.js]
-    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system]
+    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, upstream-notes, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system]
     writes: [asbuilt-uc, asbuilt-index, asbuilt-system, asbuilt-report]
   - id: asbuilt.summarize
     name: 要約ブロックを埋める (LLM)

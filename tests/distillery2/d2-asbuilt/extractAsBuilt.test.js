@@ -45,6 +45,7 @@ use_cases:
     slug: "register-loan"
     spec_ids: ["SPEC-001-01"]
     actors: ["司書"]
+    tiers: [backend-api]
     status: "in_progress"
 `;
 
@@ -593,8 +594,8 @@ test('dependency-graph は depcruise JSON が無ければ config から決定の
     ],
   };
   const md = buildDependencyGraph({ depcruise: null, config });
-  assert.match(md, /## 決定からの図 \(dependency-cruiser 未実行\)/);
-  assert.match(md, /実態 .* は未取得/);
+  assert.match(md, /## 決定からの図/);
+  assert.match(md, /apps\/backend-api: 実態の図を作れなかった \(依存を示す抽出結果が無い\)/);
   // consumer → provider のラベル付き辺
   assert.match(md, /n_apps_frontend_patron -->\|api\| n_apps_backend_api/);
   assert.match(md, /n_apps_worker -->\|db\| n_apps_backend_api/);
@@ -732,4 +733,55 @@ test('受入基準の対応: acceptance_ids がある UC は、割り当てた�
   md = fs.readFileSync(path.join(repo.dir, 'docs/as-built/貸出業務/貸出を登録する/index.md'), 'utf8');
   assert.match(md, /\| 受入基準 \| なし \|/);
   assert.doesNotMatch(md, /受入基準の対応:/);
+});
+
+test('未決の課題に、この機能と上流共通の記憶の指摘を足す。片付いたものや二重登録を数えない', () => {
+  const repo = buildRepo();
+  const note = (id, title, status, uc = null) => W(repo.dir, `.agents/memory/upstream-notes/${id}.md`,
+    `---\nkind: requirement\ntitle: ${title}\nstatus: ${status}\nfrom_uc: ${uc || 'null'}\n---\n本文。\n`);
+  note('010_global', '共通ルールが未確定', 'open');
+  note('011_own', 'この機能で見つけた指摘', 'open', 'register-loan');
+  note('012_other', '別機能の指摘', 'open', 'register-return');
+  note('013_closed', '解決済みの指摘', 'closed');
+  note('001_limit', '同じ ID がすでに課題にある', 'open');
+  const result = run(opts(repo));
+  const md = fs.readFileSync(path.join(result.asBuiltDir, 'index.md'), 'utf8');
+  assert.match(md, /未決の課題 \| 3 件 \(要求 2、ルール 1、うち後回し 2\)/);
+  assert.match(md, /要求 \(後回し\) \| \[共通ルールが未確定\]\((?:\.\.\/)+\.agents\/memory\/upstream-notes\/010_global\.md\)/);
+  assert.match(md, /この機能で見つけた指摘/);
+  assert.doesNotMatch(md, /別機能の指摘|解決済みの指摘|同じ ID がすでに課題にある/);
+});
+
+test('単体と契約の証跡は関与ティアだけ読む。残っている別ティアのレポートは開かない', () => {
+  const repo = buildRepo();
+  W(repo.dir, '.distillery/config.yaml', CONFIG.replace('contracts:', '  - id: browser-ui\n    dir: ui\ncontracts:'));
+  const reports = '.distillery/runs/register-loan/reports';
+  W(repo.dir, `${reports}/unit.browser-ui.json`, { ...UNIT, numPassedTests: 80, numTotalTests: 80 });
+  fs.mkdirSync(path.join(repo.dir, reports, 'contract.browser-ui.json')); // 開こうとすれば readFileSync が失敗する
+  const gates = structuredClone(GATES);
+  gates.gates[0].jobs = [{ name: 'security', tier: 'browser-ui', advisory: { kind: 'security', exit: 2 } }];
+  W(repo.dir, `${reports}/gates.json`, gates);
+  const result = run(opts(repo));
+  const md = fs.readFileSync(path.join(result.asBuiltDir, 'index.md'), 'utf8');
+  assert.match(md, /\| backend-api \| 5\/5 \| 2\/2 \|/);
+  assert.doesNotMatch(md, /browser-ui|80\/80/);
+});
+
+test('依存を一部しか抽出できなくても全ティアの決定上の図と、実態の不足・検査結果を出す', () => {
+  const config = {
+    tiers: [{ id: 'web', dir: './ui/' }, { id: 'api', dir: 'services/api', lang: 'go' }],
+    contracts: [{ id: 'service', provider: 'api', consumers: ['web'] }],
+    commands: { arch_test: 'node scripts/arch-check.js' },
+  };
+  const depcruise = { modules: [{ source: 'ui/src/main.ts', dependencies: [] }], summary: { violations: [] } };
+  const gates = { gates: [{ name: 'static', jobs: [{ name: 'arch_test', status: 'fail', exit: 1 }] }] };
+  const partial = buildDependencyGraph({ config, depcruise, gates });
+  assert.match(partial, /n_ui -->\|service\| n_services_api/);
+  assert.match(partial, /services\/api: 実態の図を作れなかった \(抽出結果にこのフォルダのソースが無い\)/);
+  assert.doesNotMatch(partial, /- ui: 実態の図を作れなかった/);
+  assert.match(partial, /実態を抽出した範囲では違反なし/);
+  assert.match(partial, /依存の向きの検査 \(static\): fail \(exit 1\)/);
+  const full = buildDependencyGraph({ config, depcruise: { modules: [...depcruise.modules, { source: 'services/api/server.go', dependencies: [] }] } });
+  assert.match(full, /n_services_api\["services\/api"\]/);
+  assert.doesNotMatch(full, /図を作れなかった|決定からの図/);
 });
