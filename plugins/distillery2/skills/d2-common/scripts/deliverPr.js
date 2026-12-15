@@ -114,21 +114,21 @@ function classify(root) {
   return repo;
 }
 
-function fetchMain(root, adoption = false) {
-  if (adoption && symbolic(root, ORIGIN_MAIN)) throw new Fail(`${ORIGIN_MAIN} が別の参照を指しています`);
+function fetchMain(root) {
+  if (symbolic(root, ORIGIN_MAIN)) throw new Fail(`${ORIGIN_MAIN} が別の参照を指しています`);
   const r = git(root, ['fetch', '-q', 'origin', `+refs/heads/${BASE}:${ORIGIN_MAIN}`], { allowFail: true });
   if (!r.ok) throw new Fail(`origin に ${BASE} が無いか、fetch できない。PR の取り込み先 (${BASE}) を、人が最初に GitHub に作っておく: ${r.err}`, 4, { reason: 'no_origin_main' });
   return revParse(root, ORIGIN_MAIN);
 }
 
 /** PR の流れが使えるかを確かめる: origin・gh・認証・GitHub のリポ・merge commit の許可・origin/main */
-function preflight(root, adoption = false) {
+function preflight(root) {
   if (!git(root, ['remote', 'get-url', 'origin'], { allowFail: true }).ok) throw new Fail('remote origin が無い。PR の流れは GitHub のリポが前提。remote の無いリポでは実行設定の delivery を local にする', 4, { reason: 'no_origin' });
   const repo = classify(root);
   let info = {};
   try { info = JSON.parse(repo.out); } catch { /* 下で扱う */ }
   if (info.mergeCommitAllowed === false) throw new Fail(`GitHub のリポ (${info.nameWithOwner}) が merge commit での取り込みを許していない。リポの設定で merge commit を許す (手元でまとめた commit の ID を main でも変えないため)`, 4, { reason: 'merge_commit_disabled' });
-  return { repo: info.nameWithOwner || null, merge_commit_allowed: info.mergeCommitAllowed !== false, origin_main: fetchMain(root, adoption) };
+  return { repo: info.nameWithOwner || null, merge_commit_allowed: info.mergeCommitAllowed !== false, origin_main: fetchMain(root) };
 }
 
 function requirePr(root) {
@@ -430,7 +430,7 @@ function cmdOpen(root, o) {
   if (kind === 'adoption' && symbolic(root, ref)) throw new Fail(`手元の ${branch} が別の参照を指しています`);
   const plan = kind === 'adoption' ? adoptionPushPlan(root, branch, head) : null;
   const { title, bodyFile, body, explicit } = titleAndBody(root, o, branch, kind);
-  const pre = preflight(root, Boolean(plan));
+  const pre = preflight(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。載せ直してから開く`, 5, { reason: 'rebase_needed', branch, kind, main: pre.origin_main });
   if (kind === 'feature') requireDeliverable(root, branch);
   const rec = D.readRecord(root, branch);
@@ -553,7 +553,7 @@ function deleteLocalAdoptionBranch(root, branch, merged) {
 function finishMerged(root, rec, v, { already }) {
   const branch = rec.branch;
   const kind = D.kindOf(branch);
-  const main = fetchMain(root, kind === 'adoption');
+  const main = fetchMain(root);
   const merged = v.headRefOid || rec.head;
   requireNotAborting(root);
   requireAdoptionCommit(root, merged, kind);
@@ -608,7 +608,7 @@ function cmdMerge(root, o) {
   const branch = o.branch;
   const rec = D.readRecord(root, branch);
   if (!rec) throw new Fail(`${branch} の PR の控えが無い (open で作る)`, 2);
-  const pre = preflight(root, kind === 'adoption');
+  const pre = preflight(root);
   const v = viewPr(root, rec.number);
   const info = { branch, kind: rec.kind, slug: rec.slug || null, number: rec.number, url: v.url || rec.url || null };
   requireBaseMain(v, rec, info);
@@ -626,7 +626,7 @@ function cmdMerge(root, o) {
   const c = checksFor(root, rec.number, head);
   if (c.state !== 'ci_passed') throw new Fail(`PR #${rec.number} の CI が、今の先頭の commit (${head}) で通っていない (${c.state})`, 5, { reason: c.state, merged: false, head, checks: c.checks, ...info });
   // CI を読む間に main が進んでいないかを、取り込む直前にもう一度確かめる
-  const mainNow = fetchMain(root, kind === 'adoption');
+  const mainNow = fetchMain(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${mainNow}) の先頭でない。取り込まずに載せ直す`, 5, { reason: 'rebase_needed', merged: false, head, main: mainNow, ...info });
   // 取り込み先も、取り込む直前にもう一度確かめる (gh pr merge は、その時点の取り込み先に取り込む)
   requireBaseMain(viewPr(root, rec.number), rec, info);

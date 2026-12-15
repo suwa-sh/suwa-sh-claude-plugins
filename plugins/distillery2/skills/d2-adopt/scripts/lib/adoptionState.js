@@ -145,9 +145,10 @@ function requireNotAborting(root) {
 }
 
 function readRemoteBranch(root, url, branchRef) {
-  const lines = command(root, ['ls-remote', '--symref', '--refs', '--', url, branchRef]).trim().split('\n');
-  const head = lines.map(line => line.split('\t')[0]).find(id => fullId.test(id));
-  if (lines.some(line => line.startsWith('ref: '))) return { symbolic: true, head };
+  const matches = command(root, ['ls-remote', '--symref', '--refs', '--', url, branchRef]).split('\n')
+    .map(line => line.split('\t')).filter(([, name]) => name === branchRef).map(([value]) => value);
+  const head = matches.find(id => fullId.test(id));
+  if (matches.some(value => value.startsWith('ref: '))) return { symbolic: true, head };
   // Git の広告に出ない参照先の無いシンボリック参照も、手元のリポなら直接確認できる。
   const local = url.startsWith('file://') ? fileURLToPath(url)
     : !/^[^/]*:/.test(url) ? path.resolve(root, url) : null;
