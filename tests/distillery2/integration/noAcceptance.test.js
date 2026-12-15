@@ -68,15 +68,29 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   const identity = { schema_version: '2.0', uc: slug, tier: 'api', attempt: 1 };
   write(assumptions, { ...identity, extraction: { candidate_count: 0, excluded_as_explicit: 0, recorded_count: 0 }, assumptions: [] });
   const { sha256 } = JSON.parse(node(validator, ['record', assumptions, ...id]));
-  write(findings, {
+  const verified = {
     ...identity, verified_at: '2026-12-16T00:00:00Z', assumptions_sha256: sha256,
     gates_read: Object.fromEntries(record.gates.map(g => [g.name, g.status])),
     viewpoints_checked: { uc_intent: { status: 'done' }, assumption_conformance: { status: 'done' } },
     findings: [], summary: { blocker: 0, major: 0, minor: 0, info: 0 }, assumption_verdicts: [],
     assumption_verdicts_summary: { consistent: 0, spec_absent: 0, contradicts: 0, unlisted: 0 },
-  });
+  };
+  write(findings, verified);
   const verdicts = (code = 0) => node(validator, ['verdicts', findings, '--assumptions', assumptions, ...id], code);
   verdicts();
+  const reportedPass = { ...verified, gates_read: { ...verified.gates_read, acceptance: 'pass' } };
+  write(findings, reportedPass);
+  assert.match(verdicts(1), /gates_read\.acceptance.*not_applicable/);
+  const passRecord = { ...record, gates: record.gates.map(g => g === acceptance ? { ...g, status: 'pass' } : g) };
+  write(gatePath, passRecord);
+  assert.match(verdicts(1), /gates_read\.acceptance/);
+  write(ucPath, { use_cases: [{ ...uc, spec_ids: ['SPEC-001-01'], acceptance_ids: ['SPEC-001-01-1'], no_acceptance_reason: undefined }] });
+  verdicts();
+  fs.unlinkSync(path.join(cwd, gatePath));
+  assert.match(verdicts(1), /gates_read\.acceptance/);
+  write(ucPath, { use_cases: [uc] });
+  write(gatePath, record);
+  write(findings, verified);
   // 本番の取り込み検査には、先に生成される as-built のファイルが必要。
   const extract = () => node('d2-asbuilt/scripts/extractAsBuilt.js', ['--run', prefix]);
   write(`${prefix}/reports/acceptance-api.json`, [{ name: '古い受入', elements: [{ type: 'scenario', name: '古い証跡', steps: [{ result: { status: 'failed' } }] }] }]);

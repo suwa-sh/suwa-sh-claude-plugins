@@ -8,12 +8,26 @@ const test = require('node:test');
 
 const root = path.resolve(__dirname, '../../..');
 const validator = require(path.join(root, 'plugins/distillery2/skills/d2-implement/scripts/validateAssumptions.js'));
+const { GATES } = require(path.join(root, 'plugins/distillery2/skills/d2-common/scripts/lib/gateResults'));
 
 const ID = ['--uc', 'register-loan', '--tier', 'tier-facade', '--attempt', '1'];
 function verdictsArgs(findingsFile, recordFile) {
   return ['verdicts', findingsFile, '--assumptions', recordFile, ...ID];
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'assumption-validator-'));
+const slug = 'register-loan';
+const project = path.join(tmp, 'repo');
+const reports = path.join(project, '.distillery', 'runs', slug, 'reports');
+const requirements = path.join(project, 'docs', 'requirements');
+fs.mkdirSync(reports, { recursive: true });
+fs.mkdirSync(requirements, { recursive: true });
+fs.writeFileSync(path.join(project, '.distillery/config.yaml'), '{}');
+fs.writeFileSync(path.join(requirements, 'use-cases.yaml'), JSON.stringify({ use_cases: [{ slug }] }));
+fs.writeFileSync(path.join(reports, 'gates.json'), JSON.stringify({
+  uc: slug, all_recorded: true, gates: GATES.map(name => ({ name, status: 'pass' })),
+}));
+test.before(() => process.chdir(project));
+test.after(() => { process.chdir(root); fs.rmSync(tmp, { recursive: true, force: true }); });
 let n = 0;
 function write(text) {
   const file = path.join(tmp, `f${n += 1}.yaml`);
