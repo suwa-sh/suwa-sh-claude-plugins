@@ -29,7 +29,8 @@
  * runner は toolbox プラグインの review-refute-loop の codex-review-job.sh (既定は ~/.claude/plugins/cache/ の最新版。--runner か D2_REVIEW_RUNNER で上書き)。
  * 進行役は Bash の timeout を 600000 ms にして呼ぶ。このスクリプトは --deadline (既定 540 秒) で切り上げて cancel する。
  *
- * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result, perspectives{P1: PASS|CONCERN|FAIL|UNCHECKED}, findings, in_scope, postponed[], high_or_critical[], has_fail, diff_base?, waited_for_lock?, reason?}
+ * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result_path, result?, perspectives{P1: PASS|CONCERN|FAIL|UNCHECKED}, findings, in_scope, postponed[], high_or_critical[], has_fail, diff_base?, waited_for_lock?, reason?}
+ * result_path は正規の結果の置き場。result は実際に回収したファイル (形が崩れた場合は退避先)。
  *   in_scope: この中で扱う指摘の数 (findings - postponed)。postponed: 後回しにする指摘 (「指摘 N」。--diff-base が無ければ空)
  * 終了コード: 0 = reviewed / 4 = 未レビュー (unavailable・timed_out・failed) / 2 = 引数の誤り
  */
@@ -183,7 +184,7 @@ function touchesDiff(target, changed, hunks = null) {
 }
 
 /** review-refute-loop の依頼文の形 (出力の形を変えると runner の結果の検査に落ちる) */
-function buildPrompt(o, perspectives) {
+function buildPrompt(o, perspectives, fallbackResult = null) {
   const table = ['| # | 観点 | 何を見るか | 報告閾値 |', '|---|------|-----------|---------|', ...perspectives.map((p) => `| ${p.id} | ${p.name} | ${p.look} | medium 以上 |`)].join('\n');
   const prev = o.round > 1
     ? `\n【前回の指摘】\n前回 (${o.round - 1} ラウンド目) の結果は ${o.previous}。担当が反証して直した。(a) 直しが足りず残っている指摘 (b) 直しで新たに生じた問題 だけを出してください。重複指摘は不要。観点と閾値は前回と同一。\n`
@@ -205,6 +206,9 @@ function buildPrompt(o, perspectives) {
     : '';
   const diffField = o.changed ? '\n- **diff_related**: yes | no (上の【この直しの差分】の基準)' : '';
   const knownBlock = known.length ? `\n【既知 (報告不要)】\n次は課題として記録済みで、別の手順で直す。同じ問題を指摘として出さないでください (観点の判定にも数えない):\n${known.join('\n')}\n` : '';
+  const outputPermission = fallbackResult
+    ? `- 書き込みは結果ファイル \`${fallbackResult}\` の新規作成だけを許可します。すでにあれば上書きせず止まってください。ほかのファイルの追記・編集・削除は禁止です。`
+    : '- ただし **ファイルの追記・編集・削除は禁止**。指摘のみ。';
   return `あなたはシニアレビュアー。以下の対象を第三者視点でレビューしてください。
 
 【対象】
@@ -221,7 +225,7 @@ ${table}
 
 【あなたの権限】
 - シェルあり。\`rg\` / \`git log\` / \`sed -n\` で一次情報まで確認してよい
-- ただし **ファイルの追記・編集・削除は禁止**。指摘のみ。
+${outputPermission}
 
 【出力形式 (厳守)】
 Markdown で、次の 3 ブロックをこの順に出力してください。
@@ -320,7 +324,7 @@ function call(runner, args, env) {
   return spawnSync(runner, args, { encoding: 'utf8', env: { ...process.env, ...env } });
 }
 
-/** 置き場 <場所の置き場>/<n>/: 1 ラウンド目は新しい n、2 ラウンド目からは最後の n */
+/** 置き場 <場所の置き場>/<n>/: 1 ラウンド目は新しい n、2 ラウンド目からは --previous と同じ n */
 function roundDir(o) {
   const base = path.resolve(o.cwd, o.out);
   const nums = fs.existsSync(base) ? fs.readdirSync(base).filter((x) => /^\d+$/.test(x) && fs.statSync(path.join(base, x)).isDirectory()).map(Number) : [];
@@ -342,23 +346,24 @@ function roundDir(o) {
   }
 }
 
-function writePrompt(o) {
+function writePrompt(o, fallback = false) {
   const points = loadPoints();
   const perspectives = points[o.point];
   if (!Array.isArray(perspectives) || !perspectives.length) throw new Fail(`場所の定義が無い: ${o.point} (${Object.keys(points).join(', ')})`);
   const out = roundDir(o);
   fs.mkdirSync(out, { recursive: true });
   const prompt = path.join(out, `prompt-round${o.round}.md`);
+  const resultFile = path.join(out, `round${o.round}.md`);
   // 既にある依頼文は上書きしない (同じラウンドを 2 度書かない)。
   // ただし 2 ラウンド目からは、結果が無いときだけ来る (結果があれば roundDir が拒む) = 失敗したラウンドの回し直しなので、書き直す
-  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives), { flag: o.round > 1 ? 'w' : 'wx' }); }
+  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives, fallback ? resultFile : null), { flag: o.round > 1 ? 'w' : 'wx' }); }
   catch (e) { if (e.code === 'EEXIST') throw new Fail(`依頼文が既にある (上書きしない): ${path.relative(o.cwd, prompt)}`); throw e; }
-  return { out, prompt };
+  return { out, prompt, resultFile };
 }
 
 function run(o) {
-  const { out, prompt } = writePrompt(o);
-  const base = { point: o.point, round: o.round, dir: path.relative(o.cwd, out), prompt: path.relative(o.cwd, prompt) };
+  const { out, prompt, resultFile } = writePrompt(o);
+  const base = { point: o.point, round: o.round, dir: path.relative(o.cwd, out), prompt: path.relative(o.cwd, prompt), result_path: path.relative(o.cwd, resultFile) };
   const runner = findRunner(o);
   if (!runner) return { ...base, status: 'unavailable', reason: 'review-refute-loop の runner (toolbox プラグイン) が見つからない' };
   // 締め切りは待ちとレビューを合わせて 1 つ (進行役の Bash の timeout より先に切り上げて cancel する)
@@ -399,12 +404,12 @@ function run(o) {
       return { ...base, status: verdict === 'failed' ? 'failed' : 'timed_out', job, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒` };
     }
   }
-  const resultFile = path.join(out, `round${o.round}.md`);
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
-  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
+  // 回収が途中で失敗した場合にも、回し直しを妨げる未完成の結果を退ける。
+  const setAside = () => { const f = path.join(out, `round${o.round}.failed.md`); fs.renameSync(resultFile, f); return path.relative(o.cwd, f); };
+  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, ...(fs.existsSync(resultFile) ? { result: setAside() } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
   const md = fs.readFileSync(resultFile, 'utf8');
   // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
-  const setAside = () => { const f = path.join(out, `round${o.round}.failed.md`); fs.renameSync(resultFile, f); return path.relative(o.cwd, f); };
   const sum = summarize(md, { changed: o.changed || null, hunks: o.hunks || null });
   const want = (loadPoints()[o.point] || []).map((p) => p.id);
   const missing = want.filter((id) => !sum.perspectives[id]);
@@ -433,7 +438,10 @@ function main(argv) {
     return { out: { status: 'reviewed', result: path.relative(s.cwd, path.resolve(s.cwd, s.file)), ...summarize(md, s.diffBase ? { changed: changedFiles(s.cwd, s.diffBase), hunks: changedHunks(s.cwd, s.diffBase) } : {}), ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
   }
   const o = parseArgs(rest);
-  if (cmd === 'prompt') { const { prompt } = writePrompt(o); return { out: { prompt: path.relative(o.cwd, prompt) }, code: 0 }; }
+  if (cmd === 'prompt') {
+    const { prompt, resultFile } = writePrompt(o, true);
+    return { out: { prompt: path.relative(o.cwd, prompt), result_path: path.relative(o.cwd, resultFile) }, code: 0 };
+  }
   if (cmd !== 'run') throw new Fail('reviewStep.js run|prompt|summarize ...');
   const res = run(o);
   return { out: res, code: res.status === 'reviewed' ? 0 : 4 };

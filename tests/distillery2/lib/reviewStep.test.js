@@ -39,10 +39,13 @@ test('run: 起動 → 待ち → 回収を 1 回で行い、観点の判定・�
   assert.deepEqual(r.out.high_or_critical, ['指摘 1']);
   assert.equal(r.out.has_fail, true);
   assert.equal(r.out.result, 'reviews/requirements/1/round1.md');
+  assert.equal(r.out.result_path, r.out.result);
   assert.equal(r.out.dir, 'reviews/requirements/1');
   const prompt = fs.readFileSync(path.join(cwd, 'reviews/requirements/1/prompt-round1.md'), 'utf8');
   assert.match(prompt, /\| P2 \| UC の抜け \|/);
   assert.match(prompt, /- docs\/requirements\//);
+  assert.match(prompt, /ファイルの追記・編集・削除は禁止/);
+  assert.doesNotMatch(prompt, /新規作成だけを許可/);
   // 締め切りまでの残り秒数を渡す。全件を並べて回すと起動に 1 秒かかることがあるので 539 も許す
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
   assert.deepEqual(calls.map((l) => l.split(' ')[0]), ['start', 'status', 'status', 'result']);
@@ -54,7 +57,8 @@ test('run: runner が無い・起動できない・時間切れ・回収でき�
   const none = run(['run', '--point', 'contract', '--target', 'contracts/', '--out', 'r', '--cwd', cwd, '--runner', path.join(cwd, 'missing.sh')]);
   assert.equal(none.code, 4);
   assert.equal(none.out.status, 'unavailable');
-  assert.ok(fs.existsSync(path.join(cwd, 'r', '1', 'prompt-round1.md')), '依頼文は残す (同じモデルで代わりにレビューするとき使う)');
+  assert.equal(none.out.result_path, 'r/1/round1.md');
+  assert.ok(!fs.existsSync(path.join(cwd, none.out.result_path)), '未レビューの置き場と回収済みのファイルを区別する');
   const nostart = run(['run', '--point', 'contract', '--target', 'contracts/', '--out', 'r', '--cwd', cwd, '--runner', FAKE], { FAKE_MODE: 'nostart' });
   assert.equal(nostart.out.status, 'unavailable');
   assert.match(nostart.out.reason, /companion not installed/);
@@ -90,6 +94,9 @@ test('2 ラウンド目は前回の結果を添えた依頼文になり、--prev
   const r = run(['prompt', '--point', 'scenario', '--target', 'features/x.feature', '--out', 'r', '--cwd', cwd, '--round', '2', '--previous', 'r/1/round1.md']);
   assert.equal(r.code, 0, r.err);
   const text = fs.readFileSync(path.join(cwd, 'r', '1', 'prompt-round2.md'), 'utf8');
+  assert.equal(r.out.result_path, 'r/1/round2.md');
+  assert.ok(text.includes(`結果ファイル \`${path.join(cwd, r.out.result_path)}\` の新規作成だけを許可`));
+  assert.ok(!fs.existsSync(path.join(cwd, r.out.result_path)));
   assert.match(text, /前回 \(1 ラウンド目\) の結果は r\/1\/round1\.md/);
   const bad = run(['prompt', '--point', 'scenario', '--target', 'x', '--out', 'r', '--cwd', cwd, '--round', '2']);
   assert.equal(bad.code, 2);

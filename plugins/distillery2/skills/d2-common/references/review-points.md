@@ -26,7 +26,7 @@
 2. 結果の JSON の `status`:
    - `reviewed`: 指摘が 1 件以上なら、その場所の担当を「反証して直す」で派遣し直す (write-set はその場所と同じ。引き継ぎファイルの `refutations` に全件)。0 件なら次へ。
      `--diff-base` を付けたときは、記憶に置いた指摘を除いた件数 (`in_scope`) で見る (`refutations` も、記憶に置いた指摘を除く全件)
-   - `unavailable` / `timed_out` / `failed`: **未レビュー**。`timed_out` と `failed` は、先に同じコマンドを 1 回だけ回し直す (routing.md「縦・横レビュー」の 4)。それでも未レビューのときと `unavailable` は、自律モードは人に返し、「同じモデルで代わりにレビューする / このまま進む / 止める」を聞く。推奨案で進めるモードは、同じ依頼文 (`prompt` のファイル) を新しいサブエージェント (Agent ツール、同じモデル) に渡して、そのラウンドの結果 (`round<k>.md`) を書かせ、`fallback: same-model` を決めたことの記録に残す
+   - `unavailable` / `timed_out` / `failed`: **未レビュー**。[routing.md「別系統のレビューを回せないとき」](../../d2-run/references/routing.md#別系統のレビューを回せないとき) に従う。
 3. **2 ラウンド目**は 1 回だけ、1 ラウンド目に `FAIL` の観点があるか、反証で `accepted` になった指摘に high / critical があるときに回す (`--round 2 --previous <round1.md>`)。それ以外は直したまま進め、「外部の再レビューなし」を決めたことの記録に残す
 4. 反証で `needs_info` が残ったら、自律モードは人に返し、推奨案で進めるモードは進行役が推奨を作って仮置きする (d2-run の routing.md「人に返すとき」)
 
