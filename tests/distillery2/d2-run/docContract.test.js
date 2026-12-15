@@ -1028,7 +1028,7 @@ test('代替レビューは答えの範囲・依頼文・出力先・承認の�
   assert.match(rev, /反証と直しが終わってから、その段の承認に進む/);
   assert.match(rev, /`result_path` に結果の全文を書き出し、そのパスを報告する/);
   assert.match(rev, /`reviewStep\.js summarize <result_path> --point <元の場所>` で、通常のレビューと同じ検査/);
-  assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。不完全な正規の結果はスクリプトが `round<k>\.failed\.md` に退避する/);
+  assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。不完全な正規の結果はスクリプトが `round<k>\.failed\.md` などに退避する/);
   assert.match(rev, /同じ引数で `prompt` から同じラウンドを 1 回やり直し、まだ失敗するなら理由を報告して止まる/);
   assert.match(rev, /集計が成功したら `result` と指摘を元の手順の 2〜3 に渡す/);
 });
@@ -1036,10 +1036,15 @@ test('代替レビューは答えの範囲・依頼文・出力先・承認の�
 test('未確認の観点が 1 つでもあれば、通常と代替のどちらも同じ手順でやり直し、残れば人に返す', () => {
   const rev = routingSection('## 縦・横レビュー');
   assert.match(rev, /通常・代替ともに、確かめていない観点 \(`UNCHECKED`\) が 1 つでもあれば未レビュー/);
-  assert.match(rev, /`unchecked` にある観点を名指しし、同じ方法で同じラウンドを 1 回やり直す/);
-  assert.match(rev, /やり直しても未確認の観点が残れば、残った観点を示して人に返す。確認が済むまで承認へ進まない/);
+  const retry = routingSection('### 確かめていない観点が残ったとき');
+  assert.match(retry, /`unchecked` にある観点を名指しし、同じ方法で同じラウンドを 1 回やり直す/);
+  assert.match(retry, /通常は `reviewStep\.js run`、代替は `reviewStep\.js prompt` からやり直し、どちらも `--recheck <観点 ID>`/);
+  assert.match(retry, /やり直しても未確認の観点が残れば、`recommend` と `auto` のどちらでも[^\n]+人に返す。[^\n]+`page:review-unchecked:<場所>`[^\n]+確認が済むまで承認へ進まない/);
+  assert.match(retry, /控えを閉じ、[^\n]+残った観点を `--recheck` に渡して同じラウンドを再レビューする/);
   const routes = routingSection('## 人に返すとき');
   assert.match(routes, /未レビュー \(`reviewStep\.js` が exit 4\) \| 「縦・横レビュー」の未レビュー時の手順/);
+  assert.match(routes, /\| 確かめていない観点がやり直し後も残った \| 人に返す \(「確かめていない観点が残ったとき」\) \| 同じ \|/);
+  assert.match(routes, /`mode=recommend` で人に返すのは、[^\n]+確かめていない観点がやり直し後も残った場合/);
   const points = raw('skills/d2-common/references/review-points.md');
   assert.match(points, /\*\*未レビュー\*\*。\[routing\.md「縦・横レビュー」\][^\n]+未レビュー時の手順/);
 });
@@ -1052,14 +1057,44 @@ test('代替レビューはモードと同意の再利用を順に判定して�
   assert.match(startup, /`review-refute-loop` が `found: null` の場合のレビュー方法は \[routing\.md\]\(routing\.md\)「別系統のレビューを回せないとき」に従う/);
 });
 
-test('page-open: 承認の問いを同時に載せる一般則からレビュー方法だけを聞くページを除く', () => {
+test('page-open: レビューの方法や未確認の観点だけを聞くページでは承認の問いを載せない', () => {
   const page = section(ROUTING, '### 確認ページの置き場と、止まった後の再開', '#### 止まる前に');
-  assert.match(page, /^\| 2 \| `<D> page-open [^\n]+レビュー方法だけを聞くページ \(「別系統のレビューを回せないとき」\) を除き、人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/m);
+  assert.match(page, /^\| 2 \| `<D> page-open [^\n]+下の例外を除き、人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/m);
+  assert.match(page, /承認の問いを載せない例外は、レビュー方法だけを聞くページ \(「別系統のレビューを回せないとき」\)、未確認の観点をどう確かめるかだけを聞くページ \(「確かめていない観点が残ったとき」\)/);
 });
 
 test('page-close: レビュー方法だけを聞いたときは承認へ進む前に代替レビューの節へ戻る', () => {
   const resume = section(ROUTING, '答え待ちの控えがあれば', '### 確認ページの問いの ID と推奨');
-  assert.match(resume, /^\| 3 \| `<D> page-close [^\n]+\n\| 4 \| レビュー方法だけを聞いたときは「別系統のレビューを回せないとき」から続ける。それ以外は、答えに従って、その段の手順の、確認ページの次から続ける。承認なら commit へ進む/m);
+  assert.match(resume, /^\| 3 \| `<D> page-close [^\n]+\n\| 4 \| レビュー方法だけを聞いたときは「別系統のレビューを回せないとき」から続ける。未確認の観点について聞いたときは「確かめていない観点が残ったとき」に従い、同じラウンドのレビューへ戻る/m);
+});
+
+test('通常レビューと通常レビューの再試行で未確認の観点が返ったら共通の手順に進む', () => {
+  const normal = section(ROUTING, '## 縦・横レビュー', '### 別系統のレビューを回せないとき');
+  assert.match(normal, /^4\. exit 4 \(未レビュー\) → `unchecked` があれば「確かめていない観点が残ったとき」/m);
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /^1\. exit 4 [^\n]+回し直しで `unchecked` が返ったら「確かめていない観点が残ったとき」に従う/m);
+});
+
+test('代替レビューとその再試行でも未確認の観点を先に振り分ける', () => {
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /^5\. 未確認の観点は「確かめていない観点が残ったとき」に従う。[^\n]+やり直しでも先に `unchecked` の有無を判定する/m);
+  assert.match(fallback, /^3\. 同じモデルで代わりにレビューするときは、[^\n]+元の依頼に `--recheck` があれば同じ観点を渡す/m);
+});
+
+test('レビュー方法専用ページへの人の回答は失敗理由と依頼文のパスとともに記録する', () => {
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /^   3\. `auto` で使い回せる答えが無ければ[^\n]+人の答えは `--by human` で記録し、問いの文に失敗の `status`・`reason`・依頼文のパスを含める/m);
+});
+
+test('代替レビューは実施した回ごとに決定記録を残す', () => {
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /^4\. `reviewStep\.js summarize[^\n]+代替を実施した回ごとに `<D> add \.\.\. --page page:review-fallback:<場所> --by rule --answer "fallback: same-model"` で記録する/m);
+});
+
+test('代替の方法を聞いた答えで進む場合と止まる場合は承認の扱いを分ける', () => {
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /^6\. 手順 2 で「このまま進む」と答えたときは未レビューの記録を残して承認へ進める。「止める」と答えたときは承認へ進まない/m);
+  assert.match(fallback, /^   3\. `auto` で[^\n]+未確認の観点が出た後の同じラウンドでは「このまま進む」を選択肢から外す/m);
 });
 
 test('0.2.0 / 0.3.0: 自動選択は上流の課題 (要求 → 決定 → 基盤) を先に 1 つだけ選び、次に main マージ済みの UC への課題で開き直す (reopen_targets。上限の exit 3 は人に返す)。上流で止めた機能は消さず、写し直して続ける', () => {
@@ -1123,9 +1158,9 @@ test('0.3.0: 担当は課題のファイルを直接書かず、上流の課題�
   assert.match(issues, /`items` の課題ごとの戻し先 \(`target_step`\) の段の派遣文に課題ファイルの絶対パスを添える/);
 });
 
-test('0.3.0: recommend で人に返すのは戻り道の上限とプラグインの不具合だけ。推奨の無い問い・needs_info は進行役が推奨を作って仮置き、ゲートの再失敗は巻き戻し。止める前のレビューの指摘と決めたこと (D<n>) が消えない', () => {
+test('recommend: 上限と回避できない不具合は人に返し、推奨の無い問い・needs_info は仮置きする。ゲートの再失敗は巻き戻して指摘と決定を残す', () => {
   const back = routingSection('## 人に返すとき');
-  assert.match(back, /`mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ/);
+  assert.match(back, /`mode=recommend` で人に返すのは、戻り道の上限、リポの中で回避できないプラグインの不具合/);
   assert.match(back, /\| レビューの反証で `needs_info` が残った \| 人に返す \(問いの ID は `page:refute:<場所>:<指摘の番号>`。その段の確認ページに載せる\) \| 進行役が推奨を作って仮置きし記録する/);
   assert.match(back, /\| ゲートが 2 回落ちた・受理の検査に落ちた \(再派遣で直らない\) \| 人に返す \| 機能の中なら `<RS> rewind <run> implementation` \(回数に数える。上限で人へ\)/);
   assert.match(back, /\| プラグインの不具合 [^\n]*\| リポの中で回避した \(`workaround` がある\) なら止めずに報告。回避できないなら人に返す \|/);
@@ -1597,6 +1632,6 @@ test('README からレビューの代替方法の共通手順に進める', () =
 test('確認ページの一般則は PR の一括チェックが落ちたときの例外を指す', () => {
   const pageOpen = section(ROUTING, '### 確認ページの置き場と、止まった後の再開', '#### 止まる前に');
   const resume = section(ROUTING, '答え待ちの控えがあれば', '### 確認ページの問いの ID と推奨');
-  assert.match(pageOpen, /基盤の PR の一括チェック[^\n]*stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」/);
+  assert.match(pageOpen, /承認の問いを載せない例外は[^\n]+基盤の PR の一括チェック[^\n]*stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」/);
   assert.match(resume, /一括チェックの対応方針を聞いたときの再開も、stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」に従う/);
 });

@@ -4,8 +4,8 @@
  *
  * Usage:
  *   node reviewStep.js run --point <場所> --target <パス> [--target ...] [--run <機能の run>] [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
- *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
- *   node reviewStep.js prompt --point <場所> --target <パス> ... [--run <機能の run>] [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
+ *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--recheck <観点 ID> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
+ *   node reviewStep.js prompt --point <場所> --target <パス> ... [--run <機能の run>] [--round ...] [--recheck <観点 ID> ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
  *   node reviewStep.js summarize <round<k>.md> --point <場所> [--cwd <repo>] [--diff-base <rev>]   # 同じモデルで代わりにレビューした結果を、run と同じ基準で確かめて集計する
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
@@ -73,7 +73,7 @@ function tierKind(cwd, id) {
 }
 
 function parseArgs(argv) {
-  const o = { targets: [], known: [], knownNotes: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
+  const o = { targets: [], known: [], knownNotes: [], recheck: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => { if (argv[i + 1] == null) throw new Fail(`${a} に値が要る`); return argv[++i]; };
@@ -84,6 +84,7 @@ function parseArgs(argv) {
     else if (a === '--tier') o.tier = v();
     else if (a === '--known') o.known.push(v());
     else if (a === '--known-note') o.knownNotes.push(v());
+    else if (a === '--recheck') o.recheck.push(v());
     else if (a === '--run') o.runDir = v();
     else if (a === '--out') o.out = v();
     else if (a === '--cwd') o.cwd = path.resolve(v());
@@ -196,6 +197,8 @@ function touchesDiff(target, changed, hunks = null) {
 /** review-refute-loop の依頼文の形 (出力の形を変えると runner の結果の検査に落ちる) */
 function buildPrompt(o, perspectives, fallbackResult = null) {
   const table = ['| # | 観点 | 何を見るか | 報告閾値 |', '|---|------|-----------|---------|', ...perspectives.map((p) => `| ${p.id} | ${p.name} | ${p.look} | medium 以上 |`)].join('\n');
+  const recheck = [...new Set(o.recheck)];
+  const priority = recheck.length ? `- この観点を優先して確かめる: ${recheck.join(', ')}\n` : '';
   const prev = o.round > 1
     ? `\n【前回の指摘】\n前回 (${o.round - 1} ラウンド目) の結果は ${o.previous}。担当が反証して直した。(a) 直しが足りず残っている指摘 (b) 直しで新たに生じた問題 だけを出してください。重複指摘は不要。観点と閾値は前回と同一。\n`
     : '';
@@ -233,7 +236,7 @@ ${prev}${diffBlock}${knownBlock}
 ${table}
 
 - 上の表の観点だけを見てください。観点は追加も変更もしないでください。
-- 各観点の閾値**未満**の気づきは本体の指摘に混ぜず、末尾の「below-threshold」に 1 行で書いてください。
+${priority}- 各観点の閾値**未満**の気づきは本体の指摘に混ぜず、末尾の「below-threshold」に 1 行で書いてください。
 - 例外: **severity が critical のものは、表に無い観点でも報告してください**。その場合 perspective は \`OUT_OF_CONTRACT\` とします。
 
 【あなたの権限】
@@ -454,6 +457,9 @@ function roundDir(o) {
 
 function writePrompt(o, fallback = false) {
   const perspectives = perspectivesFor(o.point);
+  // 引数の誤りは置き場を確保する前に返す。代替の依頼文だけが結果のパスを必要とする。
+  const unknown = (o.recheck || []).filter((id) => !perspectives.some((p) => p.id === id));
+  if (unknown.length) throw new Fail(`--recheck は ${o.point} の観点 ID を指定する: ${unknown.join(', ')}`);
   const out = roundDir(o);
   const prompt = path.join(out, `prompt-round${o.round}.md`);
   const resultFile = path.join(out, `round${o.round}.md`);

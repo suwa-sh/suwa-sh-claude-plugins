@@ -558,6 +558,24 @@ test('コードフェンス内の節・指摘・欄・観点の例は、結果�
     assert.match(run(args).out.reason, /指摘の欄が足りない: 指摘 1/);
   }
 });
+
+test('run と prompt: 同じラウンドの再確認を名指しし、観点の指定がない依頼文は通常どおりにする', () => {
+  const cwd = repo();
+  const args = ['--point', 'decide', '--target', 'docs/', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'];
+  for (const cmd of ['run', 'prompt']) {
+    const ordinary = run([cmd, ...args]);
+    assert.equal(ordinary.code, 0, JSON.stringify(ordinary.out));
+    assert.doesNotMatch(fs.readFileSync(path.join(cwd, ordinary.out.prompt), 'utf8'), /この観点を優先して確かめる/);
+    const retry = run([cmd, ...args, '--recheck', 'P2', '--recheck', 'P1', '--recheck', 'P2']);
+    assert.equal(retry.code, 0, JSON.stringify(retry.out));
+    assert.match(fs.readFileSync(path.join(cwd, retry.out.prompt), 'utf8'), /この観点を優先して確かめる: P2, P1\n/);
+    const invalid = run([cmd, ...args, '--recheck', 'P99']);
+    assert.equal(invalid.code, 2);
+    assert.match(invalid.out.error, /P99/);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(cwd, '.distillery/reviews/decide')).sort(), ['1', '2', '3', '4']);
+});
+
 test('summarize: 必須欄は次の欄・指摘・節までを読み、複数行の箇条書きと空欄を区別する', () => {
   const cwd = repo();
   const file = path.join(cwd, 'result.md');
