@@ -96,7 +96,6 @@ function parseArgs(argv) {
     else throw new Fail(`不明な引数: ${a}`);
   }
   if (o.tier) {
-    if (o.point !== 'implementation' || !/^[\w-]+$/.test(o.tier)) throw new Fail(`--tier は実装のレビューのティア ID を指定する: ${o.tier}`);
     if (o.prefix) throw new Fail('--tier と --prefix は一緒に使えない');
     const t = (loadTiers(o.cwd) || []).find((x) => x.id === o.tier);
     o.prefix = `${t ? t.dir : `apps/${o.tier}`}/`;
@@ -356,6 +355,9 @@ function call(runner, args, env) {
 }
 
 function reviewBase(o) {
+  if (o.tier != null && (o.point !== 'implementation' || !/^[^/\\\0\r\n]+$/.test(o.tier))) {
+    throw new Fail(`--tier は実装のレビューのティア ID を指定する: ${o.tier}`);
+  }
   let root = '.distillery';
   if (FEATURE_POINTS.has(o.point)) {
     root = o.runDir ? path.relative(o.cwd, path.resolve(o.cwd, o.runDir)) : '';

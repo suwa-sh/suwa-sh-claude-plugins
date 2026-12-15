@@ -246,16 +246,20 @@ test('--targets-file: 対象を一覧のファイルから読む (最初の空�
 test('--tier: 画面のティア (実行設定の kind が frontend) のレビューは、共通の画面部品の置き場の下の変更ファイル (機能が足した部品) も対象にする。ほかのティアは、自分のフォルダだけ', () => {
   const cwd = repo();
   fs.mkdirSync(path.join(cwd, '.distillery/logs'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, '.distillery/config.yaml'), 'tiers:\n  - id: web\n    dir: apps/web\n    kind: frontend\n  - id: api\n    dir: services/api\n    kind: backend\n');
+  fs.writeFileSync(path.join(cwd, '.distillery/config.yaml'), 'tiers:\n  - id: web\n    dir: apps/web\n    kind: frontend\n  - id: api.v2\n    dir: services/api\n    kind: backend\n  - id: ../web\n    dir: apps/web\n');
   fs.writeFileSync(path.join(cwd, '.distillery/logs/verify-x-attempt-1.txt'), ['apps/web/src/Screen.tsx', 'packages/ui/components/DateRange.tsx', 'services/api/handler.go', 'packages/other/x.ts', ''].join('\n'));
+  const invalid = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', '../web', '--run', '.distillery/runs/sample-review', '--cwd', cwd]);
+  assert.equal(invalid.code, 2);
+  assert.match(invalid.out.error, /--tier は実装のレビューのティア ID を指定/);
+  assert.ok(!fs.existsSync(path.join(cwd, '.distillery/runs')));
   const web = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', 'web', '--run', '.distillery/runs/sample-review', '--cwd', cwd]);
   assert.equal(web.code, 0, web.err);
   assert.equal(web.out.result_path, '.distillery/runs/sample-review/reviews/implementation-web/1/round1.md');
   const text = fs.readFileSync(path.join(cwd, web.out.prompt), 'utf8');
   assert.match(text, /- apps\/web\/src\/Screen\.tsx\n- packages\/ui\/components\/DateRange\.tsx\n/);
   assert.doesNotMatch(text, /services\/api\/handler\.go|packages\/other/);
-  const api = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', 'api', '--run', '.distillery/runs/sample-review', '--cwd', cwd]);
-  assert.equal(api.out.result_path, '.distillery/runs/sample-review/reviews/implementation-api/1/round1.md');
+  const api = run(['prompt', '--point', 'implementation', '--targets-file', '.distillery/logs/verify-x-attempt-1.txt', '--tier', 'api.v2', '--run', '.distillery/runs/sample-review', '--cwd', cwd]);
+  assert.equal(api.out.result_path, '.distillery/runs/sample-review/reviews/implementation-api.v2/1/round1.md');
   const apiText = fs.readFileSync(path.join(cwd, api.out.prompt), 'utf8');
   assert.match(apiText, /- services\/api\/handler\.go\n/);
   assert.doesNotMatch(apiText, /^- packages\/ui/m);
