@@ -29,6 +29,18 @@ test('結果ファイルの形: 手引きに書いた欄がそろっていれば
   assert.equal(checkResult({ status: 'blocked', reason: 'ティア構成が変わる', reason_kind: 'scope' }).code, 0);
 });
 
+test('決定の差分: 止める基盤への課題を foundation_work から外すと落ちる', () => {
+  const result = { status: 'applied', targets: ['docs/adr/0016-x.md'], reason: '版を固定する', foundation_work: [] };
+  const note = { id: 'later', target_step: 'foundation', blocking: false, assumption: '現在の版を使う' };
+  const required = { id: 'pin', target_step: 'foundation', blocking: true, blocking_reason: '決定と設定が食い違う' };
+  const handoff = { upstream_issues: [note, required] };
+  const bad = checkResult(result, handoff);
+  assert.equal(bad.code, 1);
+  assert.match(bad.json.errors.join('\n'), /foundation_work に止める基盤への課題 pin が無い/);
+  assert.equal(checkResult({ ...result, foundation_work: [{ what: '版を固定する', issue: 'pin' }] }, handoff).code, 0);
+  assert.equal(checkResult(result, { upstream_issues: [note] }).code, 0);
+});
+
 test('結果ファイルの形: 欄が欠ける・値が違う結果は、理由を付けて exit 1', () => {
   const cases = [
     [{ targets: ['a'], reason: 'r', foundation_work: [] }, /status は applied か blocked/],

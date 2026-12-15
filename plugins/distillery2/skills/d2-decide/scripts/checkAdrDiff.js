@@ -23,6 +23,7 @@
  *       reason_kind     blocked のとき必須。plugin | scope
  *     結果ファイル (status: applied) の foundation_work の issue がすべて、
  *     引き継ぎファイルの upstream_issues に、戻し先 (target_step) が foundation で blocking: true の課題としてあること。
+ *     引き継ぎファイルの止める基盤への課題も、すべて foundation_work に載っていること。
  *     実行設定に出ない基盤の作業 (道具の設定・版の固定など) は、実行設定の差の検査 (configDrift.js) が拾えない。
  *     担当が報告の本文にだけ書くと、基盤の直しが始まらない。出力: JSON 1 行 {ok, errors}。終了コード: 0 よい / 1 形か対応が足りない / 2 ファイルが無い・読めない
  *   node checkAdrDiff.js --help   使い方を出す (exit 0)
@@ -41,7 +42,7 @@ const USAGE = [
   '  node checkAdrDiff.js <adr-dir> --base <直しを始める前の commit> [--cwd <repo>]',
   '      この直しで足した決定の記録が、同じ直しの中で置き換えられていないか。出力 {ok, added, violations}。exit 0 よい / 1 置き換えが連なっている / 2 使い方・git の誤り',
   '  node checkAdrDiff.js --result <決定の直しの結果ファイル> --handoff <その担当の引き継ぎファイル> [--cwd <repo>]',
-  '      結果ファイルの形と、foundation_work の issue が引き継ぎファイルの止める基盤への課題にあるか。出力 {ok, errors}。exit 0 よい / 1 足りない / 2 ファイルが無い・読めない',
+  '      結果ファイルの形と、foundation_work の issue と引き継ぎファイルの止める基盤への課題が対応するか。出力 {ok, errors}。exit 0 よい / 1 足りない / 2 ファイルが無い・読めない',
   '      結果ファイル (JSON): {"status": "applied" | "blocked", "reason": "<1 行>", "targets": ["<パス>", ...], "foundation_work": [{"what": "<作業>", "issue": "<引き継ぎファイルの upstream_issues の id>"}], "reason_kind": "plugin" | "scope"}',
   '      applied は targets (1 件以上) と foundation_work (無ければ []) が必須。blocked は reason_kind が必須',
 ].join('\n');
@@ -121,12 +122,16 @@ function checkResult(o) {
   const work = result.foundation_work;
   if (!Array.isArray(work)) return { ok: false, errors: [...errors, '結果ファイルに foundation_work が無い (この決定に合わせて基盤で要る作業の一覧。無ければ空の配列を書く)'] };
   const filed = new Map((handoff.upstream_issues || []).filter((u) => u && u.target_step === 'foundation').map((u) => [u.id, u]));
+  const listed = new Set(work.map((w) => w?.issue));
   work.forEach((w, i) => {
     if (!w || !String(w.what || '').trim()) errors.push(`foundation_work[${i}]: what (基盤で要る作業) が要る`);
     if (!w || !w.issue) errors.push(`foundation_work[${i}]: issue (引き継ぎファイルの課題の id) が要る`);
     else if (!filed.has(w.issue)) errors.push(`foundation_work[${i}]: 引き継ぎファイルの upstream_issues に、戻し先が foundation の課題 ${w.issue} が無い (基盤で要る作業は、報告の本文だけに書かず、基盤への課題にする)`);
     else if (filed.get(w.issue).blocking !== true) errors.push(`foundation_work[${i}]: 基盤への課題 ${w.issue} は blocking: true が要る (決定を確定する前に基盤の直しが要る)`);
   });
+  for (const [id, issue] of filed) {
+    if (issue.blocking === true && !listed.has(id)) errors.push(`foundation_work に止める基盤への課題 ${id} が無い (引き継ぎファイルの blocking: true の課題をすべて載せる)`);
+  }
   return { ok: errors.length === 0, errors };
 }
 

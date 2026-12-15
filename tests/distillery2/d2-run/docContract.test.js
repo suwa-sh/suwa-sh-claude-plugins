@@ -1282,10 +1282,9 @@ test('0.5.0: 決定の手引き。生成物を整形と lint から外す決ま�
 
 test('記憶に置く指摘: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは記憶に置いて、予定の機能をすべて作り終えた後にまとめて直す (分け方はスクリプトが決める)', () => {
   const sec = routingSection('### 記憶に置く指摘 (前の段への課題のうち、直さなくても進めるもの)');
-  assert.match(sec, /前の段 \(要求・決定・基盤\) への課題は、\*\*直さないと今の段の作業を終えられないものだけ\*\*、止めて直す。/);
+  assert.match(sec, /前の段 \(要求・決定・基盤\) への課題を止める基準は handoff\.md「止める課題と、記憶に置く指摘」に従う/);
   assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は、差分で絞らない \(全体を見る\)/);
-  // 止めるかどうかは、担当が blocking で決める。迷ったら記憶に置く。記憶に置いた指摘は、課題の置き場に入らない
-  assert.match(sec, /迷ったら記憶に置く。/);
+  // 止めるかどうかは、担当が blocking で決める。記憶に置いた指摘は、課題の置き場に入らない
   assert.match(sec, /担当が `blocking` を書く \(前の段への課題には必ず。`false` なら `assumption`[^|]*`true` なら `blocking_reason`[^|]*無ければ `validate` が落ちる\)/);
   assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --non-blocking --target <戻し先> \(--root \. \\\| --run <run>\) --finding <指摘の番号> --assumption-file <[^>]*>` \(指摘を 1 つずつ。前提が無ければ exit 2\)/);
   assert.match(sec, /記憶に置いた指摘は、課題の置き場 \(`docs\/feedback\/`\) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない/);
@@ -1474,8 +1473,15 @@ test('契約・画面の修正後は生成物を作り直して比較元を更�
 });
 
 test('決定を確定するために必須の基盤の作業は止める課題として引き継ぐ', () => {
-  assert.match(read('skills/d2-decide/references/feedback.md'), /戻し先 `foundation`、`blocking: true` の課題/);
-  assert.match(routingSection('### 決定の差分'), /`foundation_work` に載る課題は[^。]*`blocking: false` なら受理で差し戻す/);
+  const handoff = read('skills/d2-common/references/handoff.md');
+  const feedback = read('skills/d2-decide/references/feedback.md');
+  assert.match(handoff, /決定の差分では、\*\*新しい決定と基盤の成果物が整合することも完了条件\*\*に含む。決定の記録を書き終えられても、[^\n]+基盤への `blocking: true` の課題にする/);
+  for (const doc of [feedback, read(TEMPLATE)]) {
+    assert.match(doc, /handoff\.md「止める課題と、記憶に置く指摘」に従って `blocking` を判定/);
+  }
+  assert.match(feedback, /止める基盤への課題はすべて次の 2 か所に書く/);
+  assert.match(feedback, /戻し先 `foundation`、`blocking: true` の課題/);
+  assert.match(routingSection('### 決定の差分'), /`foundation_work` と引き継ぎファイルの止める基盤への課題 \(`blocking: true`\) が、どちらから照合しても漏れなく対応する/);
 });
 
 test('取り込み後に対象の機能の点検ログだけを片付け、一括チェックは対象リポのルートで回す', () => {

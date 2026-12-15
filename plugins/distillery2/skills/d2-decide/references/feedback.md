@@ -153,18 +153,18 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 |---|---|---|
 | `node <skills>/d2-decide/scripts/validateAdr.js docs/adr` | ADR の形 | exit 0 で PASS |
 | `node <skills>/d2-decide/scripts/checkAdrDiff.js docs/adr --base <派遣文の「直しを始める前の commit」>` | この直しで足した ADR が、同じ直しの中で置き換えられていない | `{ok, added, violations}`。exit 0 よい / 1 置き換えが連なっている |
-| `node <skills>/d2-decide/scripts/checkAdrDiff.js --result <結果ファイル> --handoff <自分の引き継ぎファイル>` | 結果ファイルの形 (上の表) と、`foundation_work` の `issue` がすべて「基盤で要る作業」のとおりに引き継がれていること | `{ok, errors}`。exit 0 よい / 1 足りない (`errors` を直す) / 2 ファイルが無い・読めない |
+| `node <skills>/d2-decide/scripts/checkAdrDiff.js --result <結果ファイル> --handoff <自分の引き継ぎファイル>` | 結果ファイルの形 (上の表) と、`foundation_work` と止める基盤への課題の対応に漏れが無いこと | `{ok, errors}`。exit 0 よい / 1 足りない (`errors` を直す) / 2 ファイルが無い・読めない |
 
 #### 基盤で要る作業
 
-足した決定と基盤の成果物 (道具の設定・版の固定・CI の定義・hook・骨格・テストの土台など) が食い違ったまま確定するなら、その直しは必須である。作業ごとに次の 2 つを書く。後回しにできる改善は `blocking: false` の指摘として返し、`foundation_work` には入れない。
+まず handoff.md「止める課題と、記憶に置く指摘」に従って `blocking` を判定する。止める基盤への課題はすべて次の 2 か所に書く。
 
 | 書く場所 | 書くこと |
 |---|---|
 | 引き継ぎファイルの `upstream_issues` | 戻し先 `foundation`、`blocking: true` の課題。直すファイルと内容を推奨の直し方に、直さないと決定と何が食い違うかを `blocking_reason` に書く |
 | 結果ファイルの `foundation_work` | `what` (作業の要点) と `issue` (上の課題の `id`) |
 
-実行設定 (`.distillery/config.yaml`) の欄が変わる分は、進行役が機械で見つけて課題にするので、ここに書かなくてよい。
+実行設定 (`.distillery/config.yaml`) の欄が変わる分は、進行役が機械で見つけて課題にする。担当が止める課題として返した分は一覧にも載せる。
 実行設定に出ない作業 (lint の規則、道具の版の固定など) は、ここに書かないと基盤の直しが始まらない。
 報告の本文にだけ「基盤で直す」と書かない (進行役は、報告文では判断しない)。
 
