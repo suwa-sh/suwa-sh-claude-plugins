@@ -1020,7 +1020,7 @@ test('0.2.0: 縦・横レビューは 7 か所。指摘があれば同じ担当�
 
 test('代替レビューは答えの範囲・依頼文・出力先・承認の順と書き込みの例外を決める', () => {
   const rev = routingSection('## 縦・横レビュー');
-  assert.match(rev, /答えを受け取った起動内の同じリポで、`status` と `reason` がともに同じ未レビューにだけ使う/);
+  assert.match(rev, /答えを受け取った起動内の同じリポで、`status` と `reason` がともに同じ未レビューだけ/);
   assert.match(rev, /人の答えを使い回した場合はその答えの記録の場所と時刻/);
   assert.match(rev, /結果のパスを手で組み立てない/);
   assert.match(rev, /今回の `run` と同じ場所・対象・機能の run・ティア・既知の課題・差分の基準・ラウンドを渡して `reviewStep\.js prompt` を回す。前の依頼文は流用しない/);
@@ -1029,6 +1029,14 @@ test('代替レビューは答えの範囲・依頼文・出力先・承認の�
   assert.match(rev, /`result_path` に結果の全文を書き出し、そのパスを報告する/);
   assert.match(rev, /`reviewStep\.js summarize <result_path> --point <元の場所>` で、通常のレビューと同じ検査/);
   assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。失敗の理由を報告して止まり、承認へ進まない/);
+});
+
+test('代替レビューはモードと同意の再利用を順に判定してから人に聞き、起動時も同じ節を参照する', () => {
+  const fallback = routingSection('### 別系統のレビューを回せないとき');
+  assert.match(fallback, /1\. `recommend` なら[^\n]+\n +2\. `auto` で使い回せる答えがあれば[^\n]+\n +3\. `auto` で使い回せる答えが無ければ、レビュー方法専用の確認ページ/);
+  assert.match(fallback, /人の「同じモデルで代わりにレビューする」という答えを受け取った起動内の同じリポで、`status` と `reason` がともに同じ未レビューだけ/);
+  const startup = read('skills/d2-run/references/startup.md');
+  assert.match(startup, /`review-refute-loop` が `found: null` の場合のレビュー方法は \[routing\.md\]\(routing\.md\)「別系統のレビューを回せないとき」に従う/);
 });
 
 test('0.2.0 / 0.3.0: 自動選択は上流の課題 (要求 → 決定 → 基盤) を先に 1 つだけ選び、次に main マージ済みの UC への課題で開き直す (reopen_targets。上限の exit 3 は人に返す)。上流で止めた機能は消さず、写し直して続ける', () => {

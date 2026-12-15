@@ -8,7 +8,7 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 
 | 結果の `next` | すること |
 |---|---|
-| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
+| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` の場合のレビュー方法は [routing.md](routing.md)「別系統のレビューを回せないとき」に従う |
 | `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
 | `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は足りないファイル、`harness.untracked` は在るが commit していないファイル (前の起動が展開の途中で切れた。下の手順を 1 からやり直す: 展開のスクリプトは在るファイルを飛ばすので、続きから進む) |
 

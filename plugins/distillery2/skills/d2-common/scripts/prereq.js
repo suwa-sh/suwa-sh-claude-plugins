@@ -14,7 +14,7 @@
  *   スキル (toolbox プラグイン):
  *     human-html-review  要る。人への確認ページを作る
  *     mid-harness        要る。リポに中ハーネス (AGENTS.md・docs/ の入口・エージェントの記憶 .agents/memory/) を展開する
- *     review-refute-loop 無くても進む。別系統のモデルのレビューの runner。無ければ同じモデルで代わりにレビューする (reviewStep.js の unavailable)
+ *     review-refute-loop 無くても進む。別系統のモデルのレビューの runner。無ければ d2-run の routing.md「別系統のレビューを回せないとき」に従う
  *   リポの中ハーネス (mid-harness が展開したもの): .agents/harness.yaml・.agents/memory/index.md・AGENTS.md・docs/README.md
  *     どの段でも、担当は docs/ と .agents/memory/ を読み書きできる前提で動く (まだ直していない前の段への指摘は .agents/memory/upstream-notes/ に置く)
  *
