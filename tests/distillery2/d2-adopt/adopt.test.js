@@ -656,6 +656,24 @@ test('分割契約の入口・各領域・所有索引・まとめと HTTP/非�
   const specs = { ...source.specs, read: (path) => path === file
     ? Buffer.from(source.specs.read(path).toString().replace('table: audit_logs', 'table: unknown')) : source.specs.read(path) };
   assert.match(shapeErrors({ ...source, specs }, 'spec')[0], /所有索引が領域の正本と一致しません/);
+  const variants = [
+    ['openapi', 'operations', () => 'openapi: 3.1.0\n'],
+    ['openapi', 'operations', (text) => text.replace(/operationId: \S+/, 'operationId: unknown')],
+    ['asyncapi', 'operations', () => 'asyncapi: 3.0.0\n'],
+    ['asyncapi', 'messages', (text) => {
+      const doc = parseLegacyYaml(text);
+      delete doc.components.messages[Object.keys(doc.components.messages)[0]];
+      return stringifyYaml(doc);
+    }],
+  ];
+  for (const [kind, group, mutate] of variants) {
+    const bundle = source.specPath(`specs/latest/_cross-cutting/api/generated/${kind}.bundle.yaml`);
+    const current = source.specs.read(bundle);
+    const changed = mutate(current.toString('utf8'));
+    assert.notEqual(changed, current.toString('utf8'));
+    const specs = { ...source.specs, read: (file) => file === bundle ? Buffer.from(changed) : source.specs.read(file) };
+    assert.match(shapeErrors({ ...source, specs }, 'spec').join(' '), new RegExp(`まとめの ${group} が正本の ID と一致しません`));
+  }
 });
 
 test('復旧用のタグに無い旧版の文書とシンボリックリンクを変更しない', (t) => {

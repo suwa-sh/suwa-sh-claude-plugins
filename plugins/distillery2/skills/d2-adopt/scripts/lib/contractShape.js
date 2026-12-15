@@ -6,6 +6,15 @@ const { demand, relative, yaml, optionalYaml } = require('./io');
 
 const API = 'specs/latest/_cross-cutting/api';
 const DATASTORE = 'specs/latest/_cross-cutting/datastore';
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+const object = (node) => Boolean(node && typeof node === 'object' && !Array.isArray(node));
+
+function referencePath(file, ref, root) {
+  demand(!posix.isAbsolute(ref), `分割契約に絶対パスの参照があります: ${file}`);
+  const next = relative(posix.normalize(posix.join(posix.dirname(file), ref)));
+  demand(!root || next.startsWith(`${root}/`), `分割契約の参照が仕様の置き場の外を指しています: ${file} → ${next}`);
+  return next;
+}
 
 function localReferences(data) {
   if (!data || typeof data !== 'object') return [];
@@ -18,15 +27,57 @@ function localReferences(data) {
 
 function checkReferences(tree, entry, root) {
   const pending = new Set([entry]);
+  const documents = new Map();
   for (const file of pending) {
     demand(tree.has(file), `分割契約の参照先がありません: ${file}`);
-    for (const ref of localReferences(yaml(tree, file))) {
-      demand(!posix.isAbsolute(ref), `分割契約に絶対パスの参照があります: ${file}`);
-      const next = relative(posix.normalize(posix.join(posix.dirname(file), ref)));
-      demand(!root || next.startsWith(`${root}/`), `分割契約の参照が仕様の置き場の外を指しています: ${file} → ${next}`);
-      pending.add(next);
+    const doc = yaml(tree, file);
+    documents.set(file, doc);
+    for (const ref of localReferences(doc)) pending.add(referencePath(file, ref, root));
+  }
+  return documents;
+}
+
+function resolveDefinition(node, file, documents, seen = new Set()) {
+  demand(object(node), `分割契約の要素がオブジェクトではありません: ${file}`);
+  if (!Object.hasOwn(node, '$ref')) return { node, file };
+  const [ref, fragment = ''] = node.$ref.split('#');
+  const next = ref ? referencePath(file, decodeURIComponent(ref)) : file;
+  const key = JSON.stringify([next, fragment]);
+  demand(!seen.has(key) && documents.has(next) && (!fragment || fragment.startsWith('/')),
+    `分割契約の参照から要素を特定できません: ${file} → ${node.$ref}`);
+  seen.add(key);
+  const parts = fragment ? fragment.slice(1).split('/').map((part) => decodeURIComponent(part)
+    .replaceAll('~1', '/').replaceAll('~0', '~')) : [];
+  const resolved = parts.reduce((value, part) => value && Object.hasOwn(value, part) ? value[part] : undefined, documents.get(next));
+  return resolveDefinition(resolved, next, documents, seen);
+}
+
+function apiIds(kind, entry, documents) {
+  const doc = documents.get(entry);
+  function definitions(section, type) {
+    const entries = section ?? {};
+    demand(object(entries), `分割契約の ${type} を読めません: ${entry}`);
+    return Object.entries(entries).map(([id, value]) => {
+      demand(Boolean(id.trim()), `分割契約の ${type} に ID がありません: ${entry}`);
+      return { id, ...resolveDefinition(value, entry, documents) };
+    });
+  }
+  if (kind === 'asyncapi') {
+    return {
+      operations: definitions(doc.operations, 'operations').map(({ id }) => id).sort(),
+      messages: definitions(doc.components?.messages, 'messages').map(({ id }) => id).sort(),
+    };
+  }
+  const ids = new Set();
+  for (const { id: url, node, file } of definitions(doc.paths, 'paths')) {
+    for (const method of HTTP_METHODS.filter((name) => Object.hasOwn(node, name))) {
+      const { operationId: id } = resolveDefinition(node[method], file, documents).node;
+      demand(typeof id === 'string' && id.trim() && !ids.has(id),
+        `分割 HTTP 契約の operationId が空か重複しています: ${file} (${method} ${url})`);
+      ids.add(id);
     }
   }
+  return { operations: [...ids].sort() };
 }
 
 function splitApiErrors(source) {
@@ -46,8 +97,11 @@ function splitApiErrors(source) {
       demand(pointer === entry && Array.isArray(catalog.use_cases), `契約カタログが現在の入口を指していません: ${file}`);
       demand(typeof optionalYaml(specs, file)?.[kind] === 'string', `分割契約の入口を読めません: ${file}`);
       demand(typeof optionalYaml(specs, bundle)?.[kind] === 'string', `分割契約のまとめを読めません: ${bundle}`);
-      checkReferences(specs, file, source.prefix);
-      checkReferences(specs, bundle, source.prefix);
+      const canonical = apiIds(kind, file, checkReferences(specs, file, source.prefix));
+      const generated = apiIds(kind, bundle, checkReferences(specs, bundle, source.prefix));
+      for (const [group, ids] of Object.entries(canonical)) {
+        demand(isDeepStrictEqual(ids, generated[group]), `分割契約のまとめの ${group} が正本の ID と一致しません: ${bundle}`);
+      }
     } catch (error) {
       errors.push(`${error.message} (API-CATALOG / API-DIRECTORIES)`);
     }
