@@ -74,6 +74,15 @@ function prepareErrors(source) {
   return errors;
 }
 
+function copyInventory(source, useCases = source.useCases.length ? useCaseData(source) : null) {
+  const ucIds = useCases ? useCases.doc.use_cases.map((uc) => uc.uc_id) : [...specCaseIds(specCases(source)).values()];
+  const mapped = plannedMappings(source);
+  return { documents: Object.fromEntries(documentPaths(source)), contracts: [...contractPaths(source).keys()].sort(),
+    use_cases: ucIds, planned_mappings: mapped.planned, completed_mappings: mapped.completed,
+    scenarios: scenarioFiles(source).sort(), records: useCases?.doc.use_cases.filter((uc) => uc.status === 'done').map((uc) => uc.slug) || [],
+    issues: [...issueData(source).keys()].sort() };
+}
+
 function inspect(source) {
   const errors = [];
   const shape = [...shapeErrors(source, 'spec')];
@@ -124,22 +133,15 @@ function inspect(source) {
   const metrics = nfrMetrics(yaml(source.specs, source.specPath(NFR)));
   const useCases = source.useCases.length ? useCaseData(source) : null;
   const requirements = yaml(source.specs, source.specPath('usdm/latest/requirements.yaml')).requirements;
-  const ucIds = useCases ? useCases.doc.use_cases.map((uc) => uc.uc_id) : [...specCaseIds(specCases(source)).values()];
+  const copy = copyInventory(source, useCases);
   const casesDone = [...source.status.values()].filter((x) => x?.state === 'completed').length;
-  const mapped = plannedMappings(source);
-  const contract = [...contractPaths(source).keys()];
-  const scenarios = scenarioFiles(source);
   return { ...output,
     counts: { requirements: size(requirements), specifications: requirements.reduce((n, req) => n + req.specifications.length, 0),
-      nfr: metrics.size, use_cases: ucIds.length, completed: casesDone, tiers: source.config?.tiers?.length || 0,
-      declarations: source.config?.contracts?.length || 0, contracts: contract.length,
-      acceptance_feature_files: scenarios.filter((file) => /@atdd_SPEC-/.test(source.original.read(file).toString())).length },
+      nfr: metrics.size, use_cases: copy.use_cases.length, completed: casesDone, tiers: source.config?.tiers?.length || 0,
+      declarations: source.config?.contracts?.length || 0, contracts: copy.contracts.length,
+      acceptance_feature_files: copy.scenarios.filter((file) => /@atdd_SPEC-/.test(source.original.read(file).toString())).length },
     missing: { nfr: catalogMetricIds().filter((id) => !metrics.has(id)), ...useCases?.missing, rdb_enum_candidates: enumCandidates(source) },
-    copy: { documents: Object.fromEntries(documentPaths(source)), contracts: contract,
-      use_cases: ucIds,
-      planned_mappings: mapped.planned, completed_mappings: mapped.completed,
-      scenarios, records: useCases?.doc.use_cases.filter((uc) => uc.status === 'done').map((uc) => uc.slug) || [],
-      issues: [...issueData(source).keys()] },
+    copy,
   };
 }
 
@@ -323,5 +325,5 @@ function verifyCopies(source, groups, phase) {
   return { ok: !errors.length, errors, counts };
 }
 
-module.exports = { openSource, inspect, copyDocuments, copyUseCases, copyContracts, copyScenarios,
+module.exports = { openSource, inspect, copyInventory, copyDocuments, copyUseCases, copyContracts, copyScenarios,
   verifyCopies, completedRecords, issueData, writeAll, equalBytes, scenarioContext, scenarioContent, listGit };

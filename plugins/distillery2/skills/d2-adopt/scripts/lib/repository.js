@@ -3,9 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, git, locate, lstat, relative, disk, inside, snapshot } = require('./io');
+const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll } = require('./io');
 const { removalPaths } = require('./source');
-const { equalBytes, scenarioContext, scenarioContent, listGit } = require('./checks');
+const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
 const { globToRe, globProblems } = require('../../../d2-common/scripts/lib/glob');
 
 const plainFile = ({ mode }) => /^100[67]/.test(mode);
@@ -27,8 +27,8 @@ function scopeLocation(file) {
   return locate(path.parse(absolute).root, absolute.slice(path.parse(absolute).root.length));
 }
 
-function saveScope(source, inspection, file, settings) {
-  const commit = git(source.target.root, ['rev-parse', 'HEAD']).trim();
+function saveScope(source, inspection, file, settings, commit) {
+  demand(git(source.target.root, ['rev-parse', 'HEAD']).trim() === commit, '点検中に乗り換え先の commit が変わりました');
   const entries = snapshot(source.target.root, commit).entries;
   const remove = inspection.remove.map(relative).sort();
   demand(remove.every((entry) => entries.has(entry) && plainFile(entries.get(entry))), '点検した commit に通常ファイルとして存在しない削除候補があります');
@@ -39,7 +39,7 @@ function saveScope(source, inspection, file, settings) {
   const specRoot = path.join(source.specs.root, source.prefix);
   demand(!inside(specRoot, absolute) && (source.specs.root === source.target.root || !inside(source.specs.root, absolute)),
     '範囲の控えは仕様を読み込む場所の外に書いてください');
-  fs.writeFileSync(absolute, `${JSON.stringify(scope, null, 2)}\n`, { flag: 'wx' });
+  writeAll(disk(path.dirname(absolute)), [[path.basename(absolute), `${JSON.stringify(scope, null, 2)}\n`]]);
   return scope;
 }
 
@@ -58,7 +58,9 @@ function readScope(source, file) {
     '範囲の控えの削除一覧が点検した commit と一致しません');
   demand(isDeepStrictEqual(scope.settings_files, settingFiles(scope.settings, entries, new Set(expected))),
     '範囲の控えの設定一覧が点検した commit と一致しません');
-  demand(scope.copy && typeof scope.copy === 'object' && !Array.isArray(scope.copy), '範囲の控えの写しの一覧がありません');
+  const expectedCopy = JSON.parse(JSON.stringify(copyInventory(source)));
+  demand(isDeepStrictEqual(scope.copy, expectedCopy),
+    '範囲の控えの写しの一覧が仕様の置き場または点検した commit と一致しません');
   return scope;
 }
 

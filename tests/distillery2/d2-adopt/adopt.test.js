@@ -541,6 +541,14 @@ test('復旧用のタグに無い旧版の文書とシンボリックリンク�
   commit(repo, 'タグの後の変更');
   assert.ok(!call(repo, 'removeLegacy', [...scoped, '--dry-run']).files.includes('docs/usdm/latest/extra.md'));
   assert.match(call(repo, 'removeLegacy', [...scoped, '--ref', 'HEAD'], 1).errors[0], /commit/);
+  const originalScope = fs.readFileSync(scope, 'utf8');
+  edit(path.dirname(scope), path.basename(scope), (text) => {
+    const document = JSON.parse(text);
+    document.copy.use_cases = [];
+    return JSON.stringify(document);
+  });
+  assert.match(call(repo, 'removeLegacy', scoped, 1).errors[0], /写しの一覧/);
+  fs.writeFileSync(scope, originalScope);
   edit(path.dirname(scope), path.basename(scope), (text) => {
     const document = JSON.parse(text);
     document.remove.push('service/src/main.txt');

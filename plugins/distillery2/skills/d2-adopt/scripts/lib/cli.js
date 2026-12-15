@@ -1,7 +1,7 @@
 'use strict';
 
 const { parseArgs } = require('node:util');
-const { demand, rootDir } = require('./io');
+const { demand, git, rootDir } = require('./io');
 const C = require('./checks');
 const { checkRepo, verifyUnchanged, removeLegacy, saveScope } = require('./repository');
 const { capture, compare } = require('./reports');
@@ -10,9 +10,10 @@ const groups = ['documents', 'use-cases', 'contracts', 'scenarios', 'records', '
 
 const commands = {
   inspect: (source, opts) => {
+    const commit = opts['write-scope'] ? git(source.target.root, ['rev-parse', 'HEAD']).trim() : null;
     const result = C.inspect(source);
     if (result.ok && opts['write-scope']) {
-      const scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || []);
+      const scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || [], commit);
       result.scope = { file: opts['write-scope'], commit: scope.commit };
     }
     return result;
