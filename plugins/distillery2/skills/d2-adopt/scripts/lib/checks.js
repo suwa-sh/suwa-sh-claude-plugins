@@ -159,6 +159,7 @@ function copyDocuments(source) {
 function copyUseCases(source) {
   if (!source.useCases.length) return { files: [], count: 0 };
   const { doc, missing } = useCaseData(source);
+  if (source.kind === 'implemented') completedRecords(source);
   return { files: writeAll(source.target, [[UC_OUT, asYaml(doc)]]), count: doc.use_cases.length, missing };
 }
 

@@ -290,6 +290,8 @@ test('現在の試行・ティア・段の完了・人の承認が欠けた機�
     write(repo, file, after);
     commit(repo, '実装記録の不整合');
     assert.match(call(repo, 'inspect', [], 1).errors.join(' '), reason);
+    assert.match(call(repo, 'copyUseCases', [], 1).errors.join(' '), reason);
+    assert.ok(!fs.existsSync(path.join(repo, UC_OUT)));
     write(repo, file, before);
     commit(repo, '実装記録の復元');
   }
