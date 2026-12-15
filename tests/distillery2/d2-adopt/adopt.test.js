@@ -216,6 +216,24 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘4: JUnit の親階層と Vitest/Jest のファイル名を照合する', (t) => {
+  const repo = tmp(t);
+  const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));
+  const check = (format, before, equivalent, other) => {
+    write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'result', format }]));
+    write(repo, 'result', before);
+    write(repo, 'before.json', JSON.stringify(capture(repo, 'reports.json')));
+    write(repo, 'result', equivalent);
+    assert.equal(compare(repo, 'before.json', 'reports.json').ok, true);
+    write(repo, 'result', other);
+    assert.equal(compare(repo, 'before.json', 'reports.json').ok, false);
+  };
+  const xml = (name) => `<testsuite name="${name}"><testsuite name="shared"><testcase name="works"/></testsuite></testsuite>`;
+  check('junit-xml', xml('auth'), xml('auth'), xml('payments'));
+  const json = (file) => JSON.stringify({ testResults: [{ name: file, assertionResults: [{ fullName: 'works', status: 'passed' }] }] });
+  check('vitest-json', json(path.join(repo, 'test/auth.test.js')), json('test/auth.test.js'), json('test/payments.test.js'));
+});
+
 test('第3回・指摘3: 未着手の機能にも試行と完了印の混入を拒む', (t) => {
   const { repo } = fixture(t);
   call(repo, 'copyUseCases', ref);

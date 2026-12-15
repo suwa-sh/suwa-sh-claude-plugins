@@ -15,7 +15,7 @@
 | `copyIssues.js` | 同上 | `files`、`count` |
 | `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
 | `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
-| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 2`、`suites: [{suite, tests}]`、`total`。比較は `before`、`after`、`errors` |
+| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 3`、`suites: [{suite, tests}]`、`total`。比較は `before`、`after`、`errors` |
 | `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
@@ -27,6 +27,7 @@
 
 各結果には `name` と `status` がある。
 TAP は親を `kind: group` で区別し、親からの名前の配列を `path` に入れる。
+JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。
 Cucumber で結果のない step があれば `missing_steps` に件数を出し、失敗が無ければ `status: not_reported` とする。
 
 ## 点検で作る範囲の控え

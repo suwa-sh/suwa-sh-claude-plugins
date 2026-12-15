@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { demand, disk, relative } = require('./io');
+const { demand, disk, inside, lstat, relative, rootDir } = require('./io');
 const { summarize } = require('../../../d2-common/scripts/lib/testReport');
 
 const hasName = (value) => typeof value === 'string' && Boolean(value.trim());
@@ -110,10 +110,12 @@ function junitTests(text, suite) {
     if (parent?.test) throw fail();
     const { tests: count, name, classname } = xmlAttributes(attrs);
     if (count !== undefined && !/^\d+$/.test(count)) throw fail();
-    const group = { tag, count: count === undefined ? undefined : Number(count), results: 0 };
+    const group = { tag, name, count: count === undefined ? undefined : Number(count), results: 0 };
     if (tag === 'testcase') {
       demand(hasName(name), 'JUnit のテスト名を読めません: ' + suite);
-      group.test = { name: [classname, name].filter(Boolean).join(' > '), status: 'passed' };
+      const suites = groups.filter((group) => group.tag === 'testsuite').map((group) => group.name ?? null);
+      const testPath = [...suites, classname ?? null, name];
+      group.test = { name: testPath.filter(Boolean).join(' > '), path: testPath, status: 'passed' };
       tests.push(group.test);
       if (parent) parent.results++;
     }
@@ -146,19 +148,35 @@ function cucumberTests(text, suite) {
   });
 }
 
-function checkedTests(text, format, suite) {
+function reportPath(root, file) {
+  let absolute = path.resolve(root, file);
+  if (!inside(root, absolute)) {
+    let ancestor = absolute;
+    while (!lstat(ancestor)) ancestor = path.dirname(ancestor);
+    absolute = path.resolve(rootDir(ancestor), path.relative(ancestor, absolute));
+  }
+  return relative(path.relative(root, absolute));
+}
+
+function checkedTests(text, format, suite, root) {
   const report = summarize(text, format);
   demand(report, 'テストレポートを読めません: ' + suite);
   if (report.format === 'tap') return tapTests(text, suite);
   if (report.format === 'junit-xml') return junitTests(text, suite);
   if (report.format === 'cucumber-json') return cucumberTests(text, suite);
-  const assertions = (JSON.parse(text).testResults || []).flatMap((file) => file.assertionResults || []);
-  demand(assertions.every(({ status }) => ['passed', 'failed', 'skipped', 'pending', 'todo'].includes(status)),
-    'Vitest/Jest の結果を読めません: ' + suite);
+  const files = JSON.parse(text).testResults;
+  const reason = 'Vitest/Jest の結果またはテストのファイル名を読めません: ' + suite;
+  demand(Array.isArray(files), reason);
+  const paths = files.flatMap((file) => {
+    demand(hasName(file?.name) && Array.isArray(file.assertionResults)
+      && file.assertionResults.every((test) => ['passed', 'failed', 'skipped', 'pending', 'todo'].includes(test?.status)), reason);
+    const filename = reportPath(root, file.name);
+    return file.assertionResults.map(() => filename);
+  });
   demand(report.tests.length === report.total && report.tests.filter((test) => test.status === 'failed').length === report.failed
     && report.tests.filter((test) => test.status === 'skipped').length === report.skipped,
   '件数と個別のテスト結果が一致しません: ' + suite);
-  return report.tests;
+  return report.tests.map((test, i) => ({ ...test, path: [paths[i], test.name] }));
 }
 
 function capture(root, manifestFile) {
@@ -170,19 +188,19 @@ function capture(root, manifestFile) {
     demand(hasName(suite) && !seen.has(suite), 'レポートの識別名が空か重複しています: ' + suite);
     seen.add(suite);
     const text = tree.read(path.posix.join(path.posix.dirname(manifestFile), relative(file))).toString('utf8');
-    const tests = checkedTests(text, format, suite);
+    const tests = checkedTests(text, format, suite, root);
     demand(tests.length && tests.every(({ name }) => hasName(name)),
       '名前付きのテスト結果をすべて読めません: ' + suite);
     return { suite, tests };
   });
-  return { version: 2, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
+  return { version: 3, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
 }
 
 const resultKey = ({ name, status, kind, path, missing_steps }) => JSON.stringify([path ?? name, status, kind, missing_steps]);
 
 function compare(root, beforeFile, manifestFile) {
   const before = JSON.parse(disk(root).read(beforeFile));
-  demand(before.version === 2 && Array.isArray(before.suites) && before.suites.length,
+  demand(before.version === 3 && Array.isArray(before.suites) && before.suites.length,
     '前の結果は現在の capture の JSON を指定してください');
   demand(before.suites.every(({ suite, tests }) => hasName(suite) && Array.isArray(tests) && tests.length)
     && new Set(before.suites.map(({ suite }) => suite)).size === before.suites.length
