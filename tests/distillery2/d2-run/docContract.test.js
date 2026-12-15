@@ -305,7 +305,7 @@ test('0.1.26: 旧形式の run は確認ページで聞き、d2-run が mark-leg
 test('0.3.0: 自動選択は nextAction.js が決め、進行役は action ごとの表に従ってからもう一度呼ぶ。順はスクリプトの冒頭が正 (進行中 → 途中 → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能)', () => {
   const a = autoSelect();
   assert.match(a, /`node <skills>\/d2-common\/scripts\/nextAction\.js <リポのルート> \[--uc <slug>\] \[--stage <段>\] \[--fix-notes\]` を呼ぶ \(読むだけ。JSON 1 行の `action`\)/);
-  assert.match(a, /\*\*起動を終えずにもう一度呼ぶ\*\*/);
+  assert.match(a, /表の手順の後は\*\*もう一度呼ぶ\*\*[^\n]*機能を取り込んだら「完了報告」で終了する/);
   for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'plugin-blocked', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
     assert.match(a, new RegExp('`' + act + '`'), `action ${act} の行`);
   }

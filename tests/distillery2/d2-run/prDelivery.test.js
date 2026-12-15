@@ -161,7 +161,7 @@ test('機能の PR の通常取り込みは、merge 後に点検ログを片付�
   assert.match(normal, /^8\. `<PR> merge <リポのルート> --branch feature\/<slug>`。main-merge\.md「取り込み後の片付け」を行い、[^\n]+完了報告に載せる/m);
 });
 
-test('取り込み待ちの PR の再開は、merge と finish から点検ログの片付けを経て自動選択に戻る', () => {
+test('取り込み待ちの PR の再開は、merge と finish の後に PR の種類で分岐する', () => {
   const doc = pr();
   const resume = section(doc, '## 取り込み待ちの PR (自動選択の `pr`)');
   for (const step of ['merge', 'finish']) {
@@ -169,7 +169,12 @@ test('取り込み待ちの PR の再開は、merge と finish から点検ロ�
     assert.match(row, /`<PR> merge [^\n]+→ 下の「再開からの取り込み後の手順」/);
   }
   const cleanup = section(doc, '### 再開からの取り込み後の手順');
-  assert.match(cleanup, /取り込みが成功して手元の main が進んだ後、自動選択に戻る前に main-merge\.md「取り込み後の片付け」を行う/);
+  assert.match(cleanup, /取り込みが成功して手元の main が進んだら/);
+  assert.match(cleanup, /機能の PR \(`kind: feature`\) は main-merge\.md「取り込み後の片付け」を行い、SKILL\.md「完了報告」に従って報告して終了する/);
+  assert.match(cleanup, /続きが要る PR は自動選択をもう一度呼ぶ \(`--pr-status` は付けない\)/);
+  const skill = read(`${RUN}/SKILL.md`);
+  assert.match(section(skill, '## 自動選択'), /機能を取り込んだら「完了報告」で終了する/);
+  assert.match(section(skill, '## 完了報告'), /④ の main マージの後は、次の機能へは自動で続けない/);
 });
 
 test('トラブルシューティング: CI が落ちたとき・PR が閉じられたとき・main が進んだとき・PR の操作が使えないときの見方がある', () => {

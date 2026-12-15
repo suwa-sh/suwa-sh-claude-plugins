@@ -56,11 +56,11 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 ## 自動選択
 
 自動選択 (起動時に作業 branch と段階を決める): `node <skills>/d2-common/scripts/nextAction.js <リポのルート> [--uc <slug>] [--stage <段>] [--fix-notes]` を呼ぶ (読むだけ。JSON 1 行の `action`)。
-下の表の手順を行ったら、**起動を終えずにもう一度呼ぶ** (上流の差分・写し直しの後も同じ起動で続ける)。
+表の手順の後は**もう一度呼ぶ** (上流の差分・写し直しの後も続ける)。機能を取り込んだら「完了報告」で終了する。
 名指し (`uc=` / `stage=`) は片付けの後に、進行中・途中・写し直し待ちのものが別にあれば `refuse` になる。
 名指しで起動したときは、もう一度呼ぶときも**同じ名指しを付けて**呼ぶ。
 `uc=` の名指しでは、その UC の点検や作業が生んだ上流の直し (`continue-upstream`・上流の差分) が先に選ばれ、直した後に同じ UC へ戻る。
-止まるのは `refuse`・`none`・人に返す場面だけ。
+ほかに止まるのは `refuse`・`none`・人に返す場面。
 
 | action | すること |
 |---|---|
