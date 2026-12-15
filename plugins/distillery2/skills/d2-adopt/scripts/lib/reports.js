@@ -4,11 +4,14 @@ const path = require('node:path');
 const { demand, disk, relative } = require('./io');
 const { summarize } = require('../../../d2-common/scripts/lib/testReport');
 
-// TAP の宣言は節ごとの結果行を数える。共通の読み取りが集計する葉の件数とは単位が異なる。
-function completeTap(text, suite) {
+const hasName = (value) => typeof value === 'string' && Boolean(value.trim());
+const statuses = new Set(['passed', 'failed', 'skipped', 'not_reported']);
+
+// 節ごとの宣言を検査しながら、子を直後の親の結果行に結び付ける。
+function tapTests(text, suite) {
   const fail = () => new Error('TAP の宣言と結果の行が一致しないか、途中で切れています: ' + suite);
-  const levels = [{ indent: 0, results: 0 }];
-  const subtests = new Set();
+  const levels = [{ indent: 0, results: [] }];
+  const subtests = new Map();
   let diagnostic = null;
   for (const line of text.split(/\r?\n/)) {
     const indent = /^ */.exec(line)[0].length;
@@ -21,52 +24,130 @@ function completeTap(text, suite) {
     if (/^Bail out!/i.test(content)) throw fail();
     if (/^# Subtest:/.test(content)) {
       if (subtests.has(indent)) throw fail();
-      subtests.add(indent);
+      subtests.set(indent, content.slice('# Subtest:'.length).trim());
       continue;
     }
     const plan = /^1\.\.(\d+)(?:\s*#.*)?$/.exec(content);
-    const result = /^(?:not )?ok(?:\s+(\d+)(?=\s|$))?(?:\s|$)/.exec(content);
+    const result = /^(ok|not ok)(?:\s+(\d+)(?=\s|$))?(?:\s+(.*))?$/.exec(content);
     if (!plan && !result) continue;
+    let children = null;
     if (indent < levels.at(-1).indent) {
       const child = levels.pop();
-      if (child.plan !== child.results || !result || levels.at(-1).indent !== indent) throw fail();
+      if (child.plan !== child.results.length || !result || levels.at(-1).indent !== indent) throw fail();
+      children = child.results;
     }
-    if (indent > levels.at(-1).indent) levels.push({ indent, results: 0 });
+    if (indent > levels.at(-1).indent) levels.push({ indent, results: [] });
     const current = levels.at(-1);
     if (plan) {
       if (current.plan !== undefined) throw fail();
       current.plan = Number(plan[1]);
     } else {
-      current.results++;
-      if (result[1] && Number(result[1]) !== current.results) throw fail();
+      const description = (result[3] || '').replace(/^-\s+/, '');
+      const directive = /(?:^|\s)#\s*(?:skip|todo)\b/i;
+      const name = description.split(directive)[0].trim();
+      demand(hasName(name), 'TAP のテスト名を読めません: ' + suite);
+      if (result[2] && Number(result[2]) !== current.results.length + 1) throw fail();
+      if (subtests.has(indent) && subtests.get(indent) !== name) throw fail();
       subtests.delete(indent);
+      current.results.push({ name, children, held: directive.test(description), ok: result[1] === 'ok' });
     }
   }
   const root = levels[0];
-  if (diagnostic !== null || subtests.size || levels.length !== 1 || !root.results || root.plan !== root.results) throw fail();
+  if (diagnostic !== null || subtests.size || levels.length !== 1 || !root.results.length || root.plan !== root.results.length) throw fail();
+  const flatten = (nodes, prefix = [], inheritedHold = false) => nodes.flatMap(({ name, children, held, ok }) => {
+    const path = [...prefix, name];
+    const status = inheritedHold || held ? 'skipped' : ok ? 'passed' : 'failed';
+    const test = { name: path.join(' > '), status, path };
+    if (!children) return [test];
+    return [{ ...test, kind: 'group' }, ...flatten(children, path, inheritedHold || held)];
+  });
+  return flatten(root.results);
 }
 
-function completeJunit(text, suite) {
+function xmlAttributes(text) {
+  const decode = (value) => value.replace(/&(#x[\da-fA-F]+|#\d+|lt|gt|amp|apos|quot);/g, (_, entity) => {
+    if (entity.startsWith('#x')) return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));
+    if (entity.startsWith('#')) return String.fromCodePoint(Number(entity.slice(1)));
+    return { lt: '<', gt: '>', amp: '&', apos: "'", quot: '"' }[entity];
+  });
+  return Object.fromEntries([...text.matchAll(/(?:^|\s)([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)]
+    .map(([, key, double, single]) => [key, decode(double ?? single)]));
+}
+
+function junitTests(text, suite) {
   const fail = () => new Error('JUnit の宣言と結果の件数が一致しないか、途中で切れています: ' + suite);
   const groups = [];
+  const tests = [];
   const source = text.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-  for (const [, closing, tag, attrs] of source.matchAll(/<(\/?)(testsuites|testsuite|testcase)\b([^<>]*?)>/g)) {
+  const tags = /<(\/?)(testsuites|testsuite|testcase|failure|error|skipped)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
+  for (const [, closing, tag, attrs] of source.matchAll(tags)) {
     const parent = groups.at(-1);
+    if (['failure', 'error', 'skipped'].includes(tag)) {
+      if (!closing && parent?.tag === 'testcase') {
+        if (tag !== 'skipped') parent.test.status = 'failed';
+        else if (parent.test.status === 'passed') parent.test.status = 'skipped';
+      }
+      continue;
+    }
     if (closing) {
       if (parent?.tag !== tag) throw fail();
       groups.pop();
       if (parent.count !== undefined && parent.count !== parent.results) throw fail();
-      if (groups.length && tag !== 'testcase') groups.at(-1).results += parent.results;
-    } else {
-      if (tag === 'testcase' && parent) parent.results++;
-      const count = /(?:^|\s)tests=(?:"(\d+)"|'(\d+)')/.exec(attrs);
-      const group = { tag, count: count ? Number(count[1] ?? count[2]) : undefined, results: 0 };
-      if (attrs.endsWith('/')) {
-        if (group.count) throw fail();
-      } else groups.push(group);
+      if (groups.length && !parent.test) groups.at(-1).results += parent.results;
+      continue;
     }
+    if (parent?.test) throw fail();
+    const { tests: count, name, classname } = xmlAttributes(attrs);
+    if (count !== undefined && !/^\d+$/.test(count)) throw fail();
+    const group = { tag, count: count === undefined ? undefined : Number(count), results: 0 };
+    if (tag === 'testcase') {
+      demand(hasName(name), 'JUnit のテスト名を読めません: ' + suite);
+      group.test = { name: [classname, name].filter(Boolean).join(' > '), status: 'passed' };
+      tests.push(group.test);
+      if (parent) parent.results++;
+    }
+    if (attrs.endsWith('/')) {
+      if (group.count) throw fail();
+    } else groups.push(group);
   }
   if (groups.length) throw fail();
+  return tests;
+}
+
+function cucumberTests(text, suite) {
+  return JSON.parse(text).flatMap((feature) => {
+    demand(Array.isArray(feature?.elements) && (!feature.elements.length || hasName(feature.name)),
+      'Cucumber の機能名またはシナリオを読めません: ' + suite);
+    return feature.elements.map((scenario) => {
+      demand(hasName(scenario?.name) && Array.isArray(scenario.steps),
+        'Cucumber のシナリオ名または step を読めません: ' + suite);
+      const results = scenario.steps.map((step) => step?.result?.status);
+      demand(results.every((status) => status === undefined
+        || ['passed', 'failed', 'ambiguous', 'skipped', 'pending', 'undefined'].includes(status)),
+      'Cucumber の step の結果を読めません: ' + suite);
+      const missing = results.filter((status) => status === undefined).length;
+      const name = feature.name + ' > ' + scenario.name;
+      const status = results.some((value) => ['failed', 'ambiguous'].includes(value)) ? 'failed'
+        : missing || !results.length ? 'not_reported'
+          : results.every((value) => value === 'passed') ? 'passed' : 'skipped';
+      return { name, status, ...(missing ? { missing_steps: missing } : {}) };
+    });
+  });
+}
+
+function checkedTests(text, format, suite) {
+  const report = summarize(text, format);
+  demand(report, 'テストレポートを読めません: ' + suite);
+  if (report.format === 'tap') return tapTests(text, suite);
+  if (report.format === 'junit-xml') return junitTests(text, suite);
+  if (report.format === 'cucumber-json') return cucumberTests(text, suite);
+  const assertions = (JSON.parse(text).testResults || []).flatMap((file) => file.assertionResults || []);
+  demand(assertions.every(({ status }) => ['passed', 'failed', 'skipped', 'pending', 'todo'].includes(status)),
+    'Vitest/Jest の結果を読めません: ' + suite);
+  demand(report.tests.length === report.total && report.tests.filter((test) => test.status === 'failed').length === report.failed
+    && report.tests.filter((test) => test.status === 'skipped').length === report.skipped,
+  '件数と個別のテスト結果が一致しません: ' + suite);
+  return report.tests;
 }
 
 function capture(root, manifestFile) {
@@ -75,26 +156,24 @@ function capture(root, manifestFile) {
   demand(Array.isArray(manifest) && manifest.length, 'レポート一覧を 1 件以上指定してください');
   const seen = new Set();
   const suites = manifest.map(({ suite, file, format }) => {
-    demand(typeof suite === 'string' && suite && !seen.has(suite), `レポートの識別名が空か重複しています: ${suite}`);
+    demand(hasName(suite) && !seen.has(suite), 'レポートの識別名が空か重複しています: ' + suite);
     seen.add(suite);
     const text = tree.read(path.posix.join(path.posix.dirname(manifestFile), relative(file))).toString('utf8');
-    const report = summarize(text, format);
-    demand(report?.total > 0 && report.tests.length === report.total && report.tests.every(({ name }) => typeof name === 'string' && name),
-      `名前付きのテスト結果をすべて読めません: ${suite}`);
-    demand(report.tests.filter((test) => test.status === 'failed').length === report.failed
-      && report.tests.filter((test) => test.status === 'skipped').length === report.skipped,
-    `件数と個別のテスト結果が一致しません: ${suite}`);
-    if (report.format === 'tap') completeTap(text, suite);
-    if (report.format === 'junit-xml') completeJunit(text, suite);
-    return { suite, tests: report.tests };
+    const tests = checkedTests(text, format, suite);
+    demand(tests.length && tests.every(({ name }) => hasName(name)),
+      '名前付きのテスト結果をすべて読めません: ' + suite);
+    return { suite, tests };
   });
-  return { version: 1, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
+  return { version: 2, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
 }
+
+const resultKey = ({ name, status, kind, path, missing_steps }) => JSON.stringify([path ?? name, status, kind, missing_steps]);
 
 function compare(root, beforeFile, manifestFile) {
   const before = JSON.parse(disk(root).read(beforeFile));
-  demand(before.version === 1 && Array.isArray(before.suites) && before.suites.length, '前の結果は capture の JSON を指定してください');
-  demand(before.suites.every(({ suite, tests }) => typeof suite === 'string' && suite && Array.isArray(tests) && tests.length)
+  demand(before.version === 2 && Array.isArray(before.suites) && before.suites.length,
+    '前の結果は現在の capture の JSON を指定してください');
+  demand(before.suites.every(({ suite, tests }) => hasName(suite) && Array.isArray(tests) && tests.length)
     && new Set(before.suites.map(({ suite }) => suite)).size === before.suites.length
     && before.total === before.suites.reduce((sum, { tests }) => sum + tests.length, 0),
   '前の結果の件数または識別名が不正です');
@@ -102,15 +181,15 @@ function compare(root, beforeFile, manifestFile) {
   const errors = [];
   const index = new Map(after.suites.map(({ suite, tests }) => [suite, tests]));
   for (const { suite, tests } of before.suites) {
-    if (!index.has(suite)) { errors.push(`後のレポートにありません: ${suite}`); continue; }
+    if (!index.has(suite)) { errors.push(`${suite}: 後のレポートにありません`); continue; }
     const remaining = new Map();
     for (const test of index.get(suite)) {
-      const key = JSON.stringify([test.name, test.status]);
+      const key = resultKey(test);
       remaining.set(key, (remaining.get(key) || 0) + 1);
     }
     for (const test of tests) {
-      demand(typeof test.name === 'string' && ['passed', 'failed', 'skipped'].includes(test.status), `前の記録のテスト結果が不正です: ${suite}`);
-      const key = JSON.stringify([test.name, test.status]);
+      demand(hasName(test.name) && statuses.has(test.status), '前の記録のテスト結果が不正です: ' + suite);
+      const key = resultKey(test);
       const count = remaining.get(key) || 0;
       if (!count) errors.push(`${suite} / ${test.name} の結果が変わったか消えました (前: ${test.status})`);
       else remaining.set(key, count - 1);

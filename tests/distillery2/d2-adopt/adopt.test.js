@@ -776,12 +776,45 @@ test('空・途中で切れた TAP と JUnit を控えず、正しい入れ子�
   }
   write(repo, 'report.tap', 'TAP version 13\n# Subtest: A\n    ok 1 - a\n    1..1\nok 1 - A\n'
     + '# Subtest: B\n    ok 1 - b\n    ok 2 - c # SKIP\n    1..2\nok 2 - B\n1..2\n');
-  assert.equal(call(repo, 'testResults', list).total, 3);
+  assert.equal(call(repo, 'testResults', list).total, 5);
   manifest('report.xml', 'junit-xml');
   write(repo, 'report.xml', '<testsuites tests="2"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
   assert.match(call(repo, 'testResults', list, 1).errors[0], /JUnit/);
   write(repo, 'report.xml', '<testsuites tests="1"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
   assert.equal(call(repo, 'testResults', list).total, 1);
+});
+
+test('JUnit の両方の引用符、Cucumber の結果なし、TAP の親を前後で照合する', (t) => {
+  const repo = tmp(t);
+  write(repo, 'tracked.txt', 'report fixture');
+  start(repo);
+  const args = ['--reports', 'reports.json'];
+  const capture = [...args, '--mode', 'capture'];
+  const compare = [...args, '--mode', 'compare', '--before', 'before.json'];
+  const tap = '# Subtest: Group\n    ok 1 - A\n    1..1\nok 1 - Group\n1..1\n';
+  const cucumber = JSON.stringify([{ name: 'Feature', elements: [{ name: 'Scenario', steps: [{ result: { status: 'passed' } }] }] }]);
+  const cases = [
+    ['junit-xml', "<testcase classname='Unit' name='A'/>", '<testcase classname="Unit" name="A"/>',
+      "<testcase classname='Unit' name='B'/>", '<testcase classname="Unit"/>'],
+    ['cucumber-json', cucumber, cucumber, cucumber.replace('"result":{"status":"passed"}', '"name":"a"'),
+      cucumber.replace('"name":"Scenario"', '"name":""')],
+    ['tap', tap, tap, tap.replace('ok 1 - Group', 'not ok 1 - Group'), 'ok 1\n1..1\n'],
+  ];
+  for (const [format, before, equivalent, changed, unnamed] of cases) {
+    write(repo, 'reports.json', JSON.stringify([{ suite: 'test', file: 'result', format }]));
+    write(repo, 'result', before);
+    write(repo, 'before.json', JSON.stringify(call(repo, 'testResults', capture)));
+    write(repo, 'result', equivalent);
+    call(repo, 'testResults', compare);
+    write(repo, 'result', changed);
+    if (format === 'cucumber-json') assert.equal(call(repo, 'testResults', capture).suites[0].tests[0].status, 'not_reported');
+    assert.match(call(repo, 'testResults', compare, 1).errors[0], /結果が変わったか消えました/);
+    write(repo, 'result', unnamed);
+    call(repo, 'testResults', capture, 1);
+  }
+  write(repo, 'reports.json', JSON.stringify([{ suite: 'test', file: 'result', format: 'vitest-json' }]));
+  write(repo, 'result', JSON.stringify({ testResults: [{ assertionResults: [{ fullName: 'A' }] }] }));
+  assert.match(call(repo, 'testResults', capture, 1).errors[0], /Vitest\/Jest の結果/);
 });
 
 test('レポート一覧・結果・比較元は安全なリポ相対パスからだけ読む', (t) => {
