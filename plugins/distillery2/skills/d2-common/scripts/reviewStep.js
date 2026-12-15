@@ -273,12 +273,6 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 `;
 }
 
-/**
- * 結果の md から観点の判定・指摘の数・high / critical の指摘番号を読む。
- * changed (この直しで変わったファイル。--diff-base のとき) を渡すと、後回しにする指摘 (postponed) を決める:
- * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
- * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
- */
 function findingBlocks(md) {
   return md.split(/^(?:#{1,2}[ \t]+(?:\(3\)[ \t]*)?below-threshold\b|\(3\)[ \t]+below-threshold\b)/mi, 1)[0]
     .split(/^### 指摘 /m).slice(1);
@@ -295,9 +289,18 @@ function findingFields(block) {
 
 const SEVERITY = /^(critical|high|medium|low|nit)$/;
 
+/**
+ * 結果の md から観点の判定・指摘の数・high / critical の指摘番号を読む。
+ * changed (この直しで変わったファイル。--diff-base のとき) を渡すと、後回しにする指摘 (postponed) を決める:
+ * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
+ * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
+ */
 function summarize(md, { changed = null, hunks = null } = {}) {
   const perspectives = {};
-  for (const m of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) perspectives[m[1]] = m[2];
+  for (const [, id, verdict] of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) {
+    // 観点の行が重複しても、後の行で未確認の判定を消さない。
+    if (perspectives[id] !== 'UNCHECKED') perspectives[id] = verdict;
+  }
   const blocks = findingBlocks(md);
   const highOrCritical = [];
   const postponed = [];

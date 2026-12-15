@@ -442,9 +442,16 @@ test('通常・代替の集計は全部または一部が UNCHECKED なら観点
   fs.writeFileSync(fake, fs.readFileSync(FAKE, 'utf8').replace(
     "mode === 'emptyresult' ? 'レビューできませんでした\\n' : RESULT", 'fs.readFileSync(process.env.FAKE_REVIEW_FILE, "utf8")',
   ), { mode: 0o755 });
-  for (const unchecked of [['P1', 'P2', 'P3', 'P4'], ['P2'], []]) {
-    fs.writeFileSync(file, [...table.map((line, i) => unchecked.includes(`P${i + 1}`)
-      ? line.replace('PASS', 'UNCHECKED').replace('確認済み', '時間切れ') : line), 'No findings.', ''].join('\n'));
+  for (const { unchecked, duplicate = false } of [
+    { unchecked: ['P1', 'P2', 'P3', 'P4'] },
+    { unchecked: ['P2'] },
+    { unchecked: ['P2'], duplicate: true },
+    { unchecked: [] },
+  ]) {
+    const rows = table.map((line, i) => unchecked.includes(`P${i + 1}`)
+      ? line.replace('PASS', 'UNCHECKED').replace('確認済み', '時間切れ') : line);
+    if (duplicate) rows.push(table[1]);
+    fs.writeFileSync(file, [...rows, 'No findings.', ''].join('\n'));
     const normal = run(['run', ...opts, '--runner', fake, '--poll', '0.01'], { FAKE_REVIEW_FILE: file, FAKE_LOG: path.join(cwd, 'calls.log') });
     const fallback = run(['summarize', file, '--point', 'foundation', '--cwd', cwd]);
     for (const res of [normal, fallback]) {
