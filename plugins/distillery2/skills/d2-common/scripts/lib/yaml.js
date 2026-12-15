@@ -16,8 +16,12 @@ const BLOCK_SCALAR_RE = /^[|>](?:[0-9]+[-+]?|[-+][0-9]*)?(?:\s*#.*)?$/;
 function parseYaml(text) {
   if (/^[\s]*[\[{]/.test(text)) return JSON.parse(text);
   const lines = text.split('\n');
+  const first = findNextNonEmpty(lines, 0);
+  if (first < lines.length && isArrayItem(lines[first].trim())) return parseArray(lines, first, -1).value;
   return parseNode(lines, 0, -1).value;
 }
+
+function isArrayItem(content) { return content === '-' || content.startsWith('- '); }
 
 function parseNode(lines, startIdx, parentIndent) {
   let i = startIdx;
@@ -29,7 +33,7 @@ function parseNode(lines, startIdx, parentIndent) {
     const indent = line.search(/\S/);
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
-    if (content.startsWith('- ')) break;
+    if (isArrayItem(content)) break;
     if (content.includes(':')) {
       const colonIdx = content.indexOf(':');
       const key = unquoteKey(content.slice(0, colonIdx).trim());
@@ -39,11 +43,11 @@ function parseNode(lines, startIdx, parentIndent) {
         if (nextLineIdx < lines.length) {
           const nextIndent = lines[nextLineIdx].search(/\S/);
           if (nextIndent > indent) {
-            const nextContent = lines[nextLineIdx].trimStart();
+            const nextContent = lines[nextLineIdx].trim();
             if (BLOCK_SCALAR_RE.test(rawValue)) {
               const scalar = parseBlockScalar(lines, i + 1, indent, rawValue);
               result[key] = scalar.value; i = scalar.nextIdx; continue;
-            } else if (nextContent.startsWith('- ')) {
+            } else if (isArrayItem(nextContent)) {
               const arr = parseArray(lines, nextLineIdx, indent);
               result[key] = arr.value; i = arr.nextIdx; continue;
             } else {
@@ -73,7 +77,7 @@ function parseArray(lines, startIdx, parentIndent) {
     const indent = line.search(/\S/);
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
-    if (!content.startsWith('- ')) break;
+    if (!isArrayItem(content)) break;
     const itemContent = content.slice(2).trim();
     const itemIndent = indent;
     const keyCol = itemIndent + 2;
@@ -87,7 +91,7 @@ function parseArray(lines, startIdx, parentIndent) {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
         if (nextLineIdx < lines.length && lines[nextLineIdx].search(/\S/) > itemIndent) {
           const nextIndent = lines[nextLineIdx].search(/\S/);
-          const nextContent = lines[nextLineIdx].trimStart();
+          const nextContent = lines[nextLineIdx].trim();
           if (BLOCK_SCALAR_RE.test(v)) {
             const scalar = parseBlockScalar(lines, i + 1, keyCol, v);
             obj[k] = scalar.value;
@@ -95,7 +99,7 @@ function parseArray(lines, startIdx, parentIndent) {
             Object.assign(obj, rest.value);
             arr.push(obj); i = rest.nextIdx; continue;
           }
-          if (nextContent.startsWith('- ') && nextIndent >= keyCol) {
+          if (isArrayItem(nextContent) && nextIndent >= keyCol) {
             const sub = parseArray(lines, nextLineIdx, itemIndent);
             obj[k] = sub.value;
             const rest = parseNode(lines, sub.nextIdx, itemIndent);
@@ -123,12 +127,12 @@ function parseArray(lines, startIdx, parentIndent) {
       Object.assign(obj, rest.value);
       arr.push(obj); i = rest.nextIdx; continue;
     }
-    if (itemContent === '' ) {
+    if (itemContent === '') {
       // `-` 単独: 次行以降が要素本体
       const nextLineIdx = findNextNonEmpty(lines, i + 1);
       if (nextLineIdx < lines.length && lines[nextLineIdx].search(/\S/) > itemIndent) {
-        const nextContent = lines[nextLineIdx].trimStart();
-        if (nextContent.startsWith('- ')) { const sub = parseArray(lines, nextLineIdx, itemIndent); arr.push(sub.value); i = sub.nextIdx; continue; }
+        const nextContent = lines[nextLineIdx].trim();
+        if (isArrayItem(nextContent)) { const sub = parseArray(lines, nextLineIdx, itemIndent); arr.push(sub.value); i = sub.nextIdx; continue; }
         const child = parseNode(lines, i + 1, itemIndent); arr.push(child.value); i = child.nextIdx; continue;
       }
       arr.push(null); i++; continue;
@@ -279,7 +283,11 @@ function arrayLines(arr, indent) {
   const out = [];
   for (const v of arr) {
     if (isScalar(v)) { out.push(`${pad}- ${scalarText(v)}`); continue; }
-    if (Array.isArray(v)) { out.push(`${pad}-`); out.push(...arrayLines(v, indent + 2)); continue; }
+    if (Array.isArray(v)) {
+      out.push(v.length ? `${pad}-` : `${pad}- []`);
+      out.push(...arrayLines(v, indent + 2));
+      continue;
+    }
     const lines = objectLines(v, indent + 2);
     if (!lines.length) { out.push(`${pad}- {}`); continue; }
     out.push(`${pad}- ${lines[0].trimStart()}`);

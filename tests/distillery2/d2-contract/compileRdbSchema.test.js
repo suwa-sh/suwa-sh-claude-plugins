@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { SCRIPTS, freshContracts } = require('./support');
 const { parseYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
+const { bundleElements } = require(path.join(SCRIPTS, 'lib/contractKinds'));
 
 const compileRdbSchema = require(path.join(SCRIPTS, 'compileRdbSchema.js'));
 
@@ -115,6 +116,22 @@ test('表が 1 つも無い DB の契約は誤り (骨格の時点で、情報�
 });
 
 const CHECKS = '    checks:\n      - name: known_status\n        expression: "length(status) > 0"\n';
+
+test('metadata に配列を入れ子にしても、まとめから取得できる表が減らない', () => {
+  const { contractsDir } = freshContracts();
+  const entry = path.join(contractsDir, 'db/rdb-schema.yaml');
+  const tables = () => bundleElements(contractsDir, ['rdb-schema']).map(e => e.id).sort();
+  compileRdbSchema.run(contractsDir);
+  const expected = ['books', 'loans'];
+  assert.deepEqual(tables(), expected);
+  const source = parseYaml(fs.readFileSync(entry, 'utf8'));
+  source.metadata = { grants: [['reader', 'select'], ['writer', 'insert']] };
+  fs.writeFileSync(entry, JSON.stringify(source));
+  compileRdbSchema.run(contractsDir);
+  assert.deepEqual(tables(), expected);
+  const bundle = parseYaml(fs.readFileSync(path.join(contractsDir, 'generated/rdb-schema.bundle.yaml'), 'utf8'));
+  assert.deepEqual(bundle.metadata, source.metadata);
+});
 
 test('DB の列の既定値と CHECK をまとめと切り出しに、metadata をまとめに保存する', () => {
   const { contractsDir } = freshContracts();

@@ -37,6 +37,14 @@ test('stringifyYaml round-trips through parseYaml', () => {
   assert.deepEqual(parseYaml(text), value);
 });
 
+test('入れ子の配列は空の配列や後続のキーも含めて往復できる', () => {
+  const grants = [['reader', 'select'], [], [['writer', { operations: [['insert'], []] }]]];
+  const value = { metadata: { grants }, tables: [{ name: 'books' }] };
+  assert.deepEqual(parseYaml(stringifyYaml(value)), value);
+  assert.deepEqual(parseYaml(stringifyYaml(grants)), grants);
+  assert.deepEqual(parseYaml('items:\n  -\n  - second\nafter: true'), { items: [null, 'second'], after: true });
+});
+
 test('stringifyYaml: YAML 1.1 の読み手が文字列以外に読む形 (日付・yes/no・16 進・指数など) を囲い、往復で文字列のまま (0.3.0 の実地確認)', () => {
   const vals = ['2026-12-01', '2026-12-01T10:00:00+09:00', 'yes', 'No', 'on', 'OFF', 'y', 'True', 'NULL', '0x1F', '0o17', '1e3', '+1', '1_000', '.inf', '.NaN', '-.5'];
   for (const v of vals) {

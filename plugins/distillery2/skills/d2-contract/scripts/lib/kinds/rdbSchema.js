@@ -170,11 +170,16 @@ function compile(contractsDir) {
   const ucIndex = C.readUcIndex(contractsDir);
   const ordered = [...tables.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const files = new Map();
-  files.set(BUNDLE, C.encodeYaml({
+  const bundle = C.encodeYaml({
     version: source.version, datastore: 'rdb',
     ...(source.metadata === undefined ? {} : { metadata: source.metadata }),
     tables: ordered,
-  }));
+  });
+  const decoded = parseYaml(bundle);
+  const decodedNames = Array.isArray(decoded.tables) ? decoded.tables.map(t => t?.name).sort() : [];
+  assert(JSON.stringify(decodedNames) === JSON.stringify([...tables.keys()].sort()),
+    `${BUNDLE}: 読み戻した表の一覧が契約の正本と一致しない`);
+  files.set(BUNDLE, bundle);
   files.set('table-index.yaml', C.encodeYaml({
     schema_version: 'distillery2.rdb-table-index/v1', generated: true,
     tables: ordered.map(t => ({ table: t.name, subdomain_id: owners.get(t.name), source: `../db/domains/${owners.get(t.name)}.yaml` })),
