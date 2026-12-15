@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll } = require('./io');
+const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
 const { globToRe, globProblems } = require('../../../d2-common/scripts/lib/glob');
@@ -21,10 +21,23 @@ function settingFiles(patterns, entries, removal) {
     && rules.some((rule) => rule.test(file))).map(([file]) => file).sort();
 }
 
-function scopeLocation(file) {
+function scopeLocation(root, file) {
   const absolute = path.resolve(file);
-  // macOS の /tmp のような作業場所の別名は実体のパスを渡す。
-  return locate(path.parse(absolute).root, absolute.slice(path.parse(absolute).root.length));
+  let current = path.parse(absolute).root;
+  const parts = absolute.slice(current.length).split(path.sep);
+  while (parts.length > 1 && !inside(root, current)) {
+    const next = path.join(current, parts.shift());
+    current = lstat(next) ? rootDir(next) : next;
+  }
+  return locate(current, parts.join('/'));
+}
+
+function specificationRepo(source) {
+  if (source.specs.root === source.target.root) return source.target.root;
+  let top;
+  try { top = git(source.specs.root, ['rev-parse', '--show-toplevel']).trim(); }
+  catch { return source.specs.root; }
+  return rootDir(top);
 }
 
 function saveScope(source, inspection, file, settings, commit) {
@@ -35,9 +48,10 @@ function saveScope(source, inspection, file, settings, commit) {
   const scope = { version: 1, source: inspection.source, repo: inspection.repo, commit,
     copy: inspection.copy, remove, settings,
     settings_files: settingFiles(settings, entries, new Set(remove)) };
-  const absolute = scopeLocation(file);
+  const absolute = scopeLocation(source.target.root, file);
   const specRoot = path.join(source.specs.root, source.prefix);
-  demand(!inside(specRoot, absolute) && (source.specs.root === source.target.root || !inside(source.specs.root, absolute)),
+  const specRepo = specificationRepo(source);
+  demand(!inside(specRoot, absolute) && (specRepo === source.target.root || !inside(specRepo, absolute)),
     '範囲の控えは仕様を読み込む場所の外に書いてください');
   writeAll(disk(path.dirname(absolute)), [[path.basename(absolute), `${JSON.stringify(scope, null, 2)}\n`]]);
   return scope;
@@ -45,7 +59,7 @@ function saveScope(source, inspection, file, settings, commit) {
 
 function readScope(source, file) {
   demand(file && source.baseline, '範囲の控え --scope と復旧用の --ref が必要です');
-  const absolute = scopeLocation(file);
+  const absolute = scopeLocation(source.target.root, file);
   const scope = JSON.parse(disk(path.dirname(absolute)).read(path.basename(absolute)));
   demand(scope?.version === 1 && scope.repo === source.target.root && scope.commit === source.baseline.sha
     && scope.source?.root === source.specs.root && scope.source?.prefix === source.prefix,

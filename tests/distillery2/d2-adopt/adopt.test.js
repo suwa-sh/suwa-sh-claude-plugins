@@ -360,7 +360,10 @@ test('別の仕様の置き場を設定から見つけ、削除は実装リポ�
     write(target, 'docs/dev-rules/test-strategy.md', read(ROOT, 'plugins/distillery-impl/skills/dist-impl-bootstrap/references/dev-rules/test-strategy.md'));
     write(target, 'docs/dev-rules/coding-rules.md', 'プロジェクト固有の設定');
   } });
+  start(specs);
   const { info, scoped } = inspectScope(t, repo);
+  assert.match(call(repo, 'inspect', ['--write-scope', path.join(specs, 'scope.json')], 1).errors[0], /仕様を読み込む場所の外/);
+  assert.ok(!fs.existsSync(path.join(specs, 'scope.json')));
   assert.equal(info.kind, 'prepared');
   assert.equal(info.source.root, fs.realpathSync(path.join(specs, 'docs')));
   assert.ok(info.remove.includes('docs/dev-rules/test-strategy.md'));
@@ -372,6 +375,22 @@ test('別の仕様の置き場を設定から見つけ、削除は実装リポ�
   call(repo, 'removeLegacy', scoped);
   assert.ok(fs.existsSync(path.join(specs, REQ)));
   for (const file of info.retain) assert.ok(fs.existsSync(path.join(repo, file)));
+});
+
+test('控えの外部の親は実体を使い、控え自体とリポ内の親のリンクは拒む', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  const outside = tmp(t);
+  const destination = tmp(t);
+  fs.symlinkSync(destination, path.join(outside, 'alias'), 'dir');
+  const scope = path.join(outside, 'alias', 'scope.json');
+  call(repo, 'inspect', ['--write-scope', scope]);
+  call(repo, 'verifyUnchanged', [...ref, '--scope', scope]);
+  fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
+  assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
+  fs.symlinkSync(destination, path.join(repo, '.git', 'scope-target'), 'dir');
+  const insideLink = path.join(repo, 'scope-target');
+  fs.symlinkSync(destination, insideLink, 'dir');
+  assert.match(call(repo, 'verifyUnchanged', [...ref, '--scope', path.join(insideLink, 'scope.json')], 1).errors[0], /シンボリックリンク/);
 });
 
 test('点検が挙げた補完だけを許し、補完後の英語名と受入基準でタグを足す', (t) => {
