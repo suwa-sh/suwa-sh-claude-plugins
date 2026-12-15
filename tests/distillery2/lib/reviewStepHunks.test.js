@@ -121,9 +121,9 @@ test('依頼文: 対象をファイルと行で書くように頼む (--diff-bas
   const cwd = repo();
   fs.mkdirSync(path.join(cwd, '.distillery'), { recursive: true });
   const run = (args) => JSON.parse(spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim());
-  const withBase = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r1', '--cwd', cwd, '--diff-base', 'main']);
+  const withBase = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--cwd', cwd, '--diff-base', 'main']);
   assert.match(fs.readFileSync(path.join(cwd, withBase.prompt), 'utf8'), /指摘の「対象」には、ファイルと行を .*<パス>:<行>.* の形で書いてください/);
-  const plain = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r2', '--cwd', cwd]);
+  const plain = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--cwd', cwd]);
   assert.doesNotMatch(fs.readFileSync(path.join(cwd, plain.prompt), 'utf8'), /<パス>:<行>/);
 });
 

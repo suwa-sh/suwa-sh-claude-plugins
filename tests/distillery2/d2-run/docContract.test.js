@@ -1007,7 +1007,7 @@ test('0.2.0: 縦・横レビューは 7 か所。指摘があれば同じ担当�
   const t = read(SKILL);
   for (const p of POINTS) assert.ok(t.includes('`--point ' + p), `SKILL.md が ${p} のレビューを回す`);
   const rev = routingSection('## 縦・横レビュー');
-  assert.match(rev, /`node <skills>\/d2-common\/scripts\/reviewStep\.js run --point <場所> --target <対象> \.\.\. --out <置き場> \[--known <課題ファイル> \.\.\.\]` \(Bash の timeout 600000 ms/);
+  assert.match(rev, /`node <skills>\/d2-common\/scripts\/reviewStep\.js run --point <場所> --target <対象> \.\.\. \[--run <run>\] \[--known <課題ファイル> \.\.\.\]` \(Bash の timeout 600000 ms/);
   assert.match(rev, /その場所の担当を \*\*反証して直す\*\* で派遣し直す \(派遣表の「反証して直す」の行。write-set はその場所と同じ/);
   assert.match(rev, /引き継ぎファイルの `refutations` が全件あることを受理で確かめる/);
   assert.match(rev, /2 ラウンド目: `has_fail` か、`high_or_critical` の指摘が `refutations` で `accepted` なら、`--round 2 --previous <round1\.md>` で 1 回だけ回す。指摘が残れば 2 と同じく直させ、もう回さない/);

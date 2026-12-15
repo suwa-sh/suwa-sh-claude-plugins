@@ -143,7 +143,7 @@ test('checks のコマンド: cd でつなぐ・環境変数を前に置く・�
 test('レビューの既知: 課題ファイルの無い既知のこと (止めている機能が持つ契約の変更) を --known-note で依頼文に載せる。基盤の差分のレビューでの選び方が手順書にある', () => {
   const root = repo();
   w(root, 'docs/feedback/a.md', '---\ntitle: エラーの一覧に start_date_in_past が無い\ntarget_step: contract\n---\n');
-  const r = node(root, 'd2-common/scripts/reviewStep.js', 'prompt', '--point', 'foundation', '--target', 'contracts/', '--out', '.distillery/reviews/foundation', '--cwd', root,
+  const r = node(root, 'd2-common/scripts/reviewStep.js', 'prompt', '--point', 'foundation', '--target', 'contracts/', '--cwd', root,
     '--known', 'docs/feedback/a.md', '--known-note', '止めている機能 reserve-equipment が、契約を変えている (載せ直しで main に載る。main の側に無いことを指摘しない): contracts/openapi/openapi.yaml');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const text = fs.readFileSync(path.join(root, JSON.parse(r.stdout).prompt), 'utf8');

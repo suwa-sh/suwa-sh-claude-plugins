@@ -3,12 +3,13 @@
  * reviewStep.js — 成果物の縦・横レビューを別系統のモデル (Codex) に 1 ラウンド回す。起動・待ち・回収までを 1 回の呼び出しで行う
  *
  * Usage:
- *   node reviewStep.js run --point <場所> --target <パス> [--target ...] --out <場所の置き場> [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
+ *   node reviewStep.js run --point <場所> --target <パス> [--target ...] [--run <機能の run>] [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
  *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
- *   node reviewStep.js prompt --point <場所> --target <パス> ... --out <場所の置き場> [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
+ *   node reviewStep.js prompt --point <場所> --target <パス> ... [--run <機能の run>] [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
  *   node reviewStep.js summarize <round<k>.md> [--cwd <repo>] [--diff-base <rev>]               # 結果の md を読んで、run と同じ集計を出す (同じモデルで代わりにレビューした結果を集計するとき)
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
+ * 上流は .distillery/reviews/<場所>。機能のレビューには --run <run> を渡し、<run>/reviews/<場所>[-<tier>] を使う。--out を渡した場合は正規の置き場と一致する必要がある。
  * --targets-file <一覧> [--prefix <前方一致>]: 対象を一覧のファイルから読む (1 行に 1 パス。最初の空行まで)。--prefix があれば、それで始まるパスだけを対象にする。
  *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分を対象にするために使う。--target と併用できる
  * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)。
@@ -45,6 +46,7 @@ const { loadTiers } = require('./lib/tierPaths');
 const { isOutput } = require('./lib/generators');
 
 const POINTS_DOC = path.join(__dirname, '..', 'references', 'review-points.md');
+const FEATURE_POINTS = new Set(['scenario', 'contract', 'implementation', 'asbuilt']);
 
 class Fail extends Error { constructor(msg, code = 2) { super(msg); this.code = code; } }
 
@@ -52,6 +54,13 @@ function loadPoints(doc = POINTS_DOC) {
   const m = fs.readFileSync(doc, 'utf8').match(/## 観点の定義\n+```yaml\n([\s\S]*?)\n```/);
   if (!m) throw new Fail(`観点の定義が無い: ${doc}`);
   return parseYaml(m[1]);
+}
+
+function perspectivesFor(point) {
+  const points = loadPoints();
+  const perspectives = points[point];
+  if (!Array.isArray(perspectives) || !perspectives.length) throw new Fail(`場所の定義が無い: ${point} (${Object.keys(points).join(', ')})`);
+  return perspectives;
 }
 
 /** ティアの種類 (実行設定の tiers[].kind)。設定が無い・読めない・ティアが無ければ null */
@@ -75,6 +84,7 @@ function parseArgs(argv) {
     else if (a === '--tier') o.tier = v();
     else if (a === '--known') o.known.push(v());
     else if (a === '--known-note') o.knownNotes.push(v());
+    else if (a === '--run') o.runDir = v();
     else if (a === '--out') o.out = v();
     else if (a === '--cwd') o.cwd = path.resolve(v());
     else if (a === '--round') o.round = Number(v());
@@ -86,6 +96,7 @@ function parseArgs(argv) {
     else throw new Fail(`不明な引数: ${a}`);
   }
   if (o.tier) {
+    if (o.point !== 'implementation' || !/^[\w-]+$/.test(o.tier)) throw new Fail(`--tier は実装のレビューのティア ID を指定する: ${o.tier}`);
     if (o.prefix) throw new Fail('--tier と --prefix は一緒に使えない');
     const t = (loadTiers(o.cwd) || []).find((x) => x.id === o.tier);
     o.prefix = `${t ? t.dir : `apps/${o.tier}`}/`;
@@ -102,7 +113,7 @@ function parseArgs(argv) {
     for (const t of listed) if (!o.targets.includes(t)) o.targets.push(t);
   }
   if (o.diffBase) { o.changed = changedFiles(o.cwd, o.diffBase); o.hunks = changedHunks(o.cwd, o.diffBase, o.changed); }
-  if (!o.point || !o.out || !o.targets.length) throw new Fail('--point と --target (か --targets-file) と --out が要る');
+  if (!o.point || !o.targets.length) throw new Fail('--point と --target (か --targets-file) が要る');
   if (!(Number.isFinite(o.deadline) && o.deadline > 0) || !(Number.isFinite(o.poll) && o.poll > 0)) throw new Fail(`--deadline と --poll は正の数 (秒): ${o.deadline} / ${o.poll}`);
   if (!(Number.isInteger(o.round) && o.round >= 1)) throw new Fail(`--round は 1 以上の整数: ${o.round}`);
   if (o.round > 1 && !o.previous) throw new Fail('2 ラウンド目には --previous が要る');
@@ -324,22 +335,42 @@ function call(runner, args, env) {
   return spawnSync(runner, args, { encoding: 'utf8', env: { ...process.env, ...env } });
 }
 
+function reviewBase(o) {
+  let root = '.distillery';
+  if (FEATURE_POINTS.has(o.point)) {
+    root = o.runDir ? path.relative(o.cwd, path.resolve(o.cwd, o.runDir)) : '';
+    if (!/^\.distillery\/runs\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(root)) throw new Fail('--run .distillery/runs/<slug> が要る (機能のレビュー)');
+  } else if (o.runDir != null) {
+    throw new Fail('--run は機能のレビューだけに指定する');
+  }
+  const relative = path.join(root, 'reviews', o.tier ? `${o.point}-${o.tier}` : o.point);
+  const base = path.resolve(o.cwd, relative);
+  if (o.out != null && path.resolve(o.cwd, o.out) !== base) throw new Fail(`--out を省くか、--out ${relative} を指定する: ${o.out}`);
+  let dir = o.cwd;
+  for (const part of relative.split(path.sep)) {
+    dir = path.join(dir, part);
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw new Fail(`レビューの置き場が通常のディレクトリでない: ${dir}`);
+  }
+  return base;
+}
+
 /** 置き場 <場所の置き場>/<n>/: 1 ラウンド目は新しい n、2 ラウンド目からは --previous と同じ n */
 function roundDir(o) {
-  const base = path.resolve(o.cwd, o.out);
-  const nums = fs.existsSync(base) ? fs.readdirSync(base).filter((x) => /^\d+$/.test(x) && fs.statSync(path.join(base, x)).isDirectory()).map(Number) : [];
-  const last = nums.length ? Math.max(...nums) : 0;
+  const base = reviewBase(o);
   if (o.round > 1) {
     // 2 ラウンド目からは --previous の置き場 (別の 1 ラウンド目が後から入っても取り違えない)
     const prevDir = path.dirname(path.resolve(o.cwd, o.previous));
-    if (path.dirname(prevDir) !== base || !/^\d+$/.test(path.basename(prevDir))) throw new Fail(`--previous は ${o.out}/<n>/round<k>.md (同じ場所の前のラウンドの結果): ${o.previous}`);
-    if (!fs.existsSync(path.resolve(o.cwd, o.previous))) throw new Fail(`--previous が無い: ${o.previous}`);
+    if (path.dirname(prevDir) !== base || !/^\d+$/.test(path.basename(prevDir))) throw new Fail(`--previous は ${path.relative(o.cwd, base)}/<n>/round<k>.md (同じ場所の前のラウンドの結果): ${o.previous}`);
+    if (!fs.lstatSync(prevDir, { throwIfNoEntry: false })?.isDirectory() || !fs.lstatSync(path.resolve(o.cwd, o.previous), { throwIfNoEntry: false })?.isFile()) throw new Fail(`--previous は通常のファイルを指定する: ${o.previous}`);
     if (path.basename(o.previous) !== `round${o.round - 1}.md`) throw new Fail(`--previous は前のラウンドの結果 round${o.round - 1}.md: ${o.previous}`);
-    if (fs.existsSync(path.join(prevDir, `round${o.round}.md`))) throw new Fail(`${o.round} ラウンド目の結果が既にある (上書きしない): ${path.join(path.relative(o.cwd, prevDir), `round${o.round}.md`)}`);
+    if (fs.lstatSync(path.join(prevDir, `round${o.round}.md`), { throwIfNoEntry: false })) throw new Fail(`${o.round} ラウンド目の結果が既にある (上書きしない): ${path.join(path.relative(o.cwd, prevDir), `round${o.round}.md`)}`);
     return prevDir;
   }
   // 同時に起動した 2 つが同じ <n> を取らないよう、ディレクトリを排他的に作って番号を確保する
   fs.mkdirSync(base, { recursive: true });
+  const nums = fs.readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name)).map((entry) => Number(entry.name));
+  const last = nums.length ? Math.max(...nums) : 0;
   for (let n = last + 1; ; n++) {
     const d = path.join(base, String(n));
     try { fs.mkdirSync(d); return d; } catch (e) { if (e.code !== 'EEXIST') throw e; }
@@ -347,16 +378,15 @@ function roundDir(o) {
 }
 
 function writePrompt(o, fallback = false) {
-  const points = loadPoints();
-  const perspectives = points[o.point];
-  if (!Array.isArray(perspectives) || !perspectives.length) throw new Fail(`場所の定義が無い: ${o.point} (${Object.keys(points).join(', ')})`);
+  const perspectives = perspectivesFor(o.point);
   const out = roundDir(o);
-  fs.mkdirSync(out, { recursive: true });
   const prompt = path.join(out, `prompt-round${o.round}.md`);
   const resultFile = path.join(out, `round${o.round}.md`);
   // 既にある依頼文は上書きしない (同じラウンドを 2 度書かない)。
   // ただし 2 ラウンド目からは、結果が無いときだけ来る (結果があれば roundDir が拒む) = 失敗したラウンドの回し直しなので、書き直す
-  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives, fallback ? resultFile : null), { flag: o.round > 1 ? 'w' : 'wx' }); }
+  // 再試行で依頼文を書き直す場合も、シンボリックリンクはたどらない。
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | (o.round > 1 ? fs.constants.O_TRUNC : fs.constants.O_EXCL);
+  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives, fallback ? resultFile : null), { flag: flags }); }
   catch (e) { if (e.code === 'EEXIST') throw new Fail(`依頼文が既にある (上書きしない): ${path.relative(o.cwd, prompt)}`); throw e; }
   return { out, prompt, resultFile };
 }
