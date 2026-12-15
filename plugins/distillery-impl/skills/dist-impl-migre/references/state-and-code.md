@@ -29,6 +29,16 @@ P2/P4の導出内容が同じなら、確認済みconfigやlockの時刻・hash�
 - 証拠hashのないS9 approvalをcurrentな承認として使わない。必要な再レビューを記録する。
 - 実装者とVerifierの責務分離や承認条件を、移行スキルが代行して省略しない。
 
+## BDD-FEATURE-SLUG — 0.14.1
+
+| 観点 | ガイド |
+|---|---|
+| 判断 | `uc-map.yaml`の各UCの確認済み`branch_slug`と`features/uc/`、各tierの`features/`を照合する。既にslugで命名されたファイルは適合済み、その段階のテストが未作成なら対象外とする |
+| 修正 | UC ID名のfeatureを同じディレクトリの`{branch_slug}.feature`へ移し、現行の実行コマンド・CI・設定にある旧パスを更新する。Scenarioとタグ、`features/atdd/{spec_id}.feature`、状態ファイルやuc-mapのUC IDを保持する |
+| 確認 | 対象tierの`commands.bdd`と`integration_commands.uc_bdd`で移動後のシナリオが実際に選ばれ、同じ条件で通ることを確認する。入力の鮮度とdoneは上の再開可能性の規則に従って判定する |
+
+承認済みslugが無い、旧名と新名が併存するなど対応が確定しない場合は、現物の差分を示して要確認とし、上書きを避ける。
+
 ## 移行後の判定
 
 | 状態 | 報告 |

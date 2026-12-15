@@ -15,6 +15,9 @@
 | 0.13.6 | PROPOSAL-READINESS | 採用後のspec本文と本文外の採用状況を区別 | [仕様との接続](spec-handoff.md)のPROPOSAL-READINESS |
 | 0.13.7 | API-SOURCE-PROBE | AsyncAPIの旧パス固定probeを契約レジストリに統一 | [契約と設定](contracts-and-config.md)のAPI-SOURCE-PROBE |
 | 0.14.0 | IMPL-MIGRATION-GUIDE | dist-impl-migre追加。生成契約・stage schemaの変更なし | この表のみ |
+| 0.14.1 | BDD-FEATURE-SLUG | UC・tier BDDのfeatureファイル名を`branch_slug`に統一 | [状態とコード](state-and-code.md)のBDD-FEATURE-SLUG |
+| 0.15.0 | SKILL-NAMES | スキル名からコロンを除去。出力契約の変更なし | この表のみ |
+| 0.15.1 | MIGRATION-CATALOG | 対応表と移行ガイドを更新。出力契約の変更なし | この表のみ |
 
 `from < 導入版 <= to`の行を候補とし、現物を見て適用・適合済み・対象外・要確認に分ける。
 同じ入力ファイルを複数の項目が変更するときは、導入順に判断し、編集は移行先の最終形にまとめてよい。
