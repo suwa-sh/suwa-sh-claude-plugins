@@ -18,7 +18,7 @@ d2-run の各段の手順から呼ぶ規則。`<H>` = `node <skills>/d2-common/s
 | レビューの反証で `needs_info` が残った | 人に返す (問いの ID は `page:refute:<場所>:<指摘の番号>`。その段の確認ページに載せる) | 進行役が推奨を作って仮置きし記録する (`--page page:refute:<場所>:<指摘の番号>` に `--provisional`) |
 | 上流への課題 (`target_step` が requirements / decide / foundation) | 人に返す (機能を止めて、上流を直すか取り下げるか聞く) | 推奨の直し方で上流の差分へ進み、記録する |
 | 戻り道の回数の上限 (`runState.js` が exit 3) | 人に返す | 人に返す |
-| レビューを回せない (`reviewStep.js` が exit 4) | 「縦・横レビュー」の「別系統のレビューを回せないとき」 | 同じ節に従う |
+| 未レビュー (`reviewStep.js` が exit 4) | 「縦・横レビュー」の未レビュー時の手順 | 同じ節に従う |
 | ゲートが 2 回落ちた・受理の検査に落ちた (再派遣で直らない) | 人に返す | 機能の中なら `<RS> rewind <run> implementation` (回数に数える。上限で人へ)。上流の段なら落ちた出力を添えて担当を 2 回まで派遣し直す (`<D> add --root . --page page:upstream-retry:<段> --question "落ちたゲートを担当に直させるか" --answer "差し戻す (<n> 回目)" --by rule` で回数を残す)。3 回目も落ちたら戻り道の上限として人に返す |
 | プラグインの不具合 (反証の結果・課題の戻し先が `plugin`。決定・基盤の差分の担当が返した `plugin`) | リポの中で回避した (`workaround` がある) なら止めずに報告。回避できないなら人に返す | 同じ: 回避したものは下の「プラグインの不具合」で `kind: plugin`・`workaround: true` の課題にして続ける。回避できないものだけ課題にして人に返す (機能の中ならその機能を止める。ほかの機能は続く) |
 | 終わったとき | 完了報告 | 完了報告と、推奨で決めたものの一覧の確認ページ 1 枚 (`<D> list --root . --since <起動の時刻> --format md`) |
@@ -247,7 +247,8 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
    契約の骨格か画面部品を直したら、③ の 4 と同じく `git add contracts docs/design` → `foundation: feedback (contracts and design)` で commit する (実行設定などが basis に記録する入力の commit)。続けて ③ の 5 の 1 のスクリプト (契約込みの作り直し・構成図・画面部品の取り込み) を回し直す。
    基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback (rules and config)` で commit する (変更が無ければ飛ばす。担当の変更の範囲を、この commit からの差で確かめる)
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す
-3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は手順 2 で担当の変更前に確定した最後の commit。契約・画面の修正後は共通手順で更新する。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --json --keep-from <契約の比較元>` が exit 0 も足す (契約の比較元は、この差分の branch を切ったときの main の commit。差し戻し・整形の直し・起動をまたぐ再開でも変えない: 契約の commit の後の HEAD と比べると、消えた機能を見落とす) (骨格を回し直しても既存の UC の契約を消さない・変えない。落ちたときは下の「既存の機能の契約が変わったとき」)。基盤のレビュー (`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」)。
+3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は手順 2 で担当の変更前に確定した最後の commit。契約・画面の修正後は共通手順で更新する。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --json --keep-from <契約の比較元>` が exit 0 も足す (契約の比較元は、この差分の branch を切ったときの main の commit。差し戻し・整形の直し・起動をまたぐ再開でも変えない: 契約の commit の後の HEAD と比べると、消えた機能を見落とす) (骨格を回し直しても既存の UC の契約を消さない・変えない。落ちたときは下の「既存の機能の契約が変わったとき」)。
+   レビューの前に、③ の手順 6 と同じく、目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) のうち差分に当てはまる項目を確かめてから、基盤のレビュー (`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」) を回す。
    レビュー後に契約や画面部品を直したら、stage-foundation.md「契約・画面を直した後の手順」に従う。`checkFoundation.js --base` は共通手順で更新した比較元を使う。`validateUcIndex.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する。受理と当てはまる目視の項目を確かめ、レビューの残りを終えてから確認ページへ進む。
    確認ページは `page:foundation:approve` を使う (main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
    基盤のレビューは main の側だけを見るので、既に課題にしたことと、止めている機能が直し済みのことを、既知として渡す (渡さないと同じ指摘が出直し、main の側だけを直して、止めている機能の載せ直しで衝突する):

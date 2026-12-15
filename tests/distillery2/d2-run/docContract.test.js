@@ -1038,6 +1038,10 @@ test('未確認の観点が 1 つでもあれば、通常と代替のどちら�
   assert.match(rev, /通常・代替ともに、確かめていない観点 \(`UNCHECKED`\) が 1 つでもあれば未レビュー/);
   assert.match(rev, /`unchecked` にある観点を名指しし、同じ方法で同じラウンドを 1 回やり直す/);
   assert.match(rev, /やり直しても未確認の観点が残れば、残った観点を示して人に返す。確認が済むまで承認へ進まない/);
+  const routes = routingSection('## 人に返すとき');
+  assert.match(routes, /未レビュー \(`reviewStep\.js` が exit 4\) \| 「縦・横レビュー」の未レビュー時の手順/);
+  const points = raw('skills/d2-common/references/review-points.md');
+  assert.match(points, /\*\*未レビュー\*\*。\[routing\.md「縦・横レビュー」\][^\n]+未レビュー時の手順/);
 });
 
 test('代替レビューはモードと同意の再利用を順に判定してから人に聞き、起動時も同じ節を参照する', () => {
@@ -1536,7 +1540,8 @@ test('機能の回答待ちでは進行役の記録を許し、担当の範囲�
 
 test('基盤の差分もレビュー後に共通手順を回し、受理と既存契約の比較元を使い分ける', () => {
   const diff = routingSection('### 基盤の差分 (`upstream.foundation`)');
-  assert.match(diff, /基盤のレビュー[^\n]*\n +レビュー後に契約や画面部品を直したら、stage-foundation\.md「契約・画面を直した後の手順」/);
+  assert.match(diff, /レビューの前に、③ の手順 6 と同じく、目で確かめる項目[^\n]*差分に当てはまる項目を確かめてから、基盤のレビュー/);
+  assert.match(diff, /レビュー後に契約や画面部品を直したら、stage-foundation\.md「契約・画面を直した後の手順」/);
   assert.match(diff, /`checkFoundation\.js --base` は共通手順で更新した比較元を使う/);
   assert.match(diff, /`validateUcIndex\.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する[^\n]*確認ページ/);
 });
