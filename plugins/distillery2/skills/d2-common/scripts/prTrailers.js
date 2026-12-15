@@ -9,7 +9,8 @@
  *   --co-author "<Name <email>>"  Co-Authored-By trailer (複数可。ハーネスの attribution 行をそのまま渡す)
  *   --feedback-consumed <docs/feedback/<issue>.md>  Feedback-Consumed trailer (複数可。この commit で git rm した課題ファイル = 開き直しのきっかけの課題と、持ち越した課題)
  *
- * --strict (main マージ時に使う): UC / Basis-Requirements / Gates (全段 pass) / Assumptions / As-Built が揃わなければ exit 1
+ * --strict (main マージ時に使う): UC / Basis-Requirements / Gates / Assumptions / As-Built が揃わなければ exit 1。
+ * Gates は 5 段の成功を確認する。受入が対象なしなら gates.json の理由と機能の一覧を照合する。
  *
  * 入力: use-cases.yaml (docs/requirements)、reports/gates.json、events.jsonl (review_approved)、
  *       basis.js stamp (requirements / adr / contracts)
@@ -19,9 +20,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { parseYaml } = require('./lib/yaml');
 const basis = require('./lib/basis');
 const { readEvents } = require('./lib/runState');
+const { GATES, findUseCase, gateSucceeded } = require('./lib/gateResults');
 
 function parseArgs(argv) {
   const o = { cwd: process.cwd() };
@@ -44,13 +45,6 @@ function parseArgs(argv) {
   }
   if (!o.run) throw new Error('--run <runDir> is required');
   return o;
-}
-
-function findUseCase(cwd, docsRoot, slug) {
-  const file = path.join(cwd, docsRoot, 'requirements', 'use-cases.yaml');
-  if (!fs.existsSync(file)) return null;
-  const doc = parseYaml(fs.readFileSync(file, 'utf8'));
-  return (doc.use_cases || doc.ucs || []).find(u => u.slug === slug) || null;
 }
 
 function gitOut(cwd, args) {
@@ -119,9 +113,7 @@ function buildTrailers({ cwd, runDir, docsRoot = 'docs', base = null, coAuthors 
 function render(trailers) { return trailers.map(([k, v]) => `${k}: ${v}`).join('\n'); }
 
 /** main マージに必要な trailer が揃っているか。欠落と、Gates に pass 以外の段があるものを返す */
-const GATE_NAMES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
-
-function strictProblems(trailers, cwd = process.cwd()) {
+function strictProblems(trailers, cwd = process.cwd(), { docsRoot = 'docs', runDir } = {}) {
   const map = new Map(trailers);
   const problems = [];
   for (const k of ['UC', 'UC-Slug', 'Basis-Requirements', 'Gates', 'Assumptions', 'As-Built']) if (!map.has(k)) problems.push(`missing ${k}`);
@@ -130,13 +122,20 @@ function strictProblems(trailers, cwd = process.cwd()) {
   const gates = map.get('Gates');
   if (gates) {
     const entries = gates.split(' ').map(p => p.split('='));
-    const notPass = entries.filter(([, s]) => s !== 'pass').map(([n, s]) => `${n}=${s}`);
+    const slug = map.get('UC-Slug');
+    const uc = findUseCase(cwd, docsRoot, slug);
+    const gatesFile = runDir && path.join(runDir, 'reports', 'gates.json');
+    const evidence = gatesFile && fs.existsSync(gatesFile) ? JSON.parse(fs.readFileSync(gatesFile, 'utf8')) : null;
+    const notPass = entries.filter(([name, status]) => {
+      const note = evidence?.uc === slug && evidence?.gates?.find(g => g.name === name && g.status === status)?.note;
+      return !gateSucceeded({ name, status, note }, uc);
+    }).map(([name, status]) => `${name}=${status}`);
     if (notPass.length) problems.push(`Gates not all pass: ${notPass.join(' ')}`);
-    for (const name of GATE_NAMES) {
+    for (const name of GATES) {
       const n = entries.filter(([g]) => g === name).length;
       if (n !== 1) problems.push(`Gates must list ${name} exactly once (found ${n})`);
     }
-    const extra = entries.map(([g]) => g).filter(g => !GATE_NAMES.includes(g));
+    const extra = entries.map(([g]) => g).filter(g => !GATES.includes(g));
     if (extra.length) problems.push(`Gates has unknown gate(s): ${extra.join(' ')}`);
   }
   const asBuilt = map.get('As-Built');
@@ -151,7 +150,7 @@ function main(argv) {
   if (!fs.existsSync(runDir)) { console.error(`run dir not found: ${runDir}`); return 2; }
   const trailers = buildTrailers({ cwd: o.cwd, runDir, docsRoot: o.docsRoot, base: o.base, coAuthors: o.coAuthors || [], consumed: o.consumed || [] });
   if (o.strict) {
-    const problems = strictProblems(trailers, o.cwd);
+    const problems = strictProblems(trailers, o.cwd, { docsRoot: o.docsRoot, runDir });
     if (problems.length) { console.error(`prTrailers --strict: ${problems.join('; ')}`); return 1; }
   }
   console.log(o.message ? `${o.message}\n\n${render(trailers)}` : render(trailers));

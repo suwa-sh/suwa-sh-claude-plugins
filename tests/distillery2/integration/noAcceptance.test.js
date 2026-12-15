@@ -1,0 +1,108 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
+const validator = 'd2-implement/scripts/validateAssumptions.js';
+
+test('受入基準 0 件の機能をゲートから一括チェックまで通す。理由を外すと受入 0 本で落ちる', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-no-acceptance-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  function write(rel, value) {
+    const file = path.join(cwd, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  function run(exe, args, code = 0) {
+    const r = spawnSync(exe, args, { cwd, encoding: 'utf8', env: { ...process.env, D2_SKILLS: skills } });
+    assert.equal(r.status, code, r.stdout + r.stderr);
+    return r.stdout + r.stderr;
+  }
+  const node = (script, args = [], code = 0) => run(process.execPath, [path.resolve(skills, script), ...args], code);
+  const slug = 'assign-default';
+  const ucPath = 'docs/requirements/use-cases.yaml';
+  const prefix = `.distillery/runs/${slug}`;
+  const gatePath = `${prefix}/reports/gates.json`;
+  const uc = { slug, business: '設定', buc: '初期化', uc: '既定の設定', spec_ids: [], acceptance_ids: [], no_acceptance_reason: '既定値の割り当てだけ', tiers: ['api'], status: 'done' };
+  const gates = (args = [], code = 0) => node('d2-common/scripts/runGates.js', ['--uc', slug, '--tiers', 'api', ...args], code);
+  const strict = (code = 0) => node('d2-common/scripts/prTrailers.js', ['--run', prefix, '--strict'], code);
+  const asBuilt = 'docs/as-built/設定/既定の設定/index.md';
+  run('git', ['init', '-q', '-b', 'main']);
+  write(ucPath, { use_cases: [uc] });
+  write('docs/requirements/requirements.yaml', { requirements: [] });
+  write('.distillery/config.yaml', {
+    tiers: [{ id: 'api', dir: 'api', commands: { lint: 'node -e "process.exit(0)"', unit: 'node -e "process.exit(0)"' } }],
+    commands: { uc_bdd: 'node scenarios.cjs bdd {slug} {report}', acceptance_api: 'node scenarios.cjs acceptance {slug} {report}' },
+  });
+  write('features/settings/assign-default.feature', `@uc:${slug}\nFeature: 既定の設定\n  Scenario: 既定値を割り当てる\n`);
+  write('scenarios.cjs', `const fs = require('node:fs');
+const [kind, slug, report] = process.argv.slice(2);
+fs.appendFileSync('ran.log', kind + ' ' + slug + '\\n');
+if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.existsSync('empty-bdd') ? [] : [
+  { name: '既定の設定', elements: [{ type: 'scenario', name: '既定値を割り当てる', steps: [{ result: { status: 'passed' } }] }] },
+]));
+`);
+  write(`${prefix}/events.jsonl`, `${JSON.stringify({ type: 'review_approved', slug, assumption_decisions: [] })}\n`);
+  run('git', ['add', '-A']);
+  run('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixture']);
+
+  gates();
+  gates(); // 取り込みの前と同じ引数で、全段を回し直す。
+  gates(['--check-record']);
+  const record = JSON.parse(fs.readFileSync(path.join(cwd, gatePath), 'utf8'));
+  const acceptance = record.gates.find(g => g.name === 'acceptance');
+  assert.equal(acceptance.status, 'not_applicable');
+  assert.equal(acceptance.note, uc.no_acceptance_reason);
+  assert.deepEqual(acceptance.jobs, []);
+
+  const assumptions = `${prefix}/attempt-1/assumptions.api.yaml`;
+  const findings = `${prefix}/attempt-1/findings.api.yaml`;
+  const id = ['--uc', slug, '--tier', 'api', '--attempt', '1'];
+  const identity = { schema_version: '2.0', uc: slug, tier: 'api', attempt: 1 };
+  write(assumptions, { ...identity, extraction: { candidate_count: 0, excluded_as_explicit: 0, recorded_count: 0 }, assumptions: [] });
+  const { sha256 } = JSON.parse(node(validator, ['record', assumptions, ...id]));
+  write(findings, {
+    ...identity, verified_at: '2026-12-16T00:00:00Z', assumptions_sha256: sha256,
+    gates_read: Object.fromEntries(record.gates.map(g => [g.name, g.status])),
+    viewpoints_checked: { uc_intent: { status: 'done' }, assumption_conformance: { status: 'done' } },
+    findings: [], summary: { blocker: 0, major: 0, minor: 0, info: 0 }, assumption_verdicts: [],
+    assumption_verdicts_summary: { consistent: 0, spec_absent: 0, contradicts: 0, unlisted: 0 },
+  });
+  const verdicts = (code = 0) => node(validator, ['verdicts', findings, '--assumptions', assumptions, ...id], code);
+  verdicts();
+  // 本番の取り込み検査には、先に生成される as-built のファイルが必要。
+  const extract = () => node('d2-asbuilt/scripts/extractAsBuilt.js', ['--run', prefix]);
+  write(`${prefix}/reports/acceptance-api.json`, [{ name: '古い受入', elements: [{ type: 'scenario', name: '古い証跡', steps: [{ result: { status: 'failed' } }] }] }]);
+  extract();
+  const md = fs.readFileSync(path.join(cwd, asBuilt), 'utf8');
+  assert.match(md, /4 段 pass \/ 受入は対象なし \(既定値の割り当てだけ\)/);
+  assert.doesNotMatch(md, /古い証跡/);
+  assert.match(strict(), /acceptance=not_applicable/);
+  write(`${prefix}/stages/deliver.done.yaml`, '{}');
+  node('d2-foundation/scripts/genCheck.js');
+  const check = (code = 0) => run(process.execPath, ['scripts/check.mjs', '--mode', 'ci', '--only', 'test'], code);
+  assert.match(check(), /acceptance assign-default: skip \(対象なし/);
+  assert.doesNotMatch(fs.readFileSync(path.join(cwd, 'ran.log'), 'utf8'), /^acceptance /m);
+
+  write(gatePath, { ...record, gates: record.gates.map(g => g === acceptance ? { ...g, note: '古い理由' } : g) });
+  gates(['--check-record'], 1);
+  assert.match(strict(1), /acceptance=not_applicable/);
+  assert.match(verdicts(1), /gates_read\.acceptance/);
+
+  write('empty-bdd', '');
+  assert.match(gates(['--only', 'uc-bdd'], 1), /シナリオが 0 本/);
+  fs.unlinkSync(path.join(cwd, 'empty-bdd'));
+  write(gatePath, record);
+  write(ucPath, { use_cases: [{ ...uc, no_acceptance_reason: '' }] });
+  gates(['--check-record'], 1);
+  assert.match(strict(1), /acceptance=not_applicable/);
+  assert.match(verdicts(1), /gates_read\.acceptance/);
+  extract();
+  assert.match(fs.readFileSync(path.join(cwd, asBuilt), 'utf8'), /\*\*fail\*\* \(落ちた段: acceptance\)/);
+  assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/);
+  assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/);
+});

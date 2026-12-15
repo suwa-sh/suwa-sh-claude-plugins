@@ -44,7 +44,7 @@ git は使わない。
 
 | 順 | すること | 次へ進む条件 |
 |---|---|---|
-| 1 | `reports/gates.json` を読み、5 ゲートの結果を `gates_read` に転記する | `all_recorded: true` で、全段が pass である。`missing` の段や pass でない段があれば、呼び出し側の誤りとして停止する |
+| 1 | `node <skills>/d2-common/scripts/runGates.js --uc <slug> --check-record` で記録だけを検査し、5 ゲートの結果を `gates_read` に転記する | exit 0。受入基準 0 件の UC では受入の `not_applicable` を転記する。検査が落ちたら停止する |
 | 2 | 観点 1 を、viewpoints.md の突き合わせ表どおりに行う。この間、前提のファイルは開かない | 根拠を findings の `evidence` に書いた。仕様に根拠の無い判断を、候補として控えた |
 | 3 | 観点 2 を、viewpoints.md の blind join の手順どおりに行う。ここで初めて前提のファイルを開く | 控えた候補と前提を突き合わせた |
 | 4 | findings を `<run>/attempt-<n>/findings.<tier>.yaml` に書き、下の検査を実行する | 検査が ok を返す。ok でなければ直す |

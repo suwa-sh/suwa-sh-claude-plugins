@@ -91,6 +91,23 @@ test('ci モード --only: 1 つの観点だけ回す', () => {
   assert.deepEqual(log(root), ['build-backend-api', 'build-frontend']);
 });
 
+test('機能で絞れない受入は、すべての機能が対象外のときだけ飛ばす', () => {
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: [
+    { slug: 'book-room', acceptance_ids: [], no_acceptance_reason: '初期設定の割り当て' },
+  ] }));
+  w(root, 'fail-acceptance', '');
+  const args = ['--mode', 'ci', '--only', 'test'];
+  const exempt = check(root, args);
+  assert.equal(exempt.status, 0, exempt.stdout + exempt.stderr);
+  assert.match(exempt.stdout, /acceptance: skip \(対象なし/);
+  assert.ok(!log(root).includes('acceptance'));
+  w(root, 'features/rooms/cancel-booking.feature', '@uc:cancel-booking\nFeature: 予約を取り消す\n');
+  const mixed = check(root, args);
+  assert.equal(mixed.status, 1, mixed.stdout + mixed.stderr);
+  assert.equal(log(root).filter(l => l === 'acceptance').length, 1);
+});
+
 test('hook モード: 変えたティアだけ format・lint・build・単体テスト。文書類はコミットするファイルだけ。契約・シナリオ・ティアの security は回さない', () => {
   const root = repo();
   w(root, 'apps/frontend/src/b.ts', 'export const b = 2;\n');

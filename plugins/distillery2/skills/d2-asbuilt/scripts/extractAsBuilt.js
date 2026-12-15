@@ -42,6 +42,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
+const { NOT_APPLICABLE, acceptanceExemption, gateSucceeded } = require('../../d2-common/scripts/lib/gateResults');
 const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
@@ -185,9 +186,10 @@ function collect(opts) {
   const reportsDir = path.join(runDir, 'reports');
   const gates = readJsonIfExists(path.join(reportsDir, 'gates.json'));
   const ucBdd = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'uc-bdd.json')));
-  const acceptance = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-api.json')));
+  const noAcceptance = acceptanceExemption('acceptance', uc);
+  const acceptance = noAcceptance ? [] : parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-api.json')));
   // ブラウザ受入だけ再実行した結果も証跡・追跡表へ取り込む。同じ cucumber JSON 形。
-  const acceptanceBrowser = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-browser.json')));
+  const acceptanceBrowser = noAcceptance ? [] : parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-browser.json')));
   const scenarios = mergeScenarios(ucBdd, acceptance, acceptanceBrowser);
 
   const tiers = config.tiers || [];
@@ -487,15 +489,22 @@ function gateAdvisories(gates) {
   return out;
 }
 
-function gatesSummary(gates) {
+function invalidExemption(gate, uc) {
+  return (gate.status === NOT_APPLICABLE || (gate.status === 'pass' && acceptanceExemption(gate.name, uc)))
+    && !gateSucceeded(gate, uc);
+}
+
+function gatesSummary(gates, uc) {
   if (!gates || !gates.gates) return 'ゲート結果なし';
   const list = gates.gates;
-  const failed = list.filter((g) => g.status === 'fail').map((g) => g.name);
+  const failed = list.filter((g) => g.status === 'fail' || invalidExemption(g, uc)).map((g) => g.name);
   // 警告扱いで通った検査は、段が pass でも落ちている。「すべて pass」と書かない
   const adv = gateAdvisories(gates);
   const warn = adv.length ? ` (警告 ${adv.length}: ${adv.map((a) => a.text).join('、')})` : '';
   if (failed.length) return `**fail** (落ちた段: ${failed.join(', ')})${warn}`;
   if (!gatesAllRecorded(gates)) return `部分実行 (未実行: ${gatesMissing(gates).join(', ') || '不明'})${warn}`;
+  const exempt = list.find((g) => g.status === NOT_APPLICABLE);
+  if (exempt) return `${list.filter((g) => g.status === 'pass').length} 段 pass / 受入は対象なし (${mdEscape(exempt.note)})${warn}`;
   return adv.length ? `${list.length} 段 ${gates.result || 'pass'}${warn}` : `${list.length} 段すべて ${gates.result || 'pass'}`;
 }
 
@@ -577,7 +586,7 @@ function buildIndexMd(ctx, preserved) {
   L.push('');
   L.push('| 項目 | 結果 |');
   L.push('|---|---|');
-  L.push(`| ゲート | ${gatesSummary(ctx.gates)} |`);
+  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.uc)} |`);
   L.push(`| 受入基準 | ${cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
   const scParts = [];
   if (scenarioAcc) scParts.push(`受入 ${scenarioAcc}`);
@@ -915,7 +924,7 @@ function ucEntry(ctx) {
     spec_ids: (ctx.uc.spec_ids || []).slice().sort(cmpStr),
     scenarios: ctx.scenarios.map((s) => ({ name: s.name, tags: s.tags, status: s.status })),
     files: ctx.files.all,
-    gates: (ctx.gates && ctx.gates.result) || 'unknown',
+    gates: ctx.gates?.gates?.some(g => invalidExemption(g, ctx.uc)) ? 'fail' : ctx.gates?.result || 'unknown',
     gates_complete: gatesAllRecorded(ctx.gates),
     generated_at: ctx.generatedAt,
     as_built: `${ctx.docsRoot}/as-built/${ctx.uc.business}/${ctx.uc.uc}/`,

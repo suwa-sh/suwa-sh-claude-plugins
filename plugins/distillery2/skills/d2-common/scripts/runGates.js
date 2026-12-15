@@ -7,6 +7,7 @@
  * Usage:
  *   node runGates.js --uc <slug> [--upto <gate>] [--from <gate>] [--only <gate>] [--expect-red <gate>] [--tiers a,b]
  *                    [--contract-elements uc|all] [--contract-tests passed|present] [--trial]
+ *   node runGates.js --uc <slug> --check-record [--cwd <repo>] [--config <path>]
  *                    [--config .distillery/config.yaml] [--cwd <repo>] [--json]
  *
  * - --trial: 記録を残さない試し回し (実装の担当が、テスト用の DB の要るテストを自分で確かめるための口)。
@@ -58,7 +59,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
 const { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
 
-const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
+const { GATES, NOT_APPLICABLE, findUseCase, acceptanceExemption, gateRecordReady } = require('./lib/gateResults');
 const ELEMENT_SCOPES = ['uc', 'all'];
 const ELEMENT_LEVELS = ['passed', 'present'];
 /** DB の契約とみなす契約の種類 (d2-contract/scripts/lib/contractKinds.js の DB_CONTRACT_TYPES と同じ) */
@@ -86,6 +87,7 @@ function parseArgs(argv) {
     else if (a === '--cwd') o.cwd = path.resolve(next());
     else if (a === '--json') o.json = true;
     else if (a === '--trial') o.trial = true;
+    else if (a === '--check-record') o.checkRecord = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   if (!ELEMENT_SCOPES.includes(o.contractElements)) throw new Error(`--contract-elements は ${ELEMENT_SCOPES.join(' / ')}: ${o.contractElements}`);
@@ -412,6 +414,8 @@ function scenarioCount(results) {
 }
 
 async function runGate(gate, config, ctx) {
+  const reason = acceptanceExemption(gate, ctx.uc);
+  if (reason) return { name: gate, status: NOT_APPLICABLE, duration_ms: 0, jobs: [], note: reason };
   const plan = planGate(gate, config, ctx);
   const started = Date.now();
   const results = [];
@@ -513,6 +517,17 @@ async function main(argv) {
   if (!fs.existsSync(configPath)) { console.error(`config not found: ${configPath}`); return 2; }
   const config = parseYaml(fs.readFileSync(configPath, 'utf8'));
   const runDir = path.join(o.cwd, '.distillery', 'runs', o.uc);
+  const uc = findUseCase(o.cwd, config.docs_root || 'docs', o.uc);
+  if (o.checkRecord) {
+    const file = path.join(runDir, 'reports', 'gates.json');
+    const record = fs.existsSync(file) ? safeJson(fs.readFileSync(file, 'utf8')) : null;
+    if (!gateRecordReady(record, uc, o.uc)) {
+      console.error('ゲートの記録が揃っていないか、受入基準の割り当てと一致しない。全段を回し直す');
+      return 1;
+    }
+    console.log('ゲートの記録を確認した');
+    return 0;
+  }
   // --trial: 記録を残さない試し回し。機能の実行の記録には書かない
   const reportsDir = o.trial
     ? path.join(o.cwd, '.distillery', 'logs', `gate-trial-${o.uc}${o.tiers ? `-${o.tiers.join('-')}` : ''}`)
@@ -529,7 +544,7 @@ async function main(argv) {
   if (noProvider.length) { console.error(`contract without provider: ${noProvider.map(c => c.id || '(no id)').join(', ')} (contracts.json / config.yaml の contracts[].provider は必須)`); return 2; }
   const orphan = (config.contracts || []).filter(c => !tierIds.has(c.provider));
   if (orphan.length) { console.error(`contract provider not in tiers: ${orphan.map(c => `${c.id}→${c.provider}`).join(', ')} (config.yaml の contracts[].provider / tiers[].id を確認)`); return 2; }
-  const ctx = { cwd: o.cwd, slug: o.uc, reportsDir, trial: Boolean(o.trial), tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
+  const ctx = { cwd: o.cwd, slug: o.uc, uc, reportsDir, trial: Boolean(o.trial), tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
   const selected = selectGates(o);
   // 部分実行 (--from / --upto / --only) では既存の gates.json を読み、今回実行した段だけ置き換える (他段の証跡を消さない)
   const gatesFile = path.join(reportsDir, 'gates.json');
@@ -543,7 +558,7 @@ async function main(argv) {
     r.run_at = new Date().toISOString();
     if (o.expectRed === gate) applyExpectRed(r);
     summary.gates.push(r);
-    if (!o.json) console.log(`${r.status === 'pass' ? 'PASS' : r.status === 'skipped' ? 'SKIP' : 'FAIL'} ${gate} (${r.duration_ms} ms)${r.note ? ' — ' + r.note : ''}`);
+    if (!o.json) console.log(`${r.status === 'pass' ? 'PASS' : r.status === 'skipped' ? 'SKIP' : r.status === NOT_APPLICABLE ? '対象なし' : 'FAIL'} ${gate} (${r.duration_ms} ms)${r.note ? ' — ' + r.note : ''}`);
     if (!o.json) for (const j of r.jobs.filter(j => j.advisory)) {
       const a = j.advisory;
       console.log(Array.isArray(a.rules)
@@ -575,6 +590,7 @@ function safeJson(text) { try { return JSON.parse(text); } catch { return null; 
  */
 function applyExpectRed(r) {
   r.expected = 'red';
+  if (r.status === NOT_APPLICABLE) { r.status = 'fail'; r.note = '対象なしのゲートでは red を確認できない'; return; }
   if (r.status === 'skipped') { r.status = 'fail'; r.note = 'red baseline needs the gate to run, but every job was skipped (no command)'; return; }
   const requiredSkipped = r.jobs.filter(j => j.required && j.status === 'skipped');
   if (requiredSkipped.length) { r.status = 'fail'; r.note = `red baseline needs every tier to run: skipped ${requiredSkipped.map(j => j.tier).join(', ')}`; return; }

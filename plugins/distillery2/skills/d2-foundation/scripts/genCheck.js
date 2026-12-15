@@ -15,6 +15,7 @@
  *          (基盤は見本のシナリオを必ず置くので、基盤ができた後にタグが 0 なのは、シナリオのファイルかタグが消えたとき。黙って通すと、シナリオを 1 本も回さない CI が通る)。
  *          取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていても落とす
  *          (見本のタグが残っていると「タグが 0」にならない)。
+ *          受入基準 0 件と明示した機能は、機能単位の受入を理由付きで対象外にする。対象が全件 0 件ならリポ全体の受入も回さない。
  *          設定にコマンドが無い観点は回さない (既定のコマンドは持たない)
  *   hook : コミットするファイルに関わるものだけ (変えたティアの format・lint・build・単体テスト、文書類の format・lint、生成物の鮮度、秘密情報)
  * generate が見るもの (0.5.0):
@@ -43,6 +44,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
+const { hasAcceptanceIds, hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
 const { scenariosOf, templateGlob, staticRoot, globToRe } = require('../../d2-common/scripts/lib/scenarios');
@@ -128,7 +130,7 @@ function buildPlan(config) {
     tiers,
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
-    scenarios: { uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
+    scenarios: { use_cases: path.join(config.docs_root || 'docs', 'requirements', 'use-cases.yaml'), uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
     // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
     all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
@@ -147,6 +149,15 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+// 生成物は Node.js だけで動くように、共有 YAML パーサと UC の判定を埋め込む。
+const { parseYaml } = (() => {
+  const module = { exports: {} };
+${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').trimEnd()}
+  return module.exports;
+})();
+${hasAcceptanceIds.toString()}
+${hasNoAcceptance.toString()}
 
 const PLAN = ${JSON.stringify(plan, null, 2)};
 const ASPECTS = ['generate', 'format', 'lint', 'build', 'test', 'security'];
@@ -235,6 +246,12 @@ function deliveredSlugs() {
   let names;
   try { names = fs.readdirSync(base); } catch { return []; }
   return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
+}
+function acceptanceExemptions() {
+  const file = PLAN.scenarios.use_cases;
+  if (!fs.existsSync(file)) return new Map();
+  const doc = parseYaml(fs.readFileSync(file, 'utf8'));
+  return new Map((doc.use_cases || []).filter(hasNoAcceptance).map(u => [u.slug, u.no_acceptance_reason.trim()]));
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
@@ -385,9 +402,10 @@ if (mode === 'ci') {
   if (ready || (only && only !== 'test')) {
     for (const t of tiers) if (t.contract) step('test', \`\${t.id} contract\`, t.contract, { env });
     // シナリオと受入: ゲートと同じコマンドを、機能ごとに {slug} を入れて回す。設定にコマンドが無い観点は回さない
-    const runs = [['uc-bdd', PLAN.scenarios.uc_bdd], ...PLAN.scenarios.acceptance.map((a) => [a.name, a.cmd])].filter(([, c]) => c);
+    const runs = [{ name: 'uc-bdd', cmd: PLAN.scenarios.uc_bdd }, ...PLAN.scenarios.acceptance.map(a => ({ ...a, acceptance: true }))].filter(r => r.cmd);
     if (runs.length && (!only || only === 'test')) {
       const { slugs, invalid } = featureSlugs();
+      const exempt = acceptanceExemptions();
       for (const t of invalid) { results.push({ aspect: 'test', name: \`scenarios \${t}\`, status: 'fail', note: '機能のシナリオのタグ @uc:<slug> の slug が kebab-case でない' }); console.log(\`[test] scenarios: FAIL (slug が kebab-case でないタグ: @uc:\${t})\`); }
       // タグが 1 つも無ければ落とす (基盤は見本のシナリオを必ず置く。シナリオのコマンドがあるのに回すものが無いのは、ファイルかタグが消えたとき)
       if (!slugs.length && !invalid.length) {
@@ -410,17 +428,23 @@ if (mode === 'ci') {
       if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
         // 受入のシナリオは、機能のシナリオのファイルにも置ける (タグ @acceptance を持つファイル。lib/scenarios.js「機能のシナリオのファイルは常に含む」)
         const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, '@acceptance').slugs]);
-        const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s));
+        const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s) && !exempt.has(s));
         if (noAcc.length) {
           const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無く、機能のシナリオのファイルにもタグ @acceptance が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
           results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });
           console.log(\`[test] scenarios: FAIL (\${note})\`);
         }
       }
-      for (const [name, c] of runs) {
+      for (const { name, cmd: c, acceptance } of runs) {
         // {slug} の無いコマンドは、機能で絞れないので 1 回だけ回す
-        if (!c.includes('{slug}')) { if (slugs.length) step('test', name, whole(c), { env }); continue; }
-        for (const slug of slugs) step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env });
+        if (!c.includes('{slug}')) {
+          if (slugs.length) {
+            const skip = acceptance && slugs.every(slug => exempt.has(slug)) ? '対象なし: すべての機能で受入基準が 0 件' : null;
+            step('test', name, whole(c), { env, skip });
+          }
+          continue;
+        }
+        for (const slug of slugs) step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env, skip: acceptance && exempt.has(slug) ? \`対象なし: \${exempt.get(slug)}\` : null });
       }
     }
   }

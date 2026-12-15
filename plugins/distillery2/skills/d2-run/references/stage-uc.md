@@ -54,13 +54,13 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | **scaffold** | step 骨格、red 単体テスト、機能が足した・変えた要素の契約テスト (保留) を書かせる | red baseline |
 | **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルと共通の画面部品を足すだけにしている |
 | **contract-gate** | 契約のゲートを回す (機能が使う要素ごとに、通った契約テストがあること) | contract まで pass |
-| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
+| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass (受入基準 0 件の UC の acceptance は理由付きの `not_applicable`)、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
 | **review** | 人レビュー ([review.md](review.md)) | `review_approved` 記録済み |
 | **asbuilt** | 実装の記録を作らせ、検査し、レビューする | as-built が生成済みで、残した節がそろっている (`checkAsBuilt.js` が ok) |
 | **deliver** | main マージ ([main-merge.md](main-merge.md)) | `stages/deliver.done.yaml` が main にあり、`runState.js status` の `unfiled_issues` が空 |
 
-verify と review の前提: `reports/gates.json` が `all_recorded: true` で全段 pass。部分実行の後は
+verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0 (記録だけを検査する)。部分実行の後は
 `runGates.js --uc <slug> --tiers <関与ティア>` で 1 回通し、全段の証跡を揃えてから verify に進む
 (`--tiers` を省くと config の全ティアに unit が走り、UC に関与しないティア (テスト 0 件) で落ちる)。
 
