@@ -23,6 +23,8 @@ function parseYaml(text) {
 
 function isArrayItem(content) { return content === '-' || content.startsWith('- '); }
 
+function withoutCommentOnly(value) { return value.startsWith('#') ? '' : value; }
+
 function parseNode(lines, startIdx, parentIndent) {
   let i = startIdx;
   const result = {};
@@ -37,7 +39,7 @@ function parseNode(lines, startIdx, parentIndent) {
     if (content.includes(':')) {
       const colonIdx = content.indexOf(':');
       const key = unquoteKey(content.slice(0, colonIdx).trim());
-      const rawValue = content.slice(colonIdx + 1).trim();
+      const rawValue = withoutCommentOnly(content.slice(colonIdx + 1).trim());
       if (rawValue === '' || BLOCK_SCALAR_RE.test(rawValue)) {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
         if (nextLineIdx < lines.length) {
@@ -78,7 +80,7 @@ function parseArray(lines, startIdx, parentIndent) {
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
     if (!isArrayItem(content)) break;
-    const itemContent = content.slice(2).trim();
+    const itemContent = withoutCommentOnly(content.slice(2).trim());
     const itemIndent = indent;
     const keyCol = itemIndent + 2;
 
@@ -86,7 +88,7 @@ function parseArray(lines, startIdx, parentIndent) {
       const obj = {};
       const colonIdx = itemContent.indexOf(':');
       const k = unquoteKey(itemContent.slice(0, colonIdx).trim());
-      const v = itemContent.slice(colonIdx + 1).trim();
+      const v = withoutCommentOnly(itemContent.slice(colonIdx + 1).trim());
       if (v === '' || BLOCK_SCALAR_RE.test(v)) {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
         if (nextLineIdx < lines.length && lines[nextLineIdx].search(/\S/) > itemIndent) {
@@ -175,6 +177,7 @@ function parseBlockScalar(lines, startIdx, parentIndent, indicator) {
 }
 
 function parseValue(str) {
+  str = withoutCommentOnly(str);
   if (str === '' || str === 'null' || str === '~') return null;
   if (str === '[]') return [];
   if (str === '{}') return {};

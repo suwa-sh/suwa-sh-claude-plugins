@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseYaml, stringifyYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
+const { parseYaml, stringifyYaml, parseValue } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
 
 test('scalars, nested maps, arrays', () => {
   const doc = parseYaml(['name: loan', 'count: 3', 'ratio: 0.5', 'ok: true', 'none: ~', 'tags: [a, "b c", 1]', 'flow: {x: 1, y: pass}', 'nested:', '  deep:', '    key: v', 'list:', '  - one', '  - 2'].join('\n'));
@@ -29,6 +29,21 @@ test('JSON text is parsed as JSON', () => {
 test('quoted strings and trailing comments', () => {
   const doc = parseYaml(['a: "x: y" # comment', "b: 'it''s'", 'c: plain # note', '"quoted key": 1'].join('\n'));
   assert.deepEqual(doc, { a: 'x: y', b: "it's", c: 'plain', 'quoted key': 1 });
+});
+
+test('値がコメントだけなら空として読み、引用した # とブロックの本文は保つ', () => {
+  const yaml = [
+    'empty: # 後で記入', 'nested: # 補足', '  key: value',
+    'items:', '  - # コメントに : がある', '  - # 入れ子', '    id: item',
+    '  - reason: # 後で記入', '    quoted: "# 記号"',
+    "single: '# 記号'", 'literal: |', '  # 本文', '  続き',
+  ].join('\n');
+  assert.deepEqual(parseYaml(yaml), {
+    empty: null, nested: { key: 'value' },
+    items: [null, { id: 'item' }, { reason: null, quoted: '# 記号' }],
+    single: '# 記号', literal: '# 本文\n続き',
+  });
+  assert.equal(parseValue('# コメント'), null);
 });
 
 test('stringifyYaml round-trips through parseYaml', () => {

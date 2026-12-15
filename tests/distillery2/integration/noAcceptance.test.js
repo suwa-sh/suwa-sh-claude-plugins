@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 
 const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
 const validator = 'd2-implement/scripts/validateAssumptions.js';
+const { stringifyYaml } = require(path.join(skills, 'd2-common/scripts/lib/yaml'));
 
 test('受入基準 0 件の機能をゲートから一括チェックまで通す。理由を外すと受入 0 本で落ちる', (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-no-acceptance-'));
@@ -144,4 +145,19 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   assert.match(fs.readFileSync(path.join(cwd, asBuilt), 'utf8'), /\*\*fail\*\* \(落ちた段: acceptance\)/);
   assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/);
   assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/);
+
+  const ucYaml = stringifyYaml({
+    version: '1.0', system_name: '設定', use_cases: [{ ...uc, uc_id: 'aabbccdd', actors: [], no_acceptance_reason: undefined }],
+  });
+  const validate = (code = 0) => node('d2-requirements/scripts/validateUseCases.js', [ucPath], code);
+  write(ucPath, `${ucYaml}\n    no_acceptance_reason: # 後で記入\n`);
+  assert.match(validate(1), /no_acceptance_reason/);
+  assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/);
+  assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/);
+
+  write(ucPath, `${ucYaml}\n    no_acceptance_reason: "# 記号を割り当てるだけ"\n`);
+  assert.match(validate(), /PASS/);
+  gates(['--only', 'acceptance']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cwd, gatePath), 'utf8')).gates.find(g => g.name === 'acceptance').note, '# 記号を割り当てるだけ');
+  assert.match(check(), /対象なし: # 記号を割り当てるだけ/);
 });
