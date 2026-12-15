@@ -138,6 +138,17 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
     assert.equal(entry().gates, status === 0 ? 'pass' : 'inconsistent');
     assert.equal(entry().gates_complete, status === 0);
   }
+  for (const [rows, status] of [[[regular], 0], [[], 1], [[regular, regular], 1]]) {
+    write(ucPath, { use_cases: rows });
+    write(gatePath, passRecord);
+    write(findings, reportedPass);
+    assert.equal(gates(['--check-record'], status).includes('ゲートの記録を確認した'), status === 0);
+    assert.equal(strict(status).includes('ゲート記録の不一致'), status === 1);
+    verdicts(status);
+    extract();
+    assert.equal(entry().gates, status === 0 ? 'pass' : 'inconsistent');
+    assert.equal(entry().gates_complete, status === 0);
+  }
   write(ucPath, { use_cases: [uc] });
   write(findings, verified);
   for (const invalid of [

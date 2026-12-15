@@ -170,7 +170,8 @@ function collect(opts) {
   const docs = (rel) => path.resolve(cwd, docsRoot, rel);
 
   const ucDoc = readYamlIfExists(docs('requirements/use-cases.yaml')) || {};
-  const uc = uniqueUseCasesBySlug(ucDoc).get(slug) || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
+  const listedUc = uniqueUseCasesBySlug(ucDoc).get(slug);
+  const uc = listedUc || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
 
   const reqDoc = readYamlIfExists(docs('requirements/requirements.yaml')) || {};
 
@@ -229,7 +230,7 @@ function collect(opts) {
   const basis = stamp({ requirements: path.join(docsRoot, 'requirements'), adr: path.join(docsRoot, 'adr'), contracts: 'contracts' }, cwd);
 
   return {
-    cwd, runDir, slug, config, docsRoot, docs, uc, reqDoc, gates, scenarios,
+    cwd, runDir, slug, config, docsRoot, docs, uc, listedUc, reqDoc, gates, scenarios,
     tiers, unitByTier, contractByTier, ucIndex, declared, generatedAt, decisions,
     attempt, assumptions, findings, issues, settledIssues: settledIssueList, slice, openapiBundle, screens, files, depcruise, basis,
     head: headSha(cwd), models,
@@ -600,7 +601,7 @@ function buildIndexMd(ctx, preserved) {
   L.push('');
   L.push('| 項目 | 結果 |');
   L.push('|---|---|');
-  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.uc, ctx.tiers, ctx.slug)} |`);
+  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.listedUc, ctx.tiers, ctx.slug)} |`);
   L.push(`| 受入基準 | ${cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
   const scParts = [];
   if (scenarioAcc) scParts.push(`受入 ${scenarioAcc}`);
@@ -938,7 +939,7 @@ function extractPreserved(text) {
 
 /** 追跡表の機能ごとの欄 (シナリオ・変更ファイル・ゲート)。契約の要素との対応は持たない (正本は contracts/uc-index.yaml) */
 function ucEntry(ctx) {
-  const { status } = gateState(ctx.gates, ctx.uc, ctx.slug);
+  const { status } = gateState(ctx.gates, ctx.listedUc, ctx.slug);
   return {
     business: ctx.uc.business,
     uc: ctx.uc.uc,

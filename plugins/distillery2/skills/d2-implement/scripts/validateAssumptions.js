@@ -169,7 +169,7 @@ function recordedAcceptanceStatus(slug) {
     const config = parseYaml(fs.readFileSync(path.join(cwd, '.distillery/config.yaml'), 'utf8'));
     const uc = findUseCase(cwd, config.docs_root || 'docs', slug);
     const record = JSON.parse(fs.readFileSync(path.join(cwd, '.distillery/runs', slug, 'reports/gates.json'), 'utf8'));
-    if (!uc || !gateRecordReady(record, uc, slug)) return null;
+    if (!gateRecordReady(record, uc, slug)) return null;
     return record.gates.find(g => g.name === 'acceptance').status;
   } catch {
     return null;
