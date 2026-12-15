@@ -158,3 +158,26 @@ test('0.1.31 2-5: 参照の向き: d2-run と d2-common 以外のスキルは、
   }
   assert.deepEqual(offenders, []);
 });
+
+test('0.5.0: 言語ごとの組・ひな形・生成器を持たない (プラグインが持つのは、ルールと検査だけ)。残るスクリプトは、言語ごとの既定の表を読まない', () => {
+  const skills = path.join(plugin, 'skills');
+  const gone = [
+    'd2-common/profiles', 'd2-common/scripts/lib/profiles.js', 'd2-common/scripts/lib/testing.js',
+    'd2-foundation/templates',
+    ...['genSkeleton.js', 'genTestSupport.js', 'genCi.js', 'genQlty.js', 'installTierPackages.js', 'spaStyles.js', 'archTextCheck.template.mjs'].map((f) => `d2-foundation/scripts/${f}`),
+    ...['genContractTests.js', 'genApiClient.js', 'genRdbDdl.js', 'lib/kindProfiles.js', 'lib/genUtil.js'].map((f) => `d2-contract/scripts/${f}`),
+  ];
+  for (const rel of gone) assert.ok(!fs.existsSync(path.join(skills, rel)), `${rel} が残っている`);
+  // どのスキルにも templates/ と profiles/ が無い (references/rule-templates は、言語を問わない開発ルールのひな形)
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? [path.join(dir, e.name), ...walk(path.join(dir, e.name))] : []));
+  assert.deepEqual(walk(skills).filter((d) => /^(templates|profiles)$/.test(path.basename(d))).map((d) => path.relative(skills, d)), []);
+  // 残るスクリプトに、消したものの読み込みと、組を引く関数の呼び出しが無い
+  const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.(js|cjs|mjs)$/.test(e.name) ? [path.join(dir, e.name)] : []));
+  const hits = [];
+  for (const f of files(skills)) {
+    const code = fs.readFileSync(f, 'utf8');
+    if (/require\([^)]*(lib\/profiles|lib\/testing|\/profiles\/|kindProfiles|genUtil|genCi|genSkeleton|genTestSupport|genQlty|installTierPackages|spaStyles)['"]\)/.test(code)) hits.push(`${path.relative(skills, f)}: require`);
+    if (/\b(loadProfiles|profileOf|profileNameOf|groupByProfile|profileModule|PROFILES_DIR)\b/.test(code)) hits.push(`${path.relative(skills, f)}: 組を引く関数`);
+  }
+  assert.deepEqual(hits, []);
+});

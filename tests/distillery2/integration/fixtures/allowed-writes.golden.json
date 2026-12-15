@@ -2,13 +2,23 @@
   "requirements": {
     "template_row": "① 要求",
     "write_set": [
-      "`docs/requirements/**`"
+      "`docs/requirements/**`",
+      "`0_RDRAZeroOne/**`",
+      "`1_RDRA/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "requirements-dir",
         "path": "docs/requirements/**"
+      },
+      {
+        "id": "rdra-work-phases",
+        "path": "0_RDRAZeroOne/**"
+      },
+      {
+        "id": "rdra-work-merged",
+        "path": "1_RDRA/**"
       }
     ]
   },
@@ -30,97 +40,15 @@
       }
     ]
   },
-  "foundation": {
-    "template_row": "③ 基盤 (機械)",
-    "write_set": [
-      "`docs/rules/**`",
-      "`.dependency-cruiser.cjs`",
-      "`packages/test-support/**`",
-      "`features/support/**`",
-      "`cucumber.js`",
-      "`tsx-register.js`",
-      "`.distillery/config.yaml`",
-      "`.github/workflows/**`",
-      "`scripts/check.mjs`",
-      "`.githooks/**`",
-      "`.distillery/distillery2.lock.json`",
-      "`.qlty/qlty.toml`",
-      "`apps/*/`",
-      "`packages/*/`",
-      "`package.json`",
-      "`tsconfig.base.json`",
-      "`.gitignore`",
-      "`biome.json`",
-      "`package-lock.json`。例外: `npm install` が作る `node_modules/**` (gitignore)"
-    ],
-    "notes": [
-      "例外: `npm install` が作る `node_modules/**` (gitignore)"
-    ],
-    "allowed_writes": [
-      {
-        "id": "rules",
-        "path": "docs/rules/**"
-      },
-      {
-        "id": "depcruise-config",
-        "path": ".dependency-cruiser.cjs"
-      },
-      {
-        "id": "test-support",
-        "path": "packages/test-support/**"
-      },
-      {
-        "id": "features-support",
-        "path": "features/support/**"
-      },
-      {
-        "id": "cucumber-config",
-        "path": "cucumber.js"
-      },
-      {
-        "id": "cucumber-loader",
-        "path": "tsx-register.js"
-      },
-      {
-        "id": "config",
-        "path": ".distillery/config.yaml"
-      },
-      {
-        "id": "skeleton",
-        "path": "package.json"
-      },
-      {
-        "id": "ci",
-        "path": ".github/workflows/**"
-      },
-      {
-        "id": "check-script",
-        "path": "scripts/check.mjs"
-      },
-      {
-        "id": "githooks",
-        "path": ".githooks/**"
-      },
-      {
-        "id": "plugin-lock",
-        "path": ".distillery/distillery2.lock.json"
-      },
-      {
-        "id": "qlty-config",
-        "path": ".qlty/qlty.toml"
-      },
-      {
-        "id": "lockfile",
-        "path": "package-lock.json"
-      }
-    ]
-  },
   "contract.skeleton": {
     "template_row": "③ 契約骨格",
     "write_set": [
-      "`contracts/**`"
+      "`contracts/**`",
+      "ほかに、契約のまとめの道具を入れたとき (OpenAPI か AsyncAPI の契約を持つ構成だけ) の、リポ直下の依存の一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
     ],
-    "notes": [],
+    "notes": [
+      "ほかに、契約のまとめの道具を入れたとき (OpenAPI か AsyncAPI の契約を持つ構成だけ) の、リポ直下の依存の一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
+    ],
     "allowed_writes": [
       {
         "id": "contracts-src",
@@ -131,86 +59,90 @@
   "design": {
     "template_row": "③ 画面部品",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },
-  "foundation.finish": {
-    "template_row": "③ 基盤 (仕上げ)",
+  "foundation": {
+    "template_row": "③ 基盤",
     "write_set": [
-      "`.distillery/config.yaml`",
+      "`<tier-dir>/**`",
+      "`<tier-dir>/<contract-tests>`",
+      "`<migrations>`",
+      "`features/**/*.feature` (見本のシナリオだけ)",
+      "`features/step_definitions/**`",
+      "`features/support/**`",
       "`.github/workflows/**`",
-      "`scripts/check.mjs`",
-      "`.githooks/**`",
-      "`.distillery/distillery2.lock.json`",
-      "`docs/adr/architecture.md`",
-      "`packages/ui/**`",
-      "`package-lock.json`",
-      "`apps/*/package.json`",
-      "`apps/*/src/styles.css`",
       "`.qlty/qlty.toml`",
-      "`apps/*/test/contract/**`",
-      "`packages/contracts/**`",
-      "`<run>/reports/**` (チェックポイントが書く。slug は bootstrap)。例外: `npm install` が作る `node_modules/**` (gitignore)"
+      "`docs/foundation/conventions.md` (基盤の決めごと。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るものを記録する)",
+      "`.gitignore` (管理ブロックの外にだけ行を足す)",
+      "`docs/README.md` (自分で確かめる前に genDocsReadme.js で作り直す。手では書かない)",
+      "`<run>/reports/**` (自分で確かめる checkFoundation.js が書く。slug は foundation-sample)",
+      "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
     ],
     "notes": [
-      "例外: `npm install` が作る `node_modules/**` (gitignore)",
-      "チェックポイントが書く。slug は bootstrap"
+      "見本のシナリオだけ",
+      "管理ブロックの外にだけ行を足す",
+      "基盤の決めごと。決定の記録に無い細部を決めて作ったことのうち、後の段が頼るものを記録する",
+      "自分で確かめる前に genDocsReadme.js で作り直す。手では書かない",
+      "自分で確かめる checkFoundation.js が書く。slug は foundation-sample",
+      "ほかに、決定の記録が決めた道具の設定・依存の一覧と lockfile・補助のスクリプト (リポ直下と scripts の下。置き場は決定の記録が決める)。distillery2 が作るファイルは変えない (受理の検査が、変更を誤りにする)。例外: 依存の導入が作るフォルダ (gitignore) と、壊して確かめる写し (breakCopy.js が作る。gitignore)"
     ],
     "allowed_writes": [
       {
-        "id": "config",
-        "path": ".distillery/config.yaml"
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
+      },
+      {
+        "id": "contract-tests",
+        "path": "<tier-dir>/<contract-tests>"
+      },
+      {
+        "id": "migrations",
+        "path": "<migrations>"
+      },
+      {
+        "id": "feature",
+        "path": "features/<業務>/<slug>.feature"
+      },
+      {
+        "id": "steps",
+        "path": "features/step_definitions/**"
+      },
+      {
+        "id": "features-support",
+        "path": "features/support/**"
       },
       {
         "id": "ci",
         "path": ".github/workflows/**"
       },
       {
-        "id": "check-script",
-        "path": "scripts/check.mjs"
-      },
-      {
-        "id": "githooks",
-        "path": ".githooks/**"
-      },
-      {
-        "id": "plugin-lock",
-        "path": ".distillery/distillery2.lock.json"
-      },
-      {
-        "id": "adr-architecture",
-        "path": "docs/adr/architecture.md"
-      },
-      {
-        "id": "ui",
-        "path": "packages/ui/**"
-      },
-      {
-        "id": "lockfile",
-        "path": "package-lock.json"
-      },
-      {
-        "id": "skeleton",
-        "path": "package.json"
-      },
-      {
         "id": "qlty-config",
         "path": ".qlty/qlty.toml"
       },
       {
-        "id": "contract-tests",
-        "path": "apps/*/test/contract/**"
+        "id": "gitignore",
+        "path": ".gitignore"
       },
       {
-        "id": "contracts-code",
-        "path": "packages/contracts/**"
+        "id": "conventions",
+        "path": "docs/foundation/conventions.md"
+      },
+      {
+        "id": "docs-readme",
+        "path": "docs/README.md"
       },
       {
         "id": "reports",
@@ -249,28 +181,13 @@
   "contract.uc": {
     "template_row": "④ contract",
     "write_set": [
-      "`contracts/**`",
-      "`apps/*/test/contract/**`",
-      "`apps/<datastore_owner>/migrations/**`",
-      "`packages/contracts/**`"
+      "`contracts/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "contracts-src",
         "path": "contracts/**"
-      },
-      {
-        "id": "contract-tests",
-        "path": "apps/*/test/contract/**"
-      },
-      {
-        "id": "migrations",
-        "path": "apps/<tier>/migrations/**"
-      },
-      {
-        "id": "contracts-code",
-        "path": "packages/contracts/**"
       }
     ]
   },
@@ -278,12 +195,14 @@
     "template_row": "④ scaffold",
     "write_set": [
       "`features/step_definitions/**`",
-      "`apps/<tier>/src/**/*.test.ts`",
-      "`apps/<tier>/src/**` (テストが import する入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)",
+      "`<tier-dir>/<unit-tests>`",
+      "`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)",
+      "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)",
       "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
     ],
     "notes": [
-      "テストが import する入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可",
+      "この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする",
+      "テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可",
       "完了条件の `--expect-red unit` が書く。単独の段なので競合しない"
     ],
     "allowed_writes": [
@@ -293,7 +212,11 @@
       },
       {
         "id": "tier-src",
-        "path": "apps/<tier>/src/**"
+        "path": "<tier-dir>/**"
+      },
+      {
+        "id": "contract-tests",
+        "path": "<tier-dir>/<contract-tests>"
       },
       {
         "id": "reports",
@@ -304,16 +227,28 @@
   "implement.tier": {
     "template_row": "④ tier",
     "write_set": [
-      "`apps/<tier>/**`",
-      "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      "`<tier-dir>/**`",
+      "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)",
+      "`packages/ui/**` (画面のティアだけ。足りない部品を新しいファイルとして足す。既にあるファイルは変えない・消さない)",
+      "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     ],
     "notes": [
-      "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+      "DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない",
+      "画面のティアだけ。足りない部品を新しいファイルとして足す。既にあるファイルは変えない・消さない",
+      "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
     ],
     "allowed_writes": [
       {
-        "id": "tier-dir",
-        "path": "apps/<tier>/**"
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
+      },
+      {
+        "id": "migrations",
+        "path": "<migrations>"
+      },
+      {
+        "id": "ui",
+        "path": "packages/ui/**"
       },
       {
         "id": "assumptions",
@@ -326,8 +261,7 @@
     "write_set": [
       "`features/step_definitions/**`",
       "`features/support/**`",
-      "`<run>/reports/**`",
-      "`<run>/traces/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
+      "`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
     ],
     "notes": [
       "完了条件の runGates が書く。integrate は単独の段なので競合しない"
@@ -344,10 +278,32 @@
       {
         "id": "reports",
         "path": "<run>/reports/**"
+      }
+    ]
+  },
+  "implement.follow": {
+    "template_row": "④ follow",
+    "write_set": [
+      "`<tier-dir>/**` (落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ)",
+      "`features/step_definitions/**`",
+      "`features/support/**`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+    ],
+    "notes": [
+      "落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ",
+      "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+    ],
+    "allowed_writes": [
+      {
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
       },
       {
-        "id": "traces",
-        "path": "<run>/traces/**"
+        "id": "steps",
+        "path": "features/step_definitions/**"
+      },
+      {
+        "id": "features-support",
+        "path": "features/support/**"
       }
     ]
   },
@@ -399,13 +355,18 @@
   "design.feedback": {
     "template_row": "① 要求の差分 (画面部品)",
     "write_set": [
-      "`docs/design/**`"
+      "`docs/design/**`",
+      "`.distillery/logs/storybook-static/**`"
     ],
     "notes": [],
     "allowed_writes": [
       {
         "id": "design",
         "path": "docs/design/**"
+      },
+      {
+        "id": "storybook-static",
+        "path": ".distillery/logs/storybook-static/**"
       }
     ]
   },

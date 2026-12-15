@@ -62,6 +62,7 @@ function main(argv) {
   if (check) {
     const same = fs.existsSync(output) && fs.readFileSync(output, 'utf8') === text;
     console.log(`genAdrIndex --check: ${same ? 'up to date' : `STALE ${output}`}`);
+    if (!same && basisLine && basisLib.isShallow()) console.log(`genAdrIndex --check: ${basisLib.SHALLOW_NOTE}`);
     return same ? 0 : 1;
   }
   fs.writeFileSync(output, text, 'utf8');

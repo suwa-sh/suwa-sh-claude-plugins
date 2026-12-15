@@ -1,0 +1,12 @@
+generated: true
+schema_version: distillery2.rdb-table-index/v1
+tables:
+  - source: ../db/domains/employee.yaml
+    subdomain_id: employee
+    table: employees
+  - source: ../db/domains/equipment.yaml
+    subdomain_id: equipment
+    table: equipment
+  - source: ../db/domains/reservation.yaml
+    subdomain_id: reservation
+    table: reservations

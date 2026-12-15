@@ -1,5 +1,0 @@
-stage: scaffold
-completed_at: "2026-11-10T02:18:15.481Z"
-red_tiers:
-  - frontend
-  - backend-api

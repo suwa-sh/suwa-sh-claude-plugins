@@ -1,0 +1,13 @@
+stage: contract
+completed_at: "2026-11-26T01:58:00.800Z"
+contract_changes:
+  own:
+    - file: contracts/generated/slices/reserve-equipment/contract-slice.json
+      slice: reserve-equipment
+      also_used_by: []
+    - file: contracts/generated/slices/reserve-equipment/rdb-slice.yaml
+      slice: reserve-equipment
+      also_used_by: []
+  other_uc: []
+  shared:
+    - contracts/generated/openapi.bundle.yaml

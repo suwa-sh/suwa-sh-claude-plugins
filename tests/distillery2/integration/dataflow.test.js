@@ -84,13 +84,16 @@ test('(b) 生成される store には書き手が、最終成果物以外には
   assert.deepEqual(problems, []);
 });
 
-test('(c) 同じ段階の並列処理が同じ store に書かない (パスに <tier> を含むもの、単一ティアだけが書く <datastore_owner> は例外)', () => {
+test('(c) 同じ段階の並列処理が同じ store に書かない (パスに <tier> か <tier-dir> を含むもの、単一ティアだけが書く移行ファイル <migrations>、画面のティアだけが新しいファイルを足す画面部品の置き場は例外)', () => {
   const problems = [];
   for (const p of df.processes.filter(x => x.parallel)) {
     for (const id of p.writes || []) {
       const s = stores.get(id);
       const norm = D.normalize(s.path);
-      if (!norm.includes('<tier>') && !norm.includes('<datastore_owner>')) problems.push(`${p.id} (並列) が ティアで分かれない ${id} (${s.path}) に書く`);
+      // ティアごとに分かれる = ティアの id (<tier>) かティアのフォルダ (<tier-dir>) を含む。移行ファイル (<migrations>) は DB の移行ファイルを持つ 1 つのティアだけが書く
+      // 画面部品の置き場 (ui) は、画面のティアだけが、新しいファイルを足す (既にあるファイルは変えられない。checkScaffoldChanges.js --ui)
+      if (id === 'ui') continue;
+      if (!['<tier>', '<tier-dir>', '<migrations>'].some((v) => norm.includes(v))) problems.push(`${p.id} (並列) が ティアで分かれない ${id} (${s.path}) に書く`);
     }
   }
   assert.deepEqual(problems, []);
@@ -177,7 +180,7 @@ test('(d2) 正本の各 alias は手順書 (派遣表の生成ブロックを除
   assert.deepEqual(unused, []);
 });
 
-test('(e) 各スキルの読む / 書くの節・基盤の phase 表・d2-run の表と一致する', () => {
+test('(e) 各スキルの読む / 書くの節・d2-run の表と一致する', () => {
   const problems = [];
   const sections = [
     ['implement.scenario', 'reads', 'skills/d2-implement/references/scenario.md', /^## 読むもの/],
@@ -200,14 +203,9 @@ test('(e) 各スキルの読む / 書くの節・基盤の phase 表・d2-run �
     const p = procs.get(id);
     problems.push(...compare(`${id} ${key} (${path.basename(rel)})`, D.backticks(section(rel, re)).filter(D.looksLikePath), p[key], { scripts: p.scripts }));
   }
-  const fnd = read('skills/d2-foundation/SKILL.md').split('\n');
-  for (const p of df.processes.filter(x => x.phase)) {
-    const line = fnd.find(l => l.startsWith(`| ${p.phase} |`));
-    if (!line) { problems.push(`${p.id}: phase 表に行が無い`); continue; }
-    const c = cells(line);
-    problems.push(...compare(`${p.id} 読む`, D.backticks(c[2]).filter(D.looksLikePath), p.reads));
-    problems.push(...compare(`${p.id} 書く`, D.backticks(c[3]).filter(D.looksLikePath), p.writes));
-  }
+  // 基盤の phase (スクリプトを派遣で回す形) は 0.5.0 で無くした: 言語に依存しないスクリプトは進行役が回し (d2-run の表)、残りは基盤の担当が作る
+  assert.deepEqual(df.processes.filter(x => x.phase).map(x => x.id), []);
+  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [['foundation', 'subagent', '③ 基盤']]);
   // d2-run の表: 処理ごとに 1 行。行の「処理」列 = run_table_row
   const run = section('skills/d2-run/references/direct-io.md', /^# d2-run が直接読み書きするもの/).split('\n');
   const runProcs = df.processes.filter(p => p.run_table_row);
@@ -234,7 +232,7 @@ test('(e2) 上流の差分の手順 (routing.md) が派遣するスキル・派�
   const result = stores.get('decide-result');
   assert.ok(p.writes.includes('decide-result') && up.includes(result.path), `決定の差分の結果ファイル ${result.path} が手順と正本で同じ`);
   // 基盤の差分は ③ の派遣を回し直す (新しい派遣を足さない)
-  assert.match(up, /sub `d2-foundation phase=finish ui=<true\|false>`/);
+  assert.match(up, /sub `d2-foundation` \(派遣表「③ 基盤」/);
   // 還流の段階・処理・派遣が残っていない
   assert.deepEqual(df.stages.filter(s => s.id === 'feedback'), []);
   assert.deepEqual(df.processes.filter(x => /^run\.feedback|^contract\.feedback$/.test(x.id)).map(x => x.id), []);
@@ -311,7 +309,6 @@ test('(h) d2-run が回す主なスクリプトは、正本の出力先をソー
     ['skills/d2-common/scripts/prTrailers.js', 'reports', 'gates.json'],
     ['skills/d2-asbuilt/scripts/extractAsBuilt.js', 'asbuilt-system', 'traceability-index.json'],
     ['skills/d2-asbuilt/scripts/extractAsBuilt.js', 'asbuilt-report', 'asbuilt.json'],
-    ['skills/d2-contract/scripts/classifyContractChanges.js', 'contract-tests', 'test\\/contract'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'worktrees', 'worktrees'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'feedback-batch', 'logs'],
     ['skills/d2-common/scripts/feedbackBatch.js', 'feedback-docs', 'docs.*feedback'],

@@ -3,6 +3,8 @@
 各ティアの内部レイヤと依存方向を決める。ADR の `scope: [app]`。
 レイヤ構成 ADR には依存方向を守らせる `arch_test` を最低 1 つ付ける (validateAdr が検査する)。
 レイヤ内の依存規則なので `arch_test.level: layer` を付ける (ティア間規則は `level: tier`。tiers.md 参照)。
+`arch_test` を検査する道具は、機械チェックの ADR の `checks.repo.arch` で選ぶ (`dependency-cruiser` / `{cmd: "<その言語の検査の道具>"}` / `none`。文字ベースの検査 `text` は書けない。言語が混ざる構成は、言語ごとのコマンドを並べる。machine-checks.md「言語が混ざる構成の依存の向き」)。
+`from` / `to` の glob はどの道具でも同じ書き方で、ティアのフォルダ (ADR の `tiers[].dir`) からのファイルのパスに当てる (bash なら `facade/src/domain/**`)。
 
 ---
 
@@ -38,6 +40,23 @@
       effect: forbid
       level: layer
   ```
+
+ティアをリポの直下に置く構成 (bash のコマンドライン型など) の例。フォルダは `tiers[].dir` のとおりに書く:
+
+```yaml
+- scope: tier:cli
+  text: "domain 層は repository 層と gateway 層を読み込まない"
+  arch_test:
+    from: "facade/src/domain/**"
+    to: "facade/src/{repository,gateway}/**"
+    effect: forbid
+    level: layer
+```
+
+`from` と `to` の glob には、`*` (1 階層の中)・`**` (階層をまたぐ)・`{a,b}` (並び) が使える。
+
+依存の向きを検査する道具が、何を辺に数えるか (読み込み文だけか、関数の参照も見るか) を確かめて、規則を書く。
+入口のスクリプトが全レイヤを読み込む作りは、入口から内側のレイヤへの規則を `forbid` にすると落ちる。入口を規則の `from` に入れるかどうかも決める。
 
 ## インターフェイス導入 (凹型 / 依存逆転)
 

@@ -1,0 +1,27 @@
+stage: contract
+completed_at: "2026-11-26T04:40:11.827Z"
+contract_changes:
+  own:
+    - file: apps/api/contracttest/createReservation_test.go
+      operation: createReservation
+      also_used_by: []
+    - file: apps/api/contracttest/listEmployees_test.go
+      operation: listEmployees
+      also_used_by: []
+    - file: apps/api/contracttest/listEquipment_test.go
+      operation: listEquipment
+      also_used_by: []
+    - file: contracts/generated/slices/reserve-equipment/contract-slice.json
+      slice: reserve-equipment
+      also_used_by: []
+    - file: contracts/generated/slices/reserve-equipment/rdb-slice.yaml
+      slice: reserve-equipment
+      also_used_by: []
+  other_uc: []
+  shared:
+    - apps/api/contracttest/fixtures.go
+    - apps/api/contracttest/jsonschema_test.go
+    - apps/api/contracttest/openapi_test.go
+    - apps/api/contracttest/operation_examples_test.go
+    - apps/api/contracttest/support.go
+    - contracts/generated/openapi.bundle.yaml

@@ -435,3 +435,38 @@ test('review: attempt のディレクトリから人レビューの材料 (回�
   assert.match(gone.errors.join('\n'), /assumptions\.tier-web\.yaml and findings\.tier-web\.yaml are missing/);
   assert.equal(validator.run(['review', dir, '--uc', 'register-loan', '--attempt', '1']).ok, false, '--tiers は必須');
 });
+
+test('review --save-evidence / --expect-evidence: 確認ページを作ったときの根拠の hash を控え、承認を記録するとき (別の起動でも) に比べる', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assumption-review-'));
+  fs.writeFileSync(path.join(dir, 'assumptions.tier-facade.yaml'), RECORD);
+  fs.writeFileSync(path.join(dir, 'findings.tier-facade.yaml'), findings());
+  const saved = path.join(dir, 'logs', 'reviews', 'register-loan-evidence.json');
+  const base = ['review', dir, '--uc', 'register-loan', '--attempt', '1', '--tiers', 'tier-facade'];
+  // 控えが無いまま比べると失敗する (2 回計算した値どうしで比べさせない)
+  const none = validator.run([...base, '--expect-evidence', saved]);
+  assert.equal(none.ok, false);
+  assert.match(none.errors.join('\n'), /evidence file cannot be read/);
+  // 確認ページを作るとき: 控える
+  const made = validator.run([...base, '--save-evidence', saved]);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.equal(made.evidence_saved, saved);
+  const file = JSON.parse(fs.readFileSync(saved, 'utf8'));
+  assert.equal(file.assumption_evidence_sha256, made.assumption_evidence_sha256);
+  assert.deepEqual([file.uc, file.attempt, file.tiers], ['register-loan', 1, ['tier-facade']]);
+  // 承認を記録するとき: 同じなら通る
+  const same = validator.run([...base, '--expect-evidence', saved]);
+  assert.equal(same.ok, true, JSON.stringify(same));
+  assert.equal(same.evidence_matches, true);
+  // 確認ページの後で根拠が変わった (控えの値と違う) → 失敗
+  fs.writeFileSync(saved, JSON.stringify({ ...file, assumption_evidence_sha256: '0'.repeat(64) }));
+  const changed = validator.run([...base, '--expect-evidence', saved]);
+  assert.equal(changed.ok, false);
+  assert.match(changed.errors.join('\n'), /assumption_evidence_sha256 changed since the review page was made/);
+  // 別の機能・別の attempt の控えとは比べない
+  fs.writeFileSync(saved, JSON.stringify({ ...file, attempt: 2 }));
+  assert.match(validator.run([...base, '--expect-evidence', saved]).errors.join('\n'), /evidence file is for another review/);
+  // 検査に落ちる材料では控えを書かない
+  const other = path.join(dir, 'logs', 'reviews', 'x.json');
+  assert.equal(validator.run(['review', dir, '--uc', 'register-loan', '--attempt', '1', '--tiers', 'tier-facade,tier-web', '--save-evidence', other]).ok, false);
+  assert.ok(!fs.existsSync(other));
+});

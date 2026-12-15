@@ -1,0 +1,42 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: refuted
+    reason: "前の回の指摘 1 と同じで、記憶に置いた指摘 (.agents/memory/upstream-notes/20261126_042130_refute_175f39a1-refute-implementation-web-20261126T041249Z_reservation-messages-validation.md) と同じである。届かなかった失敗の文は、共通部品の既存ファイル (packages/ui/components/domain/reservationMessages.ts) が決める。画面のティアは、このファイルを変えられない。契約の例に無い文を画面で足すことも、手順が禁じている。画面は、その指摘の前提のとおりに作ってある。欄の値を残すので、同じ内容で送り直せる。送り直すと成立済みの予約が返るので、成立したかを確かめられる (前提 A-001 と A-004)。課題は出し直さない"
+  - finding: "指摘 2"
+    result: refuted
+    reason: "前の回の指摘 2 と同じで、指摘 1 と同じ記憶に置いた指摘 (VALIDATION_ERROR に送り直しの案内が出る、日付の欄に上限が無い) と同じである。文は共通部品の reservationMessages.ts が決め、日付の欄は共通部品の ReservationForm.tsx が持つ。どちらも既存ファイルで、画面のティアは変えられない。課題は出し直さない"
+  - finding: "指摘 3"
+    result: accepted
+    reason: "空の code は理由を表さないのに、読めた code として扱っていた。そのため 409 で status から決まる RESERVATION_OVERLAP に移らず、INTERNAL_ERROR の文が出ていた"
+    change: "エラーの本文の code が空の文字なら、読めなかったものとして扱う (apps/web/src/api/reservations.ts の readProblem)。409 は RESERVATION_OVERLAP になり、予期しない失敗としてログにも出る。409 と 422 で code が空の場合の単体テストを足した。前提 A-007 を直した"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "契約の Date は、年が 0001 から 9999 の YYYY-MM-DD の形の、実在する日である。201 の形を確かめるとき、開始日と終了日が文字列かどうかしか見ていなかった。そのため空の文字の期間が、そのまま成立の表示に出ていた"
+    change: "201 の開始日と終了日が、契約の日付の形で、暦に実在する日かを確かめる (apps/web/src/api/reservations.ts の isContractDate)。そうでなければ createdUnreadable を返し、送った期間で成立を出す。空の文字・形の違い・5 桁の年・暦に無い日・13 月、うるう年の 2 月 29 日の単体テストを足した。前提 A-005 を直した"
+  - finding: "below-threshold: 全角の空白を trim が落とす"
+    result: refuted
+    reason: "選ぶ値と送る ID は正しく、ID を添えて見分けやすくなるだけである。利用者が困る場面が無いので、直さない"
+  - finding: "below-threshold: 届かなかったときのログに trace_id が無い"
+    result: accepted
+    reason: "前提 A-008 は、trace_id が無ければ「不明」と出すと決めている。届かなかったときのログだけ、そのとおりになっていなかった"
+    change: "届かなかったときのログに「trace_id 不明」を添えた (apps/web/src/api/reservations.ts)。前提 A-008 に、届かなかったときの扱いを書き足した"
+  - finding: "below-threshold: 一覧の項目に name か kind が欠けると例外になる"
+    result: refuted
+    reason: "一覧の契約は name と kind を必須にしている。指摘も、契約どおりの一覧では起きないとしている。契約に無い形の守りは足さない"
+decisions:
+  - id: D1
+    topic: "届かなかった失敗と VALIDATION_ERROR の文"
+    choice: "記憶に置いた指摘の前提のまま、共通部品の既定の文を出す。画面で文を足さず、課題も出し直さない"
+    reason: "文を決める共通部品は既存ファイルで、画面のティアは変えられない。前の回と同じ扱いにする"
+  - id: D2
+    topic: "空の code の扱い"
+    choice: "エラーの本文の code が空の文字なら、読めなかったものとして扱い、status で決まる code に移す (前提 A-007)"
+    reason: "空の code は、契約のどの ErrorCode にも当たらない。409 は status だけで理由が決まる"
+  - id: D3
+    topic: "201 の期間の確かめ方"
+    choice: "開始日と終了日を、契約の pattern (年は 0001〜9999) と暦の実在で確かめる。そうでなければ送った期間で成立を出す (前提 A-005)"
+    reason: "契約の Date は format が date で、pattern を持つ。送った期間は、成立した予約と同じ期間である"

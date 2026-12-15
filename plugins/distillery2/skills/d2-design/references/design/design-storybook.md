@@ -4,7 +4,7 @@
 > `rendering: spa` (ヒント無しの既定) のときは、`create-next-app` の代わりに **Vite + React + TypeScript + Storybook (`@storybook/react-vite`)** で同じ構成 (tokens / components / stories / MDX) を作る。framework 名 (`@storybook/nextjs-vite` → `@storybook/react-vite`) と初期化コマンドを読み替え、それ以外の手順 (トークン CSS・部品・Story・F6 受け渡し) は共通。ADR が SPA 方針なのに Next.js を選ばない。
 
 Next.js + TypeScript + Tailwind CSS v4 + Storybook のアプリを生成する (SSR/SSG 構成)。
-出力先は `docs/design/storybook-app/` (d2-foundation phase=F6 がここを `packages/ui/` に取り込む)。
+出力先は `docs/design/storybook-app/` (進行役の `importUi.js` がここを `packages/ui/` に取り込む)。
 
 > API・パッケージ名は Context7 (Storybook / Tailwind CSS v4 公式ドキュメント, 2026-09-23 確認) に基づく。
 > 具体的なメジャーバージョンは生成時点の最新を `create-next-app@latest` / `storybook@latest` で入れる。
@@ -12,7 +12,7 @@ Next.js + TypeScript + Tailwind CSS v4 + Storybook のアプリを生成する (
 ## プロジェクト初期化
 
 出力先は `docs/design/storybook-app/`。**必ず `docs/design` へ移動してから** `create-next-app` を実行する
-(リポジトリルートで実行するとルート直下に `storybook-app/` ができ、F6 の `--from docs/design/storybook-app` が空になる)。
+(リポジトリルートで実行するとルート直下に `storybook-app/` ができ、`importUi.js` の `--from docs/design/storybook-app` が空になる)。
 
 ```bash
 mkdir -p docs/design
@@ -39,7 +39,7 @@ storybook-app/
     tokens/tokens.json      # tokens.json (screens.yaml の tokens.file。src/ 配下に置く)
 ```
 
-> **重要**: `tokens/` は必ず `src/` 配下に置く。F6 の `importUi.js` は `src/` だけを `packages/ui/` に
+> **重要**: `tokens/` は必ず `src/` 配下に置く。`importUi.js` は `src/` だけを `packages/ui/` に
 > コピーするため、`src/` の外 (storybook-app 直下など) に置くとトークン JSON が取り込まれない。
 
 ## .storybook/main.ts (framework)
@@ -116,16 +116,19 @@ body { background: var(--background); color: var(--foreground); font-family: var
 ## ビルド検証
 
 ```bash
-npx storybook build
+node <skills>/d2-design/scripts/captureStories.js --cwd . --build-only
 ```
+
+リポのルートで回す (exit 0 = ビルドが通った)。スクリプトが `docs/design/storybook-app/` で `storybook build` を回し、出力をリポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。
+撮影 (`--build-only` なし) も、同じ場所にビルドする。リポの外 (`/tmp` など) には出力しない。
 
 主な失敗パターン: `@storybook/blocks` の import (→ `@storybook/addon-docs/blocks`)、
 CSS 変数の未定義 (→ design-tokens.css に追加)、TypeScript 型エラー。
 
-## F6 への受け渡し
+## 取り込みへの受け渡し
 
 - 生成物一式を `docs/design/storybook-app/` に置く (初期化を `docs/design` で実行していれば自然にここに入る)。
-- d2-foundation phase=F6 (`importUi.js --from docs/design/storybook-app`) が
+- 進行役が回す `importUi.js --from docs/design/storybook-app` が
   ソースを `packages/ui/` にコピーし、取り込み記録を `packages/ui/.imported.yaml` に残す。
 - screens.yaml の `story` / `components` / `tokens.file` は **`src/` からの相対パス**
   (`validateScreens.js --app docs/design/storybook-app/src` が実在を検査する)。

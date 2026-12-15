@@ -1,0 +1,14 @@
+schema_version: distillery2.handoff/v1
+step: asbuilt
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: 課題の下書き
+    choice: 下書きを書かない
+    reason: "要約の課題の 2 行は、どちらも抽出節「決めたこと」の人が承認した前提 (検証役の major) に載っている"
+  - id: D2
+    topic: 依存グラフの違反 1 件の扱い
+    choice: 課題にしない
+    reason: "違反は apps/web/dist の生成物の no-orphans の warn で、この UC のコードの依存の向きの違反ではない"

@@ -1,0 +1,18 @@
+schema_version: distillery2.handoff/v1
+step: tier
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "契約の変更に合わせた web のコード"
+    choice: "web のコードと単体テストを変えず、attempt 1 の実装のまま終える"
+    reason: "画面の要求は、いつも Content-Type を application/json にして送る (apps/web/src/api/reservations.ts の 70 行)。本文は ID 2 つと日付 2 つだけなので、64 KiB に届かない。新しい VALIDATION_ERROR (400) は、今の 201 以外の扱いのまま理由のコードとして出せる"
+  - id: D2
+    topic: "年 0000 の日付を画面で確かめるか"
+    choice: "画面では日付の年の範囲を確かめず、API が返す VALIDATION_ERROR をそのまま出す"
+    reason: "画面は期間の正しさを API に任せている (reserveEquipment.ts の 28 行)。VALIDATION_ERROR の文は、記憶の指摘 (予約の知らせに入力の誤りの文が無い) の前提どおり、今の共通部品の既定の文を出す"
+  - id: D3
+    topic: "前提の記録の引き継ぎ"
+    choice: "attempt 1 の前提 6 件を、中身を変えずに attempt 2 の記録に写す"
+    reason: "契約の変更は 6 件の前提のどれにも触れない。指す行 (target) も今のコードと合っている"

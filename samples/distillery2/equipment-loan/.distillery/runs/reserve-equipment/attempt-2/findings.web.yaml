@@ -1,0 +1,193 @@
+schema_version: "2.2"
+uc: "reserve-equipment"
+tier: "web"
+attempt: 2
+verified_at: "2026-11-26T05:26:03Z"
+gates_read:
+  static: pass
+  unit: pass
+  contract: pass
+  uc-bdd: pass
+  acceptance: pass
+viewpoints_checked:
+  uc_intent:
+    status: done
+    note: "受入基準 SPEC-001-01 の 8 件はすべて @acceptance のシナリオが覆い、uc-bdd 177 step、受入 (API 16 step、画面 67 step)、web の単体 58 件がすべて passed。画面は story の EquipmentReservation と同じ部品と並びで組まれ、packages/ui の変更は無い。画面は今日の日付で断らず、期間の正しさは API の INVALID_PERIOD の code で表示している。他 UC への波及: 該当なし (共有の候補が無く、画面を使う UC はこの UC だけ)。前の attempt の指摘はこの attempt の判定に含めていない。"
+  assumption_conformance:
+    status: done
+assumptions_sha256: "f8a56c28dd99d1603cf7425f921db50deff4f63b959cc2d742fb5f40b56e1d24"
+assumption_verdicts:
+  - id: A-001
+    tier: web
+    assumption: "予約の API が届かなかったときと、201 以外のエラーの本文から code を読めず status でも決まらなかったときは、理由のコードを INTERNAL_ERROR にする。画面には「予約できませんでした」と、もう一度「予約する」を押す案内を出す。自動では送り直さない。欄の値は残すので、同じ内容でそのまま送り直せる。status で code が決まる場合は前提 A-007 による"
+    target: "apps/web/src/pages/reserveEquipment.ts:23"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-001
+    evidence: "契約の createReservation の応答は code のある失敗だけを言い分け、届かない失敗の表示はシナリオにも story にも無い。自動で送り直さない点は tier-frontend.md の ADR 0014 の細目のとおりで、矛盾は無い"
+  - id: A-002
+    tier: web
+    assumption: "成立した予約の ID が、画面を開いたときに読んだ社員と備品の一覧に無ければ、備品名と氏名の代わりに ID の文字をそのまま出す。備品の種類は出さない。一覧に有るときは、契約の説明のとおり一覧の name を出す"
+    target: "apps/web/src/pages/reserveEquipment.ts:122"
+    category: data_format
+    verified_category: data_format
+    verdict: spec_absent
+    finding_id: F-002
+    evidence: "契約の 201 の説明は一覧の id と照合して name を使うと決めるが、一覧に無いときの表示は決めていない (contract-slice.json の /api/reservations post 201)"
+  - id: A-003
+    tier: web
+    assumption: "社員と備品の一覧のどちらかが 200 の配列で返らなければ、読み込めなかったことを出し、予約の欄とボタンを押せなくする。読み直しのボタンは置かず、画面を開き直してもらう。自動では読み直さない"
+    target: "apps/web/src/pages/reserveEquipment.ts:100"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-003
+    evidence: "story の LoadError は文と欄の押せなさを示し、実装 (EquipmentReservationPage.tsx:93-103) はそれと同じ。片方だけ読めたときの扱いは story にも要求にも無い"
+  - id: A-004
+    tier: web
+    assumption: "「予約する」を押したら、応答を待つ前に、前の成立の表示と理由の表示を消す。成立したら、成立した予約を出して欄を空にする。成立しなかったら、理由を出して欄の値を残す"
+    target: "apps/web/src/pages/EquipmentReservationPage.tsx:67"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-004
+    evidence: "story の Submitting は前の結果を出さず、Reserved は空の欄を出す。成立しなかったときに値を残すことは story にもシナリオにも無い。シナリオの手順とは矛盾しない"
+  - id: A-005
+    tier: web
+    assumption: "予約の API が 201 を返したのに本文を予約として読めなかったときは、不成立にせず成立として出す。読めないとは、JSON でないときと、JSON でも契約の Reservation の必須の項目 (id・equipment_id・employee_id・created_at が文字列、start_date・end_date が契約の日付の形 YYYY-MM-DD (年は 0001〜9999) で暦に実在する日、status が reserved) がそろわないときである。成立した予約の表示は、送った社員・備品・開始日・終了日から作る。名前は、契約の説明のとおり一覧の name と照合する"
+    target: "apps/web/src/api/reservations.ts:114"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-005
+    evidence: "契約は 201 を成立と定め、送り直しでも要求と同じ内容の予約を返すと書く。本文を読めないときの扱いは契約に無い。日付の形の確かめ方は契約の Date の pattern と同じで、食い違いは無い"
+  - id: A-006
+    tier: web
+    assumption: "同じ氏名に見える社員と、同じ種類で同じ名前に見える備品は、選ぶ欄と成立した予約の表示で、名前の後ろに「(ID <社員ID か備品ID>)」を添える。同じに見えるかは、前後の空白を落とし、続く空白 (半角の空白・タブ・改行) を 1 つにまとめて比べる。全角の空白はまとめない。名前が重ならない項目と、並び順はそのままにする。選んだ値は ID のままにする"
+    target: "apps/web/src/pages/reserveEquipment.ts:61"
+    category: data_format
+    verified_category: data_format
+    verdict: spec_absent
+    finding_id: F-006
+    evidence: "一覧の契約は同じ名前を許し、並び順を ID の順と決めるが、見分け方の表示は決めていない。story の見本には名前の重なる例が無く、表示の文言は story に無い"
+  - id: A-007
+    tier: web
+    assumption: "予約の API のエラーの本文から code を読めたら、それを使う。code が空の文字のときは、読めなかったものとして扱う。読めなかったときだけ、契約がその status に code を 1 つだけ決めているもの (409 は RESERVATION_OVERLAP、400 は VALIDATION_ERROR) をその code にする。422 は code が 3 つあるので status だけでは決めず、前提 A-001 のとおり INTERNAL_ERROR にする"
+    target: "apps/web/src/api/reservations.ts:53"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-007
+    evidence: "status と code の対応は common.md の ADR 0011 の細目と契約の ErrorCode の説明のとおりで、矛盾は無い。本文を読めないときに status から code を決めることは、契約にもルールにも無い"
+  - id: A-008
+    tier: web
+    assumption: "予約の API の失敗のうち、届かなかったもの、status が 400・409・422 以外のもの、エラーの本文の code を読めなかったもの、201 の本文を予約として読めなかったものを、予期しない失敗として console.error に 1 行出す。出すのは操作 (POST /api/reservations)・status・trace_id・固定の理由だけで、本文の detail・title・氏名は出さない。trace_id は応答のヘッダ X-Request-Id を先に使い、無ければ本文の trace_id、どちらも無ければ「不明」と出す。届かなかったときは応答が無いので、いつも「不明」と出す"
+    target: "apps/web/src/api/reservations.ts:169"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-008
+    evidence: "予期しない失敗だけを console.error に出すこと (tier-frontend.md の ADR 0012) と、氏名と本文を出さないこと (common.md の ADR 0012) はルールの復唱。何を予期しない失敗とするかと trace_id を添えることはルールに無い"
+  - id: V-001
+    tier: web
+    assumption: "社員と備品の一覧は、200 の応答の本文が配列なら、各件の id・name・kind の形を確かめずに、そのまま選ぶための一覧にする"
+    target: "apps/web/src/api/masterData.ts:60"
+    category: null
+    verified_category: error_handling
+    verdict: unlisted
+    finding_id: F-009
+    evidence: "masterData.ts:56-60 は配列かだけを見て body as T[] で返す。201 の本文は契約の Reservation の形を確かめている (reservations.ts:114-126) のに、一覧の各件の形は確かめない。前提の記録にこの判断が無い"
+assumption_verdicts_summary:
+  consistent: 0
+  spec_absent: 8
+  contradicts: 0
+  unlisted: 1
+findings:
+  - id: F-001
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-001
+    severity: minor
+    title: "code の無い失敗の表示は仕様に無い"
+    target: "apps/web/src/pages/reserveEquipment.ts:23"
+    claim: "届かない失敗と code を読めない失敗を INTERNAL_ERROR として「予約できませんでした」と出すことは、仕様に照合先が無い。"
+    evidence: "contract-slice.json の /api/reservations post の responses は code のある失敗だけを持つ。features/uc/reserve-equipment.feature に届かない失敗のシナリオは無い。表示の文は packages/ui/components/domain/reservationMessages.ts の既定の文で、新しい文言は足していない"
+  - id: F-002
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-002
+    severity: minor
+    title: "一覧に無い ID の表示は仕様に無い"
+    target: "apps/web/src/pages/reserveEquipment.ts:122"
+    claim: "成立した予約の ID が一覧に無いときに ID をそのまま出すことは、契約にもシナリオにも無い。"
+    evidence: "契約の 201 の説明は一覧と照合して name を使うと書くだけである。reserveEquipment.ts:122 と :124 が ID に落とす"
+  - id: F-003
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-003
+    severity: minor
+    title: "一覧の片方が読めないときの扱いは仕様に無い"
+    target: "apps/web/src/pages/reserveEquipment.ts:100"
+    claim: "社員と備品の一覧のどちらかが読めないときに予約の欄ごと押せなくすることは、story の LoadError の延長で、要求に照合先が無い。"
+    evidence: "packages/ui/stories/EquipmentReservation.stories.tsx の LoadError は loadFailed で欄を押せなくする。片方だけ読めたときの扱いは story にも requirements.yaml の SPEC-001-01 にも無い"
+  - id: F-004
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-004
+    severity: minor
+    title: "送るときの前の結果と欄の扱いは仕様に無い"
+    target: "apps/web/src/pages/EquipmentReservationPage.tsx:67"
+    claim: "送るたびに前の結果を消し、成立したら欄を空にし、成立しなかったら値を残すことは、story の状態から読み取った判断で、要求に照合先が無い。"
+    evidence: "EquipmentReservationPage.tsx:67-68 で前の結果を消し、:75 で formKey を増やして欄を作り直す。story の Submitting と Reserved の形と食い違いは無い"
+  - id: F-005
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-005
+    severity: minor
+    title: "201 の本文を読めないときの扱いは仕様に無い"
+    target: "apps/web/src/api/reservations.ts:114"
+    claim: "201 の本文を予約として読めないときに、送った値で成立を出すことは、契約に照合先が無い。"
+    evidence: "reservations.ts:158-166 が createdUnreadable を返し、reserveEquipment.ts:46-48 が送った値と status reserved で成立を作る。契約は 201 を成立と定めるので矛盾は無い"
+  - id: F-006
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-006
+    severity: minor
+    title: "名前の重なりに ID を添える表示は story に無い"
+    target: "apps/web/src/pages/reserveEquipment.ts:61"
+    claim: "名前が重なる社員と備品に「(ID …)」を添える表示は、承認済みの story の見本に無い文言である。名前が重ならないときは表示が変わらないので、story の構造とは食い違わない。"
+    evidence: "reserveEquipment.ts:69-76 が重なる名前に ID を添える。packages/ui/stories/sampleData.ts の見本に重なる名前は無い。一覧の契約 (listEmployees・listEquipment の説明) は同じ名前を許す"
+  - id: F-007
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-007
+    severity: minor
+    title: "status から code を補うことは仕様に無い"
+    target: "apps/web/src/api/reservations.ts:53"
+    claim: "エラーの本文の code を読めないときに、400 と 409 だけ status から code を決めることは、契約に照合先が無い。"
+    evidence: "contract-slice.json の 409 と 400 の応答の schema は code を 1 つに決めている。reservations.ts:174 が status の表に落とす。422 は決めないので、INVALID_PERIOD を誤って出すことは無い"
+  - id: F-008
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-008
+    severity: minor
+    title: "予期しない失敗の範囲と trace_id は仕様に無い"
+    target: "apps/web/src/api/reservations.ts:169"
+    claim: "どの失敗を予期しない失敗として console.error に出すかと、trace_id を添えることは、ルールに照合先が無い。"
+    evidence: "tier-frontend.md の ADR 0012 は予期しない失敗だけを出すと決めるが、範囲は決めていない。出す項目は操作・status・trace_id・固定の理由だけで、common.md の ADR 0012 の氏名と本文を出さない決まりに反しない"
+  - id: F-009
+    viewpoint: assumption_conformance
+    kind: unlisted
+    assumption_id: V-001
+    severity: minor
+    title: "一覧の各件の形を確かめていない"
+    target: "apps/web/src/api/masterData.ts:60"
+    claim: "社員と備品の一覧の各件の形を確かめずに使う判断が、前提の記録に無い。"
+    evidence: "masterData.ts:56-60 は配列かだけを確かめて body as T[] で返す。201 の本文は reservations.ts:114-126 で契約の形を確かめており、扱いがそろっていない。契約の Employee と Equipment は id・name (と kind) を必須にしている"
+summary:
+  blocker: 0
+  major: 0
+  minor: 9
+asks: []
+upstream_issues: []

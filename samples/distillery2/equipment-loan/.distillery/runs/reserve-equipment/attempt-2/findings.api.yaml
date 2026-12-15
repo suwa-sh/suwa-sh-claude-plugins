@@ -1,0 +1,247 @@
+schema_version: "2.2"
+uc: "reserve-equipment"
+tier: "api"
+attempt: 2
+verified_at: "2026-11-26T05:26:04Z"
+gates_read:
+  static: pass
+  unit: pass
+  contract: pass
+  uc-bdd: pass
+  acceptance: pass
+viewpoints_checked:
+  uc_intent:
+    status: done
+    note: "シナリオ 18 本と受入 (API 2 本・画面 6 本) は全 step が passed。受入基準 SPEC-001-01-1 から 8 はすべて @acceptance のシナリオが覆う。判定の順番・重なりの判定・同時の申込み・送り直し・エラーの文言は、契約と開発ルールのとおりに実装されている。前の実装で指摘された年 0000 の日付と本文の大きさの上限は、今の実装で VALIDATION_ERROR になる。他 UC への波及: 該当なし (契約の機能の対応表に載る UC はこの機能だけで、共有の候補も無い)。"
+  assumption_conformance:
+    status: done
+assumptions_sha256: "519e1f56739079539952996022808372cab7c4486cf829b56eedf61ccc014297"
+assumption_verdicts:
+  - id: A-001
+    tier: api
+    assumption: "応答の created_at は、UTC にした RFC 3339 (末尾 Z) で返す。秒より細かい桁は、DB が持つ桁 (マイクロ秒まで) のまま返し、末尾の 0 は付けない。秒より細かい桁が 0 なら秒までになる (例 2026-11-20T00:00:00Z)。形はハンドラの formatCreatedAt の 1 か所で決める"
+    target: "apps/api/internal/handler/reservations.go:171"
+    category: data_format
+    verified_category: data_format
+    verdict: spec_absent
+    finding_id: F-001
+    evidence: "契約の Reservation.created_at は UTC と末尾 Z だけを決め、秒より細かい桁の書き方を決めていない。実装は reservations.go:172 の 1 か所で形を決めている (共通ルールの推奨のとおり)。"
+  - id: A-002
+    tier: api
+    assumption: "要求の equipment_id と employee_id は、16 進の大文字と小文字のどちらも UUID の形として受け、小文字にそろえて usecase に渡す。送り直しの判定は小文字どうしで比べる"
+    target: "apps/api/internal/handler/reservations.go:124"
+    category: input_validation
+    verified_category: input_validation
+    verdict: spec_absent
+    finding_id: F-002
+    evidence: "契約の Uuid は format uuid だけで、大文字の扱いを決めていない。reservations.go:32 の形の検査は大文字を受け、reservations.go:124-125 で小文字にそろえる。"
+  - id: A-005
+    tier: api
+    assumption: "INTERNAL_ERROR の title は「システムの中で失敗した」、detail は「要求を処理できなかった。時間をおいてやり直す」にする"
+    target: "apps/api/internal/handler/errors.go:25"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-003
+    evidence: "契約の InternalError の応答に例が無い。Problem は title と detail を必須にする。エラーの決定 (ADR 0011) は汎用の文にすることだけを決める。文言は errors.go:25-26 にあり、システムの詳細を含まない。"
+  - id: A-006
+    tier: api
+    assumption: "備品と社員がどちらもいないときは UNKNOWN_EQUIPMENT を返す。備品がいるかを先に、社員がいるかを後に確かめる"
+    target: "apps/api/internal/usecase/reserve_equipment.go:64"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-004
+    evidence: "契約の createReservation の説明は「3. 備品と社員がいるか」とまとめて書き、2 つの間の順番を決めていない。実装は reserve_equipment.go:59-72 で備品、社員の順に確かめる。"
+  - id: A-007
+    tier: api
+    assumption: "備品と社員の確かめ・重なりの事前の確認・記録を、1 つの取引にまとめず別々の文で行う。重複は排他の制約、いない備品と社員は外部キーが最後に止め、違反は業務のエラーに変える"
+    target: "apps/api/internal/usecase/reserve_equipment.go:81"
+    category: persistence
+    verified_category: persistence
+    verdict: spec_absent
+    finding_id: F-005
+    evidence: "冪等性の決定 (ADR 0014) は重複の最後の砦を排他の制約にすると決めるが、取引の境界を決めていない。store.go:88 の INSERT は単独の文で、違反は store.go:197-209 で業務のエラーに変わる。取引の境界は保存の方式の判断で、人の回答が要る。"
+  - id: A-008
+    tier: api
+    assumption: "重なりの事前の確認では、同じ備品で start_date <= 終了日 かつ end_date >= 開始日 の予約だけを読み、重なりの判定そのものは usecase が Period.Overlaps で行う"
+    target: "apps/api/internal/store/store.go:60"
+    category: performance
+    verified_category: performance
+    verdict: spec_absent
+    finding_id: F-006
+    evidence: "読む行の絞り方は決定にも契約にも無い。判定の正本は period.go:28-30 の Overlaps で、DDD の決定 (ADR 0010) のとおり。状態で絞らないが、契約の状態は reserved だけで、排他の制約も状態で絞らないので、条件「予約期間の重なり判定」と食い違わない。"
+  - id: A-009
+    tier: api
+    assumption: "DB の待ちの 5 秒の打ち切りは、3 つの入口のハンドラが要求の context に付け、usecase と store はその context を使う。打ち切りは db_timeout、接続の失敗は db_unavailable、ほかの DB の失敗は db_error のシステムのエラーにする。DB が SQLSTATE を返して接続を断ったとき (パスワードの不一致など) も db_unavailable にし、SQLSTATE も残す (store の wrap)"
+    target: "apps/api/internal/handler/reservations.go:20"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-007
+    evidence: "5 秒と err_kind の 4 つの値は決定 (ADR 0014・0012) にある。打ち切りを付ける層と失敗の種類の見分け方は決まっていない。実装は reservations.go:62、choices.go:32 と choices.go:50 で context に付け、store.go:215-228 で種類を分ける。usecase は時刻を読まない決まりにも合う。"
+  - id: A-010
+    tier: api
+    assumption: "domain の Reservation は、決定が挙げる 5 つの項目に加えて、記録した時刻 (CreatedAt) を持つ。送り直しの応答で、成立済みの予約の時刻を返すため"
+    target: "apps/api/internal/domain/reservation.go:28"
+    category: data_format
+    verified_category: data_format
+    verdict: spec_absent
+    finding_id: F-008
+    evidence: "DDD の決定 (ADR 0010) の Reservation の項目に記録した時刻が無い。契約の Reservation は created_at を必須にし、送り直しでは成立済みの時刻を返すと決める。項目を足すことは決定と両立する。"
+  - id: A-011
+    tier: api
+    assumption: "予約の記録が DB のデッドロックの検出 (SQLSTATE 40P01) で打ち切られたら、最初の 1 回を含めて 3 回まで同じ記録を出し直す。出し直しで排他の制約の違反 (23P01) になれば、重なる予約を読み直して送り直しなら 201、別の予約との重なりなら RESERVATION_OVERLAP の 409 にする。3 回とも打ち切られたか、DB の待ちの 5 秒を過ぎたら INTERNAL_ERROR の 500 にする"
+    target: "apps/api/internal/store/store.go:108"
+    category: error_handling
+    verified_category: error_handling
+    verdict: spec_absent
+    finding_id: F-009
+    evidence: "デッドロックの扱いと出し直しの回数は決定にも契約にも無い。store.go:87 と store.go:104-117 で出し直し、待ちを打ち切ったら止める。読み直しは reserve_equipment.go:82-88 で、冪等性の決定の同じ基準を使う。uc-bdd.json の同時の申込みのシナリオ 3 本は passed。"
+  - id: A-013
+    tier: api
+    assumption: "契約テストは、DB の接続のプールが新しくつなぐたびに (AfterConnect)、接続先を確かめる。DB の名前が _test で終わり、接続先が 127.0.0.1 か ::1 で、DB の置き場がリポの .tmp/test-db/data のクラスタの接続だけをプールに入れる。どれかが違えば、その接続を使わず、書き込まずにテストを落とす"
+    target: "apps/api/contracttest/support.go:124"
+    category: security
+    verified_category: security
+    verdict: spec_absent
+    finding_id: F-010
+    evidence: "テストの規約は使い捨ての DB を使うと決めるが、go test を直接回したときの守りを決めていない。基準は基盤の決めごと F9 (テスト用の DB の置き場と接続先) と同じで、食い違わない。実装は support.go:122-125 と checkTestDB。本番の DB を消さない守りなので、人の回答が要る。"
+  - id: A-014
+    tier: api
+    assumption: "Content-Type のヘッダが、メディアタイプとして読めない形 (引数の書き方が崩れているなど) なら、メディアタイプが application/json で始まっていても VALIDATION_ERROR の 400 にする。読めるかは Go の mime.ParseMediaType で決める"
+    target: "apps/api/internal/handler/reservations.go:138"
+    category: input_validation
+    verified_category: input_validation
+    verdict: spec_absent
+    finding_id: F-011
+    evidence: "契約は、メディアタイプが application/json なら引数が付いていても受けると決める。読めないヘッダの扱いは決めていない。実装は reservations.go:134-140。"
+  - id: V-001
+    tier: api
+    assumption: "同じ内容の送り直しで成立済みの予約を返すときは、ログを出さない"
+    target: "apps/api/internal/usecase/reserve_equipment.go:132"
+    category: null
+    verified_category: error_handling
+    verdict: unlisted
+    finding_id: F-012
+    evidence: "ログの決定 (ADR 0012) は、予約の成立と、重なりと期間の誤りで断ったときの info を決める。送り直しのログは決めていない。reserve_equipment.go:75-77 と finish (reserve_equipment.go:123-133) は、送り直しのときログを出さずに返す。前提のファイルに無い。"
+assumption_verdicts_summary:
+  consistent: 0
+  spec_absent: 11
+  contradicts: 0
+  unlisted: 1
+findings:
+  - id: F-001
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-001
+    severity: minor
+    title: "記録した時刻の秒未満の桁は仕様に無い"
+    target: "apps/api/internal/handler/reservations.go:171"
+    claim: "created_at の秒より細かい桁の書き方は、契約に無い実装者の判断である。"
+    evidence: "契約の Reservation.created_at は UTC と末尾 Z だけを決める。形は reservations.go:172 の 1 か所に集めてある。"
+  - id: F-002
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-002
+    severity: minor
+    title: "UUID の大文字の扱いは仕様に無い"
+    target: "apps/api/internal/handler/reservations.go:124"
+    claim: "大文字の UUID を受けて小文字にそろえるのは、契約に無い実装者の判断である。"
+    evidence: "契約の Uuid は format uuid だけを決める。reservations.go:32 と reservations.go:124-125。"
+  - id: F-003
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-005
+    severity: minor
+    title: "INTERNAL_ERROR の文言は契約に例が無い"
+    target: "apps/api/internal/handler/errors.go:25"
+    claim: "INTERNAL_ERROR の title と detail は、契約に例が無いので実装者が決めた。"
+    evidence: "契約の InternalError に例が無く、Problem は title と detail を必須にする。エラーの決定は汎用の文にすることだけを決める。errors.go:25-26 の文はシステムの詳細を含まない。"
+  - id: F-004
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-006
+    severity: minor
+    title: "備品と社員の確かめの順番は仕様に無い"
+    target: "apps/api/internal/usecase/reserve_equipment.go:64"
+    claim: "備品と社員がどちらもいないとき UNKNOWN_EQUIPMENT を返すのは、実装者の判断である。"
+    evidence: "契約の createReservation の判定の順番は、3 番で備品と社員をまとめて書く。reserve_equipment.go:59-72。"
+  - id: F-005
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-007
+    severity: major
+    title: "確かめと記録の取引の境界は仕様に無い"
+    target: "apps/api/internal/usecase/reserve_equipment.go:81"
+    claim: "確かめと記録を 1 つの取引にしない判断は、保存の方式の前提で、人の回答が要る。"
+    evidence: "冪等性の決定は最後の砦を排他の制約にすると決めるが、取引の境界を決めない。store.go:88 の INSERT は単独の文で、違反は store.go:197-209 で業務のエラーになる。備品と社員はこのシステムで変えない (ADR 0005)。"
+  - id: F-006
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-008
+    severity: minor
+    title: "重なりの確認で読む行の絞り方は仕様に無い"
+    target: "apps/api/internal/store/store.go:60"
+    claim: "事前の確認で読む予約を SQL で絞るのは、性能のための実装者の判断である。"
+    evidence: "判定は period.go:28-30 の Overlaps で行い、DDD の決定のとおり。状態で絞らないが、契約の状態は reserved だけなので条件と食い違わない。"
+  - id: F-007
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-009
+    severity: minor
+    title: "5 秒の打ち切りを付ける層は仕様に無い"
+    target: "apps/api/internal/handler/reservations.go:20"
+    claim: "打ち切りをハンドラで付ける層の選び方と失敗の種類の見分け方は、実装者の判断である。"
+    evidence: "5 秒と err_kind の値は決定にある。reservations.go:62、choices.go:32、choices.go:50、store.go:215-228。"
+  - id: F-008
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-010
+    severity: minor
+    title: "予約の型に記録した時刻を足した"
+    target: "apps/api/internal/domain/reservation.go:28"
+    claim: "domain の Reservation に CreatedAt を足したのは、決定の項目に無い実装者の判断である。"
+    evidence: "DDD の決定の Reservation の項目に記録した時刻が無い。契約の Reservation は created_at を必須にする。項目を足すことは決定と両立する。"
+  - id: F-009
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-011
+    severity: minor
+    title: "デッドロックの出し直しの回数は仕様に無い"
+    target: "apps/api/internal/store/store.go:108"
+    claim: "デッドロックで打ち切られた記録を 3 回まで出し直すのは、実装者の判断である。"
+    evidence: "決定にも契約にもデッドロックの扱いが無い。store.go:87 と store.go:104-117。uc-bdd.json の同時の申込みのシナリオ 3 本は passed。"
+  - id: F-010
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-013
+    severity: major
+    title: "契約テストの接続先の守りは仕様に無い"
+    target: "apps/api/contracttest/support.go:124"
+    claim: "go test を直接回したときに本番の DB へ書かない守りは、実装者の判断で、人の回答が要る。"
+    evidence: "テストの規約は使い捨ての DB を使うと決めるが、直接回したときの守りを決めない。基準は基盤の決めごと F9 と同じ。support.go:122-125 と checkTestDB。"
+  - id: F-011
+    viewpoint: assumption_conformance
+    kind: spec_absent
+    assumption_id: A-014
+    severity: minor
+    title: "読めない Content-Type の扱いは仕様に無い"
+    target: "apps/api/internal/handler/reservations.go:138"
+    claim: "メディアタイプとして読めないヘッダを VALIDATION_ERROR にするのは、実装者の判断である。"
+    evidence: "契約は application/json なら引数付きでも受けると決め、読めないヘッダの扱いを決めない。reservations.go:134-140。"
+  - id: F-012
+    viewpoint: assumption_conformance
+    kind: unlisted
+    assumption_id: V-001
+    severity: minor
+    title: "送り直しのときログを出さない"
+    target: "apps/api/internal/usecase/reserve_equipment.go:132"
+    claim: "送り直しで成立済みの予約を返すときにログを出さない判断が、前提のファイルに無い。"
+    evidence: "ログの決定は、成立と、重なりと期間の誤りで断ったときの info だけを決める。reserve_equipment.go:75-77 と reserve_equipment.go:123-133 は、送り直しのときログを出さない。"
+summary:
+  blocker: 0
+  major: 2
+  minor: 10
+asks: []
+upstream_issues: []

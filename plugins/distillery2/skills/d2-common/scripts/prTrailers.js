@@ -7,6 +7,7 @@
  *   node prTrailers.js --run ... --commit-message "feat: 貸出を登録する" --strict     # 件名 + 空行 + trailer を出す
  *   --base <ref>            Basis-* の起点 (既定: origin/HEAD → main → master との merge-base。squash で消える branch 上の commit を指さない)
  *   --co-author "<Name <email>>"  Co-Authored-By trailer (複数可。ハーネスの attribution 行をそのまま渡す)
+ *   --feedback-consumed <docs/feedback/<issue>.md>  Feedback-Consumed trailer (複数可。この commit で git rm した課題ファイル = 開き直しのきっかけの課題と、持ち越した課題)
  *
  * --strict (main マージ時に使う): UC / Basis-Requirements / Gates (全段 pass) / Assumptions / As-Built が揃わなければ exit 1
  *
@@ -33,6 +34,12 @@ function parseArgs(argv) {
     else if (a === '--strict') o.strict = true;
     else if (a === '--base') o.base = argv[++i];
     else if (a === '--co-author') (o.coAuthors ||= []).push(argv[++i]);
+    else if (a === '--feedback-consumed') {
+      // 値を渡し損ねると、次の引数 (--strict など) を課題の名前として食べて、検査が外れる
+      const v = argv[++i];
+      if (v === undefined || !v.trim() || v.startsWith('--')) throw new Error('--feedback-consumed <docs/feedback/<issue>.md> の値が無い');
+      (o.consumed ||= []).push(v);
+    }
     else throw new Error(`Unknown arg: ${a}`);
   }
   if (!o.run) throw new Error('--run <runDir> is required');
@@ -70,7 +77,7 @@ function resolveBaseRef(cwd, base) {
   return null;
 }
 
-function buildTrailers({ cwd, runDir, docsRoot = 'docs', base = null, coAuthors = [] }) {
+function buildTrailers({ cwd, runDir, docsRoot = 'docs', base = null, coAuthors = [], consumed = [] }) {
   const events = readEvents(runDir);
   const slug = (events[0] && events[0].slug) || path.basename(runDir);
   const uc = findUseCase(cwd, docsRoot, slug);
@@ -102,6 +109,8 @@ function buildTrailers({ cwd, runDir, docsRoot = 'docs', base = null, coAuthors 
   if (uc) trailers.push(['As-Built', `${docsRoot}/as-built/${uc.business}/${uc.uc}/index.md`]);
   // Feedback trailer は出さない (0.1.26): 還流は main マージ (squash) の後に main の上で行うので、squash commit の時点では還流の記録が無い。
   // 還流の commit は自分の trailer (Feedback-Kind / Feedback-From-UC / Feedback-Issue) を持つ
+  // この commit で消した課題ファイル (開き直しのきっかけの課題・持ち越した課題。1 件 1 行)
+  for (const f of consumed) trailers.push(['Feedback-Consumed', String(f).split(path.sep).join('/')]);
   // 共著 (ハーネスの attribution 行をそのまま渡す。0.1.10 実走 ④-7: オーケストレータが手で足していた)
   for (const c of coAuthors) trailers.push(['Co-Authored-By', c]);
   return trailers;
@@ -140,7 +149,7 @@ function main(argv) {
   try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const runDir = path.resolve(o.cwd, o.run);
   if (!fs.existsSync(runDir)) { console.error(`run dir not found: ${runDir}`); return 2; }
-  const trailers = buildTrailers({ cwd: o.cwd, runDir, docsRoot: o.docsRoot, base: o.base, coAuthors: o.coAuthors || [] });
+  const trailers = buildTrailers({ cwd: o.cwd, runDir, docsRoot: o.docsRoot, base: o.base, coAuthors: o.coAuthors || [], consumed: o.consumed || [] });
   if (o.strict) {
     const problems = strictProblems(trailers, o.cwd);
     if (problems.length) { console.error(`prTrailers --strict: ${problems.join('; ')}`); return 1; }

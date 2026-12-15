@@ -9,9 +9,9 @@
 | 3 | 承認されたら commit する。差し戻しなら 1 に戻る |
 
 1. 要望テキストを `docs/input/要望-<YYYYMMDD>.md` に写す (本文で渡されたときも、リポの外のファイルで渡されたときも。要求の入力の正本として 3 の commit に入る。要求のレビューが縦の整合を見る相手)。sub `d2-requirements` (input=<写したファイルのパス>) を派遣する
-2. 引き継ぎファイルを処理し、要求のレビュー (routing.md。`--point requirements`) を回す。その後 `docs/requirements/_review-summary.md` を材料に human-html-review で確認ページを作る
+2. 引き継ぎファイルを処理し、要求のレビュー (routing.md。`--point requirements`) を回す。その後 `docs/requirements/_review-summary.md` を材料に human-html-review で確認ページを作る (置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに 3 から続ける)
    (UC 一覧、業務ルール、状態遷移、受入基準、人に返す問い、レビューの結果。判断は「この要求で進めてよいか / 直す点」。auto でも必ず人に返す。recommend は推奨で承認して記録)
-3. 承認されたら `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A -- docs .distillery ':(exclude).distillery/logs' && git commit -m "req: initial requirements" -m "<attribution 行>"` で commit する。差し戻しなら指摘を input に足して 1 に戻る
+3. 承認されたら `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A -- docs .agents/memory .distillery ':(exclude).distillery/logs'` → `git commit -m "req: initial requirements" -m "<attribution 行>"` で commit する。差し戻しなら指摘を input に足して 1 に戻る
 
 手順 3 の commit には、引き継ぎファイル、決めたことの記録、レビューの結果も入れる。
 `.distillery/logs/` は入れない。
@@ -55,7 +55,7 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 | 「仮に決めた反映」 | 課題に決定が無く要求担当が案を選んだもの: 課題・選んだ案・理由。課題の決定の外の論点を要求担当が選んだもの: 課題・論点・選んだ案・理由 |
 
 決めずに返した論点は引き継ぎファイルの問いとして routing.md で振り分ける。
-続けて要求のレビュー (`--point requirements`) を回す。
+続けて要求のレビュー (`--point requirements`) を回す。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く (routing.md「記憶に置く指摘」)。
 
 `genUseCases.js` を d2-run が回す場合:
 
@@ -103,15 +103,19 @@ UC の実装で見つかった要求の穴 (戻し先が requirements の課題�
 
 4. 承認されたら、まず「対応する」残った作業を種類ごとの宛先に流す:
 
-- `design`: sub `d2-design mode=feedback items=<項目のファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」。項目が部品なら、報告の「影響する Story」(その部品から import を Story まで辿った一覧) を完了報告に転記する)。受理の条件と受理後の作業は下の「design の受理」
+- `design`: 派遣の前に `node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --adopt --cwd .` を回す (機能が `packages/ui/` に足した部品を、画面部品の見本へ同じパスで写す。結果の `adopted`。exit 1 は、見本に同じパスで違う中身がある (`conflicts`) か、足した部品に symlink がある (`symlinks`): 添えて止まって報告する)。`adopted` が 1 件でもあれば、items に `機能が足した部品を見本へ写した: <adopted の一覧>。docs/design/screens.yaml の対応と、見本の一覧の文書に足す` を 1 行足す (写したファイルは、下の「design の受理」の変わったファイルの照合で、項目のファイルとして数える)。
+  続けて sub `d2-design mode=feedback items=<項目のファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` (派遣表「① 要求の差分 (画面部品)」。項目が部品なら、報告の「影響する Story」(その部品から import を Story まで辿った一覧) を完了報告に転記する)。受理の条件と受理後の作業は下の「design の受理」
 - `assumption`: 3 でまとめた (slug, tier, attempt, id) ごとに 1 回だけ、対象の UC の run (main) に `node runState.js event .distillery/runs/<slug> assumption_resolved --data-file <json>` を追記する。JSON は `{"targets": [{"tier": "<tier>", "attempt": <n>, "id": "A-xxx"}], "decision": "<要求の差分の決定の要点>", "by": "req: feedback"}`
   (`runState.js` が各 target を `attempt-<n>/assumptions.<tier>.yaml` で確かめ、無い組は拒む。最新でない attempt の前提も閉じられる。AssumptionRecord の yaml は変えない)
 - 既存の持ち越しを流したら、`carry_over_pending` の run には `node runState.js event .distillery/runs/<slug> carry_over_migrated --data-file <json>` (`{"items": [...], "to": "req: feedback"}`) を追記する (再び移行の対象にしない)。`use-cases.yaml` の `carry_over` の行は 2 の再生成 (要求担当の差分更新か `genUseCases.js`) で消える
 - やり直す UC: 下の「やり直し」の節の `reopen` を UC ごとに回す
 
-次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
+次に、反映した課題ファイルと取り下げた課題ファイルを `git rm` し、genDocsReadme → `git add -A -- docs .agents/memory packages/ui .distillery` (`packages/ui` は design の作業があったときだけ。無いパスを名指ししない) → 本文ファイル (`.distillery/logs/req-feedback-<ts>.txt`。1 行目 `req: feedback`、空行、trailer) を書いて `git commit -F <本文ファイル>` (main マージ 3 と同じ書き方)。
 trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>.md`、取り下げた課題ごとに `Feedback-Dismissed: docs/feedback/<issue>.md`、最後に attribution 行 (git-delivery.md「commit の attribution」)。
-続けて routing.md「上流の差分の branch」の 3 で main へ確定する (push を含む)
+決定の記録の索引 (`docs/adr/index.md`) があれば、この commit の後に作り直して、もう 1 つ commit する (索引の basis は要求を入れた commit を指すので、`req: feedback` の commit の後でないと作り直せない。作り直さないと、以後の機能のゲートと基盤の受理が、生成物の鮮度で落ち続ける):
+`node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements` → `git add -- docs/adr/index.md` → `req: feedback (adr index)` で commit (trailer は attribution 行だけ)。
+受理: `node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements --check` が exit 0 (exit 1 のまま main へ確定しない)。
+続けて routing.md「上流の差分の branch」の 3 で main へ確定する (push を含む。`delivery: pr` のときは、同じ 3 のとおり PR で取り込む)
 
 #### design の受理
 
@@ -152,7 +156,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 1. **聞く**: 確認ページで UC ごとに「やり直す / 後で」。推奨は「やり直す」。「後で」の影響: 付いた仕様は実装されないまま残り、起動のたびに完了報告に載る (`uc=<slug>` の名指しでやり直せる)
 2. **退避**: 「やり直す」なら main の上で `node runState.js reopen <リポのルート> <slug> --from scenario --data-file <scan の uncovered_done のその UC の記録 (missing と acceptance_changed) の json>` を回す
-   (run を `.distillery/archive/runs/<slug>/<ts>/` へ移し、`reports/`・`traces/` は消し、`use-cases.yaml` の `status` を `planned` にする。進行中の UC は拒む)。
+   (run を `.distillery/archive/runs/<slug>/<ts>/` へ移し、`reports/` は消し、`use-cases.yaml` の `status` を `planned` にする。進行中の UC は拒む)。
 3. **回す**: 自動選択がやり直し中の UC を次の機能より先に選ぶ (名指しの起動ならそのまま続ける)。④ は main から新しい run で始まり、段ごとに次が変わる。派遣文に `reopened.json` の `missing` と `acceptance_changed` を添える (文面だけが変わった UC は `missing` が空で `acceptance_changed: true`)
 
 手順 2 の退避を回す場所:
@@ -160,11 +164,11 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 | 場面 | 回す場所と commit |
 |---|---|
 | 要求の差分の中 | 要求担当の反映の後の作業ツリー (未 commit) のまま回し、同じ `req: feedback` の commit に入れる |
-| 名指しの起動 | clean な main で回し、`genDocsReadme.js` → `git add -A -- docs .distillery/runs .distillery/archive` → `req(<slug>): reopen` で commit する |
+| 名指しの起動 | clean な main で回し、`genDocsReadme.js` → `git add -A -- docs .distillery/runs .distillery/archive` → `req(<slug>): reopen` で commit する (`delivery: pr` のときは、pr-delivery.md「main の上で作る commit」の branch で commit して PR で取り込む) |
 
 手順 3 で、段ごとに変わること:
 
 - scenario: 既存の feature に、網羅されていない受入基準のシナリオを足す (`acceptance_changed` なら、UC の受入基準をすべて既存のシナリオと照らし合わせ、文面が変わった受入基準のシナリオを直す。網羅の検査は番号しか見ないので、照らし合わせた結果を報告に書く)
 - contract: 既存の operation も直してよい (d2-contract の UC モード)
-- scaffold: 既存の `<slug>.steps.ts` は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
+- scaffold: 既存の step 定義のファイル (`<slug>.steps.<ext>`) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
 - tier 以降: 新しい UC と同じ

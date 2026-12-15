@@ -8,7 +8,7 @@
  * 導出できない項目: slug (英語 kebab-case)。暫定で `uc-<uc_id>` を置き、LLM が意味のある英名へ差し替える。
  * spec_ids はフロー (BUC) 単位で当てた候補。LLM が UC が実現する SPEC へ絞り込む。
  *
- * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers_hint / tiers / spec_ids_rejected / no_spec_reason を引き継ぐ
+ * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids / no_acceptance_reason を引き継ぐ
  * (LLM が編集した値を再生成で上書きしない。tiers は contract 段階で d2-run が書き戻す関与ティアで、以後のゲートが読む。0.1.28)。
  * spec_ids の再生成は却下済みを尊重する:
  *   candidates   = 今回の推定 − 既存 spec_ids − 既存 spec_ids_rejected (今回はじめて出た候補だけ)
@@ -29,6 +29,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml, stringifyYaml } = require('../../d2-common/scripts/lib/yaml');
+const { hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 
 /** state-schema.md の uc_id 生成式を JS で再現 (NFC 正規化 + Python json.dumps(ensure_ascii=False) 相当)。 */
 function ucId(parts, digits = 8) {
@@ -98,9 +99,26 @@ function parseBucTsv(text) {
   return order.map((k) => groups.get(k));
 }
 
-function inferTiers(g) {
+/**
+ * 画面を持つ製品かを、RDRA のシステム概要 (`システム概要.json`) の `interface_kind` で決める。
+ * 要求の段ではティアが決まっていないので、見られるのは要求の段が自分で記録した製品の種類だけである。
+ * 欄が無い・ファイルが無い・読めないときは `gui` (画面を持つ) として扱う (システム概要の手順書の既定と同じ)。
+ * 画面を持たない製品 (`cli` / `api` / `batch`) でも、RDRA は入出力の口を「画面」のモデルで書く
+ * (API の応答・コマンドの出力など)。その行を画面のティアの根拠にしない。
+ */
+function readInterfaceKind(overviewPath) {
+  try {
+    const data = JSON.parse(fs.readFileSync(overviewPath, 'utf8'));
+    const kind = data && typeof data.interface_kind === 'string' ? data.interface_kind.trim().toLowerCase() : '';
+    return kind || 'gui';
+  } catch {
+    return 'gui';
+  }
+}
+
+function inferTiers(g, { interfaceKind = 'gui' } = {}) {
   const tiers = [];
-  if (g.screen) tiers.push('frontend');
+  if (g.screen && interfaceKind === 'gui') tiers.push('frontend');
   tiers.push('backend');
   if (g.timer) tiers.push('worker');
   return tiers;
@@ -143,7 +161,7 @@ function readExisting(outPath, { forceRebuild = false } = {}) {
   return byId;
 }
 
-function generate(reqData, bucText, existingById) {
+function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}) {
   const { map: flowSpec } = buildFlowSpecMap(reqData);
   const groups = parseBucTsv(bucText);
 
@@ -176,11 +194,17 @@ function generate(reqData, bucText, existingById) {
       spec_ids: specIds,
       spec_ids_rejected: Array.from(new Set(prevRejected)).sort(),
       actors: Array.from(g.actors),
-      tiers_hint: Array.isArray(prev.tiers_hint) && prev.tiers_hint.length ? prev.tiers_hint : inferTiers(g),
+      // 見込みは RDRA から毎回決め直す (引き継ぐと、BUC.tsv の「画面」の行を直しても古い見込みが残る。確定した関与ティアは下の tiers が持つ)
+      tiers_hint: inferTiers(g, { interfaceKind }),
       status: typeof prev.status === 'string' ? prev.status : 'planned',
     };
     // blocked の理由 (LLM が書いた値) を引き継ぐ (無いと再生成で validateUseCases が落ちる。0.1.13 実走 ①)
     if (typeof prev.no_spec_reason === 'string' && prev.no_spec_reason) uc.no_spec_reason = prev.no_spec_reason;
+    // 受入基準の単位の割り当て (acceptance_ids。人か LLM が書いた値) を引き継ぐ。空の配列も「欄がある」ので残す
+    // (新しい候補が spec_ids に増えると、その仕様の ID が無いので validateUseCases が食い違いとして止める。採否を決めて直す)
+    if (Array.isArray(prev.acceptance_ids)) uc.acceptance_ids = prev.acceptance_ids.slice();
+    // 受入基準が 0 件の UC の理由 (acceptance_ids: [] とセット) も引き継ぐ
+    if (typeof prev.no_acceptance_reason === 'string' && prev.no_acceptance_reason) uc.no_acceptance_reason = prev.no_acceptance_reason;
     // 関与ティア (contract 段階で d2-run が書き戻す) を引き継ぐ。要求の差分のたびに消えると、main マージ済み UC のゲートが関与ティアを失う (0.1.27 実走 K8)
     if (Array.isArray(prev.tiers) && prev.tiers.length) uc.tiers = prev.tiers.slice();
     // 0.1.30〜0.1.31 の carry_over (UC への持ち越し) は引き継がない (0.1.32 で仕組みを外した。残った行は要求の差分が宛先へ流した後、この再生成で消える)
@@ -220,15 +244,18 @@ function main() {
   }
   const reqData = parseYaml(fs.readFileSync(reqPath, 'utf8'));
   const bucText = fs.readFileSync(bucPath, 'utf8');
-  const doc = generate(reqData, bucText, existing);
+  // 製品の種類は、BUC.tsv と同じフォルダのシステム概要から読む
+  const interfaceKind = readInterfaceKind(path.join(path.dirname(bucPath), 'システム概要.json'));
+  const doc = generate(reqData, bucText, existing, { interfaceKind });
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, stringifyYaml(doc) + '\n', 'utf8');
   const filled = doc.use_cases.filter((u) => u.spec_ids.length).length;
   const named = doc.use_cases.filter((u) => !/^uc-[0-9a-f]+$/.test(u.slug)).length;
   console.log(`Generated: ${outPath}`);
-  console.log(`  UCs: ${doc.use_cases.length}  spec_ids 推定済: ${filled}  slug 確定済: ${named}`);
+  console.log(`  UCs: ${doc.use_cases.length}  spec_ids 推定済: ${filled}  slug 確定済: ${named}  製品の種類 (interface_kind): ${interfaceKind}`);
   // spec_ids が空のままの UC は validateUseCases で FAIL する。LLM が SPEC を当てるか no_spec_reason を書く必要がある。
-  const empty = doc.use_cases.filter((u) => !u.spec_ids.length);
+  // (受入基準が 0 件の UC として理由付きで確定したもの = acceptance_ids: [] + no_acceptance_reason は、spec_ids が空でも通る)
+  const empty = doc.use_cases.filter((u) => !u.spec_ids.length && !hasNoAcceptance(u));
   if (empty.length) {
     console.warn(`  警告: spec_ids が空の UC が ${empty.length} 件ある。SPEC を当てるか no_spec_reason を書いて status: blocked にするまで validateUseCases は FAIL する:`);
     for (const u of empty) console.warn(`    - ${u.business} / ${u.buc} / ${u.uc} (uc_id: ${u.uc_id})`);
@@ -237,4 +264,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { ucId, buildFlowSpecMap, parseBucTsv, inferTiers, generate, readExisting };
+module.exports = { ucId, buildFlowSpecMap, parseBucTsv, inferTiers, readInterfaceKind, generate, readExisting };

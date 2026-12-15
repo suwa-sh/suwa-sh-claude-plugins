@@ -3,10 +3,10 @@
 /**
  * contractsDir.js — v2 の contracts/ ディレクトリを読む共通ヘルパ。
  *
- * 正本: contracts.json (カタログ) + 分割 YAML (openapi/ asyncapi/ db/) + uc-index.yaml。
- * 生成物: generated/openapi.bundle.yaml, generated/asyncapi.bundle.yaml,
- *         generated/rdb-schema.bundle.yaml, generated/table-index.yaml,
+ * 正本: contracts.json (カタログ) + 分割 YAML (openapi/ asyncapi/ db/ cli/) + uc-index.yaml。
+ * 生成物: generated/<種類>.bundle.yaml, generated/table-index.yaml,
  *         generated/slices/<slug>/{contract-slice.json, rdb-slice.yaml}。
+ * 種類ごとの違い (種類の名前・対応表のキー・まとめの作り方) は lib/contractKinds.js の表が持つ。
  */
 
 const fs = require('node:fs');
@@ -18,6 +18,8 @@ const UC_INDEX_VERSION = 'distillery2.uc-index/v1';
 const SLICE_VERSION = 'distillery2.contract-slice/v1';
 
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+// 契約の種類の表 (種類の名前と、対応表のキー)。表の側がこのファイルを読むので、使う時に読む
+const kinds = () => require('./contractKinds');
 const requireThat = (ok, message) => { if (!ok) throw new Error(message); };
 
 /** キーを再帰的にソートした安定コピー。bundle/slice の決定論的出力に使う。 */
@@ -39,7 +41,7 @@ function readCatalog(contractsDir) {
   for (const c of catalog.contracts) {
     requireThat(object(c) && typeof c.id === 'string' && c.id, 'contract id required');
     requireThat(!ids.has(c.id), `Duplicate contract id: ${c.id}`); ids.add(c.id);
-    requireThat(['openapi', 'asyncapi', 'rdb-schema'].includes(c.type), `Unknown contract type: ${c.type} (${c.id})`);
+    requireThat(kinds().TYPES.includes(c.type), `Unknown contract type: ${c.type} (${c.id})`);
     requireThat(typeof c.source === 'string' && c.source && !path.isAbsolute(c.source) && !c.source.includes('..'),
       `contract source must be a relative path inside contracts/: ${c.id}`);
     requireThat(typeof c.provider === 'string' && c.provider, `contract provider required: ${c.id}`);
@@ -60,7 +62,7 @@ function readUcIndex(contractsDir) {
   for (const uc of data.ucs) {
     requireThat(object(uc) && typeof uc.slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(uc.slug), `Invalid UC slug: ${uc?.slug}`);
     requireThat(!slugs.has(uc.slug), `Duplicate UC slug: ${uc.slug}`); slugs.add(uc.slug);
-    for (const key of ['operations', 'messages', 'tables']) {
+    for (const key of kinds().UC_INDEX_KEYS) {
       if (uc[key] === undefined) uc[key] = [];
       requireThat(Array.isArray(uc[key]) && uc[key].every(v => typeof v === 'string'), `${uc.slug}: ${key} must be a string array`);
     }
@@ -70,7 +72,7 @@ function readUcIndex(contractsDir) {
 
 function generatedDir(contractsDir) { return path.join(contractsDir, 'generated'); }
 
-/** 生成済み bundle を読む (存在すれば)。downstream (genContractTests 等) が使う。 */
+/** 生成済み bundle を読む (存在すれば)。 */
 function readBundle(contractsDir, name) {
   const file = path.join(generatedDir(contractsDir), name);
   if (!fs.existsSync(file)) return null;

@@ -53,7 +53,13 @@ test('actors と tiers_hint を導出する', () => {
   assert.deepEqual(byUc['リマインドを送信する'].tiers_hint, ['backend', 'worker']); // タイマー
 });
 
-test('既存 use-cases の slug/status/tiers_hint を uc_id で引き継ぐ', () => {
+test('tiers_hint は引き継がず、毎回 RDRA から決め直す (「画面」の行を直したら見込みも変わる)', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'in_progress', tiers_hint: ['backend'] }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].tiers_hint, ['frontend', 'backend']);
+});
+
+test('既存 use-cases の slug/status を uc_id で引き継ぐ', () => {
   const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'in_progress' }]]);
   const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
   assert.equal(byUc['貸出を登録する'].slug, 'register-a-loan');
@@ -171,4 +177,85 @@ test('0.1.32 J2: 0.1.30〜0.1.31 の carry_over (UC への持ち越し) は引�
   const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
   assert.ok(!schema.$defs.use_case.properties.carry_over, 'スキーマから carry_over を外した');
   assert.ok(schema.$defs.use_case.properties.tiers);
+});
+
+test('既存 use-cases の acceptance_ids (受入基準の単位の割り当て) を uc_id で引き継ぐ。無い UC には足さない', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: ['SPEC-001-01', 'SPEC-001-02'], status: 'done', acceptance_ids: ['SPEC-001-02-1', 'SPEC-001-01-1'] }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].acceptance_ids, ['SPEC-001-02-1', 'SPEC-001-01-1'], '並びも変えない');
+  const other = Object.values(byUc).find(u => u.uc !== '貸出を登録する');
+  assert.ok(other && !('acceptance_ids' in other), '既存に無ければキーごと出さない');
+  // 2 回目の再生成でも消えない
+  const again = generate(reqData, bucText, new Map(Object.values(byUc).map(u => [u.uc_id, u])));
+  assert.deepEqual(again.use_cases.find(u => u.uc_id === LOAN).acceptance_ids, ['SPEC-001-02-1', 'SPEC-001-01-1']);
+  const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
+  assert.ok(schema.$defs.use_case.properties.acceptance_ids);
+  assert.ok(!schema.$defs.use_case.required.includes('acceptance_ids'), '任意の欄');
+});
+
+test('既存 use-cases の no_acceptance_reason (受入基準 0 件の理由) を acceptance_ids: [] と一緒に uc_id で引き継ぐ', () => {
+  const existing = new Map([[LOAN, { uc_id: LOAN, slug: 'register-a-loan', spec_ids: [], status: 'planned', acceptance_ids: [], no_acceptance_reason: '設定の割り当てだけの機能 (テスト)' }]]);
+  const byUc = Object.fromEntries(generate(reqData, bucText, existing).use_cases.map(u => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を登録する'].acceptance_ids, []);
+  assert.equal(byUc['貸出を登録する'].no_acceptance_reason, '設定の割り当てだけの機能 (テスト)');
+  assert.equal(byUc['貸出を登録する'].status, 'planned');
+  const other = Object.values(byUc).find(u => u.uc !== '貸出を登録する');
+  assert.ok(other && !('no_acceptance_reason' in other), '既存に無ければキーごと出さない');
+  const schema = JSON.parse(fs.readFileSync(path.join(SCRIPTS, 'schema-use-cases.json'), 'utf8'));
+  assert.ok(schema.$defs.use_case.properties.no_acceptance_reason);
+});
+
+test('画面を持たない製品 (interface_kind が gui 以外) では、画面の行があっても frontend の見込みを付けない', () => {
+  const { inferTiers, readInterfaceKind } = require(path.join(SCRIPTS, 'genUseCases'));
+  for (const kind of ['api', 'cli', 'batch']) {
+    const byUc = Object.fromEntries(generate(reqData, bucText, new Map(), { interfaceKind: kind }).use_cases.map(u => [u.uc, u]));
+    assert.deepEqual(byUc['貸出を登録する'].tiers_hint, ['backend'], kind);
+    assert.deepEqual(byUc['リマインドを送信する'].tiers_hint, ['backend', 'worker'], kind);
+  }
+  assert.deepEqual(inferTiers({ screen: true, timer: false }), ['frontend', 'backend'], '既定は gui');
+  // システム概要が無い・読めない・欄が無いときは gui
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2uc-'));
+  const p = path.join(dir, 'システム概要.json');
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, '{broken');
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, JSON.stringify({ system_name: 'x' }));
+  assert.equal(readInterfaceKind(p), 'gui');
+  fs.writeFileSync(p, JSON.stringify({ interface_kind: 'API' }));
+  assert.equal(readInterfaceKind(p), 'api');
+});
+
+test('genUseCases は BUC.tsv の隣のシステム概要から製品の種類を読む', () => {
+  const run = (overview) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2uc-'));
+    fs.copyFileSync(path.join(FIX, 'requirements-pass.yaml'), path.join(dir, 'requirements.yaml'));
+    fs.copyFileSync(path.join(FIX, 'BUC.tsv'), path.join(dir, 'BUC.tsv'));
+    if (overview) fs.writeFileSync(path.join(dir, 'システム概要.json'), JSON.stringify(overview));
+    const out = path.join(dir, 'use-cases.yaml');
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'genUseCases.js'), path.join(dir, 'requirements.yaml'), path.join(dir, 'BUC.tsv'), out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return parseYaml(fs.readFileSync(out, 'utf8')).use_cases.find(u => u.uc === '貸出を登録する').tiers_hint;
+  };
+  assert.deepEqual(run({ system_name: 'x', interface_kind: 'api' }), ['backend']);
+  assert.deepEqual(run({ system_name: 'x', interface_kind: 'gui' }), ['frontend', 'backend']);
+  assert.deepEqual(run(null), ['frontend', 'backend']);
+});
+
+test('画面と API が混ざる製品 (interface_kind は gui): 「画面」の行がある UC にだけ frontend の見込みが付き、画面を使わない UC には付かない。書き方が要求の手順書にある', () => {
+  const head = '業務\tBUC\t先\tアクティビティ\t次\tUC\t関連モデル1\t関連オブジェクト1\t関連モデル2\t関連オブジェクト2\t説明\t立場';
+  const rows = [
+    '備品貸出業務\t備品の貸出を予約する\t\t予約画面で貸出を予約する\t\t貸出を予約する\t情報\t貸出予約\t\t\t社員が予約する。\t社員',
+    '備品貸出業務\t備品の貸出を予約する\t\t予約画面で貸出を予約する\t\t貸出を予約する\t画面\t貸出予約画面\tアクター\t社員\t\t社員',
+    // 外の仕組みが API を呼ぶ機能: 「画面」の行を書かない (アクターは書いてよい)
+    '備品貸出業務\t貸出の開始を知らせる\t\t予約を API で取得する\t\t貸出開始予定の予約を取得する\t情報\t貸出予約\tアクター\t運用担当\t画面は使わない。\tチャット通知の仕組み',
+  ];
+  const doc = generate({ requirements: [] }, [head, ...rows].join('\n') + '\n', new Map(), { interfaceKind: 'gui' });
+  const byUc = Object.fromEntries(doc.use_cases.map((u) => [u.uc, u]));
+  assert.deepEqual(byUc['貸出を予約する'].tiers_hint, ['frontend', 'backend']);
+  assert.deepEqual(byUc['貸出開始予定の予約を取得する'].tiers_hint, ['backend']);
+  assert.deepEqual(byUc['貸出開始予定の予約を取得する'].actors, ['運用担当'], 'アクターを書いても、画面の見込みは付かない');
+  const skill = fs.readFileSync(path.resolve(SCRIPTS, '../SKILL.md'), 'utf8');
+  assert.match(skill, /## 画面と API が混ざるプロダクト/);
+  assert.match(skill, /\| 画面を使わない機能には、BUC\.tsv に「画面」の行を書かない \|/);
+  assert.match(skill, /アクターの欄を空にするなど、ほかの欄を曲げて画面の見込みを外さない/);
 });

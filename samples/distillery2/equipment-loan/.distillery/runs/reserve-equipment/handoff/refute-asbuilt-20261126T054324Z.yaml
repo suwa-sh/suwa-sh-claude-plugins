@@ -1,0 +1,71 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues:
+  - id: asbuilt-open-notes-uncounted
+    target_step: plugin
+    title: "記憶に置いた指摘が、未決の課題に数えられない"
+    detail: "抽出は run の issues だけで未決の課題を数える。この UC から記憶に置いた指摘 (upstream-notes) が open のままでも、結果の表は「未決の課題 なし」と出し、課題の表にも載らない。"
+    evidence: "extractAsBuilt.js の 595 行と 723 行は ctx.issues だけを見る。.agents/memory/upstream-notes/ に from_uc: reserve-equipment で status: open の指摘が 4 件ある。レビューの指摘 1 から 4 (reviews/asbuilt/1/round1.md)"
+    recommended_fix: "抽出が .agents/memory/upstream-notes/ の status: open の指摘を読み、結果の表の「未決の課題」と課題の表に、記憶の指摘として件数と題名を出す"
+    workaround: "要約ブロック「課題」の 3 行目から 7 行目 (予約できませんでした・受入基準 4 件・送り直しの例外・同じ名前・契約テストの再利用) に、記憶の指摘と根拠の位置を書いた"
+  - id: asbuilt-outline-examples-merged
+    target_step: plugin
+    title: "Scenario Outline の例が、名前で 1 本にまとめられる"
+    detail: "抽出はシナリオを feature と名前で 1 本にまとめる。Scenario Outline の例 (同じ名前) も 1 本になり、結果の表は 14 本、付録は 14 行になる。UC のゲートが実行したのは 18 件で、例ごとの成否を付録から照らせない。"
+    evidence: "extractAsBuilt.js の mergeScenarios (257 行の key が feature と name)。reports/uc-bdd.json の要素は 18 件。gates.json の 261 行の 18 scenarios (18 passed)。features/uc/reserve-equipment.feature の 83 行と 103 行の Examples"
+    recommended_fix: "まとめる鍵に、シナリオの行 (例の行) を足す。結果の表は「定義 n 本、例に展開して m 件」の形で出す"
+    workaround: "要約ブロック「課題」の 8 行目 (シナリオ 14 本は、名前でまとめた数である) に、定義 14 本と例に展開した 18 件と、すべて pass であることを書いた"
+  - id: asbuilt-dependency-graph-scope
+    target_step: plugin
+    title: "全体の依存図が、載せた範囲と Go の検査を示さない"
+    detail: "archGraph.js は dependency-cruiser の結果だけを図にする。Go の api の依存は図に無く、図の説明にも載せた範囲が無い。Go の向きは archcheck が検査しているが、依存図から辿れない。"
+    evidence: "docs/as-built/_system/dependency-graph.md の 5 行。gates.json の 98 行に「archcheck: 4 件の決まりで、8 個のパッケージに違反なし」。docs/adr/0003-layers.md の 63 行。レビューの指摘 7"
+    recommended_fix: "依存図の説明に「dependency-cruiser が読んだ範囲 (Web 側の import)」と書く。決定の記録が別の言語の検査コマンドを持つときは、そのコマンドと最終ゲートの結果を同じページに出す"
+    workaround: "要約ブロック「課題」の 9 行目 (全体の依存図は、Web の import だけを載せる) に、Go の向きは archcheck が検査し違反なしだったことを書いた"
+refutations:
+  - finding: 指摘 1
+    result: accepted
+    reason: "記憶の指摘 (予約の知らせに、入力の誤りと結果不明の文が無い) が open のまま、記録の課題に載っていなかった。抽出が記憶の指摘を数えないのは道具の課題 asbuilt-open-notes-uncounted に書いた"
+    change: "要約ブロック「課題」に、結果が分からない失敗の表示の行を足し、基盤で対応待ちと、送り直しで確かめられることを書いた"
+  - finding: 指摘 2
+    result: accepted
+    reason: "8 / 8 は SPEC-001-01 の 8 件だけの数で、画面にかかわる受入基準 4 件の未割当 (記憶の指摘) が記録に無かった"
+    change: "要約ブロック「課題」に、受入基準 4 件の未割当の行を足し、8 / 8 の分母と 4 件の中身と引き継ぎ先 (要求) を書いた"
+  - finding: 指摘 3
+    result: accepted
+    reason: "送り直しの例外を要求に足す記憶の指摘 (同じ社員の同じ内容の送り直しの扱いが要求に無い) が open のまま、記録に無かった"
+    change: "要約ブロック「課題」に、送り直しの例外の行を足し、今の期待結果 (201、予約は増えない) と要求への反映待ちを書いた"
+  - finding: 指摘 4
+    result: accepted
+    reason: "見分けの項目を要求で決める記憶の指摘 (同じ名前の社員と備品を見分ける項目が要求に無い) が open のまま、記録に無かった"
+    change: "要約ブロック「課題」に、同じ名前の行を足し、ID を添える今の表示と、要求の決定待ちを書いた"
+  - finding: 指摘 5
+    result: plugin
+    reason: "抽出がシナリオを名前で 1 本にまとめ、Scenario Outline の例を数えない (extractAsBuilt.js の mergeScenarios)。抽出節は手で直せないので、道具の課題 asbuilt-outline-examples-merged に書いた"
+    change: "回避として、要約ブロック「課題」に、定義 14 本と例に展開した 18 件と、すべて pass の行を足した"
+  - finding: 指摘 6
+    result: accepted
+    reason: "契約テストの再利用は記憶の指摘 (契約のまとめの変更でも契約テストが前の成功を再利用する) と人の決定 (次の機能の入口で直す) にあり、記録に無かった。単体の (cached) は Go のモジュールの中のコードとテストが鍵なので、件数は正しく、道具の課題にしない"
+    change: "要約ブロック「課題」に、契約テスト 22/22 が前の成功の再利用である行を足し、記憶の指摘と人の決定に結んだ"
+  - finding: 指摘 7
+    result: plugin
+    reason: "全体の依存図は抽出の生成物で、dependency-cruiser の範囲 (Web) だけを描き、載せた範囲を書かない (archGraph.js)。_system は手で書けないので、道具の課題 asbuilt-dependency-graph-scope に書いた"
+    change: "回避として、要約ブロック「課題」に、依存図が Web の import だけを載せることと、Go は archcheck が検査し違反なしだった行を足した"
+decisions:
+  - id: D1
+    topic: 課題の下書き (前からの 2 行)
+    choice: 下書きを書かない
+    reason: "確かめと記録の取引と、契約テストの接続先の 2 行は、抽出節「決めたこと」の人が承認した前提 (検証役の major) に載っている"
+  - id: D2
+    topic: 依存グラフの違反 1 件の扱い
+    choice: 課題にしない
+    reason: "違反は apps/web/dist の生成物の no-orphans の warn で、この UC のコードの依存の向きの違反ではない"
+  - id: D3
+    topic: 課題の下書き (足した 7 行)
+    choice: 下書きを書かない
+    reason: "5 行は記憶に置いた指摘 (upstream-notes) にすでにあり、同じ指摘を二重に課題にしない。2 行は抽出の不具合で、道具の課題 (plugin) としてこのファイルに書いた"
+  - id: D4
+    topic: 指摘 5 と指摘 7 の反証の結果
+    choice: plugin にする
+    reason: "どちらも抽出スクリプトの出力の不足で、直すのは道具の側である。要約の行は回避の注記に留まる"

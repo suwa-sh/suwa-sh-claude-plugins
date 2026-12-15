@@ -1,0 +1,41 @@
+schema_version: distillery2.handoff/v1
+step: requirements
+asks:
+  - id: overlap-boundary
+    kind: choice
+    question: "前の予約の終了日と同じ日に始まる予約を、重なりとして断るか"
+    options:
+      - label: "重なりとして断る"
+        impact: "終了日も一日使う前提になる。今の受入基準と業務ルールのまま進む"
+      - label: "重ならないとして受け付ける"
+        impact: "終了日の当日に次の人へ渡せる。重なりの判定と受入基準を直す"
+    recommended: "重なりとして断る"
+    reason: "貸出は日単位で、終了日も一日使うのが自然である。当日の取り合いを防ぐ目的にも合う"
+  - id: past-start-date
+    kind: choice
+    question: "今日より前の日を開始日にした予約を受け付けるか"
+    options:
+      - label: "制限しない"
+        impact: "要望のとおり。今の受入基準のまま進む"
+      - label: "今日より前の開始日は断る"
+        impact: "受入基準と業務ルールを 1 つずつ足す。今日の日付の基準 (時刻帯) を決める必要が出る"
+    recommended: "制限しない"
+    reason: "要望に制限が書かれていない。後から足しても、ほかの UC に影響しない"
+upstream_issues:
+  - id: buc-quoted-empty-cell
+    target_step: plugin
+    title: "RDRA の空のマスの書き方が UC 一覧と食い違う"
+    detail: "phase4 の BUC 生成と状態生成の手順は、空のマスに文字の \"\" を入れるよう指示する。genUseCases.js は空文字の UC だけを除くので、UC が \"\" の行を UC として拾い、UC 一覧に名前が \"\" の UC が 2 件できた"
+    evidence: "docs/requirements/use-cases.yaml の初回の生成で、uc が \"\\\"\\\"\" の UC が 2 件出た (BUC.tsv の UC 欄が \"\" のアクティビティ行から)"
+    recommended_fix: "phase4 の手順書で空のマスを空文字にするか、genUseCases.js と各スクリプトがマス全体の \"\" を空として扱う"
+    workaround: "BUC.tsv と状態.tsv のマス全体が \"\" のものを空文字に置き換えてから、関連データ・ZeroOne・図解・UC 一覧を作り直した"
+refutations: []
+decisions:
+  - {id: D1, topic: "システム名", choice: "備品貸出予約システム", reason: "要望に名前が無く、内容から決めた"}
+  - {id: D2, topic: "予約期間の重なりの判定", choice: "開始日と終了日の両方を含む日単位で比べる", reason: "貸出は日単位で、終了日も一日使う前提。人への問いにも出した"}
+  - {id: D3, topic: "期間の指定の誤り", choice: "終了日が開始日より前の指定を受け付けない受入基準を足した", reason: "期間として成り立たず、重なりの判定ができない"}
+  - {id: D4, topic: "貸出開始の予約一覧の各件の項目", choice: "備品・社員・開始日・終了日を含める", reason: "通知で、だれが何をいつまで借りるかを伝えるのに要る"}
+  - {id: D5, topic: "構成の前提と利用の規模", choice: "1 つの要求「構成の前提」の仕様として要望の言い方で残し、どの UC にも割り当てない", reason: "決定の段が要求から構成を決めるため。業務の振る舞いではない"}
+  - {id: D6, topic: "RDRA の空のマス", choice: "BUC.tsv と状態.tsv の文字の \"\" を空文字に置き換えた", reason: "UC 一覧が、UC の無いアクティビティを UC として拾うのを防ぐ"}
+  - {id: D7, topic: "UC の slug", choice: "reserve-equipment と list-reservations-starting-on-date", reason: "UC の名前を英語の kebab-case にした"}
+  - {id: D8, topic: "RDRA の補った名前と属性", choice: "外部システム群を「社内通知システム群」、情報の属性に備品名と氏名を足した", reason: "画面で備品と社員を選ぶのに名前が要る。群の名前は要望に無い"}

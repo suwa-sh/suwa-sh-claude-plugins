@@ -1,6 +1,43 @@
 # 起動シーケンスの細目
 
-d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 2〜5 の細目である。
+d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 の細目である。
+
+## 手順 0: 前提の確認
+
+起動のたびに、ほかの何よりも先に `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
+
+| 結果の `next` | すること |
+|---|---|
+| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
+| `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
+| `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は足りないファイル、`harness.untracked` は在るが commit していないファイル (前の起動が展開の途中で切れた。下の手順を 1 からやり直す: 展開のスクリプトは在るファイルを飛ばすので、続きから進む) |
+
+### 中ハーネスの展開
+
+distillery2 は、リポに mid-harness の構成があることを前提にする (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・構成の正本 `.agents/harness.yaml`)。
+無ければ、進行役が最初に 1 回だけ展開する (担当に任せない。git を使うため)。
+
+`<mh>` は、`prereq.js` の結果の `skills` のうち `mid-harness` の `trusted` (利用者の側の場所にあるスキルのフォルダ) である。`trusted` が `null` (スキルがリポの中にしか無い) なら、展開せずに止まって人に返す (リポの中に置かれたスクリプトを、確認なしで実行しない)。python3 (3.11 以上) と PyYAML が要る (無ければ、入れ方を示して止まる)。
+headless の起動では、`python3` の実行の許可が要る (許可が無くて止まったら、起動する側の許可に足してもらう)。
+
+1. 今の branch が main であることを確かめる (違えば止まって報告する)。追跡しているファイルの変更は、下の「中ハーネスのパス」の下だけならよい (前の起動が、展開や stage の途中で切れたもの。続きから進める)。ほかのパスに変更があれば、止まって報告する
+2. 棚卸し: `python3 <mh>/scripts/inventory.py . --out .distillery/logs/mid-harness/inventory.json` (置き場はリポの中の git 管理外。リポの外の一時フォルダに書かない)。
+   結果に、既にあるエージェント向けの資産 (中ハーネスが作ったもの以外の `.claude/skills`・`.claude/agents`・手書きの `AGENTS.md` など) が載っていたら、展開せずに止まって人に返す: 「このリポには既存の資産がある。`mid-harness` スキルの `apply` で配置を決めてから、同じ引数で起動し直す」 (配置の承認は人の判断で、進行役が代わりに決めない。前の起動が展開したもの = `.agents/harness.yaml` が在るときは、既存の資産に数えない)
+3. 展開: `python3 <mh>/scripts/scaffold.py . --targets claude-code,codex` → `python3 <mh>/scripts/gen_adapters.py .` → `python3 <mh>/scripts/check_drift.py .` (3 つとも exit 0。在るファイルは上書きされず、飛ばされる)。
+   製品の CLI を起動する受け入れテスト (`verify.sh`) は、ここでは回さない (起動の中から別のエージェントを起動しない。人が `mid-harness` スキルの `audit` で回す。完了報告に書く)
+4. `docs/README.md` に distillery2 の管理ブロックが既にあるリポ (途中から中ハーネスを入れるリポ) では、`node <skills>/d2-common/scripts/genDocsReadme.js` を回す (ひな形が足した文書を、入口の文書に載せる。回さないと、commit の hook の鮮度の検査が落ちる)
+5. commit に入れるのは、中ハーネスのパスだけである (`git add -A` は使わない。利用者が置いた未追跡のファイルを巻き込まない):
+   `git add -- AGENTS.md CLAUDE.md .agents .claude .codex scripts/agent-hooks docs/README.md docs/adr/README.md docs/architecture/README.md docs/rules/README.md docs/troubleshooting/README.md` (中ハーネスのパス。在るものだけを名指しする)。
+   名指しした後に、`git status --porcelain --ignored -- AGENTS.md CLAUDE.md .agents .claude .codex scripts/agent-hooks docs` に `!!` (無視) の行が出たら、止まって人に返す (このリポの `.gitignore` が、製品別の設定か記憶の置き場を無視している。commit に入らないと、ほかの人の clone や headless の環境に届かない。無視の決まりを直すか、対象の製品を外すかは、人が決める)。
+   `git commit -m "chore: mid-harness" -m "<attribution 行>"` で、main に commit する (要求の段の commit と同じく、main の上で直接。`delivery: pr` の実行設定が既にあるリポでは、pr-delivery.md「main の上で作る commit」の branch で作る)
+6. もう一度 `prereq.js` を回し、exit 0 を確かめる (0 でなければ、`harness` を添えて止まって報告する)
+7. 完了報告に、`python3 <mh>/scripts/trust_status.py .` の出力 (製品ごとに、利用者の側で要る trust の設定) をそのまま載せる (exit 3 でも止めない。利用者の設定は変えない)
+
+展開した後の決まり:
+
+- `docs/README.md` は、mid-harness のひな形の上に、`genDocsReadme.js` が管理ブロックを足す (ひな形の表と、人が書いた部分は触らない)
+- 生成された製品別の設定 (`.claude/`・`.codex/` など) と `.agents/` は、整形と lint の対象から外す (`<skills>/d2-common/references/generated-files.md`)
+- 担当を派遣するときは、記憶の入口 `.agents/memory/index.md` を「読むもの」に入れる (subagent-template.md)
 
 ## 手順 2: モデルの解決
 
@@ -32,14 +69,14 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 2〜5 の細
 ④・上流の差分の開始時に行う。
 ④ の再開時は branch 一致を確認する (feature)。
 
-`git status --porcelain` のうち、次のものだけを対象にする。
+判定は `node <skills>/d2-common/scripts/implPaths.js dirty --cwd .` で行う (JSON 1 行。`clean` が `true` なら clean)。
+手順書の「clean」「作業ツリーに何も無い」は、どれもこの判定を指す (`git status` の出力が空であることではない)。
 
-- **追跡済みの変更**
-- **未追跡でも `docs/` `apps/` `packages/` `contracts/` `features/` `.distillery/` 配下のファイル**
+| 欄 | 中身 | 扱い |
+|---|---|---|
+| `targets` | **追跡済みの変更**と、**未追跡でも `docs/` `packages/` `contracts/` `features/` `.distillery/` とティアのフォルダ (`implPaths.js list` が出すフォルダ) の配下のファイル** (git 管理外の作業の置き場 `.distillery/logs/` と `.distillery/worktrees/` は除く) | 1 つでもあれば clean でない。勝手に stash / commit せず整理を依頼して停止する |
+| `ignored` | それ以外の未追跡ファイル (ハーネスの `run-stage.sh` などの実行スクリプト。ルート直下でも、上のフォルダ以外の下でも) | clean 判定に含めず、**報告に一覧として載せて無視**する (ハーネスのファイルで clean 条件を満たせなくなるため) |
 
-これらがあれば勝手に stash / commit せず整理を依頼して停止する。
-
-それ以外のルート直下の未追跡ファイル (ハーネスの `run-stage.sh` などの実行スクリプト) は clean 判定に含めず、**報告に一覧として載せて無視**する (ハーネスのファイルで clean 条件を満たせなくなるため)。
 `.git/info/exclude` への書き込みは前提にしない (権限で拒否されうる)。
 
 ### 再開のときの例外

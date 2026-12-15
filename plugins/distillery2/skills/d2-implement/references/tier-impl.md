@@ -3,71 +3,94 @@
 1 ティア分を単体 TDD で実装し、静的・単体ゲートを通す。仕様に無くて自分で決めたことは AssumptionRecord に書く。
 ティア並列で動くので、自ティアの write-set から出ない。
 
+パスの `<tier-dir>` (自ティアのフォルダ)・`<unit-tests>` (単体テストのファイルの glob)・`<contract-tests>` (契約テストのファイルの glob)・`<migrations>` (移行ファイルの glob) は、
+`<skills>/d2-common/SKILL.md` の「パスの書き方」の置き換えである。値は派遣文に添えてある。
+**言語ごとの書き方は、決定の記録が決め、開発ルールに出る** (レイヤの置き場と読み込みの書き方、単体テスト、契約から作るコードの使い方、テストが自ティアを動かす口)。
+この手順書は、どの言語でも同じ決まりだけを書く。開発ルールに無いことは、基盤の決めごとの文書と、既にあるコード (基盤の骨格、前の機能の実装) に合わせる。
+
 ## 読むもの (read-set。これ以外は読まない)
 
 | 種類 | パス |
 |---|---|
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` (`docs/rules/index.md` から辿る) |
+| 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が、決定の記録に無い細部を決めて作ったことの記録。`頼る段` に tier がある件に従う: 未実装の入口のふるまい、契約テストの保留の外し方など) |
 | シナリオ | `features/<業務>/<slug>.feature` (自ティアが担う step を知る) |
-| 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。生成物 `packages/contracts/<id>/` のうち自ティアが provider / consumer の契約 |
-| 契約型・クライアント | **consumer (frontend 等)** は `packages/contracts/<id>/client.ts` (operationId ごとの型付き fetch 関数) を import して API を呼ぶ (URL・型を手書きしない)。**provider (backend)** は `packages/contracts/<id>/types.ts` (リクエスト/レスポンス型) と `server.ts` (operationId ↔ method/path 表) を import して経路と型を突き合わせる。いずれも genApiClient の生成物で、手で直さない |
+| 契約 | `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`。自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`)。契約から作るコード (決定の記録の生成のコマンドの出力) があれば、自ティアが provider / consumer の契約の分 |
 | 要求 | `docs/requirements/use-cases.yaml` の該当行、`requirements.yaml` の spec_ids、RDRA の `条件.tsv` / `状態.tsv` の該当行 |
-| 画面 (frontend) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story |
-| 足場 | 自ティアの test ファイル (`apps/<tier>/src/**/*.test.ts`)、`packages/test-support/README.md` |
+| 画面 (画面のティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story (`packages/ui/.imported.yaml` の一覧に無いファイルは、前の機能が足した部品) |
+| 足場 | 自ティアの単体テストのファイル (`<tier-dir>/<unit-tests>`) |
 | 指摘 (再実行時) | 引数で渡された `findings.<tier>.yaml` の blocker |
 
 設計書・個別仕様書は存在しない。他ティアのコード、関与しない契約、契約 source の全量は読まない。
+契約から作るコード (型・クライアント・定数) は手で直さない。作り直しは、生成のコマンド (実行設定の `commands.generate`) で行う。生成のコマンドが無い構成では、契約の切り出しを直接読んで実装する。
 
 ## 書くもの (write-set)
 
-- `apps/<tier>/src/**` (実装とテスト)。frontend の画面は、読むものの画面部品だけで組む (自作しない)
-- frontend が土台に横断の結線を足すときだけ、`apps/<tier>/**` のうち src の外の土台のファイル (vite.config.ts・index.html。進め方 3)
-- プラグインの不具合をリポの中で回避するときだけ、`apps/<tier>/**` のうち src の外のファイル (テストの設定・テストの補助など)。回避の仕方を引き継ぎファイルの課題の `workaround` に書く。
-  それ以外で src の外 (依存の一覧・ビルドやテストの設定) を直す必要があれば、直さずに戻し先 `foundation` の課題にする (基盤の生成物なので、作り直しで戻る)
+- `<tier-dir>/**` のうち、実装と単体テスト (置き場は開発ルールのレイヤの決まり)。画面のティアの画面は、読むものの画面部品だけで組む (ティアのフォルダの中に、共通の部品を自作しない)
+- 画面のティアだけ: `packages/ui/**` に、足りない部品を**新しいファイルとして足す** (進め方 3 の「足りない部品」)。既にあるファイルは変えない・消さない
+- 自ティアが提供する要素の契約テスト (`<tier-dir>/<contract-tests>`) のうち、この機能が使う要素の保留を外す (進め方 7)。照合の中身は変えない
+- 画面のティアが土台に横断の結線を足すときだけ、`<tier-dir>/**` のうち実装のフォルダの外の土台のファイル (進め方 3)
+- プラグインの不具合をリポの中で回避するときだけ、`<tier-dir>/**` のうち実装のフォルダの外のファイル (テストの設定・テストの補助など)。回避の仕方を引き継ぎファイルの課題の `workaround` に書く。
+  それ以外で実装のフォルダの外 (依存の一覧・ビルドやテストの設定) を直す必要があれば、直さずに戻し先 `foundation` の課題にする (基盤の担当が作ったもので、ほかのティアと機能も使う)
 - `.distillery/runs/<slug>/attempt-<n>/assumptions.<tier>.yaml` (0 件でも必ず)
-- backend の datastore_owner ティアは `apps/<tier>/migrations/` の追加 migration (契約の DB 変更に追随するときだけ。DDL 生成物は書き換えない)
+- DB の移行ファイルを持つティア (`datastore_owner`) は `<migrations>` の置き場に、契約の DB の変更に追随する移行ファイルを足す (名前の形は決定の記録)。**足すだけで、既にある移行ファイルは書き換えない・消さない** (進行役が、全ティアの受理の後に確かめる)
 
 ## 進め方
 
-1. 契約の生成型を起点に、ハンドラ / ユースケース / ドメイン / アダプタを `docs/rules/tier-<kind>.md` のレイヤ規約どおりに刻む。
-   red → green → refactor。単体テストは振る舞い単位、I/O 実体はアダプタ層のテストだけ (pglite は test-support が起動する)
-2. 提供側なら `apps/<tier>/src/test-app.ts` に `createTestApp(deps)` を用意し、契約テストと UC BDD の API ドライバが同じ入口を使えるようにする。`deps` は省略できる `{ db, clock, fixture }` (`packages/test-support/README.md` の結線の契約)。現在時刻はティアが自分で置く時計の口 (`now(): Date` を持つ型。テストの `FixedClock` はこの形に合う。本番のコードから `@repo/test-support` を import しない) から取り、`new Date()` を usecase や domain に直接書かない
-   (計装の結線は integrate 段階が行う。ここでは export だけ)。`createTestApp` は省略できる引数 `{ fixture }` を受け取り、
-   `contracts/generated/slices/<slug>/contract-slice.json` の `fixtures` に載る各名前のテスト用データ (意味は説明文のとおり) を用意してから app を返す
-   (契約テストが例ごとに渡す。UC BDD の API ドライバは `{ db, clock }` を渡す。`packages/test-support/README.md` の結線の契約)。
-   説明に現在時刻が書いてあるテスト用データでは、省略された `clock` をその時刻の固定の時計で埋める。
-   同じファイルから `closeTestApps(): Promise<void>` も export する。`closeTestApps()` は、`createTestApp` が自分で作ったもの (`db` を省略されたときの一時 DB) をすべて閉じ、渡された `db` は閉じない
-   (生成された契約テストが例の後に呼ぶ。RDB が無いティアでも、何もしない関数として export する)。usecase / repository / gateway は **注入で差し替えられるオブジェクト**にする
-   (integrate が `traced()` で包んで図の参加者にする)
-3. frontend なら、画面の操作を **ブラウザ無しで呼べる入口関数** (例: `submitLoanCheckout(api, input)`) として export し、
-   API 呼び出しは生成クライアントの `options.fetch` で差し替えられる形にする (UC BDD が in-process で画面 → API を通すため)。
-   画面は基盤が置いた土台 (`src/App.tsx`・`src/routes.tsx`) に載せる: 自分の画面を `src/routes.tsx` の表に 1 行足す (path は `screens.yaml` の route)。
-   ビルドの設定・入口・スタイルの入口を作り直さない (置き換えない)。
+1. 契約 (切り出し) を起点に、入口 / ユースケース / ドメイン / アダプタを `docs/rules/tier-<kind>.md` のレイヤ規約どおりに刻む。
+   red → green → refactor。単体テストは振る舞い単位、I/O 実体はアダプタ層のテストだけ (テスト用の DB の要るテストは、単体テストの glob に置かない。ゲートがテスト用の DB を用意するのは、契約・シナリオ・受入のゲートだけである。回し方は進め方 7)
+2. シナリオと契約テストが自ティアを動かす口を、開発ルールと基盤の骨格のとおりに用意する (コマンドを提供するティアは契約が決めた入口のファイル、HTTP を提供するティアは決定の記録が決めた入口)。
+   - 現在時刻・乱数・外部への呼び出しは、差し替えられる口を通す (テストが固定できる)。実装の中で直接取らない
+   - 契約の切り出しの `fixtures` に載るテスト用データがあれば、その名前で用意できるようにする (契約テストが例ごとに渡す。意味は説明文のとおり)
+3. 画面のティアは、画面の操作をブラウザ無しで呼べる入口として用意し、基盤が置いた土台に画面を載せる (土台を作り直さない)。
    ADR で決めた横断の結線 (サインインとトークンの受け渡し・サインイン後の戻り先の画面・API の宛先・開発時の中継) が土台に無ければ、この機能が土台に足す。結線の方式は開発ルール (ADR の rules から作る `docs/rules/`) から読む (ADR そのものは読まない)。開発ルールに方式が無ければ足さずに戻し先 `decide` の課題にする
-   (`src/App.tsx` への差し込み・`vite.config.ts` の中継の設定など。前のステップの課題にしない)。足した結線は AssumptionRecord に書く。後の画面の機能はそれに載せる。
-   土台が無い構成 (ADR の ui が React の SPA・Tailwind 以外。基盤の報告に「最初の画面の機能が ADR に従って作る」と出る) では、最初の画面の機能が ADR に従って土台を作り、
+   (前のステップの課題にしない)。足した結線は AssumptionRecord に書く。後の画面の機能はそれに載せる。
+   土台が無い構成 (基盤の報告に「最初の画面の機能が ADR に従って作る」と出る) では、最初の画面の機能が ADR に従って土台を作り、
    その作り方を AssumptionRecord に書く。後の画面の機能はそれに載せる
-4. ゲートは自ティアに限定して check-only で回す: `format_check` / `lint` / `build` / `unit` (`.distillery/config.yaml` の自ティアの commands。`build` が無い古い config は `typecheck`) と、依存方向の `commands.arch_test` (リポ全体を読むだけ。自ティアの違反を直す)。
-   どのコマンドも、リポのルートで回す (config の commands は `-w apps/<tier>` でティアを指す。ティアのディレクトリへ移動しない)。
-   書き換えを伴う formatter は使わない (並列ティアの write-set を侵すため)。
-   **`runGates.js` は使わない**。runGates は `<run>/reports/gates.json` をゲート名単位で置き換えるため、並列で走る他ティアの記録を消す。
-   記録付きのゲートは全ティアの受理後にオーケストレータが 1 回だけ回す。
+   **足りない部品** (画面を組むのに要る部品・variant が `packages/ui/` に無い) は、課題にせず、この機能の中で足す:
+   - `packages/ui/` に、部品とその story を**新しいファイル**として足す (置き場と書き方は、既にある部品に合わせる)。足す前に、役割が重なる部品が既に無いこと、同じ名前のファイルが無いことを確かめる
+   - 足すのは通常のファイルだけ (symlink を足さない。検査が誤りにする)
+   - 既にあるファイルは変えない・消さない (取り込んだ部品、入口、`package.json`、`packages/ui/.imported.yaml`)。足した部品は入口に足さず、ファイルのパスで読む。
+     既にある部品に variant や引数を足したいときも、既にある部品は変えずに、別の名前の新しい部品として足せるかを先に考える
+   - 既にある部品そのもののふるまい・見た目・引数を変えないと解けないときだけ、引き継ぎファイルの `upstream_issues` に戻し先 `foundation` で書く
+   - 足した部品の単体テストは、自ティアの単体テストの置き場 (`<tier-dir>/<unit-tests>`) に書く (ゲートが回すのは、そこだけである)
+   - 足した部品を AssumptionRecord に書く (何が足りず、何を足したか。ファイルのパス)。`docs/design/**` (画面部品の見本と `screens.yaml`) は触らない (見本へは、次に画面部品を直すときに進行役が写す)
+   - 進行役が、全ティアの受理の後に、既にあるファイルが変わっていないことを確かめる (`checkScaffoldChanges.js --ui --base <base_head>`)
+4. ゲートは自ティアに限定して check-only で回す: `format_check` / `lint` / `build` / `unit` (`.distillery/config.yaml` の自ティアの commands。`build` が無い古い config は `typecheck`。設定に無いコマンドは回さない) と、依存方向の `commands.arch_test` (リポ全体を読むだけ。自ティアの違反を直す)。
+   どのコマンドも、リポのルートで回す (ティアのフォルダへ移動しない)。
+   検査のコマンドは、ファイルを書き換えない (check-only)。
+   自分が書いた・変えたファイルを整えるときは、開発ルールの整形のコマンドを、ファイルを名指しして回す (開発ルールの「整形」の行のとおり)。
+   ファイルを名指ししない整形 (リポ全体・フォルダ全体) と、検査のコマンドの書き換えのモード (`--fix` / `--write` など) は使わない (並列ティアの write-set を侵す)。
+   **記録付きの `runGates.js` は使わない**。runGates は `<run>/reports/gates.json` をゲート名単位で置き換えるため、並列で走る他ティアの記録を消す。
+   記録付きのゲートは全ティアの受理後にオーケストレータが 1 回だけ回す (記録を残さない試し回し `--trial` は、進め方 7 の場面でだけ使う)。
    commands 中の `{slug}` は UC の slug に、`{report}` は `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。ティアとコマンドごとに別の名前なので並列ティアと競合しない。回すたびに上書きし、消さない) に置き換えて直接実行する。
-   必ず絶対パスで渡す (`npm run -w apps/<tier>` はティアのディレクトリで動くので、相対パスだと出力先がティアの中にずれる)
+   必ず絶対パスで渡す (ティアのフォルダで動く道具があるので、相対パスだと出力先がティアの中にずれる)
    (`<run>/reports/` に書かない。write-set の外で、並列ティアと競合する。リポの外の一時ファイルも使わない。headless では作ることも消すことも拒まれる)
 5. 自分で決めた判断を AssumptionRecord に書く (`<skills>/d2-common/references/assumption-record.md`)。書いたら
    `node <skills>/d2-implement/scripts/validateAssumptions.js record .distillery/runs/<slug>/attempt-<n>/assumptions.<tier>.yaml --uc <slug> --tier <tier> --attempt <n>` を実行し ok を確認する (引数はすべて必須)
-6. エラーの分け方 (コード・status) と利用者に見せる文言は、契約の応答の例のとおりにする。例に無い分け方や文言を実装で足さない (受入基準が言い分ける結果を契約の例で区別できなければ、引き継ぎファイルの `upstream_issues` に戻し先 `contract` で書く)
-7. 契約テスト (`test/contract/`) は生成物。落ちるなら実装を直す。契約の側が間違っていると思うなら引き継ぎファイルの `upstream_issues` に戻し先 `contract` で書き、
+6. エラーの分け方 (コード・status・終了コード) と利用者に見せる文言は、契約の例のとおりにする。例に無い分け方や文言を実装で足さない (受入基準が言い分ける結果を契約の例で区別できなければ、引き継ぎファイルの `upstream_issues` に戻し先 `contract` で書く)
+7. 自ティアが提供する契約の要素のうち、この機能が使うもの (`contracts/uc-index.yaml` のこの機能の欄) の契約テストの**保留を外し、通す**。
+   契約テストのコマンド (自ティアの `commands.contract`) は、進め方 4 と同じ形で直接回す。
+   テスト用の DB の要るテスト (表の契約テスト、DB に届く契約テスト) は、直接回さない。DB の移行ファイルを持つティア (`datastore_owner`) の担当が、次の 1 コマンドで回す。
+   `node <skills>/d2-common/scripts/runGates.js --uc <slug> --tiers <tier> --only contract --trial`
+   - 空の DB を用意する → 移行を流す → 契約テスト → 止める、を順に回し、同じ接続先の環境変数を渡す (実行設定の `test_db`)
+   - 照合する契約の要素は、`--tiers` のティアが提供する分だけである (ほかのティアが提供する要素は、進行役の契約のゲートが照合する)
+   - `--trial` は記録を残さない試し回しである。結果は `.distillery/logs/gate-trial-<slug>-<tier>/gates.json` (落ちた job の `output_tail` と `failed_tests`) で読む。機能の実行の記録 (`<run>/reports/`) には書かない
+   - 環境変数をコマンドの前に置く書き方 (`VAR=値 コマンド`) は使わない (許可の検査で止まる)。`test_db` のコマンドを自分で 1 つずつ回さない
+   - DB の移行ファイルを持たないティアの担当は、テスト用の DB を起こさない (並列のティアが同じ DB を取り合う)。DB の要るテストは、進行役の契約のゲートで確かめる
+   落ちるなら実装を直す。照合の中身を、実装に合わせて弱めない。保留のままの要素は、機能の受理 (契約のゲート) で落ちる。
+   契約テストが契約と合っていない (契約が変わったのに古い) ときは、契約に合わせて直す。契約の側が間違っていると思うなら引き継ぎファイルの `upstream_issues` に戻し先 `contract` で書き、
    実装は契約どおりにする (「動くように契約と違うことをする」を禁止)
 
 ## 禁止
 
-- `packages/contracts/` の生成物を手で直す
+- 契約から作るコード (生成のコマンドの出力) と、契約のまとめ・切り出しを手で直す
+- 既にある移行ファイルを書き換える・消す
+- `packages/ui/` の既にあるファイルを書き換える・消す (足すだけ)
 - 要求・シナリオ・契約と矛盾する実装で通す
-- 他ティアのディレクトリ、features/、docs/、contracts/ への書き込み
+- 他ティアのディレクトリ、features/、docs/、contracts/ への書き込み。画面のティア以外が `packages/ui/` に書くこと
 - git 操作
 
 ## 報告
 
-ゲート結果 (自ティアの 4 つと arch_test)、AssumptionRecord の件数と sha256、引き継ぎファイルに書いた課題、同じ失敗が 3 回続いた場合はその内容 (仕様疑義として)。
+ゲート結果 (自ティアの 4 つと arch_test)、保留を外した契約テストと要素の ID、足した移行ファイル、`packages/ui/` に足した部品のファイル (画面のティア)、AssumptionRecord の件数と sha256、引き継ぎファイルに書いた課題、同じ失敗が 3 回続いた場合はその内容 (仕様疑義として)。

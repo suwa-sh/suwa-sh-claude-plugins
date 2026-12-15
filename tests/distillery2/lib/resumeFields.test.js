@@ -20,7 +20,7 @@ function repo() {
 
 const handoff = {
   schema_version: 'distillery2.handoff/v1', step: 'tier', asks: [],
-  upstream_issues: [{ id: 'U1', target_step: 'decide', title: '予約の重なりの扱い', detail: 'd', evidence: 'e', recommended_fix: 'f', resume_from: 'contract' }],
+  upstream_issues: [{ id: 'U1', target_step: 'decide', blocking: true, blocking_reason: '直さないと、この段の作業を終えられない', title: '予約の重なりの扱い', detail: 'd', evidence: 'e', recommended_fix: 'f', resume_from: 'contract' }],
 };
 
 test('引き継ぎの resume_from は schema を通り、下書き → 課題ファイル → scan の resume_from まで運ばれる', () => {

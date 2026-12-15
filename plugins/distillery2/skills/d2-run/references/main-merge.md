@@ -3,16 +3,21 @@
 UC の変更を 1 commit に squash して、main へ取り込む段階である。
 手順の git の約束は [git-delivery.md](git-delivery.md)。
 
-| 順 | すること |
-|---|---|
-| 1 | 件名を検査し、gates.json を作り直し、条件を確認する |
-| 2 | remote の main が進んでいないことを確かめる |
-| 3 | squash する |
-| 4 | `merge=hold` なら、ここで止める |
-| 5 | main へ ff merge する |
-| 6 | main の上で、main マージの done を commit する |
-| 7 | push する |
-| 8 | feature の branch を消す |
+取り込み方は、実行設定の `delivery` で決まる (`node <skills>/d2-common/scripts/deliverPr.js mode <リポのルート>` の `delivery`。remote の有無では決めない)。
+手順 1〜4 は同じで、手順 5〜8 が分かれる。
+
+| 順 | `pr` (既定。PR で取り込む) | `local` (手元で main を早送りする) |
+|---|---|---|
+| 1 | 件名を検査し、gates.json を作り直し、条件を確認する | 同じ |
+| 2 | remote の main が進んでいないことを確かめる (進んでいたら載せ直す) | 同じ (進んでいたら止まる) |
+| 3 | squash する | 同じ |
+| 4 | `merge=hold` なら、ここで止める | 同じ |
+| 5 | feature の上で、main マージの done を commit する | main へ ff merge する |
+| 6 | PR を作る | main の上で、main マージの done を commit する |
+| 7 | CI を待つ | push する |
+| 8 | PR を取り込む (手元の main が進み、feature が消える) | feature の branch を消す |
+
+`pr` の手順 5〜8 は [pr-delivery.md](pr-delivery.md)「機能の取り込み」にある。この文書の手順 5〜8 は `local` の手順である。
 
 ## 手順 1: 3 つの作業
 
@@ -21,15 +26,16 @@ main マージ 1 は 3 つの作業をこの順で行う。
 ### 1 の 1: 件名の検査
 
 1. **件名の検査** (最初に): `git log <base_head>..HEAD --format=%s` がすべて `impl(<slug>): ` か `req(<slug>): ` で始まる。そうでなければ UC 外の commit が混ざっているので、gates.json の作り直しも課題ファイルの commit もせず止まって報告する (混ざった commit の一覧を添える)。
-   止まった後は人が混入した commit を落とし (rebase)、再開は main マージ 1 から (git-delivery.md「squash」1)
+   止まった後は人が混入した commit を落とし (rebase)、再開は main マージ 1 から (git-delivery.md「squash」1)。
+   `delivery: pr` で PR の CI が落ちた後に直してやり直すときは、前の main マージがまとめた commit (件名 `feat: <UC 名>` で trailer に `UC-Slug: <slug>` を持つ) も UC の commit として通す (troubleshooting.md「PR の CI が落ちた」)
 
 ### 1 の 2: gates.json の作り直し
 
 2. **gates.json の作り直し**: 先に**人の修正**を判定する。次に、全段を通して記録を作り直す。
 
 人の修正の判定:
-最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば (`git diff --name-only <head>..HEAD -- apps packages contracts features ':!**/package.json' ':!**/package-lock.json'` が空でない)、
-承認の後に人がコードを直したので `node runState.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates.js --uc <slug> --tiers <tiers>` で全段 (トレースも) を作り直してから verify からやり直す (検証・人レビュー・as-built が直した後のコードの記録を読む。依存の一覧と検査の設定だけなら次のゲートで見る)。
+最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば (`node <skills>/d2-common/scripts/implPaths.js changed --since <head>` の出力が空でない。ティアのフォルダは実行設定から引く)、
+承認の後に人がコードを直したので `node runState.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates.js --uc <slug> --tiers <tiers>` で全段を作り直してから verify からやり直す (検証・人レビュー・as-built が直した後のコードの記録を読む。依存の一覧と検査の設定だけなら次のゲートで見る)。
 `head` が無い承認 (0.1.34 まで) は判定せず、完了報告に「判定できない」と書く。
 
 記録の作り直し:
@@ -41,6 +47,7 @@ main マージ 1 は 3 つの作業をこの順で行う。
 - 無ければ (gitignore なので再開で消えていることがある)、残っている控えを `node -e "require('fs').rmSync('<run>/reports/gates.prev.json',{force:true})"` で消す (古い控えを今回の「前回」として報告しない)
 
 作り直しの runGates が落ちたら、まず ④ の「ゲートの回し直し」(stage-uc.md) のとおり 1 回だけ回し直す (static は回し直さない)。
+回し直して通ったときは、取り込まずに、verify 以降を退避して verify からやり直す (同じ節の 3)。
 それでも落ちたら、**推測で直さず止まって報告する**。
 
 報告に添えるもの:
@@ -67,18 +74,22 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
 
 - feature の上で `node <skills>/d2-common/scripts/feedbackBatch.js file-issues <run> --cwd <リポのルート>` を回し、UC の課題 (`issues/*.md`) を課題ファイル `docs/feedback/<issue>.md` にする (`feedback_filed` も記録する)
 - `runState.js status` の `unfiled_issues` が空であることを確かめる (課題の取りこぼしはこれで確かめる。前の main マージ 1 で課題ファイルにした課題は `filed` に出ないので、止まって再開した main マージでは `filed` が空でよい)
-- 結果の `filed` が空でなければ `genDocsReadme.js` を回し、`git add -A -- docs .distillery/runs/<slug>` して `impl(<slug>): issues to feedback` で commit する (squash で UC の 1 commit に入る。main に別の commit を足さない)
+- 結果の `filed` が空でなければ `genDocsReadme.js` を回し、`git add -A -- docs .agents/memory .distillery/runs/<slug>` して `impl(<slug>): issues to feedback` で commit する (squash で UC の 1 commit に入る。main に別の commit を足さない)
 - `filed` が空 (課題 0 件) なら commit を作らない (`docs/feedback/` が無いことがあり、パスを名指しすると `git add` が落ちる)
-- 開き直した UC (`.distillery/archive/runs/<slug>/` の最新の `reopened.json` に `issues` がある) と、run に `carried_issues` がある UC なら、その課題ファイルを `git rm` して同じく commit に入れ、squash の本文に `Feedback-Consumed: <課題>` を足す
+- 開き直した UC (`.distillery/archive/runs/<slug>/` の最新の `reopened.json` に `issues` がある) と、run に `carried_issues` がある UC なら、その課題ファイルを `git rm` して同じく commit に入れ、squash の本文に `Feedback-Consumed: <課題>` を足す (手順 3 の prTrailers に、課題ごとに `--feedback-consumed docs/feedback/<issue>.md` を渡す。本文を手で書き足さない)
 
 ## 手順 2〜8: squash から片付けまで
 
 2. remote `origin` があれば `git fetch origin` し、`origin/main` が `main` の祖先か同じ (`git merge-base --is-ancestor origin/main main`) であることを確かめる。
-   そうでなければ止まって報告する (他の人が main を進めた。rebase は人が判断)
+   そうでなければ止まって報告する (他の人が main を進めた。rebase は人が判断)。
+   `delivery: pr` のときは、止まらずに載せ直す (pr-delivery.md「main が進んだとき」。載せ直した後は手順 1 からやり直す)
 3. 件名は 1 で検査済み → 復旧用 ref (`refs/distillery2/pre-squash/<slug>/<timestamp>`。`<timestamp>` は `date -u +%Y%m%dT%H%M%SZ`) → `git reset --soft <base_head>` →
    `node runState.js uc-status <リポのルート> <slug> done` で `use-cases.yaml` の該当行を `status: done` にする (手で編集しない) → stage → prTrailers で本文 → `git commit -F <本文>` (exactly 1 commit)。
-   手順の詳細は git-delivery.md「squash」
+   手順の詳細は git-delivery.md「squash」。
 4. 引数が `merge=hold` なら、ここで止めて報告する (引数なしで再開すれば 5 から)
+
+ここから先は `delivery: local` の手順である (`pr` は pr-delivery.md「機能の取り込み」の 5〜8)。
+
 5. `git switch main` → `git merge --ff-only feature/<slug>`。ff できなければ (main が `base_head` から進んでいる) 止まって報告する
 6. main の上で、④ の冒頭で遅らせた場合だけ `models_resolved` を記録し (遅らせた = run の events に解決済み ID の `models_resolved` が無い。冒頭で記録済みなら記録しない)、`genDocsReadme.js` で `docs/README.md` を更新し (UC 一覧の状態列が `status: done` を見て「main マージ済み」になる)、
    `node runState.js done <run> deliver '{"squash":"<squash commit のフル sha (git rev-parse HEAD)>","base_head":"<base_head>"}'` を実行して、`git add -A -- docs .distillery/runs/<slug>` (main マージの done・events・README・課題一覧の README。新規と削除を含む。`docs/feedback/` は無いことがあるので名指ししない) してから
@@ -90,6 +101,7 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
 main マージ後の起動の自動選択 3 の 4 が `carry_over_pending` で拾う。
 
 再開 (main マージの done が無いとき): feature が `base_head` から 1 commit で、その commit が main に含まれていなければ 4 から (squash 済み)。含まれていれば 6 から。
+`delivery: pr` の再開は pr-delivery.md「機能の取り込み」の表のとおり。
 
 ## 旧形式の run
 

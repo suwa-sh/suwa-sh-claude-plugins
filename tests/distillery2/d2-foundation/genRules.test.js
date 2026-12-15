@@ -40,7 +40,7 @@ test('genRules: rules land under correct scope file', () => {
   const testing = fs.readFileSync(path.join(c, 'docs/rules/testing.md'), 'utf8');
   assert.ok(backend.includes('domain は infrastructure に依存しない'), 'backend rule missing');
   // 依存の向き (arch_test 付き) は表、それ以外は ADR ごとの見出し。平坦な "(ADR nnnn) ..." 箇条書きにしない
-  assert.ok(backend.includes('## 依存の向き (アーキテストが強制する)'), 'arch table heading missing');
+  assert.match(backend, /^## 依存の向き$/m, 'arch table heading missing');
   assert.match(backend, /\| `apps\/backend-api\/src\/domain\/\*\*` \| 禁止 \| `apps\/backend-api\/src\/infrastructure\/\*\*` \|[^|]*\| domain は infrastructure に依存しない。? \| \[ADR 0002\]\(\S+\) \|/);
   assert.ok(!/^- \(ADR \d+\)/m.test(backend), 'flat attributed bullets must not remain');
   assert.ok(common.includes('## 決定ごとのルール') && /^<summary><b>ADR \d{4}<\/b> /m.test(common), 'per-ADR details missing in common');

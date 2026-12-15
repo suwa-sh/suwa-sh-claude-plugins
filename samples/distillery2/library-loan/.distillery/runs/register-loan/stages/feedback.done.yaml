@@ -1,8 +1,0 @@
-stage: feedback
-completed_at: "2026-09-26T02:15:50.188Z"
-issues: 5
-rule: 1
-contract: 3
-requirement: 1
-filed: 0
-note: "headless: PR / issue は作らず分類のみ"

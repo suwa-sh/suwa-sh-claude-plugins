@@ -19,7 +19,7 @@ function issueFile(fm, body = '## 事実\n\n- 課題の本文\n') {
   return `---\n${lines.join('\n')}\n---\n\n${body}`;
 }
 
-function makeRepo({ issues = {}, origin = false } = {}) {
+function makeRepo({ issues = {}, origin = false, delivery = 'local' } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-fb-'));
   const root = path.join(base, 'repo');
   fs.mkdirSync(root);
@@ -31,6 +31,8 @@ function makeRepo({ issues = {}, origin = false } = {}) {
   w('docs/adr/0001-base.md', '# base\n');
   w('docs/requirements/requirements.yaml', 'r: 1\n');
   w('contracts/openapi/openapi.yaml', 'openapi: 3.1.0\n');
+  // origin を付けるテストは、手元で main を早送りして push する方式 (delivery: local) の動きを確かめる。既定 (pr) は main へ push しない
+  if (origin && delivery) w('.distillery/config.yaml', `delivery: ${delivery}\n`);
   for (const [id, fm] of Object.entries(issues)) w(`docs/feedback/${id}.md`, issueFile({ title: `${id} の課題`, from_uc: 'register-loan', status: 'open', created: '2026-09-30T00:00:00Z', ...fm }));
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
@@ -153,6 +155,19 @@ test('abandon: 取り込み済み (cleanup) のバッチは拒み、merge で pu
   assert.deepEqual(exists(r, 'b5', fbDir), { worktree: false, branch: false, state: false });
 });
 
+test('0.5.0: PR で取り込む方式 (delivery の欄が無い = 既定の pr) では、merge の後始末は main へ push しない', () => {
+  const r = makeRepo({ issues: { 'c1': { kind: 'contract' } }, origin: true, delivery: null });
+  const fbDir = makeBatch(r, 'b6', ['c1']);
+  consumeIssue(r, 'b6', 'c1');
+  git(r.wt, 'commit', '-q', '--allow-empty', '-m', 'feedback(b6): regenerate');
+  git(r.root, 'merge', '-q', '--ff-only', 'feedback/b6');
+  const m = r.fb('merge');
+  assert.equal(m.code, 0, JSON.stringify(m.json));
+  assert.deepEqual({ merged: m.json.merged, pushed: m.json.pushed, delivery: m.json.delivery }, { merged: true, pushed: false, delivery: 'pr' });
+  assert.notEqual(git(r.root, 'rev-parse', 'main'), git(r.root, 'rev-parse', 'origin/main'), 'origin の main は動かさない');
+  assert.deepEqual(exists(r, 'b6', fbDir), { worktree: false, branch: false, state: false });
+});
+
 test('broken: branch の無い worktree は、変化も先の commit も無ければ消し、あれば消さない', () => {
   const r = makeRepo({ issues: { 'c1': { kind: 'contract' } } });
   git(r.root, 'worktree', 'add', '-q', '--detach', r.wt, 'main');
@@ -196,7 +211,7 @@ test('CLI: --cwd はサブコマンドの前でも後でもよい。外したサ
   for (const cmd of ['start', 'commit-issue', 'regen', 'discard', 'record-static', 'stop-issue', 'finalize', 'record-gate', 'decide', 'rebuild']) {
     const x = spawnSync(process.execPath, [SCRIPT, cmd, '--cwd', r.root], { encoding: 'utf8' });
     assert.equal(x.status, 2, cmd);
-    assert.match(x.stderr, /file-issues\|scan\|hold\|reclassify\|status\|merge\|abandon/);
+    assert.match(x.stderr, /file-issues\|scan\|hold\|reclassify\|workaround\|status\|merge\|abandon/);
   }
 });
 
@@ -346,4 +361,230 @@ test('0.1.36 S2: as-built の要約役の下書き (_asbuilt_) も file-issues �
   assert.deepEqual(a.json.filed, ['docs/feedback/20261103T010000Z_asbuilt_same-key-race.md']);
   assert.match(fs.readFileSync(path.join(r.root, 'docs/feedback/20261103T010000Z_asbuilt_same-key-race.md'), 'utf8'), /kind: requirement/);
   assert.ok(r.fb('scan').json.requirement.includes('20261103T010000Z_asbuilt_same-key-race'));
+});
+
+test('workaround: もう kind: plugin の課題を回避済みに変えて commit する。scan の plugin_blocking から外れる', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  r.w('docs/feedback/d1.md', issueFile({ kind: 'rule', target_step: 'decide', title: '決定の課題', status: 'open', created: '2026-11-18T00:00:02Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  assert.deepEqual(r.fb('scan').json.plugin_blocking, ['p1']);
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  assert.equal(r.fb('workaround', 'p1').code, 2, '回避の仕方のファイルが要る');
+  assert.equal(r.fb('workaround', 'd1', '--workaround-file', wf).code, 1, 'プラグイン宛でない課題は拒む');
+  const empty = path.join(r.base, 'empty.txt');
+  fs.writeFileSync(empty, ' \n');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', empty).code, 1, '空の回避は拒む');
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf, '--co-author', 'T <t@example.com>');
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.equal(done.json.workaround, 'p1');
+  const t = fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8');
+  assert.match(t, /^workaround: true$/m);
+  assert.match(t, /^kind: "?plugin"?$/m);
+  assert.match(t, /## リポの中での回避\n\n空のフォルダを置いた/);
+  const sc = r.fb('scan').json;
+  assert.deepEqual(sc.plugin, ['p1']);
+  assert.deepEqual(sc.plugin_blocking, []);
+  const msg = git(r.root, 'log', '-1', '--format=%B');
+  assert.match(msg, /^feedback: plugin workaround p1/);
+  assert.match(msg, /Feedback-Workaround: docs\/feedback\/p1\.md/);
+  assert.match(msg, /Co-Authored-By: T <t@example\.com>/);
+  assert.equal(git(r.root, 'status', '--porcelain'), '', '課題ファイルだけを commit し、作業ツリーに何も残さない');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'もう回避済みの課題は拒む');
+});
+
+test('workaround / reclassify: commit に失敗したら課題ファイルと index を戻し、原因を直せば同じコマンドでやり直せる', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  r.w('docs/feedback/d1.md', issueFile({ kind: 'rule', target_step: 'decide', title: '決定の課題', status: 'open', created: '2026-11-18T00:00:02Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  const rf = path.join(r.base, 'reason.txt');
+  fs.writeFileSync(rf, '手順書の誤り');
+  // commit を拒む hook (git の設定や hook で commit が失敗する場面)
+  const hook = path.join(r.root, '.git', 'hooks', 'pre-commit');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const before = { p1: fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), d1: fs.readFileSync(path.join(r.root, 'docs/feedback/d1.md'), 'utf8') };
+  const head = git(r.root, 'rev-parse', 'HEAD');
+  const failed = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(failed.code, 1);
+  assert.match(failed.json.error, /課題ファイルは書き換える前に戻した/);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), before.p1, '課題ファイルが元のまま');
+  const failed2 = r.fb('reclassify', 'd1', '--reason-file', rf);
+  assert.equal(failed2.code, 1);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/d1.md'), 'utf8'), before.d1);
+  assert.equal(git(r.root, 'status', '--porcelain'), '', '作業ツリーにも index にも何も残さない');
+  assert.equal(git(r.root, 'rev-parse', 'HEAD'), head);
+  // 原因を直して、同じコマンドでやり直す
+  fs.rmSync(hook);
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.match(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), /^workaround: true$/m);
+  const done2 = r.fb('reclassify', 'd1', '--reason-file', rf);
+  assert.equal(done2.code, 0, JSON.stringify(done2.json));
+  assert.equal(git(r.root, 'status', '--porcelain'), '');
+});
+
+test('workaround: commit していない workaround: true (書き換えた後に落ちた跡) は、書き換えずに commit から続ける', () => {
+  const r = makeRepo();
+  r.w('docs/feedback/p1.md', issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z' }));
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'issues');
+  const wf = path.join(r.base, 'workaround.txt');
+  fs.writeFileSync(wf, '空のフォルダを置いた');
+  // 前の起動が書き換えた後・commit の前に落ちた状態
+  const half = issueFile({ kind: 'plugin', title: '道具の不具合', status: 'open', created: '2026-11-18T00:00:01Z', workaround: true }, '## リポの中での回避\n\n空のフォルダを置いた\n\n## 事実\n\n- 課題の本文\n');
+  r.w('docs/feedback/p1.md', half);
+  const done = r.fb('workaround', 'p1', '--workaround-file', wf);
+  assert.equal(done.code, 0, JSON.stringify(done.json));
+  assert.equal(done.json.resumed, true);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/p1.md'), 'utf8'), half, '回避の節を二重に足さない');
+  assert.match(git(r.root, 'log', '-1', '--format=%s'), /^feedback: plugin workaround p1$/);
+  assert.equal(git(r.root, 'status', '--porcelain'), '');
+  assert.equal(r.fb('workaround', 'p1', '--workaround-file', wf).code, 1, 'commit 済みの回避は拒む');
+});
+
+// ---- 後回しの課題 (上流の直しのレビューで出た、その直しの差分に関わらない指摘) ----
+test('scan: 後回しの課題 (postponed) は、上流の差分のきっかけ (upstream・requirement) に入れず、postponed に出す。印を外すと上流の課題に戻る', () => {
+  const r = makeRepo({ issues: {
+    '20261119_000000_review-decide_a': { kind: 'rule', target_step: 'decide', postponed: true, chain: 'root-1', chain_depth: 9 },
+    '20261119_000001_review-requirements_b': { kind: 'requirement', target_step: 'requirements', postponed: true },
+    '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' },
+    '20261119_000003_review-foundation_d': { kind: 'foundation', target_step: 'foundation', postponed: 'kept' },
+  } });
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.upstream, { requirements: [], decide: [], foundation: ['20261119_000002_tier_c'] });
+  assert.deepEqual(s.requirement, []);
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step, x.kept]), [['20261119_000000_review-decide_a', 'decide', false], ['20261119_000001_review-requirements_b', 'requirements', false], ['20261119_000003_review-foundation_d', 'foundation', true]]);
+  assert.deepEqual(s.limit_reached, [], '後回しの間は、連鎖の上限にも数えない');
+});
+
+test('take-postponed: 上流の一時の branch で、後回しの印を外して上流の課題に戻し、機能の入口で扱った控えを書く。main の上では拒む', () => {
+  const r = makeRepo({ issues: {
+    '20261119_000000_review-decide_a': { kind: 'rule', target_step: 'decide', postponed: true },
+    '20261119_000003_review-foundation_d': { kind: 'foundation', target_step: 'foundation', postponed: 'kept' },
+    '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' },
+  } });
+  const onMain = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(onMain.code, 1);
+  assert.match(onMain.json.error, /上流の一時の branch \(upstream\/\*\) の上で回す/);
+  git(r.root, 'switch', '-q', '-c', 'upstream/20261119_000000_review-decide_a');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(t.code, 0, JSON.stringify(t.json));
+  assert.deepEqual(t.json.taken, ['20261119_000000_review-decide_a', '20261119_000003_review-foundation_d']);
+  assert.equal(t.json.marker, '.distillery/postponed/book-room.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')), { uc: 'book-room', issues: t.json.taken });
+  // 後回しにした時点で直すと決まっている: 課題ごとの「直すか」を、規則で決めたこととして記録する (確認ページで聞かない。実地確認 T1 問題 7)
+  assert.deepEqual(t.json.decided, ['page:upstream:20261119_000000_review-decide_a', 'page:upstream:20261119_000003_review-foundation_d']);
+  const log = fs.readFileSync(path.join(r.root, '.distillery/decisions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(log.map((e) => [e.id, e.answer, e.by, e.kind]), t.json.decided.map((id) => [id, '直す', 'rule', 'page']));
+  // 点検の課題 (後回しでなかったもの) は記録しない (今までどおり、確認ページで聞く)
+  assert.ok(!log.some((e) => e.id === 'page:upstream:20261119_000002_tier_c'));
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.postponed, []);
+  assert.deepEqual(s.upstream.decide, ['20261119_000000_review-decide_a']);
+  assert.deepEqual(s.upstream.foundation, ['20261119_000002_tier_c', '20261119_000003_review-foundation_d']);
+  assert.doesNotMatch(fs.readFileSync(path.join(r.root, 'docs/feedback/20261119_000000_review-decide_a.md'), 'utf8'), /postponed/);
+  // 回し直しても同じ (印はもう無い。控えは、取り上げた課題を足し合わせて残す)
+  const again = r.fb('take-postponed', '--uc', 'book-room');
+  assert.deepEqual(again.json.taken, []);
+  assert.deepEqual(again.json.decided, [], '回し直しても、記録を二重に足さない');
+  assert.equal(fs.readFileSync(path.join(r.root, '.distillery/decisions.jsonl'), 'utf8').trim().split('\n').length, 2);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, t.json.marker), 'utf8')).issues, t.json.taken);
+  // --uc が無い (機能がもう無いときの、まとめての直し) は控えを書かない
+  const r2 = makeRepo({ issues: { p1: { kind: 'rule', target_step: 'decide', postponed: true } } });
+  git(r2.root, 'switch', '-q', '-c', 'upstream/p1');
+  const t2 = r2.fb('take-postponed');
+  assert.deepEqual([t2.json.taken, t2.json.marker, t2.json.decided], [['p1'], null, ['page:upstream:p1']]);
+  assert.equal(r2.fb('take-postponed', '--uc', 'Bad Slug').code, 2);
+});
+
+test('記憶に置いた指摘 (.agents/memory/upstream-notes/): scan は後回しとして読み、take-postponed は課題の置き場 (docs/feedback/) へ移し、keep-postponed は置き場のまま印を付ける', () => {
+  const note = (title) => `---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: ${title}\nfrom_uc: view-rooms\nstatus: open\n---\n\n本文\n\n## 置いた前提\n\n分の単位で作った\n`;
+  const r = makeRepo({ issues: { '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' } } });
+  r.w('.agents/memory/upstream-notes/n1.md', note('時刻の丸めが決定に無い'));
+  r.w('.agents/memory/upstream-notes/README.md', '# 置き場\n');
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'notes');
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step, x.kept]), [['n1', 'decide', false]]);
+  assert.deepEqual(s.upstream, { requirements: [], decide: [], foundation: ['20261119_000002_tier_c'] }, '記憶に置いた指摘は、上流の差分のきっかけにしない');
+  // 要求宛ての記憶の指摘は、要求の差分の入力 (requirement_all) にも入れない
+  r.w('.agents/memory/upstream-notes/q1.md', note('一覧の入口が要求に無い').replace('kind: rule\ntarget_step: decide', 'kind: requirement\ntarget_step: requirements'));
+  assert.deepEqual([r.fb('scan').json.requirement, r.fb('scan').json.requirement_all], [[], []]);
+  fs.rmSync(path.join(r.root, '.agents/memory/upstream-notes/q1.md'));
+  // 置き場のまま「載せて終える」印を付ける
+  const k = r.fb('keep-postponed');
+  assert.equal(k.code, 0, JSON.stringify(k.json));
+  assert.deepEqual(k.json.kept, ['n1']);
+  assert.match(fs.readFileSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md'), 'utf8'), /^postponed: kept$/m);
+  assert.match(git(r.root, 'log', '-1', '--format=%B'), /Feedback-Postponed-Kept: \.agents\/memory\/upstream-notes\/n1\.md/);
+  // まとめて直すとき: 課題の置き場へ移し、記憶からは消す (前提の節は本文に残る)
+  git(r.root, 'switch', '-q', '-c', 'upstream/n1');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.equal(t.code, 0, JSON.stringify(t.json));
+  assert.deepEqual(t.json.taken, ['n1']);
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), false);
+  const moved = fs.readFileSync(path.join(r.root, 'docs/feedback/n1.md'), 'utf8');
+  assert.doesNotMatch(moved, /^(postponed|type):/m);
+  assert.match(moved, /## 置いた前提\n\n分の単位で作った/);
+  assert.deepEqual(r.fb('scan').json.upstream.decide, ['n1']);
+});
+
+test('take-postponed --mark-only: 指摘を移さずに控えだけを書く。移した直後に切れた状態 (移した先と元が両方ある) は、続きから進める', () => {
+  const note = '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: 時刻の丸め\n---\n\n本文\n';
+  const r = makeRepo({ issues: { '20261119_000002_tier_c': { kind: 'foundation', target_step: 'foundation' } } });
+  r.w('.agents/memory/upstream-notes/n1.md', note);
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'notes');
+  git(r.root, 'switch', '-q', '-c', 'upstream/x');
+  const m = r.fb('take-postponed', '--uc', 'book-room', '--mark-only');
+  assert.deepEqual([m.code, m.json.taken, m.json.marker], [0, [], '.distillery/postponed/book-room.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.root, m.json.marker), 'utf8')), { uc: 'book-room', issues: [] });
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), true, '指摘は移さない');
+  // 前の起動が、移した先を書いた直後 (元を消す前) に切れた状態
+  r.w('docs/feedback/n1.md', '---\nkind: rule\ntarget_step: decide\ntitle: 時刻の丸め\n---\n\n本文\n');
+  const t = r.fb('take-postponed', '--uc', 'book-room');
+  assert.deepEqual([t.code, t.json.taken], [0, ['n1']], JSON.stringify(t.json));
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/n1.md')), false);
+});
+
+test('課題と記憶に同じ名前のファイルがあっても、scan は課題を隠さず、take-postponed は上書きせずに止まる', () => {
+  const r = makeRepo({ issues: { same: { kind: 'foundation', target_step: 'foundation', title: '止める基盤の課題' } } });
+  r.w('.agents/memory/upstream-notes/same.md', '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: 決定への指摘\n---\n\n本文\n');
+  git(r.root, 'add', '-A');
+  git(r.root, 'commit', '-q', '-m', 'same name');
+  const s = r.fb('scan').json;
+  assert.deepEqual(s.upstream.foundation, ['same']);
+  assert.deepEqual(s.postponed.map((x) => [x.id, x.target_step]), [['same', 'decide']]);
+  git(r.root, 'switch', '-q', '-c', 'upstream/same');
+  const before = fs.readFileSync(path.join(r.root, 'docs/feedback/same.md'), 'utf8');
+  const t = r.fb('take-postponed');
+  assert.equal(t.code, 1);
+  assert.match(t.json.error, /同じ名前の課題ファイルがある \(上書きしない\): same/);
+  assert.equal(fs.readFileSync(path.join(r.root, 'docs/feedback/same.md'), 'utf8'), before);
+  assert.equal(fs.existsSync(path.join(r.root, '.agents/memory/upstream-notes/same.md')), true);
+});
+
+test('keep-postponed: 残った後回しの課題に「最後のまとめに載せて終える」印 (postponed: kept) を付けて、課題ファイルだけを commit する。もう無ければ何もしない', () => {
+  const r = makeRepo({ issues: {
+    p1: { kind: 'rule', target_step: 'decide', postponed: true },
+    p2: { kind: 'foundation', target_step: 'foundation', postponed: true },
+    other: { kind: 'plugin', workaround: true },
+  } });
+  r.w('unrelated.txt', 'x\n');
+  git(r.root, 'add', 'unrelated.txt');
+  const k = r.fb('keep-postponed', '--co-author', 'Claude <noreply@anthropic.com>');
+  assert.equal(k.code, 0, JSON.stringify(k.json));
+  assert.deepEqual(k.json.kept, ['p1', 'p2']);
+  assert.match(git(r.root, 'log', '-1', '--format=%B'), /^feedback: keep postponed\n\nFeedback-Postponed-Kept: docs\/feedback\/p1\.md\nFeedback-Postponed-Kept: docs\/feedback\/p2\.md\nCo-Authored-By: Claude <noreply@anthropic\.com>/);
+  assert.deepEqual(git(r.root, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['docs/feedback/p1.md', 'docs/feedback/p2.md'], 'ほかの staged の変化は混ぜない');
+  assert.deepEqual(r.fb('scan').json.postponed.map((x) => [x.id, x.kept]), [['p1', true], ['p2', true]]);
+  const again = r.fb('keep-postponed');
+  assert.deepEqual(again.json, { kept: [] });
 });

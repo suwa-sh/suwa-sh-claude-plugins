@@ -85,15 +85,180 @@ test('genConfig: missing contracts file → contracts [] and warn', () => {
   assert.equal(cfg.capabilities.has_asyncapi, false);
 });
 
+const { tsChecks, checksOf, checksAdr, TS_TIER, BASH_TIER, PLAIN_REPO } = require('../checksFixture');
+/** テスト方針の ADR の testing (step 定義の置き場は必ず決める)。buildConfig の 6 つ目の引数を省いた呼び出しに入れる */
+const TESTING = { steps: 'typescript' };
+const { buildConfig: rawBuildConfig } = require(script);
+const buildConfig = (info, contracts, caps, warnings, checks, testing, dir) => rawBuildConfig(info, contracts, caps, warnings, checks, testing == null ? TESTING : testing, dir);
+/** テスト方針の ADR (CLI のテストで、ティア構成の ADR と一緒に置く) */
+const TESTING_ADR = ['---', 'id: "0003"', 'title: テスト方針', 'status: accepted', 'scope: [testing]', 'capabilities: { browser: false }', 'testing: { steps: typescript }', '---', ''].join('\n');
+
 test('0.3.0: 契約を提供しないティア (画面) には contract のコマンドを書かない (テストファイルが無く落ちる)。契約がまだ無いときも書かない (F8 で契約込みで作り直す)', () => {
-  const { buildConfig } = require(script);
   const contracts = [{ id: 'api', type: 'openapi', source: 'openapi/openapi.yaml', provider: 'backend-api', consumers: ['frontend'] }];
-  const cfg = buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend' }, { id: 'frontend', kind: 'frontend' }] }, contracts, {}, []);
+  const cfg = buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', lang: 'typescript' }, { id: 'frontend', kind: 'frontend', lang: 'typescript' }] }, contracts, {}, [], tsChecks());
   assert.ok(cfg.tiers[0].commands.contract);
+  assert.deepEqual(cfg.tiers[0].contract_tests, ['test/contract/**'], '契約テストのファイルの glob は、契約テストを回すティアだけ');
   assert.equal(cfg.tiers[1].commands.contract, undefined);
+  assert.equal(cfg.tiers[1].contract_tests, undefined);
+  assert.equal(cfg.tiers[1].reports.contract, undefined);
   assert.ok(cfg.tiers[1].commands.unit);
-  const early = buildConfig({ tiers: [{ id: 'frontend', kind: 'frontend' }] }, [], {}, []);
+  // 契約のカタログで提供するティアは、ティア構成の ADR の provides に無くても、契約テストを none にできない (契約のゲートが必ず回す)
+  const noContract = tsChecks();
+  noContract.tiers['*'] = { ...noContract.tiers['*'], contract: 'none' };
+  assert.throws(() => buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', lang: 'typescript' }] }, contracts, {}, [], noContract), /tiers\.backend-api\.contract: 契約 \([^)]+\) を提供するティアなのに none \(契約のゲートは、提供するティアで必ず回す/);
+  assert.equal(buildConfig({ tiers: [{ id: 'frontend', kind: 'frontend', lang: 'typescript' }] }, contracts, {}, [], noContract).tiers[0].commands.contract, undefined, '提供しないティアは none のままでよい');
+  const early = buildConfig({ tiers: [{ id: 'frontend', kind: 'frontend', lang: 'typescript' }] }, [], {}, [], tsChecks());
   assert.equal(early.tiers[0].commands.contract, undefined);
-  const declared = buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', provides: ['api'] }] }, [], {}, []);
+  // ADR が provides を宣言しているティアは、契約テストのコマンドが必須。ただし、カタログに契約が無い間は設定に出さない
+  const declared = buildConfig({ tiers: [{ id: 'backend-api', kind: 'backend', lang: 'typescript', provides: ['api'] }] }, [], {}, [], tsChecks());
   assert.equal(declared.tiers[0].commands.contract, undefined, 'ADR が provides を宣言していても、カタログに契約が無ければ出さない');
+});
+
+test('0.5.0: 言語ごとの既定は無い。機械チェックの ADR が無い・観点の書き忘れは、設定を書かずに exit 2 で止まる (TypeScript のティアも同じ)', () => {
+  const tiers = [{ id: 'backend-api', kind: 'backend', lang: 'typescript' }];
+  assert.throws(() => buildConfig({ tiers }, [], {}, [], null), /機械チェックの ADR が無い/);
+  const noRepo = tsChecks();
+  delete noRepo.repo.generate;
+  delete noRepo.repo.uc_bdd;
+  assert.throws(() => buildConfig({ tiers }, [], {}, [], noRepo), /repo: 観点 generate \/ uc_bdd が決まっていない/);
+  const noBuild = tsChecks();
+  delete noBuild.tiers['*'].build;
+  assert.throws(() => buildConfig({ tiers }, [], {}, [], noBuild), /tiers\.backend-api: 観点 build が決まっていない/);
+  // CLI: 機械チェックの ADR が無い
+  const c = tmp();
+  const adr = path.join(c, 'docs/adr');
+  fs.mkdirSync(adr, { recursive: true });
+  fs.writeFileSync(path.join(adr, '0001-tiers.md'), ['---', 'id: "0001"', 'title: ティア構成', 'status: accepted', 'scope: [system]', 'tiers:', '  - { id: api, dir: apps/api, kind: backend, lang: typescript }', 'datastore_owner: api', '---', ''].join('\n'));
+  const r = run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture, '--out', '.distillery/config.yaml']);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /機械チェックの ADR が無い/);
+  assert.ok(!fs.existsSync(path.join(c, '.distillery/config.yaml')), '設定を書かない');
+});
+
+test('0.5.0: 単体テスト・契約テストのファイルの glob と、レポートの形は、必ず設定に出る (足場の段の受理と、ゲートのレポートの読み手が使う)', () => {
+  const tiers = [{ id: 'backend-api', kind: 'backend', lang: 'typescript' }, { id: 'facade', dir: 'facade', kind: 'cli', lang: 'bash' }, { id: 'svc', dir: 'services/svc', kind: 'backend', lang: 'go' }];
+  const go = { format: 'none', lint: 'none', build: 'none', test: { cmd: 'go test -json ./{dir}/... >{report}', report: 'junit-xml', files: ['**/*_test.go'] }, contract: 'none', security: 'none' };
+  const checks = checksOf({ tiers: { 'backend-api': TS_TIER, facade: BASH_TIER, svc: go } });
+  const cfg = buildConfig({ tiers }, [], {}, [], checks);
+  assert.deepEqual(cfg.tiers[0].unit_tests, ['src/**/*.test.ts', 'src/**/*.test.tsx']);
+  assert.deepEqual(cfg.tiers[1].unit_tests, ['test/**/*.bats', 'test/**/*.bash']);
+  assert.deepEqual(cfg.tiers[2].unit_tests, ['**/*_test.go']);
+  assert.equal(cfg.tiers[2].commands.unit, 'go test -json ./services/svc/... >{report}', 'files はコマンドに混ざらない');
+  assert.deepEqual(cfg.tiers.map((t) => t.reports.unit), ['vitest-json', 'tap', 'junit-xml']);
+  assert.deepEqual(cfg.reports, { uc_bdd: 'cucumber-json', acceptance_api: 'cucumber-json' });
+  // ティアの security を none にできる (qlty をリポ全体で 1 回だけ回す形)。format と lint も none でよい
+  assert.equal(cfg.tiers[2].commands.security, undefined);
+  assert.equal(cfg.tiers[2].commands.format_check, undefined);
+  assert.equal(cfg.tiers[2].commands.lint, undefined);
+});
+
+test('0.5.0: 機械チェックの ADR に書いた検査コマンドが、設定に出る (0.4.0 までは ADR の読み方の食い違いで常に既定に落ちていた)', () => {
+  const c = tmp();
+  const adr = path.join(c, 'docs/adr');
+  fs.mkdirSync(adr, { recursive: true });
+  fs.writeFileSync(path.join(adr, '0001-tiers.md'), fs.readFileSync(path.join(adrDir, '0001-tiers.md'), 'utf8').split('\n').filter((l) => !l.startsWith('checks:')).join('\n'));
+  fs.writeFileSync(path.join(adr, '0003-testing.md'), TESTING_ADR);
+  const checks = tsChecks({ tiers: { worker: { ...TS_TIER, lint: { cmd: 'shellcheck {dir}' } } } });
+  checks.tiers['*'].test = { cmd: 'bats -r {dir}/test >{report}', report: 'tap', files: ['test/**/*.bats'] };
+  fs.writeFileSync(path.join(adr, '0009-machine-checks.md'), checksAdr(checks, { id: '0009' }));
+  const r = run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture, '--out', '.distillery/config.yaml']);
+  assert.equal(r.code, 0, r.out);
+  const cfg = parseYaml(fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8'));
+  const cmds = (id) => cfg.tiers.find((t) => t.id === id).commands;
+  assert.equal(cmds('backend-api').unit, 'bats -r apps/backend-api/test >{report}');
+  assert.equal(cmds('worker').lint, 'shellcheck apps/worker');
+  assert.match(cmds('worker').unit, /^npm run test/, 'ティア id の欄は "*" の欄をまるごと置き換えるのではなく、観点ごとに上書きする');
+});
+
+test('0.5.0: 生成のコマンド (checks.repo.generate) は設定の commands.generate に出る。none なら出ない。pre_merge は出ない', () => {
+  const tiers = [{ id: 'api', kind: 'backend', lang: 'typescript' }];
+  const withGen = buildConfig({ tiers }, [], {}, [], tsChecks({ repo: { generate: { cmd: 'npm run codegen' } } }));
+  assert.equal(withGen.commands.generate, 'npm run codegen');
+  assert.equal(Object.keys(withGen.commands)[0], 'generate', '生成はほかの検査より先');
+  const none = buildConfig({ tiers }, [], {}, [], tsChecks());
+  assert.equal(none.commands.generate, undefined);
+  assert.equal(none.commands.pre_merge, undefined);
+});
+
+test('0.5.0: 取り込みの方式 (delivery) は ADR の値が設定の最上位に出る。どの ADR にも無ければ pr', () => {
+  const c = tmp();
+  const adr = path.join(c, 'docs/adr');
+  fs.mkdirSync(adr, { recursive: true });
+  fs.copyFileSync(path.join(adrDir, '0001-tiers.md'), path.join(adr, '0001-tiers.md'));
+  fs.writeFileSync(path.join(adr, '0003-testing.md'), TESTING_ADR);
+  const read = () => parseYaml(fs.readFileSync(path.join(c, '.distillery/config.yaml'), 'utf8'));
+  assert.equal(run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture]).code, 0);
+  assert.equal(read().delivery, 'pr', '書かなければ pr');
+  fs.writeFileSync(path.join(adr, '0006-delivery.md'), ['---', 'id: "0006"', 'title: 取り込みは手元で行う', 'status: accepted', 'scope: [system]', 'delivery: local', '---', ''].join('\n'));
+  assert.equal(run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture]).code, 0);
+  assert.equal(read().delivery, 'local');
+  // accepted でない ADR の値は使わない
+  fs.writeFileSync(path.join(adr, '0006-delivery.md'), ['---', 'id: "0006"', 'title: 取り込みは手元で行う', 'status: proposed', 'scope: [system]', 'delivery: local', '---', ''].join('\n'));
+  assert.equal(run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture]).code, 0);
+  assert.equal(read().delivery, 'pr');
+});
+
+test('0.5.0: テスト用の DB (checks.test_db) は設定の test_db に出る。DB の契約に表があるのに none なら、誤りで止まる (条件 C8)', () => {
+  const tiers = [{ id: 'tool', dir: 'tool', kind: 'cli', lang: 'bash' }];
+  const testDb = {
+    prepare: { cmd: 'bash scripts/db/test-db.sh prepare' }, migrate: { cmd: 'bash scripts/db/migrate.sh' }, stop: { cmd: 'bash scripts/db/test-db.sh stop' },
+    env: { DATABASE_URL: 'postgresql://127.0.0.1:54329/stock_test' }, migrations: ['tool/migrations/**'],
+  };
+  const cfg = buildConfig({ tiers }, [], {}, [], checksOf({ tiers: { tool: BASH_TIER }, test_db: testDb, ci: { setup: [{ run: 'sudo apt-get install -y -qq postgresql' }] } }));
+  assert.deepEqual(cfg.test_db, {
+    prepare: 'bash scripts/db/test-db.sh prepare', migrate: 'bash scripts/db/migrate.sh', stop: 'bash scripts/db/test-db.sh stop',
+    env: { DATABASE_URL: 'postgresql://127.0.0.1:54329/stock_test' }, migrations: ['tool/migrations/**'],
+  });
+  assert.deepEqual(cfg.ci, { setup: [{ run: 'sudo apt-get install -y -qq postgresql' }] });
+  // 止めるコマンドは無くてもよい
+  const noStop = buildConfig({ tiers }, [], {}, [], checksOf({ tiers: { tool: BASH_TIER }, test_db: { ...testDb, stop: 'none' } }));
+  assert.equal(noStop.test_db.stop, undefined);
+  // none なら設定に出ない
+  assert.equal(buildConfig({ tiers }, [], {}, [], checksOf({ tiers: { tool: BASH_TIER } })).test_db, undefined);
+  // DB の契約のまとめに表があるのに none
+  const c = tmp();
+  fs.mkdirSync(path.join(c, 'contracts/generated'), { recursive: true });
+  fs.writeFileSync(path.join(c, 'contracts/generated/rdb-schema.bundle.yaml'), 'tables:\n  - name: stock_movements\n    columns: []\n');
+  const contracts = [{ id: 'db', type: 'rdb-schema', source: 'db/rdb-schema.yaml', provider: 'tool', consumers: [] }];
+  assert.throws(() => buildConfig({ tiers }, contracts, {}, [], checksOf({ tiers: { tool: BASH_TIER } }), null, path.join(c, 'contracts')), /DB の契約に表が 1 件あるのに、テスト用の DB が none/);
+  assert.ok(buildConfig({ tiers }, contracts, {}, [], checksOf({ tiers: { tool: BASH_TIER }, test_db: testDb }), null, path.join(c, 'contracts')).test_db);
+  assert.deepEqual(Object.keys(PLAIN_REPO).includes('pre_merge'), false);
+});
+
+test('0.5.0: collectChecks は loadAdrs の形と validateAdr の形の両方を読み、accepted でない ADR の checks は使わない', () => {
+  const { collectChecks } = require(path.join(SKILL, 'scripts/checks'));
+  const checks = { tiers: { '*': { build: { cmd: 'true' } } } };
+  assert.deepEqual(collectChecks([{ file: 'a.md', id: '1', status: 'accepted', checks }]), checks);
+  assert.deepEqual(collectChecks([{ file: 'a.md', fm: { id: '1', status: 'accepted', checks } }]), checks);
+  assert.equal(collectChecks([{ file: 'a.md', id: '1', status: 'proposed', checks }]), null);
+  assert.equal(collectChecks([{ file: 'a.md', id: '1', status: 'accepted' }]), null);
+});
+
+test('0.5.0: ティアの言語と step 定義の置き場は、決定の記録に無ければ誤りで止まる (既定の言語で補わない)。testing は書いた欄を設定に出す', () => {
+  const ts = [{ id: 'api', dir: 'apps/api', kind: 'backend', lang: 'typescript' }];
+  // ティアの言語が無い
+  assert.throws(() => buildConfig({ tiers: [{ id: 'api', dir: 'apps/api', kind: 'backend' }] }, [], {}, [], tsChecks()), /tiers の lang \(ティアの言語\) が決まっていない: api/);
+  // step 定義の置き場が決まっていない (テスト方針の ADR に testing が無い)。ティアの言語から推し量らない
+  assert.throws(() => rawBuildConfig({ tiers: ts }, [], {}, [], tsChecks(), null), /testing: step 定義の置き場が決まっていない。テスト方針の ADR の testing に、steps .* か scenarios\.steps/);
+  assert.throws(() => rawBuildConfig({ tiers: ts }, [], {}, [], tsChecks(), { scenarios: { uc: 'features/uc/<slug>.feature' } }), /step 定義の置き場が決まっていない/);
+  // 外した欄は誤り
+  assert.throws(() => rawBuildConfig({ tiers: ts }, [], {}, [], tsChecks(), { steps: 'typescript', drivers: ['http'], db: 'pglite' }), /testing\.drivers は 0\.5\.0 で外した[\s\S]*testing\.db は 0\.5\.0 で外した/);
+  // 書いた欄が設定に出る (steps は書いたときだけ、scenarios は既定と違う欄だけ)
+  assert.deepEqual(buildConfig({ tiers: ts }, [], {}, [], tsChecks()).testing, { steps: 'typescript' });
+  assert.deepEqual(rawBuildConfig({ tiers: ts }, [], {}, [], tsChecks(), { steps: 'javascript', scenarios: { support: ['features/support/**'] } }).testing, { steps: 'javascript' });
+  const py = { scenarios: { steps: 'features/steps/<slug>_steps.py', support: ['features/environment.py'] } };
+  assert.deepEqual(rawBuildConfig({ tiers: ts }, [], {}, [], tsChecks(), py).testing, py);
+  // 設定に、ティアの組 (profile) と、既定の言語は出ない
+  const cfg = buildConfig({ tiers: [{ ...ts[0], profile: 'typescript' }] }, [], {}, [], tsChecks());
+  assert.equal(cfg.tiers[0].profile, undefined);
+  assert.equal(cfg.tiers[0].lang, 'typescript');
+  // CLI: テスト方針の ADR が無ければ、設定を書かずに exit 2
+  const c = tmp();
+  const adr = path.join(c, 'docs/adr');
+  fs.mkdirSync(adr, { recursive: true });
+  fs.copyFileSync(path.join(adrDir, '0001-tiers.md'), path.join(adr, '0001-tiers.md'));
+  const r = run(c, ['--adr', 'docs/adr', '--contracts', contractsFixture, '--out', '.distillery/config.yaml']);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /genConfig: testing: step 定義の置き場が決まっていない/);
+  assert.ok(!fs.existsSync(path.join(c, '.distillery/config.yaml')));
 });

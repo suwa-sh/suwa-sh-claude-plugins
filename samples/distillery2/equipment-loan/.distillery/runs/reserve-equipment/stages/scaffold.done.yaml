@@ -1,0 +1,4 @@
+stage: scaffold
+completed_at: "2026-11-26T04:45:33.987Z"
+red_tiers:
+  - api

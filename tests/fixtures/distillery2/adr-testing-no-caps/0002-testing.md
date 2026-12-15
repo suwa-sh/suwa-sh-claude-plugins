@@ -9,6 +9,8 @@ basis: requirements@abc1234
 nfr_refs: ["E.1.1"]
 scope: [testing]
 confidence: medium
+testing:
+  steps: typescript
 rules:
   - scope: testing
     text: "UC のシナリオは features/ の Gherkin として書き、API ドライバで実行する"

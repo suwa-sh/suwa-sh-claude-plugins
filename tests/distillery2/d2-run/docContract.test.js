@@ -68,7 +68,7 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
   assert.match(impl, /`runGates\.js` は使わない/);
   // {report} はリポの中の gitignore の置き場に書く (リポの外の一時ファイルは headless で作ることも消すことも拒まれた)
   assert.match(impl, /`\{report\}` は `<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json`/);
-  assert.match(impl, /必ず絶対パスで渡す \(`npm run -w apps\/<tier>` はティアのディレクトリで動くので、相対パスだと出力先がティアの中にずれる\)/);
+  assert.match(impl, /必ず絶対パスで渡す \(ティアのフォルダで動く道具があるので、相対パスだと出力先がティアの中にずれる\)/);
   assert.doesNotMatch(impl, /mktemp/);
   const tmplTier = wsRow('④ tier');
   assert.match(tmplTier, /`<リポのルートの絶対パス>\/\.distillery\/logs\/gate-<slug>-<tier>-<コマンド名>\.json` \(gitignore。絶対パスで渡す。回すたびに上書きし、消さない\)/);
@@ -76,17 +76,26 @@ test('記録付きのゲートはオーケストレータが 1 回だけ回す (
 });
 
 test('単独の段 (scaffold / integrate) は runGates の出力先を write-set に持つ', () => {
-  assert.match(wsRow('④ integrate'), /`<run>\/reports\/\*\*`、`<run>\/traces\/\*\*`/);
+  assert.match(wsRow('④ integrate'), /`<run>\/reports\/\*\*` \(完了条件の runGates が書く。/);
+  assert.doesNotMatch(wsRow('④ integrate'), /traces/, '実行の記録 (traces/) の置き場は無い');
   assert.match(wsRow('④ scaffold'), /`<run>\/reports\/\*\*`/);
 });
 
-test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・動的 import で回避しない', () => {
+test('scaffold の入口スタブは新規ファイルだけ・中立の値を返す・読み込みの回避をしない (言語ごとの形は開発ルール)。既存のファイルを変えていないことはスクリプトで確かめる', () => {
   assert.match(wsRow('④ scaffold'), /新規ファイルだけ/);
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<unit-tests>`、[^|]*`<tier-dir>\/\*\*` \(テストが読み込む入口の最小スタブ。/);
   const scaffold = read('skills/d2-implement/references/scaffold.md');
-  assert.match(scaffold, /型に合う中立の値/);
-  assert.match(scaffold, /throw で落とさない/);
-  assert.match(scaffold, /動的 import/);
-  assert.match(read(TEMPLATE), /--diff-filter=MD/);
+  assert.match(scaffold, /スタブは中立の値 \(空の結果、何もせずに返る、失敗を表す結果\) を返し、テストの確認で落ちるようにする \(例外や異常終了で落とさない/);
+  assert.match(scaffold, /入口が無いことを、実行時に読み込み先を組み立てるなどの書き方で回避しない。スタブを置く/);
+  assert.doesNotMatch(scaffold, /\.test\.ts|\.steps\.ts|apps\/|test-app|world\.ts|cucumber\.js/, '足場の手順書に TypeScript の置き場とファイル名を直書きしない');
+  assert.match(scaffold, /言語ごとの書き方 \(置き場・ファイル名・失敗のさせ方・保留の付け方・入口のスタブの形\) は、開発ルール \(`docs\/rules\/`\) と、既にあるテスト \(基盤が置いた見本、前の機能のテスト\) に合わせる。/);
+  assert.doesNotMatch(scaffold, /組の手引き|profiles\//, 'プラグインは、言語ごとの手引きを持たない');
+  // 受理: 拡張子を目で見ず、スクリプトが実行設定から単体テストと契約テストのファイルを決める
+  const tmpl = read(TEMPLATE);
+  assert.match(tmpl, /scaffold では加えて、既存の非テストファイルを変更・削除していないこと: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
+  assert.match(tmpl, /--diff-filter=a HEAD` \(追加以外の変更: 中身の変更・削除・symlink への付け替え\)/);
+  assert.doesNotMatch(tmpl, /`\*\.test\.ts` 以外の/);
+  assert.match(raw(STAGE_UC), /- 受理時に既存の非テストファイルを変えていないことを確かめる: `node <skills>\/d2-common\/scripts\/checkScaffoldChanges\.js` が exit 0/);
 });
 
 test('upstream が無いリポでは upstream 一致の条件を飛ばす', () => {
@@ -105,69 +114,96 @@ test('他 UC への波及: 初期候補を渡し、Verifier が import 元を辿
   assert.match(row(read(TEMPLATE), /^\| ④ verify /), /他 UC と共有する変更ファイル/);
   const vp = read('skills/d2-verify/references/viewpoints.md');
   assert.match(vp, /cross_uc_change/);
-  assert.match(vp, /import している側を辿る/);
+  assert.match(vp, /`rg` でそのファイルを読み込んでいる側 \(import・source など\) を辿る/);
   assert.match(read('skills/d2-verify/SKILL.md'), /^\| 他 UC への波及 \(例外\) \|/m);
 });
 
-test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は集計ファイルで受理と差し戻しを判断する (0.1.22)', () => {
+test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は検査と集計ファイルで受理する。完了条件は残した節がそろっていること。結合の段へ戻す処理は無い', () => {
   const tmpl = row(read(TEMPLATE), /^\| ④ asbuilt /);
   assert.match(tmpl, /依存グラフの実態 → 抽出 → 要約 → 検査までこのスキルが行う/);
   assert.match(tmpl, /抽出の標準出力 1 行を報告に転記する/);
   const asbuilt = row(read(SKILL), /^\| \*\*asbuilt\*\* \|/);
   assert.match(asbuilt, /`<run>\/reports\/asbuilt\.json` があれば消し、/, '前回の集計で受理しない');
   assert.match(asbuilt, /`slug` が今回の UC、`attempt` が `runState\.js status` の attempt と一致/);
-  assert.match(asbuilt, /instrumentation_gaps/);
-  assert.match(asbuilt, /asbuilt を done にせず integrate へ戻して/, '差し戻しの判断は d2-run に残す');
+  assert.match(asbuilt, /as-built が生成済みで、残した節がそろっている \(`checkAsBuilt\.js` が ok\)/, '完了条件');
+  assert.match(asbuilt, /checkAsBuilt\.js docs\/as-built\/<業務>\/<UC>\/index\.md` が exit 0 \(節がそろっている、「どう動くか」が案内だけである、要約ブロックの書式が合う\)/);
+  assert.match(asbuilt, /実装の記録の段から結合の段へ戻す処理は無い。/);
+  assert.doesNotMatch(asbuilt, /instrumentation|return-to-integrate|returned_to_integrate|計装の結線/);
+  assert.doesNotMatch(read(RUN_STATE), /returned_to_integrate|traces\//);
+  assert.doesNotMatch(row(read(TEMPLATE), /^\| ④ integrate /), /returned_to_integrate|計装/);
   assert.doesNotMatch(asbuilt, /npx depcruise/, 'depcruise は d2-asbuilt が回す');
-  // integrate への戻し方 (0.1.22 の試し運転で手順に無いイベントを自作した。0.1.23)
-  assert.match(asbuilt, /`node runState\.js return-to-integrate <run> /, 'findings の退避・done の退避・記録を 1 操作で (途中で止まっても古い findings を残さない)');
-  assert.match(asbuilt, /`returned_to_integrate \{from, instrumentation_gaps, instrumentation_happy_gaps, moved_findings\}`/);
-  assert.match(asbuilt, /attempt は上げない/);
-  assert.match(asbuilt, /`<run>\/invalidated\/<ts>_attempt-<n>_findings\.<tier>\.yaml` へ移す/, '再検証の前の findings で受理しない');
-  assert.match(asbuilt, /moved_findings/);
-  assert.match(read(RUN_STATE), /^\| returned_to_integrate \|/m);
-  assert.match(row(read(TEMPLATE), /^\| ④ integrate /), /returned_to_integrate/);
   // 抽出は前回の要約を残すので、成果物だけでは今回の要約を区別できない。as-built は完了報告も要る
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
   const skill = read('skills/d2-asbuilt/SKILL.md');
-  assert.match(skill, /npx depcruise/);
+  // 依存グラフの実態は archGraph.js が、dependency-cruiser から取る (決定の記録のコマンドで検査する構成は、グラフを書かない。0.5.0)
+  assert.match(skill, /d2-asbuilt\/scripts\/archGraph\.js" --out \.distillery\/runs\/<slug>\/reports\/depcruise\.json/);
+  assert.doesNotMatch(skill, /npx depcruise/, '道具を直書きしない');
   assert.match(skill, /extractAsBuilt\.js/);
   assert.match(skill, /checkAsBuilt\.js/);
 });
 
-test('③ の後始末は d2-foundation phase=finish。d2-run は gates.json を読んで受理する (0.1.22)', () => {
+test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画面部品の後に基盤の担当を派遣し、受理の検査 (checkFoundation.js) で受理する (0.5.0)', () => {
   const skill = read(SKILL);
   const s3 = skill.slice(skill.indexOf('## ③ 基盤'), skill.indexOf('## ④'));
-  assert.match(s3, /sub `d2-foundation phase=all`/);
-  assert.match(s3, /sub `d2-foundation phase=finish ui=/);
-  assert.ok(s3.indexOf('sub `d2-design`') < s3.indexOf('sub `d2-foundation phase=finish ui='), 'design は仕上げの前');
-  // 手順 (番号付きの行と、その続きの字下げ行) に、移したスクリプトを直接回す記述が無い
-  const steps = s3.split('\n').filter(l => /^(\d+\.|   )/.test(l)).join('\n');
-  for (const s of ['npm install', 'genConfig.js', 'genCi.js', 'genArchitectureDoc.js', 'importUi.js', 'runGates.js']) {
-    assert.ok(!steps.includes(s), `d2-run の ③ の手順が ${s} を直接回していない`);
+  // 分担: distillery2 のスクリプトが作るものは進行役が回す。骨格・テストの土台・CI・契約テストは担当
+  assert.match(s3, /\| 開発ルール、依存の向きの検査の設定、実行設定、一括チェックと hook、`\.gitignore` の管理ブロック、構成図、入口の文書 \| 進行役 \(distillery2 のスクリプトを回す\) \|/);
+  assert.match(s3, /\| ティアの骨格、テストの土台、qlty の設定、CI の定義、hook の導入、契約テスト、最初の移行ファイル、道具の導入 \| 基盤の担当 \(sub `d2-foundation`\) \|/);
+  // 順: スクリプト → 契約の骨格 → 画面部品 → commit → 契約込みの作り直しと commit → 基盤の担当 → 受理の検査
+  const order = ['genRules.js --adr docs/adr --out docs/rules --cwd .', 'genGitignore.js --cwd .', '2. sub `d2-contract mode=skeleton`', '3. (画面のティアがあれば) sub `d2-design`', 'foundation: contracts and design', 'genArchitectureDoc.js docs/adr docs/adr/architecture.md', 'foundation: rules and config', 'sub `d2-foundation`。派遣文に `受理の検査の --base:', 'foundation: skeleton, tests, ci'];
+  let last = -1;
+  for (const o of order) { const i = s3.indexOf(o); assert.ok(i > last, `③ の順: ${o}`); last = i; }
+  // 手順から呼ばない生成器 (TypeScript 向けの骨格・テストの土台・CI・qlty・依存の導入・契約テスト) が、手順に無い
+  for (const gone of ['genSkeleton.js', 'genTestSupport.js', 'genCi.js', 'genQlty.js', 'installTierPackages.js', 'genContractTests.js', 'phase=', 'bootstrap/reports/gates.json']) {
+    assert.ok(!s3.includes(gone), `③ の手順に ${gone} が残っている`);
   }
-  // genContractTests.js は受理時の読むだけの検査 (--check) としてだけ出てよい
-  for (const m of steps.matchAll(/genContractTests\.js[^\n]*/g)) assert.match(m[0], /--check/, 'd2-run は契約テストを生成しない');
-  assert.match(s3, /`\.distillery\/runs\/bootstrap\/reports\/gates\.json` があれば消してから/);
-  // gates.json の gates は {name, status} の配列 (runGates.js が書く形)。キー参照で書かない
-  assert.match(s3, /`gates` \(`\{name, status\}` の配列\) のうち `name` が `static` の要素の `status` が `pass`/);
-  // F6 は d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
-  assert.match(s3, /sub `d2-foundation phase=finish ui=<true\|false>`/);
+  // 進行役は道具を入れない。契約のまとめの道具は、契約の骨格の担当が入れる (OpenAPI か AsyncAPI のときだけ。版を固定する)
+  assert.match(s3, /進行役は、対象リポに道具や依存を入れない。契約のまとめの道具 \(OpenAPI か AsyncAPI の契約を持つ構成だけ\) は、2 の契約の骨格の担当が入れる/);
+  assert.ok(!s3.includes('npm install'), '③ の手順に、進行役が回す npm install が残っている');
+  const contractSkill = raw('skills/d2-contract/SKILL.md');
+  assert.match(contractSkill, /`npm install --save-dev --save-exact @redocly\/cli@2\.51\.1`[^\n]*`npm install --save-dev --save-exact @apidevtools\/json-schema-ref-parser@14\.2\.1`[^\n]*進行役は入れない。`mode=uc` では入れない/);
+  // 画面部品を取り込むかは、d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
   assert.match(s3, /design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`/);
-  assert.match(s3, /design の完了報告が届くまで仕上げに進まない/);
-  // 仕上げの前に契約と画面部品を commit する (未 commit だと仕上げの生成物の basis が空になる。0.1.23)
-  assert.match(s3, /`git add contracts docs\/design && git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
-  assert.ok(s3.indexOf('foundation: contracts and design') < s3.indexOf('sub `d2-foundation phase=finish ui='), 'commit は仕上げの派遣の前');
-  // 先に commit した契約を、仕上げの C4 図が basis に記録する (config と画面部品の取り込み記録は生成器が自分で契約・design を記録する)
-  assert.match(read('skills/d2-foundation/SKILL.md'), /genArchitectureDoc\.js .*requirements=docs\/requirements contracts=contracts .*# F8/);
-  assert.match(read(TEMPLATE), /例外: ③ の画面部品 \(d2-design\) は完了報告/);
-  // static のゲートは契約テストの生成を見ないので、F4 の生成物の鮮度を受理時に確かめる
-  assert.match(s3, /genContractTests\.js contracts --config \.distillery\/config\.yaml --out-root \. --check` が exit 0/);
+  assert.match(s3, /design の完了報告が届くまで先へ進まない/);
+  assert.match(s3, /画面部品の取り込み \(最後の行\) は `ui=true` のときだけ/);
+  // 契約と画面部品は先に commit する (未 commit だと、実行設定などの basis が空になる。0.1.23)
+  assert.match(s3, /`git add contracts docs\/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
+  // 担当を派遣する前に commit し、その ID を受理の検査の --base にする (担当の変更と、distillery2 が作ったファイルを分ける)
+  assert.match(s3, /この commit の ID を控える \(`git rev-parse HEAD`\)。担当の変更の範囲を、この commit からの差で確かめる/);
+  assert.match(s3, /担当は commit しない/);
+  // 受理: 入口の文書を作り直してから、受理の検査を回す
+  const acc = s3.slice(s3.indexOf('## 受理の検査 (手順 5)'));
+  assert.ok(acc.indexOf('genDocsReadme.js --cwd .') < acc.indexOf('checkFoundation.js --base'), '入口の文書を作り直してから検査する');
+  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd \.` が exit 0/);
+  // 担当が決めたことのうち後の段が頼るものは、決定への課題にせず、基盤の決めごとの文書に記録させる (受理の検査が照合する)
+  assert.match(acc, /\| 基盤の決めごとの文書 \(`docs\/foundation\/conventions\.md`\) があり、形が合う。担当が決めたこと \(引き継ぎファイルの `decisions`\) のうち後の段が頼るものが、文書に載っている \| 基盤の担当 \|/);
+  assert.match(acc, /基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない/);
+  assert.match(acc, /`runGates\.js --uc foundation-sample --contract-elements all --contract-tests present`。契約の全部の要素に保留でもテストがあり、表の契約テストは通り、見本のシナリオが 1 本以上回る/);
+  assert.match(acc, /一括チェックが、絞らずに回して通る \(`node scripts\/check\.mjs --mode ci`\)/);
+  assert.match(acc, /本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。/);
+  assert.match(acc, /壊して確かめる項目は、対象リポではなく写しで行う。/);
+  assert.match(s3, /3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない/);
+  // 担当の手順書と、受理の検査の文書
   const fnd = read('skills/d2-foundation/SKILL.md');
-  assert.match(fnd, /`ui=false` なら F6 と次の F7 を飛ばす/);
-  assert.match(fnd, /前の実行の `docs\/design\/` が残っていても取り込まない/);
-  assert.match(wsRow('③ 基盤 (仕上げ)'), /`node_modules\/\*\*`/);
+  assert.match(fnd, /言語や道具ごとのひな形は無い。どの言語・どのティア構成でも、同じ手順で作る。/);
+  assert.match(fnd, /\| ひな形に頼らない \| 従うのは、決定の記録・開発ルール・契約・実行設定である。/);
+  assert.match(fnd, /\| 表の契約テスト \| \*\*通る\*\* \|/);
+  assert.match(fnd, /\| コマンド・operation・メッセージの契約テスト \| \*\*中身を全部書いて、保留にする\*\* \|/);
+  assert.match(fnd, /保留は、\*\*要素のまとまり \(外側\) に付ける\*\*。/);
+  assert.match(fnd, /後の段が頼る決めごと \(step から使う部品の呼び方、未実装の入口のふるまい、契約テストの保留の外し方など\) が、決定の記録にも開発ルールにも無い \| 基盤の決めごとの文書 `docs\/foundation\/conventions\.md` \(上の「基盤の決めごと」\)。決定への課題にしない \|/);
+  assert.doesNotMatch(fnd, /genSkeleton|genTestSupport|genCi\b|genQlty|installTierPackages|phase=|\| F\d \|/);
+  const accDoc = read('skills/d2-foundation/references/acceptance.md');
+  for (const id of require(path.join(PLUGIN, 'skills/d2-foundation/scripts/checkFoundation.js')).CHECK_IDS) assert.ok(accDoc.includes(`| \`${id}\` |`), `受理の検査の項目 ${id} が文書にある`);
+  assert.match(accDoc, /壊して確かめる項目は、\*\*対象リポではなく写しで行う\*\*/);
+  assert.equal((accDoc.slice(accDoc.indexOf('## 目で確かめる項目')).match(/^\| \d+ \|/gm) || []).length, 11, '目で確かめる項目は 11 個');
+  assert.match(accDoc, /\| 11 \| シナリオの道具が、見本の step 定義を実行設定の置き場から読んでいる \(受理の検査の `sample_steps` が `details\.unverified: true` を返したときだけ\)/);
+  assert.doesNotMatch(accDoc + fnd, /\bC\d{1,2}\b/, '条件を内部の ID で呼ばない');
+  // 派遣表
+  assert.match(row(read(TEMPLATE), /^\| ③ 基盤 \|/), /`d2-foundation` \| 既定 \| `受理の検査の --base: <担当を派遣する前の commit の ID>`/);
+  assert.match(wsRow('③ 基盤'), /`<tier-dir>\/\*\*`、`<tier-dir>\/<contract-tests>`、`<migrations>`/);
+  assert.match(wsRow('③ 基盤'), /distillery2 が作るファイルは変えない \(受理の検査が、変更を誤りにする\)/);
+  assert.match(read(TEMPLATE), /基盤 \(③ 基盤\) の write-set は、`git status` との照合ではなく、`checkFoundation\.js` の範囲の項目で確かめる/);
+  assert.match(read(TEMPLATE), /例外: ③ の画面部品 \(d2-design\) は完了報告/);
   assert.match(read(TEMPLATE), /例外: 手順書が回すスクリプトの内部の git/);
 });
 
@@ -201,11 +237,17 @@ const routingSection = (head) => {
 const autoSelect = () => section(SKILL, '自動選択 (起動時に作業 branch と段階を決める)', '## 原則');
 const NEXT_ACTION = 'skills/d2-common/scripts/nextAction.js';
 
-test('0.1.26: 手順書に gh (PR / issue) が出てこない', () => {
-  for (const rel of [SKILL, DELIVERY, RUN_STATE, TEMPLATE, 'skills/d2-decide/SKILL.md', 'skills/d2-contract/SKILL.md', 'skills/d2-foundation/SKILL.md']) {
-    assert.doesNotMatch(read(rel), /\bgh (pr|issue|auth)\b/, `${rel} に gh のコマンドがある`);
+const PR_DELIVERY = 'skills/d2-run/references/pr-delivery.md';
+
+test('0.5.0: 手順書に gh のコマンドを直接書かない (GitHub に依存する操作は deliverPr.js に閉じ込める)。issue は使わない', () => {
+  for (const rel of [SKILL, DELIVERY, PR_DELIVERY, RUN_STATE, TEMPLATE, 'skills/d2-run/references/routing.md', 'skills/d2-run/references/troubleshooting.md', 'skills/d2-decide/SKILL.md', 'skills/d2-contract/SKILL.md', 'skills/d2-foundation/SKILL.md']) {
+    assert.doesNotMatch(read(rel), /\bgh (pr|issue|auth|repo)\b/, `${rel} に gh のコマンドがある`);
   }
-  assert.match(read(SKILL), /PR \/ issue は作らない/);
+  const t = read(SKILL);
+  assert.doesNotMatch(t, /PR \/ issue は作らない/);
+  assert.match(t, /main へは PR で取り込む \(実行設定の `delivery: pr`。既定。GitHub flow\)。GitHub に置かないリポは `delivery: local` にして、手元で取り込む。issue は使わない \(課題はファイルにする\)。/);
+  assert.match(read(PR_DELIVERY), /GitHub に依存する操作 \(push・PR の作成・CI の結果・取り込み\) は `<PR>` だけが行う。進行役は GitHub の CLI を直接呼ばない/);
+  assert.match(read(PR_DELIVERY), /issue は使わない \(課題はファイル。/);
 });
 
 test('0.1.27: UC は main マージで終わる。main マージの squash の前に UC の課題を課題ファイルにする', () => {
@@ -233,16 +275,16 @@ test('0.1.26: 旧形式の run は確認ページで聞き、d2-run が mark-leg
 
 test('0.3.0: 自動選択は nextAction.js が決め、進行役は action ごとの表に従ってからもう一度呼ぶ。順はスクリプトの冒頭が正 (進行中 → 途中 → push → 写し直し待ち → 旧形式・移行 → 連鎖の上限 → 上流の課題 → 開き直し → 次の機能)', () => {
   const a = autoSelect();
-  assert.match(a, /`node <skills>\/d2-common\/scripts\/nextAction\.js <リポのルート> \[--uc <slug>\] \[--stage <段>\]` を呼ぶ \(読むだけ。JSON 1 行の `action`\)/);
+  assert.match(a, /`node <skills>\/d2-common\/scripts\/nextAction\.js <リポのルート> \[--uc <slug>\] \[--stage <段>\] \[--fix-notes\]` を呼ぶ \(読むだけ。JSON 1 行の `action`\)/);
   assert.match(a, /\*\*起動を終えずにもう一度呼ぶ\*\*/);
-  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
+  for (const act of ['requirements', 'cleanup', 'continue-feature', 'resume', 'finish-resume', 'continue-upstream', 'switch-main', 'push', 'legacy', 'migrate', 'batch', 'limit-chain', 'plugin-blocked', 'requirements-diff', 'decide-diff', 'foundation-diff', 'reopen', 'uc', 'delivered', 'refuse', 'none']) {
     assert.match(a, new RegExp('`' + act + '`'), `action ${act} の行`);
   }
   assert.match(a, /0\.1\.x の還流で止まった課題 \(`stopped: true`\) も同じに扱う/, '止まった課題もきっかけにする (止まる理由だった還流が無くなった)');
   assert.match(a, /課題は戻し先のステップ \(`target_step`。無い古い課題は `kind` から\) で振り分ける/);
   assert.match(a, /force push はしない/);
   const head = read(NEXT_ACTION).split('*/')[0];
-  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 開き直し', '11 次の機能'];
+  const order = ['1  最初の段', '2  片付け', '3  進行中の機能', '4  途中の写し直し', '5  push のやり直し', '6  写し直し待ち', '7  旧形式・移行', '8  連鎖の上限超え', '9  上流の課題', '10 プラグインの課題', '11 開き直し', '12 次の機能'];
   let last = -1;
   for (const o of order) { const i = head.indexOf(o); assert.ok(i > last, `自動選択の順: ${o}`); last = i; }
   assert.match(head, /名指し \(--uc \/ --stage\) は 1・2 の後に、3・4・6 に当たるもの/);
@@ -305,7 +347,7 @@ test('0.1.28 / 0.3.0: 起動時: 移行は課題を数える前。main マージ
 test('0.1.28: main マージ: gates.json が無ければ全段を 1 回通す。課題 0 件なら issues to feedback の commit を作らない。stage は docs と <run> を指定 (docs/feedback は名指ししない)', () => {
   const d = deliverSection();
   assert.match(d, /古さは比べず、\*\*常に\*\* `runGates\.js --uc <slug> --tiers <use-cases\.yaml の tiers>` で全段を 1 回通して/);
-  assert.match(d, /結果の `filed` が空でなければ `genDocsReadme\.js` を回し、`git add -A -- docs \.distillery\/runs\/<slug>` して `impl\(<slug>\): issues to feedback` で commit/);
+  assert.match(d, /結果の `filed` が空でなければ `genDocsReadme\.js` を回し、`git add -A -- docs \.agents\/memory \.distillery\/runs\/<slug>` して `impl\(<slug>\): issues to feedback` で commit/);
   assert.match(d, /`filed` が空 \(課題 0 件\) なら commit を作らない/);
   assert.match(d, /`git add -A -- docs \.distillery\/runs\/<slug>` \(main マージの done・events・README・課題一覧の README/);
   assert.doesNotMatch(d, /git add -A -- docs\/feedback/, 'docs/feedback は無いことがあるので名指ししない');
@@ -326,7 +368,13 @@ test('0.1.28 / 0.2.0: 決定の差分: 結果ファイルで分岐し、reason_k
   const t = read('skills/d2-decide/references/feedback.md');
   assert.match(t, /`reason_kind: plugin`/);
   assert.match(t, /`reason_kind: scope`/);
-  assert.match(t, /"reason_kind": "plugin" \| "scope"\}` \(`reason_kind` は `blocked` のとき必須\)/);
+  // 結果ファイルの形は、欄ごとの表で書く (値と、要るとき。checkAdrDiff.js --result が同じ形を確かめる。実地確認 T1 問題 15)
+  assert.match(t, /\| `reason_kind` \| `plugin` か `scope` \(手順 2 の表\) \| `blocked` \|/);
+  assert.match(t, /\| `foundation_work` \| [^|]*基盤で要る作業が無ければ空の配列 `\[\]` \| `applied` \|/);
+  // 0.5.0: 決定に合わせて基盤で要る作業は、結果ファイルの foundation_work と基盤への課題の両方に書かせ、進行役が機械で確かめる (報告文では判断しない)
+  assert.match(t, /`\[\{"what": "<作業の要点>", "issue": "<引き継ぎファイルの upstream_issues の id>"\}\]`/);
+  assert.match(t, /報告の本文にだけ「基盤で直す」と書かない/);
+  assert.match(dd, /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js --result <結果ファイル> --handoff <その担当の引き継ぎファイル>` が exit 0/);
   assert.match(t, /\.distillery\/logs\/decide-<issue>\.result\.json/, '結果ファイルは還流のバッチの外');
   assert.match(read('skills/d2-run/references/troubleshooting.md'), /受理の検査[\s\S]*1 つの sh にまとめたものが同じ症状で止まった/);
 });
@@ -337,19 +385,26 @@ test('0.2.0: 決定の差分・基盤の差分: clean な main で回し、決�
   let last = -1;
   for (const o of order) { const i = dd.indexOf(o); assert.ok(i > last, `決定の差分の順: ${o}`); last = i; }
   assert.match(dd, /派遣表「② 決定の差分 \(ADR\)」/);
-  assert.match(dd, /落ちたら「人に返すとき」の表のゲートの再失敗の行に従う: auto は人に返し、recommend は担当を 2 回まで派遣し直して 3 回目で人に返す/);
+  assert.match(dd, /落ちた対象が、取り込み済みの機能のテストか、そのテストが確かめるコードなら、先に下の「共通の変更への追随」。ほかは「人に返すとき」の表のゲートの再失敗の行に従う: auto は人に返し、recommend は担当を 2 回まで派遣し直して 3 回目で人に返す/);
   assert.doesNotMatch(dd, /worktree/, '決定の差分は本体の作業ツリーで回す (還流の worktree は使わない)');
   // 0.3.0: 決定のレビューの基盤向けの指摘は main に戻さず、同じ branch で基盤の差分まで回して確定する (指摘の連鎖を断つ)
-  assert.match(dd, /戻し先が foundation の指摘は、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する/);
+  assert.match(dd, /戻し先が foundation の指摘のうち、担当の反証の理由が「直さないと、この決定の直しを確定できない」と書いたものだけを、課題ファイルにして main に戻さず、5 の 2 つの commit の後に\*\*同じ branch のまま\*\*下の「基盤の差分」の 2〜4 で直してから確定する \(ほかは `--non-blocking` で記憶に置き、この branch では直さない/);
   // 基盤向けの指摘を残したら、決定の差分では確定しない (確定は基盤の差分の 4 の 1 回だけ)
-  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したなら、ここでは確定せず');
+  const s3 = dd.indexOf('3. 4 で基盤向けの指摘を残したか、2 で実行設定の差の課題ができたなら、ここでは確定せず');
+  // 決定の直しで実行設定に出る欄が変わったら、機械で見つけて基盤への課題にする (進行役が気づくことに頼らない。人には聞かない)
+  assert.match(dd, /開発ルールとアーキテストを 3 と同じコマンドで作り直す[^\n]*→ 実行設定の差を調べる \(下の「実行設定の差」\) → 反映した課題を `git rm`/);
+  assert.match(dd, /`node <skills>\/d2-foundation\/scripts\/configDrift\.js --cwd \. --file-issue --chain-from <この差分で直している 1 件目の課題ファイル>`/);
+  assert.match(dd, /「人に返すとき」の表の上流への課題として人に聞かない \(auto でも止まらない\)/);
+  assert.match(routingSection('## 人に返すとき'), /決定の差分が機械で作る実行設定の差の課題は、auto でも人に聞かない/);
   assert.ok(s3 > dd.indexOf('`decide: feedback` で commit') && s3 < dd.indexOf('「上流の差分の branch」の 3 で main へ確定する'), '確定の前に基盤の差分へ分岐する');
   assert.match(dd, /非機能グレード表の根拠だけの訂正 \(レベルを変えない\) なら ADR は足さず表だけを直す/);
   const fd = routingSection('### 基盤の差分');
-  assert.match(fd, /sub `d2-foundation phase=<該当 phase>`、契約の骨格は sub `d2-contract mode=skeleton` \(UC がある契約は[^\n]*「反証して直す派遣の引数」[^\n]*\)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>`[^\n]*どの派遣も再実行して安全。/);
-  assert.match(fd, /仕上げの前に ③ の 4 と同じく `git add contracts docs\/design` → `foundation: feedback \(contracts and design\)` で commit する[^\n]*続けて sub `d2-foundation phase=finish ui=<true\|false>`/);
-  assert.match(fd, /`validateUcIndex\.js contracts --keep-from <派遣の前の HEAD>` が exit 0 も足す/);
-  assert.match(fd, /受理は ③ の 5 と同じ/);
+  assert.match(fd, /開発ルール・実行設定・一括チェック \(distillery2 のスクリプトが作るもの\) は進行役がスクリプトを回し直す[^\n]*、骨格・テストの土台・qlty の設定・CI の定義・契約テスト \(担当が作るもの\) は sub `d2-foundation` \(派遣表「③ 基盤」[^\n]*、契約の骨格は sub `d2-contract mode=skeleton` \(UC がある契約は[^\n]*「反証して直す派遣の引数」[^\n]*\)、画面部品は sub `d2-design mode=feedback items=<直すファイルと直す内容を 1 行ずつ>`[^\n]*どの派遣も再実行して安全。/);
+  assert.match(fd, /③ の 4 と同じく `git add contracts docs\/design` → `foundation: feedback \(contracts and design\)` で commit する[^\n]*続けて ③ の 5 の 1 のスクリプト \(契約込みの作り直し・構成図・画面部品の取り込み\) を回し直す。/);
+  assert.match(fd, /基盤の担当を派遣する前に、ここまでの変更を `foundation: feedback \(rules and config\)` で commit する/);
+  assert.match(fd, /`validateUcIndex\.js contracts --json --keep-from <契約の比較元>` が exit 0 も足す \(契約の比較元は、この差分の branch を切ったときの main の commit。/);
+  assert.match(fd, /受理は ③ の「受理の検査 \(手順 5\)」と同じ/);
+  assert.doesNotMatch(fd, /phase=/);
   assert.match(fd, /`foundation: feedback`/);
   assert.match(row(read(TEMPLATE), /^\| ② 決定の差分 \(ADR\) \|/), /本体の作業ツリー \(clean な main\) で派遣する \(worktree は使わない/);
   assert.match(wsRow('② 決定の差分 (ADR)'), /`docs\/adr\/\*\*`、`docs\/nfr\/\*\*`、`\.distillery\/logs\/decide-<issue>\.result\.json`/);
@@ -365,7 +420,7 @@ test('0.1.27 / 0.2.0: 上流で止めるときは課題ファイルを一時の 
   assert.match(up, /`git fetch \. feedback-req\/<slug>\/<issue>:main`/);
   assert.match(up, /remote `origin` があれば `git push origin main`/);
   assert.match(up, /`<RS> event <run> blocked_on_upstream --data-file <json>` \(`\{"issues": \[\{"id": "<課題ファイルの名前 \(\.md を除く\)>", "target": "<戻し先>", "resume_from": /);
-  assert.match(up, /feature の\*\*変更をすべて\*\* commit する: `git add -A -- apps packages contracts features docs \.distillery\/runs\/<slug>`/, '実装の途中のコードも残す (写し直しで運ぶ)');
+  assert.match(up, /feature の\*\*変更をすべて\*\* commit する: `node <skills>\/d2-common\/scripts\/implPaths\.js add --slug <slug>`/, '実装の途中のコードも残す (写し直しで運ぶ。ティアのフォルダは実行設定から引く。0.5.0)');
   assert.doesNotMatch(up, /git fetch \. feedback\/<slug>/);
   assert.match(section(SKILL, '## 課題ファイル', '## 完了報告'), /一覧 `docs\/feedback\/README\.md` は genDocsReadme が生成する/);
 });
@@ -456,7 +511,7 @@ test('0.1.32 J2: 残った作業は種類ごとの宛先へ (design → d2-desig
   assert.match(r, /\{"targets": \[\{"tier": "<tier>", "attempt": <n>, "id": "A-xxx"\}\], "decision": "<要求の差分の決定の要点>", "by": "req: feedback"\}/);
   assert.match(r, /無い組は拒む。最新でない attempt の前提も閉じられる。AssumptionRecord の yaml は変えない/);
   assert.match(r, /`node runState\.js event \.distillery\/runs\/<slug> carry_over_migrated --data-file <json>`/);
-  assert.match(r, /`git add -A -- docs packages\/ui \.distillery` \(`packages\/ui` は design の作業があったときだけ/, '.distillery の下の引き継ぎ・決めたことの記録・レビュー・やり直す UC の退避も同じ commit に入る');
+  assert.match(r, /`git add -A -- docs \.agents\/memory packages\/ui \.distillery` \(`packages\/ui` は design の作業があったときだけ/, '.distillery の下の引き継ぎ・決めたことの記録・レビュー・やり直す UC の退避も同じ commit に入る');
   assert.match(r, /閉じた前提 \(`assumption_resolved`\) も同じ: 完了報告に「閉じた前提[^\n]*as-built は次にその UC を回したときに反映/);
   // 自動選択
   assert.match(read(NEXT_ACTION), /9  上流の課題        要求の課題か既存の持ち越し → requirements-diff/);
@@ -597,12 +652,12 @@ test('0.1.30 M5/M6/M1: ゲートの回し直しは 1 回だけ・写しを取る
   const t = read(SKILL);
   const rule = section(SKILL, '**ゲートの回し直し**', 'attempt++ のとき');
   assert.match(rule, /コードも commit も変えずに同じコマンドを \*\*1 回だけ\*\*回し直してよい/);
-  assert.match(rule, /回し直す前に 1 回目の `<run>\/reports\/gates\.json` を `<run>\/reports\/gates\.failed-1\.json` に写す/);
+  assert.match(rule, /回し直す前に 1 回目の `<run>\/reports\/gates\.json` を `<run>\/reports\/gates\.failed-<n>\.json` に写す \(`<n>` は、この run で回し直した回の通し番号。既にある写しの次の番号で、前の写しを上書きしない。/);
   assert.match(rule, /2 回目も落ちたら落ちた扱い \(推測で直さない・課題を外さない\)。3 回目は回さない/);
   assert.match(rule, /gates\.json の job の `output_tail` と `failed_tests` で読む/);
   assert.match(read('skills/d2-run/references/troubleshooting.md'), /## headless で runGates の出力を `> <ファイル>` に保存できない/);
   const ts = read('skills/d2-run/references/troubleshooting.md');
-  assert.match(ts, /回し直す前の写しは `cp` で `<run>\/reports\/gates\.failed-1\.json` に \(作業ディレクトリの中なので通る\)/);
+  assert.match(ts, /回し直す前の写しは `cp` で `<run>\/reports\/gates\.failed-<n>\.json` に \(作業ディレクトリの中なので通る\)/);
   assert.doesNotMatch(ts, /`FB record-gate/, '廃止したサブコマンドを回避策に書かない');
   assert.ok(t.length > 0);
 });
@@ -639,8 +694,9 @@ test('0.1.31 2-6: 派遣表の表に write-set の列が無く、「派遣ごと
   assert.match(t, /## 派遣ごとの write-set \(正本から生成。手で書かない\)/);
   assert.match(t, /<!-- distillery2:dispatch-write-sets:begin -->\n\| 段階 \| write-set \|/);
   assert.match(t, /\{write_set\}   ← 下の「派遣ごとの write-set」のその段階の行 \(正本から生成\)/);
-  assert.match(wsRow('③ 基盤 (機械)'), /`apps\/\*\/`、`packages\/\*\/`、`package\.json`、`tsconfig\.base\.json`、`\.gitignore`、`biome\.json`、`package-lock\.json`。例外: `npm install` が作る `node_modules\/\*\*` \(gitignore\)/, '別名が表す書き込み先と注記の位置が保たれる');
-  assert.match(wsRow('④ contract'), /`apps\/<datastore_owner>\/migrations\/\*\*`/);
+  assert.match(wsRow('③ 基盤'), /`\.gitignore` \(管理ブロックの外にだけ行を足す\)、`docs\/README\.md` \(自分で確かめる前に genDocsReadme\.js で作り直す。手では書かない\)/, '注記の位置が保たれる');
+  assert.equal(wsRow('④ contract').trim().split('|')[2].trim(), '`contracts/**`', '契約の担当は、契約テスト・移行ファイル・契約からのコードを書かない');
+  assert.match(wsRow('④ scaffold'), /`<tier-dir>\/<contract-tests>` \(この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする\)/);
 });
 
 test('0.1.31 小さい修正: models_resolved は再開時に同じ ID なら記録しない (N2)、還流の受理の検査は <wt> を実行ディレクトリに (N8)、残った作業の追記から scenario を外す (N12)', () => {
@@ -672,12 +728,12 @@ test('0.1.33 P7/P8/P9/P15/P16: 「要求を直す」のコマンド列 (run は�
   assert.match(fb, /7\. remote `origin` があれば `git push origin main` → `git push origin \'refs\/distillery2\/\*:refs\/distillery2\/\*\'` \(拒否されたら止まって報告する。force push はしない\)/);
   const t = read(SKILL);
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
-  assert.match(sc, /`node <skills>\/d2-implement\/scripts\/checkScenario\.js features\/<業務>\/<slug>\.feature --use-cases docs\/requirements\/use-cases\.yaml --requirements docs\/requirements\/requirements\.yaml --uc <slug> --acceptance-dir features\/acceptance` を回し、結果 \(JSON 1 行。`ok` \/ `missing` \/ `covered` \/ `unknown_tags` \/ `errors`/);
+  assert.match(sc, /`node <skills>\/d2-implement\/scripts\/checkScenario\.js features\/<業務>\/<slug>\.feature --use-cases docs\/requirements\/use-cases\.yaml --requirements docs\/requirements\/requirements\.yaml --uc <slug>` を回し、結果 \(JSON 1 行。`ok` \/ `missing` \/ `covered` \/ `unknown_tags` \/ `errors`/);
   assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める/);
-  assert.match(sc, /承認を `node runState\.js scenario-approve <run> --feature features\/<業務>\/<slug>\.feature --acceptance-dir features\/acceptance` で記録する[\s\S]{0,400}`scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して/);
+  assert.match(sc, /承認を `node runState\.js scenario-approve <run> --feature features\/<業務>\/<slug>\.feature` で記録する \(受入のシナリオの置き場は実行設定から引く\)[\s\S]{0,400}`scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して/);
   assert.match(sc, /進行役が自分で計算しない/);
   assert.match(row(section(SKILL, '## 人レビュー (review 段階)', '## main マージ (deliver 段階)'), /「要求を直す」があれば/), /routing\.md「上流で止めるとき」/);
-  assert.match(read(RUN_STATE), /`runState\.js scenario-approve <run> --feature <path> \[--acceptance-dir <dir>\]` が書く: feature_sha256 は feature の bytes の sha256、acceptance は `@uc:<slug>` を持つシナリオがある `features\/acceptance\/\*\.feature` \(\*\*人が承認した対象\*\*。`checkScenario\.js` は印タグの整合のために受入 dir の全ファイルを読むが、他 UC だけのファイルは承認の対象でないのでハッシュに入れない/);
+  assert.match(read(RUN_STATE), /`runState\.js scenario-approve <run> --feature <path>` が書く: feature_sha256 は feature の bytes の sha256、acceptance は受入のシナリオの置き場 \(実行設定の `testing\.scenarios\.acceptance`。既定は `features\/acceptance\/`\) の feature のうち `@uc:<slug>` を持つシナリオがあるもの \(\*\*人が承認した対象\*\*。`checkScenario\.js` は印タグの整合のために受入の置き場の全ファイルを読むが、他 UC だけのファイルは承認の対象でないのでハッシュに入れない/);
   assert.match(row(read(DIRECT_IO), /^\| ④ の段階の進行・確認ページ \|/), /`features\/<業務>\/<slug>\.feature`、`features\/acceptance\/\*\*` \(scenario の承認の `runState\.js scenario-approve` がハッシュを計算する\)/);
   const scen = read('skills/d2-implement/references/scenario.md');
   assert.match(scen, /受入基準が\*\*他 UC の振る舞い\*\* \(登録 UC の仕様に編集・削除が混ざる など\) を含み、この UC のシナリオで対応づけられないときも同じく引き継ぎファイルに戻し先 `requirements` の課題を書く/);
@@ -717,7 +773,7 @@ test('0.1.34 Q1/Q2/Q6/Q7: main マージ 1 の 2 は作り直す前に gates.pre
   assert.match(d, /`unfiled_issues` が空であることを確かめる \(課題の取りこぼしはこれで確かめる。前の main マージ 1 で課題ファイルにした課題は `filed` に出ないので、止まって再開した main マージでは `filed` が空でよい/);
   const done = section(SKILL, '## 完了報告', '## 細目の文書');
   assert.match(done, /`reports\/gates\.prev\.json` \(main マージ 1 の 2 の控え\) があり、その中で落ちていたゲート・job があれば、今回の gates\.json でそれぞれ pass かも書く \(無ければ書かない/);
-  assert.match(read(RUN_STATE), /gates\.prev\.json \(main マージ 1 の 2 で作り直す前の控え\)・gates\.failed-1\.json \(回し直す前の控え\)/);
+  assert.match(read(RUN_STATE), /gates\.prev\.json \(main マージ 1 の 2 で作り直す前の控え\)・gates\.failed-<n>\.json \(回し直す前の控え。回し直した回ごと\)/);
 });
 
 test('0.1.34 Q4/Q11/Q12/Q14: ④ 冒頭の順序 (switch → open → branch_started → models_resolved)。scenario 行は受入 dir が無ければ feature だけで判定。コマンド列は下書きをすべて課題ファイルにし <issue> は 1 件目。派遣文は置換部分の値を 1 行で添える', () => {
@@ -758,18 +814,18 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
   assert.match(redo, /2\. \*\*退避\*\*: 「やり直す」なら main の上で `node runState\.js reopen <リポのルート> <slug> --from scenario --data-file <scan の uncovered_done のその UC の記録 \(missing と acceptance_changed\) の json>`/);
   assert.match(redo, /派遣文に `reopened\.json` の `missing` と `acceptance_changed` を添える/);
   assert.match(redo, /3\. \*\*回す\*\*: 自動選択がやり直し中の UC を次の機能より先に選ぶ/);
-  assert.match(redo, /scaffold: 既存の `<slug>\.steps\.ts` は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め/);
+  assert.match(redo, /scaffold: 既存の step 定義のファイル \(`<slug>\.steps\.<ext>`\) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め/);
   const a = autoSelect();
   assert.match(a, /`delivered` で `notes\.uncovered_done` に入っていれば stage-requirements\.md「やり直し」/);
   assert.match(a, /\| `uc` \| その UC の ④ \(`reopened: true` は stage-requirements\.md「やり直し」\) \|/);
-  assert.match(read(NEXT_ACTION), /11 次の機能          scan の reopened の先頭/);
+  assert.match(read(NEXT_ACTION), /12 次の機能          scan の reopened の先頭/);
   assert.match(a, /`none` は `notes` の `uncovered_done`・`plugin`・`paused` を載せる/, 'uncovered_done は報告に載せる (自動ではやり直さない)');
   const r = section(SKILL, '### 要求の差分', '### やり直し');
   assert.match(r, /\*\*やり直す UC\*\*: 要求担当の反映の後の作業ツリーで `FB scan` を回し、`uncovered_done` の UC ごとに/);
   assert.match(r, /- やり直す UC: 下の「やり直し」の節の `reopen` を UC ごとに回す/);
   assert.match(deliverSection(), /`node runState\.js uc-status <リポのルート> <slug> done` で `use-cases\.yaml` の該当行を `status: done` にする \(手で編集しない/);
   assert.match(read(RUN_STATE), /archive\/runs\/<uc_slug>\/<ts>\/ {6}# 開き直した UC の前の run \(追跡。runState\.js reopen が移す/);
-  assert.match(read('skills/d2-implement/references/scaffold.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある。0\.1\.35\): 既存の `<slug>\.steps\.ts` の定義は残し/);
+  assert.match(read('skills/d2-implement/references/scaffold.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある\): 既存の step 定義のファイルの定義は残し/);
   assert.match(read('skills/d2-implement/references/scenario.md'), /やり直し \(派遣文に網羅されていない受入基準が添えてある。0\.1\.35\) では既存の feature を残し/);
   assert.match(read('skills/d2-contract/SKILL.md'), /やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい/);
 });
@@ -777,7 +833,7 @@ test('0.1.35 R3/R21: やり直しの節 (検出・聞く・退避・回す・段
 test('0.1.35 R1/R2/R11/R12/R13: static は ④ のどこでも回し直さない。static の落ちの戻り先は対象ファイルの書き込み範囲で決める。再開で止まった段の成果物は受理の検査から。integrate の完了条件に static', () => {
   const s = read(SKILL);
   assert.match(s, /\*\*ゲートの回し直し\*\*:[^\n]*\*\*static は回し直さない\*\* \(検査器の決定論的な指摘で、順番や並列に左右されない。④ のどこでも同じ/);
-  assert.match(s, /\*\*static の落ちの戻り先\*\* \(tier・integrate の runGates\): 指摘の対象ファイル \(`output_tail`\) の書き込み範囲 \(派遣表\) で決める/);
+  assert.match(s, /\*\*static の落ちの戻り先\*\* \(tier・contract-gate・integrate の runGates\): 指摘の対象ファイル \(`output_tail`\) の書き込み範囲 \(派遣表\) で決める/);
   assert.match(s, /integrate の範囲 \(`features\/step_definitions\/\*\*`・`features\/support\/\*\*` など\) \| integrate の担当に差し戻す \(attempt は上げない\)/);
   assert.match(s, /どの派遣の範囲でもない \(依存の一覧・検査の設定・ワークフローなど\) \| main マージ 1 の 2 と同じく、推測で直さず材料を添えて止まる/);
   assert.match(s, /④ の再開では、対象の変更がすべて `runState\.js status` の `next_stage` の派遣の書き込み範囲 \(派遣表\) の中なら、止まった段の成果物なので整理を依頼せず、その段の受理の検査からやり直す \(範囲の外が 1 つでもあれば止まる/);
@@ -788,8 +844,8 @@ test('0.1.35 R18/R19: 承認に head を残し、main マージ 1 の 2 で人�
   const s = read(SKILL);
   assert.match(s, /`review_approved \{assumption_decisions\[\], assumption_evidence_sha256, gates_result, head\}` を記録する[\s\S]{0,200}\| `head` \| 承認した時点の `git rev-parse HEAD`/);
   const d = deliverSection();
-  assert.match(d, /最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば \(`git diff --name-only <head>\.\.HEAD -- apps packages contracts features ':!\*\*\/package\.json' ':!\*\*\/package-lock\.json'` が空でない\)/);
-  assert.match(d, /`node runState\.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates\.js --uc <slug> --tiers <tiers>` で全段 \(トレースも\) を作り直してから verify からやり直す/);
+  assert.match(d, /最後の `review_approved` の `head` から HEAD までに、実装のフォルダの変更があれば \(`node <skills>\/d2-common\/scripts\/implPaths\.js changed --since <head>` の出力が空でない。ティアのフォルダは実行設定から引く\)/);
+  assert.match(d, /`node runState\.js invalidate <run> verify "<理由>" --from` で verify 以降を退避し、`runGates\.js --uc <slug> --tiers <tiers>` で全段を作り直してから verify からやり直す/);
   assert.match(d, /`head` が無い承認 \(0\.1\.34 まで\) は判定せず、完了報告に「判定できない」と書く/);
   assert.match(d, /古さは比べず、\*\*常に\*\*/);
   assert.match(row(s, /^\| \*\*integrate\*\* \|/), /そうでなくても contract の done の `contract_changes` に他の UC にも効く変更 \(`also_used_by` の付いた own、`other_uc`、`shared`\) があれば、その UC ごとに/);
@@ -805,7 +861,7 @@ test('0.1.35: 記録だけの課題は troubleshooting の 2 節に (迷った�
   assert.match(how, /\| 人レビュー \| 全体の承認だけで、個別に答えていない回答任意の前提 \| 未回答として `auto_confirmed`/);
   assert.match(how, /\| main マージ \| squash の本文 \(`prTrailers\.js` の出力\) をファイルにする方法 \| 標準出力を `\.distillery\/logs\/` の下のファイルへリダイレクトし/);
   const bugs = t.slice(t.indexOf('## 既知の不具合 (未確認)'));
-  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 5);
+  assert.equal(bugs.split('\n').filter((l) => /^\| [^-|]/.test(l) && !l.startsWith('| 事象 |')).length, 4, '消した生成器 (genApiClient.js) の行は外した');
   assert.match(bugs, /出たら課題 \(`kind: plugin`\) にする/);
   assert.match(read(SKILL), /手順書に書いていない場面で迷ったら、d2-run の troubleshooting の「手順書に書いていない扱い」を見る/);
 });
@@ -825,7 +881,8 @@ test('0.1.36 S2: as-built の要約役が見つけた課題は下書きにし、
   assert.match(asbuilt, /一覧の下書きのファイルが `<run>\/issues\/` にあり、「下書きにした課題」と「下書きにしなかった行」の件数の合計が `checkAsBuilt\.js` の出力の「課題の行」と同じ/, '報告だけで受理しない。課題の行の取りこぼしを件数で止める');
   const d = read('skills/d2-asbuilt/SKILL.md');
   assert.match(d, /「決めたこと」\(人レビューに載った前提と Verifier の指摘\) と「課題」の issues の表のどちらにも載っていない事柄だけを、\n下書き `<run>\/issues\/<ts>_asbuilt_<slug>\.md` にする/);
-  assert.match(d, /front matter: `kind: requirement`/, '人が要求の差分で先に決める');
+  assert.match(d, /front matter: `kind` と `target_step` \(下の表で、何を作り直せば解けるかから選ぶ\)/, '戻し先を中身で選ぶ');
+  assert.match(d, /要求が変わらない課題を `requirement` にしない/, '要求が変わらない課題で、要求の承認を止めない');
   assert.match(d, /`source: asbuilt` \(要約役の下書きの印。/, 'ティアの課題と区別して退避する');
   assert.match(d, /下書きを 1 つでも書いたら、2 の抽出をもう一度回し/, '抽出節の課題の表を下書きと揃える');
   assert.match(d, /\| LLM \(このスキル\) \| [^\n]*`<run>\/issues\/<ts>_asbuilt_<slug>\.md`/);
@@ -899,7 +956,10 @@ test('0.2.0: 契約ゲート・結合・検証・人レビューからの戻し�
   assert.match(row(t, /^\| \*\*integrate\*\* \|/), /`rewind <run> implementation` で該当ティアを tier に戻す/);
   assert.match(row(t, /^\| \*\*verify\*\* \|/), /blocker があれば `rewind <run> implementation` で該当ティアを tier に戻す \(回数の上限は rewind が数える\)/);
   assert.match(section(SKILL, '## 人レビュー (review 段階)', '## main マージ (deliver 段階)'), /「実装を直す」が 1 件でもあれば `review_rejected \{rejected_assumptions\}` を記録し、`rewind <run> implementation` で該当ティアを tier に戻す/);
-  assert.match(t, /attempt\+\+ は `runState\.js rewind <run> implementation` で行う/);
+  assert.match(t, /attempt\+\+ は `runState\.js rewind` が行う/);
+  // 契約・シナリオへ巻き戻しても、tier を終えた後なら attempt が上がる (前回の検証結果を上書きしない。tier の派遣に渡す)
+  assert.match(t, /\| `contract` \/ `scenario` \| tier を終えた後 \(tier の done がある\) なら上げる。[^\n]*tier の前なら上げない \|/);
+  assert.match(t, /前 attempt に検証結果 \(`<run>\/attempt-<n-1>\/findings\.<tier>\.yaml`\) があれば、そのパスを tier の派遣に渡す/);
   const issues = routingSection('## 前のステップの課題');
   assert.match(issues, /契約ゲート・結合・検証・人レビューの「実装を直す」も、同じ `rewind <run> implementation` で戻す \(回数を数えるため\)/);
   assert.match(issues, /\*\*その場で巻き戻す\*\*: `<RS> rewind <run> <戻し先> --issue <下書き> \[--issue <下書き> \.\.\.\] --reason "<題名>"`/);
@@ -922,7 +982,8 @@ test('0.2.0: 縦・横レビューは 7 か所。指摘があれば同じ担当�
   assert.match(rev, /その場所の担当を \*\*反証して直す\*\* で派遣し直す \(派遣表の「反証して直す」の行。write-set はその場所と同じ/);
   assert.match(rev, /引き継ぎファイルの `refutations` が全件あることを受理で確かめる/);
   assert.match(rev, /2 ラウンド目: `has_fail` か、`high_or_critical` の指摘が `refutations` で `accepted` なら、`--round 2 --previous <round1\.md>` で 1 回だけ回す。指摘が残れば 2 と同じく直させ、もう回さない/);
-  assert.match(rev, /exit 4 \(未レビュー\) → 人に返すとき の表/);
+  assert.match(rev, /exit 4 \(未レビュー\) → 結果の `status` が `failed` [^\n]*か `timed_out` [^\n]*なら、同じコマンドを 1 回だけ回し直す/, '道具の失敗は、人に返す前に 1 回だけ回し直す');
+  assert.match(rev, /回し直しても exit 4 のときと、`status` が `unavailable` \(道具が無い・起動できない\) のときは、人に返すとき の表/);
   assert.match(rp, /\*\*2 ラウンド目\*\*は 1 回だけ、1 ラウンド目に `FAIL` の観点があるか、反証で `accepted` になった指摘に high \/ critical があるときに回す/);
   assert.match(row(read(TEMPLATE), /^\| 反証して直す \|/), /write-set は元の派遣の行をそのまま貼り、受理の write-set の検査も元の派遣の行で行う/);
   assert.match(wsRow('反証して直す'), /レビューした場所の派遣の行と同じ/);
@@ -958,14 +1019,14 @@ test('0.3.0: 上流の差分は一時の branch upstream/<課題> で行い、�
   assert.match(b, /`git switch main` → `git merge --ff-only upstream\/<名前>` → `git branch -d upstream\/<名前>` → remote `origin` があれば `git push origin main` と `git push origin \'refs\/distillery2\/\*:refs\/distillery2\/\*\'`。ff できなければ[^\n]*止まって報告する/);
   assert.match(b, /自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す/);
   assert.match(section(SKILL, '### 要求の差分', '## ② 決定'), /routing\.md「上流の差分の branch」の 1 で一時の branch を切る/);
-  assert.match(routingSection('### 決定の差分'), /`git add -A -- docs \.distillery \.dependency-cruiser\.cjs` → `decide: feedback` で commit/, 'アーキテストも commit に入れる (main が汚れない)');
+  assert.match(routingSection('### 決定の差分'), /`node <skills>\/d2-common\/scripts\/implPaths\.js add-upstream` \([^)]*\) → `decide: feedback` で commit/, 'アーキテストも commit に入れる (main が汚れない)');
 });
 
 test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main の上で行い、上流の課題があれば一時の branch に課題を入れて上流の差分へ。担当は読むだけで引き継ぎファイルは git 管理外', () => {
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /上流の課題が 0 件なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、回避できないプラグインの課題 \(`issues\.plugin`\) も 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -976,7 +1037,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
 
 test('0.3.0: 担当は課題のファイルを直接書かず、上流の課題は残りの段の分まで洗い出して引き継ぎファイルに書く。起票は重ねず、まだ通っていない段への課題は巻き戻さない', () => {
   const h = read('skills/d2-common/references/handoff.md');
-  assert.match(h, /\*\*上流の課題 \(戻し先 requirements \/ decide \/ foundation\) を 1 件書いたら、この UC の残りの段 \(契約・各ティア・結合\) で要る上流の決めごとも洗い出して、すべて同じファイルに書く\*\*/);
+  assert.match(h, /\*\*止める上流の課題 \(戻し先 requirements \/ decide \/ foundation で `blocking: true`\) を 1 件書いたら、この UC の残りの段 \(契約・各ティア・結合\) で要る上流の決めごとも洗い出して、すべて同じファイルに書く\*\*/);
   assert.match(h, /課題のファイル \(`<run>\/issues\/`・`docs\/feedback\/`\) を直接書かない/);
   assert.match(h, /`resume_diffs` に扱いを書く/);
   for (const rel of ['skills/d2-implement/references/tier-impl.md', 'skills/d2-implement/references/scenario.md', 'skills/d2-implement/references/gates.md', 'skills/d2-implement/SKILL.md']) {
@@ -992,7 +1053,7 @@ test('0.3.0: 担当は課題のファイルを直接書かず、上流の課題�
 test('0.3.0: recommend で人に返すのは戻り道の上限とプラグインの不具合だけ。推奨の無い問い・needs_info は進行役が推奨を作って仮置き、ゲートの再失敗は巻き戻し。止める前のレビューの指摘と決めたこと (D<n>) が消えない', () => {
   const back = routingSection('## 人に返すとき');
   assert.match(back, /`mode=recommend` で人に返すのは、戻り道の上限とリポの中で回避できないプラグインの不具合だけ/);
-  assert.match(back, /\| レビューの反証で `needs_info` が残った \| 人に返す \| 進行役が推奨を作って仮置きし記録する/);
+  assert.match(back, /\| レビューの反証で `needs_info` が残った \| 人に返す \(問いの ID は `page:refute:<場所>:<指摘の番号>`。その段の確認ページに載せる\) \| 進行役が推奨を作って仮置きし記録する/);
   assert.match(back, /\| ゲートが 2 回落ちた・受理の検査に落ちた \(再派遣で直らない\) \| 人に返す \| 機能の中なら `<RS> rewind <run> implementation` \(回数に数える。上限で人へ\)/);
   assert.match(back, /\| プラグインの不具合 [^\n]*\| リポの中で回避した \(`workaround` がある\) なら止めずに報告。回避できないなら人に返す \|/);
   // 0.3.0: 回避したプラグインの課題では止めない。止まるのは scan の plugin_blocking が残るときだけ
@@ -1048,9 +1109,9 @@ test('0.3.0: ADR の決定の領域に DDD の戦術設計・イミュータブ�
   }
   const mc = read('skills/d2-decide/references/decision-candidates/machine-checks.md');
   for (const a of ['generate', 'format', 'lint', 'build', 'test', 'security']) assert.match(mc, new RegExp(`\\| ${a} `), a);
-  assert.match(read('skills/d2-foundation/SKILL.md'), /\| F5 \| [^\n]*`genCheck\.js`[^\n]*`scripts\/check\.mjs`、`\.githooks\/\*\*`/);
-  assert.match(read('skills/d2-foundation/references/ci.md'), /`node scripts\/check\.mjs --mode ci` を回す 1 本の job/);
-  assert.match(read(SKILL), /`node <skills>\/d2-foundation\/scripts\/genCheck\.js --cwd \. --check` が exit 0 で、`git config core\.hooksPath` が `\.githooks`/);
+  assert.match(read('skills/d2-foundation/references/scripts.md'), /\| `genCheck\.js --cwd <repo>` \| `\.distillery\/config\.yaml` \| `scripts\/check\.mjs`、`\.githooks\/commit-msg`、`\.distillery\/distillery2\.lock\.json`。`git config core\.hooksPath \.githooks` も入れる \|/);
+  assert.match(read('skills/d2-foundation/references/build-items.md'), /`node scripts\/check\.mjs --mode ci` を、\*\*絞らずに 1 回\*\*呼ぶ \(`--only` を付けない\)。検査のコマンドを、CI の定義に直接並べない/);
+  assert.match(read(SKILL), /\| commit のときの hook が入っている \| 進行役が `genCheck\.js` で直す \|/);
 });
 
 test('前のステップの課題にする線は引き継ぎの約束の 1 か所にあり、点検役・実装者・検証役はそこを指す (検証役が仕様の空白を課題にして写し直しが増えた。会議室の予約の実地確認。0.3.0)', () => {
@@ -1085,3 +1146,265 @@ test('前のステップの課題にする線は引き継ぎの約束の 1 か�
   assert.deepEqual(copies.map((p) => path.relative(PLUGIN, p)), ['skills/d2-common/references/handoff.md']);
 });
 
+
+test('0.5.0: 確認ページは .distillery/logs/reviews/ に置き、止まるときに答え待ちを控える。次の起動は担当を派遣し直さず、答えを記録して続ける', () => {
+  const p = routingSection('### 確認ページの置き場と、止まった後の再開');
+  assert.match(p, /確認ページは、どの段でも `\.distillery\/logs\/reviews\/` に置く \(git 管理外\)/);
+  assert.match(p, /`<D> page-open --root \. \[--run <run>\] --stage <段> --file <確認ページ> --ask <問いの ID>/);
+  assert.match(p, /\| 要求・決定 \(commit の前\) \| `requirements` \/ `decide` に `uncommitted: true` が付く \|/);
+  assert.match(p, /`pending_page` があるときは、その段の担当を派遣し直さない/);
+  assert.match(p, /`<D> page-close --root \. --co-author "<attribution の値>"` で控えを閉じる/);
+  // 答えを書く場所は 1 つ。上流で止めた機能の確認ページは、閉じるときに答えの記録を feature に commit する (作業ツリーを clean に戻す)
+  assert.match(p, /書く場所は 1 つ: `pending_page\.run` があればその機能の記録 \(`--run <pending_page\.run>`\)、無ければルートの記録 \(`--root \.`\)/);
+  assert.match(p, /上流で止めた機能の確認ページなら、答えを書いた機能の記録を feature に commit する \(結果の `committed`。件名 `impl\(<slug>\): answers`\)/);
+  assert.match(raw('skills/d2-run/references/routing.md'), /feature の branch の上では、ルートの記録 \(`--root \.`\) に書かない/);
+  assert.match(p, /commit の後、自動選択をもう一度呼ぶ/);
+  // 段ごとの手順から、この節へ案内する
+  for (const f of ['stage-requirements.md', 'stage-decide.md', 'stage-foundation.md', 'stage-uc.md', 'review.md']) {
+    assert.match(raw(`skills/d2-run/references/${f}`), /routing\.md「確認ページの置き場と、止まった後の再開」/, f);
+  }
+  assert.match(raw(SKILL), /置き場は `\.distillery\/logs\/reviews\/`。`pending_page` が返ったら、担当を派遣し直さず、人の答えを記録して続ける/);
+  // 人レビューの根拠の hash: 確認ページを作ったときに控え、承認を記録するときに比べる (起動が分かれてもよい)
+  const rv = raw('skills/d2-run/references/review.md');
+  assert.match(rv, /--save-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /--expect-evidence \.distillery\/logs\/reviews\/<slug>-evidence\.json/);
+  assert.match(rv, /同じ起動で 2 回計算した値どうしを比べない/);
+  // clean 判定は 1 か所 (implPaths.js dirty)。squash の前の確認も同じ判定を使う
+  assert.match(raw('skills/d2-run/references/startup.md'), /判定は `node <skills>\/d2-common\/scripts\/implPaths\.js dirty --cwd \.` で行う/);
+  const gd = raw(DELIVERY);
+  assert.doesNotMatch(gd, /`git status --porcelain=v1 --untracked-files=all` が空/, '「未追跡を含めて何も無い」の条件を残さない');
+  assert.equal((gd.match(/`implPaths\.js dirty` の `clean` が `true`/g) || []).length, 2, '開始条件と squash の前');
+});
+
+test('0.5.0: 派遣文の決まり。報告は日本語で見出しは決まった形、環境変数を前に置かない、決定の担当はプラグインの中のスクリプト・テスト・見本を根拠にしない、DB の要るテストは試し回しで回す', () => {
+  const t = raw(TEMPLATE);
+  const common = t.slice(t.indexOf('## 共通テンプレート'), t.indexOf('## 引き継ぎファイルの置き場'));
+  assert.match(common, /報告は日本語で書いてください[^\n]*見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください/);
+  assert.match(common, /コマンドの前に環境変数を置く書き方 \(`VAR=値 コマンド`\) を使わないでください/);
+  const rowOf = (name) => t.split('\n').find((l) => l.startsWith(`| ${name} |`));
+  assert.match(rowOf('② 決定'), /このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /「② 決定」の行の `このプラグインの中のスクリプト・テスト・見本を…` も、同じ文のまま追記する/);
+  assert.match(rowOf('② 決定の差分 (ADR)'), /`この直しで足した決定の記録: </);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /`記録付きの runGates\.js は使わない/);
+  assert.match(rowOf('④ tier (ティアごと並列)'), /runGates\.js --uc <slug> --tiers <tier> --only contract --trial で回す/);
+  // 反証して直すは、元の派遣の追記をそのまま持つ (決定の反証の担当にも「根拠にしない」が届く)
+  assert.match(rowOf('反証して直す'), /元の派遣の additional_instructions に/);
+  // 決定の手引きにも同じ決まり
+  assert.match(raw('skills/d2-decide/SKILL.md'), /\| 根拠にしないもの \| このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める/);
+  // もう無い置き場 (前の版のひな形と言語ごとの組) を、派遣文と手引きに書かない
+  for (const rel of [TEMPLATE, 'skills/d2-decide/SKILL.md', 'skills/d2-decide/references/feedback.md']) assert.doesNotMatch(raw(rel), /d2-common\/profiles|`?templates\/`?[ ・と]|前の版の言語ごとの組/, rel);
+});
+
+test('0.5.0: 決定の手引き。生成物を整形と lint から外す決まりは 1 か所を指す。後の段が頼る細目を先に書く。1 回の直しの中で同じ決定への変更を 1 本にまとめる', () => {
+  const gen = raw('skills/d2-common/references/generated-files.md');
+  for (const p of ['`.distillery/**`', '`scripts/check.mjs`', '`.dependency-cruiser.cjs`', '`.githooks/**`', '`contracts/contracts.json`', '`contracts/generated/**`', '`docs/rules/**`', '`docs/as-built/**`',
+    // 実地確認 T4: 整形器ができる前に確定した上流の文書と、進行役が書く課題のファイル
+    '`docs/input/**`', '`docs/requirements/**`', '`docs/nfr/**`', '`docs/adr/**`', '`docs/feedback/**`']) {
+    assert.ok(gen.includes(p), `外すパスの一覧に ${p}`);
+  }
+  assert.match(gen, /`contracts\/\*\*` と `docs\/\*\*` を丸ごと外さない/);
+  assert.match(gen, /秘密情報の検出からは外さない/);
+  // 生成器の表 (作り直せる生成物) の出力は、どれも一覧のどれかに入る
+  const { GENERATORS } = require(path.join(PLUGIN, 'skills/d2-common/scripts/lib/generators.js'));
+  const listed = [...gen.matchAll(/`([^`\s]+)`/g)].map((m) => m[1]).filter((p) => /[/.]/.test(p) && !p.startsWith('[['));
+  const covers = (sample) => listed.some((p) => (p.endsWith('/**') ? sample.startsWith(p.slice(0, -2)) : p === sample));
+  const samples = { contracts: 'contracts/generated/openapi.bundle.yaml', rules: 'docs/rules/index.md', 'arch-tests': '.dependency-cruiser.cjs' };
+  for (const g of GENERATORS) {
+    const sample = samples[g.id];
+    if (!sample) continue;
+    assert.ok(g.outputs.some((re) => re.test(sample)), `${g.id}: 見本のパスが生成物の表に当たる`);
+    assert.ok(covers(sample), `${g.id} の生成物 ${sample} が、外すパスの一覧に入っている`);
+  }
+  assert.ok(covers('scripts/check.mjs'));
+  // 画面部品の取り込み先 (importUi.js が写す。担当は書き換えられない) も一覧に入る
+  assert.ok(covers('packages/ui/components/Button.tsx'), '画面部品の取り込み先が、外すパスの一覧に入っている');
+  assert.match(fs.readFileSync(path.join(PLUGIN, 'skills/d2-foundation/scripts/importUi.js'), 'utf8'), /const UI_DIR = 'packages\/ui';/, '取り込み先は importUi.js が決める場所と同じ');
+  // 決定の手引きと基盤の作るものは、一覧を書き写さずに指す
+  assert.match(raw('skills/d2-decide/references/decision-candidates/machine-checks.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器の対象から外す/);
+  assert.match(raw('skills/d2-foundation/references/build-items.md'), /`<skills>\/d2-common\/references\/generated-files\.md` の一覧のパスを、整形器と lint の検査器からだけ外す/);
+  // 後の段が頼る細目
+  const req = raw('skills/d2-decide/references/required-decisions.md');
+  assert.match(req, /## 後の段が頼る細目 \(決定の記録に先に書く\)/);
+  for (const w of ['保留の付け方', 'テストが対象を組み立てる入口の名前と返すもの', '言語の動かし方', 'hook を clone した人に入れる手順', 'CI の実行環境']) assert.ok(req.includes(w), w);
+  // 1 回の直しの中で、同じ決定への変更を 1 本にまとめる (検査つき)
+  const fb = raw('skills/d2-decide/references/feedback.md');
+  assert.match(fb, /1 回の決定の直し \(1 つの branch で、課題を順に直す\) の中では、同じ決定への変更を 1 本の ADR にまとめる/);
+  assert.match(routingSection('### 決定の差分'), /`node <skills>\/d2-decide\/scripts\/checkAdrDiff\.js docs\/adr --base <1 で branch を切ったときの main の commit>` が exit 0/);
+  // 上流への課題は 1 回の確認ページにまとめて聞く
+  assert.match(routingSection('## 人に返すとき'), /上流への課題は、1 回の確認ページにまとめて聞く。/);
+  // 壊して確かめる写しは、スクリプトで作る (cp -R と rsync を使わない)
+  const bi = raw('skills/d2-foundation/references/build-items.md');
+  assert.match(bi, /`node <skills>\/d2-foundation\/scripts\/breakCopy\.js --name <名前> --cwd <repo>` で写しを作る/);
+  assert.match(bi, /`cp -R`・`rsync`・リポの外 \(`\/tmp` など\) への書き込みで写しを作らない/);
+});
+
+test('記憶に置く指摘: 上流の直しのレビューは、その直しの差分に関わる指摘だけを扱う。ほかは記憶に置いて、予定の機能をすべて作り終えた後にまとめて直す (分け方はスクリプトが決める)', () => {
+  const sec = routingSection('### 記憶に置く指摘 (前の段への課題のうち、直さなくても進めるもの)');
+  assert.match(sec, /前の段 \(要求・決定・基盤\) への課題は、\*\*直さないと今の段の作業を終えられないものだけ\*\*、止めて直す。/);
+  assert.match(sec, /最初の段 \(① ② ③\) のレビューと、機能の中のレビュー \(シナリオ・契約・実装・as-built\) は、差分で絞らない \(全体を見る\)/);
+  // 止めるかどうかは、担当が blocking で決める。迷ったら記憶に置く。記憶に置いた指摘は、課題の置き場に入らない
+  assert.match(sec, /迷ったら記憶に置く。/);
+  assert.match(sec, /担当が `blocking` を書く \(前の段への課題には必ず。`false` なら `assumption`[^|]*`true` なら `blocking_reason`[^|]*無ければ `validate` が落ちる\)/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --non-blocking --target <戻し先> \(--root \. \\\| --run <run>\) --finding <指摘の番号> --assumption-file <[^>]*>` \(指摘を 1 つずつ。前提が無ければ exit 2\)/);
+  assert.match(sec, /記憶に置いた指摘は、課題の置き場 \(`docs\/feedback\/`\) に入らない。機能を止めず、上流の差分も始めず、確認ページの問いにもしない/);
+  // 機能の入口では待たせない (予定の機能をすべて作り終えた後に 1 回で直す。人が頼んだときだけ、途中で直す。2026-12-15 に時期を変えた)
+  assert.match(sec, /予定の機能をすべて作り終えた後に、まとめて 1 回の上流の差分で直す \(人が頼めば、途中でも直す\)/);
+  assert.match(sec, /まとめて直す時期は、2026-12-15 に「機能を 1 つ取り込んだ後の、次の機能の入口ごと」から「予定の機能をすべて作り終えた後に 1 回」へ変えた。/);
+  assert.match(sec, /\| 機能の入口 \(`due: false`。人が途中で直すと頼んでいない\) \| 待たせずに始める。記憶に置いた指摘では、どの機能も止めない/);
+  assert.match(sec, /\| 人が途中で直すと頼んだ \(起動の引数 `notes=fix`\) \| 自動選択を `--fix-notes` を付けて呼ぶ。付けるのは、まとめて直す branch を切るまでである。/);
+  assert.match(sec, /\| 頼まれた後の、次の機能の入口 \(`due: true`\) \|/);
+  assert.match(sec, /\| 機能がもう無く、人が直すと頼んでいる \(`none` の `postponed` が `requested: true`\) \| 聞かずに、下の表の「1 回の上流の差分でまとめて直す」を行う/);
+  assert.match(sec, /記憶に置く指摘は、0\.1\.30〜0\.1\.31 の「持ち越し」\(`carry_over`\) とも、機能へ運ぶ課題 \(`carried_issues`\) とも別のものである。/);
+  assert.match(sec, /\| 1 \| 上流の差分のレビューは、`--diff-base main` を付けて回す/);
+  assert.match(sec, /\| 2 \| 結果の `postponed` が、記憶に置く指摘である。スクリプトが決める \(進行役が選ばない\)[^|]*重い指摘 \(重さが読めない指摘も\) は、差分に関わらなくても、この branch の中で扱う。/);
+  // 範囲内かどうかは、ファイルが変わったかではなく、指す行で決める (要約と作り直す生成物は、行なしでは数えない。実地確認 T1 問題 3)
+  assert.match(sec, /「変わった箇所を指す」は、ファイルが変わったかではなく、指す行で決まる: [^|]*その行が変わった行の前後 3 行までに入るとき。/);
+  assert.match(sec, /直しのたびに書き換わるファイル \(人に見せる要約 `_review-summary\.md` と、作り直す生成物 [^)]*\) は、行なしでは数えない \|/);
+  assert.match(sec, /`<H> file-drafts <round<k>\.md> --review --postponed --target <そのレビューの場所の段> --root \. --finding <指摘の番号> \[--finding \.\.\.\]` で記憶に置く \(`\.agents\/memory\/upstream-notes\/` に書く。その段の commit に入れる。連鎖の深さには数えない: `--chain-from` は付けない\)/);
+  assert.match(sec, /\| 6 \| 確認ページには、記憶に置いた指摘の件数と題名だけを載せる \(問いにしない。1 件ずつ聞かない\) \|/);
+  assert.match(sec, /\| 自動選択 \| 記憶に置いた指摘だけを理由に、上流の差分を始めない/);
+  assert.match(sec, /点検の課題 \(`blocking: true` のもの\) と同じ 1 つの上流の branch・1 回の確認ページでまとめて直す。点検の課題が 0 件でも直す。記憶に置いた指摘の「直すか」は聞かない \(`FB take-postponed` が、記憶の置き場から課題の置き場へ移し、規則で「直す」と記録する。聞くのは、その直しの承認だけ\) \|/);
+  assert.match(sec, /\| 頼まれてまとめて直した後のレビューで、また記憶に置く指摘が出た \| その機能は待たずに始める/);
+  assert.match(sec, /人に 1 回だけ聞く \(`page:postponed:left`。/);
+  assert.match(sec, /`FB keep-postponed --co-author "<attribution の値>"`/);
+  // 上流の差分の 3 つの手順が、レビューに --diff-base を付ける
+  const up = routingSection('## 上流の差分');
+  assert.match(up, /4\. 決定のレビュー \(下の「縦・横レビュー」の `decide`。上流の直しのレビューなので `--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く/);
+  assert.match(up, /基盤のレビュー \(`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」\) → 確認ページ/);
+  assert.match(read('skills/d2-run/references/stage-requirements.md'), /続けて要求のレビュー \(`--point requirements`\) を回す。上流の直しのレビューなので `--diff-base main` を付け/);
+  // 機能の最初の点検: 記憶に置いた指摘を既知として渡し、点検の課題と同じ branch で直す
+  const pre = routingSection('## 機能の最初の点検');
+  // 記憶に置いたままの指摘は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
+  assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の指摘のファイル \(`\.agents\/memory\/upstream-notes\/<id>\.md`。古い形は `docs\/feedback\/<id>\.md`\) の絶対パスを 1 行ずつ\) を添える/);
+  // 点検が出した止めない課題は、機能の branch の上で記憶に置く
+  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) か、担当がリポの中で回避できると書いたプラグインの課題 \(`issues\.plugin_noted`\) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で書く \(止めない課題は記憶に置く/);
+  assert.match(pre, /`due: true` なら `既知の課題 \(記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(記憶に置いた指摘。この機能の入口では直さず、予定の機能をすべて作り終えた後にまとめて直す。/);
+  // 記憶に置いた指摘の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
+  assert.match(pre, /記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
+  // 先に点検の課題を書き (止める課題が記憶の指摘に取って代わる)、その後に移す。移す指摘が無くても、控えは必ず書く
+  assert.match(pre, /先に、引き継ぎファイルを `\.distillery\/handoff\/precheck-<slug>-<tier>\.json` に写して `<H> file-drafts <写し> --root \.` で課題ファイルにする/);
+  assert.match(pre, /その後に、`due: true` なら `FB take-postponed --uc <slug>`、`due: false` なら `FB take-postponed --uc <slug> --mark-only` を回し/);
+  assert.match(pre, /`git add -A -- docs \.agents\/memory \.distillery\/handoff \.distillery\/postponed \.distillery\/decisions\.jsonl`/);
+  assert.match(pre, /自動選択は `due: false` を返す \(控えがある\)。その機能は待たずに 3 へ進む/);
+  assert.match(read('skills/d2-implement/references/precheck.md'), /派遣文の「既知の課題」と同じことは、課題に書かない/);
+  // 問いの ID と、進行役の入口からの参照
+  assert.match(routingSection('### 確認ページの問いの ID と推奨'), /\| 残った記憶に置いた指摘をどうするか \(機能がもう無いとき\) \| `page:postponed:left` \| 1 回の上流の差分でまとめて直す \|/);
+  assert.match(read(SKILL), /`uc` と `none` の `postponed` は routing\.md「記憶に置く指摘」/);
+  assert.match(read('skills/d2-run/references/issues.md'), /- 記憶に置いた指摘 \(`\.agents\/memory\/upstream-notes\/` のファイル。古い形は `docs\/feedback\/` の `postponed: true`\)/);
+  // スクリプトの口が、手順書の書き方と合う
+  const fbSrc = read('skills/d2-common/scripts/feedbackBatch.js');
+  assert.match(fbSrc, /'take-postponed': \(\) => cmdTakePostponed/);
+  assert.match(fbSrc, /'keep-postponed': \(\) => cmdKeepPostponed/);
+  assert.match(read('skills/d2-common/scripts/reviewStep.js'), /a === '--diff-base'/);
+  assert.match(read('skills/d2-common/scripts/handoff.js'), /rest\[i\] === '--postponed'/);
+});
+
+test('機能の最初の点検は、受入基準と決定の食い違いを拾う (決まっているかだけでなく)。戻し先の決め方がある。要求と決定のレビューの観点にも同じ突き合わせがある', () => {
+  const pre = read('skills/d2-implement/references/precheck.md');
+  assert.match(pre, /\*\*受入基準 1 つずつを、決定の記録 \(ADR の rules\)・開発ルール・基盤の決めごとと突き合わせる\*\*。「決まっているか」だけでなく、「食い違っていないか」を見る:/);
+  assert.match(pre, /受入基準どおりに作ると rules を破る、rules どおりに作ると受入基準を満たせない、の組を探す/);
+  assert.match(pre, /- 受入基準を直す \([^)]*\) → `requirements`/);
+  assert.match(pre, /- 決定を直す \([^)]*\) → `decide`/);
+  assert.match(pre, /- どちらとも決められない → `decide` に書き、`recommended_fix` に両方の直し方と、推奨する側を書く/);
+  // 進め方の番号は変えていない (ほかの文が番号で指す)
+  assert.match(pre, /^8\. 戻し先が `plugin`/m);
+  const points = require(path.join(PLUGIN, 'skills/d2-common/scripts/reviewStep.js')).loadPoints();
+  assert.match(points.requirements.find((x) => x.id === 'P5').look, /受入基準 1 つずつがそれらと食い違っていないか/);
+  assert.match(points.decide.find((x) => x.id === 'P1').look, /ADR の rules が、受入基準 1 つずつと食い違っていないか/);
+});
+
+test('決定と契約の食い違い: 契約の担当は決定の記録を読んで契約を書き、契約のレビューと機能の最初の点検が、rules との食い違いを見る (実地確認 T1 問題 10)', () => {
+  // 契約の担当 (mode=uc) が、決定の記録・開発ルール・基盤の決めごとを読む (読まないと、rules が決めた誤りの範囲を契約が落とす)
+  const contract = read('skills/d2-contract/SKILL.md');
+  assert.match(contract, /\| 1 \| 読む \| [^|]*決定の記録 \(`docs\/adr\/\*\.md` の `rules`\)・開発ルール \(`docs\/rules\/\*\*`\)・基盤の決めごと \(`docs\/foundation\/conventions\.md`\) \|/);
+  assert.match(contract, /契約に書く値は、決定の記録の `rules` と突き合わせて書く/);
+  assert.match(contract, /`rules` と違う値が要る[^\n]*契約を書かずに、引き継ぎファイルの `upstream_issues` に決定への課題として書く/);
+  // 契約のレビューの観点 (5 つのまま。1 つ目に決定との照合を足す)
+  const points = read('skills/d2-common/references/review-points.md');
+  const contractPoints = points.split('\ncontract:\n')[1].split('\nimplementation:')[0].trim().split('\n');
+  assert.equal(contractPoints.length, 5, '観点は 1 か所 5 つ以内');
+  assert.match(contractPoints[0], /id: P1, name: シナリオ・決定との縦の整合, look: [^}]*契約が、決定の記録 \(docs\/adr の rules\)・開発ルール \(docs\/rules\)・基盤の決めごと \(docs\/foundation\/conventions\.md\) と食い違っていないか/);
+  // 機能の最初の点検: 既にある契約 (骨格と、main に入っている要素) を rules と突き合わせる。この UC がこれから足す契約は見ない
+  const pre = read('skills/d2-implement/references/precheck.md');
+  assert.match(pre, /\*\*既にある契約を、決定の記録の rules と突き合わせる\*\*/);
+  assert.match(pre, /戻し先は、契約の骨格 \(共通のコンポーネント・エラーの型\) を直すなら `foundation`、ほかは `decide`/);
+  assert.match(pre, /この UC がこれから足す契約は、まだ無いので見ない/);
+});
+
+test('機能の最初の点検: tiers_hint を、種類の違うティア (コマンドライン型など) に読み替える決まりがある (実地確認 T1 問題 11)', () => {
+  const pre = routingSection('## 機能の最初の点検 (新しい UC の branch を切る前)');
+  assert.match(pre, /`tiers_hint` を `\.distillery\/config\.yaml` の tiers の id に読み替えたもの \(下の「`tiers_hint` の読み替え」\)/);
+  assert.match(pre, /\| `frontend` \| `kind` が `frontend` のティア。無ければ、読み替える先なし \(画面を持たない構成\) \|/);
+  assert.match(pre, /\| `backend`・`worker` \| `kind` が同じティア。同じ `kind` のティアが 1 つも無ければ、`kind` が `frontend` でないティアのすべて/);
+  assert.match(pre, /1 つも残らなければ、全ティアを点検する/);
+});
+
+test('基盤の確認ページ: 上流への課題が残っていても基盤を先に確定する。止まるときは、承認の問いも控えに入れる (実地確認 T1 問題 13)', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  assert.match(f, /上流への課題 \([^)]*\) が残っているときの順:/);
+  assert.match(f, /\| 2 \| 確認ページ 1 枚に、基盤の承認の問い \(`page:foundation:approve`\) と、課題ごとの問い \(`page:upstream:<課題>`\) を並べる。止まるときの控え \(`page-open`\) には、承認の問いも課題の問いも入れる/);
+  assert.match(f, /\| 3 \| \*\*基盤を先に確定する。\*\* 基盤が承認されたら、上流への課題が残っていても、手順 6 の commit をして、`delivery: pr` なら基盤の PR を取り込む。/);
+  assert.match(f, /\| 4 \| 取り込んだ後の自動選択が、上流の差分 \(決定の差分・要求の差分\) を選ぶ。/);
+  assert.match(read('skills/d2-run/references/routing.md'), /人に返す問いが 1 つでもあって止まるときは、その段の承認の問い \(`page:<段>:approve`\) も人に返す問いに入れる/);
+});
+
+test('機能の中の細目: 実装の途中の巻き戻し・2 ラウンド目に出直した needs_info・段の完了の記録の形・前提の判定の検査の引数 (実地確認 T1 問題 14)', () => {
+  const uc = read('skills/d2-run/references/stage-uc.md');
+  // 巻き戻し: tier を done にする前に戻した run も「実装が既にある」
+  assert.match(uc, /\*\*実装が既にあるとき\*\* \(`<run>\/invalidated\/` に、足場か tier の done の退避 `\*_scaffold\.done\.yaml`・`\*_tier\.done\.yaml` がある。/);
+  assert.match(uc, /ティアの実装の途中 \(tier を done にする前\) で巻き戻した run も入る/);
+  assert.match(read('skills/d2-implement/references/scaffold.md'), /足場を 1 度終えた後に scenario か contract へ戻った。実装は、終わっていることも途中のこともある/);
+  // 段の完了の記録: data を渡す段は 3 つだけ
+  assert.match(uc, /段の完了の記録 \(`runState\.js done <run> <段>`\) に data を渡すのは、手順書が形を書いている段だけである: scenario [^\n]*scaffold [^\n]*deliver/);
+  assert.match(uc, /ほかの段 \(contract・tier・contract-gate・integrate・verify・review・asbuilt\) は、data なしで `node runState\.js done <run> <段>` とする/);
+  // 前提の判定の検査: 引数を全部書く
+  assert.match(uc, /validateAssumptions\.js verdicts <run>\/attempt-<n>\/findings\.<tier>\.yaml --assumptions <run>\/attempt-<n>\/assumptions\.<tier>\.yaml --uc <slug> --tier <tier> --attempt <n>` が exit 0/);
+  // 2 ラウンド目に出直した needs_info は、1 ラウンド目の問いにまとめる
+  assert.match(read('skills/d2-run/references/routing.md'), /1 ラウンド目の反証で `needs_info` になり、まだ答えの無い指摘が、2 ラウンド目にまた出たときも、反証に回さない: 1 ラウンド目の問い \(`page:refute:<場所>:<1 ラウンド目の指摘の番号>`\) 1 つにまとめ/);
+});
+
+test('基盤の受理の検査の表 (進行役の手順書) に、全履歴の取り出しと、見本の step 定義の置き場が載っている (実地確認 T1 問題 1・5)', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  assert.match(f, /\| CI の定義が PR で起動し、リポを全履歴で取り出して、一括チェックを絞らずに呼ぶ/);
+  assert.match(f, /\| 見本の step 定義のファイルが、実行設定の step 定義の置き場にあり、シナリオの道具がそれを読んでいる [^|]*\| 基盤の担当。置き場そのものを変えるなら決定 \(`testing\.scenarios\.steps`\) \|/);
+});
+
+test('共通の変更への追随: 決定・基盤の直しで取り込み済みの機能のテストが落ちたら、その機能の実装の担当に追随だけを直させる (人に返さない。ふるまいは変えない)', () => {
+  const r = read('skills/d2-run/references/routing.md');
+  assert.match(r, /### 共通の変更への追随 \(決定・基盤の差分で、取り込み済みの機能のテストが落ちたとき\)/);
+  assert.match(r, /その機能の実装の担当に、追随だけを直させる。人に返さない。進行役が自分で直さない。/);
+  assert.match(r, /落ちたテストの機能とティアの組ごとに、sub `d2-implement mode=follow` を 1 つずつ順に派遣する \(並べて派遣しない。/);
+  assert.match(r, /write-set の外 \(シナリオ `\*\.feature`・契約・`packages\/ui\/\*\*` を含む\) が変わっていない、落ちた検査を回し直して通る/);
+  assert.match(r, /追随は 1 つの差分につき 1 回である \(最初に落ちた組をすべて派遣する一連で 1 回\)。/);
+  const f = read('skills/d2-implement/references/follow.md');
+  assert.match(f, /テストを消す・保留にする・期待をゆるめることで通さない。/);
+  assert.match(f, /\| 機能のふるまい \(受入基準に出る結果、画面の流れ、応答の中身\) \|/);
+  assert.match(f, /\| 前提の記録 \(AssumptionRecord\) \| 新しい前提が要るなら、追随ではない \|/);
+  assert.match(read('skills/d2-implement/SKILL.md'), /\| follow \| \[references\/follow\.md\]\(references\/follow\.md\) \|/);
+  assert.match(read('skills/d2-run/references/subagent-template.md'), /\| ④ follow \(共通の変更への追随。ティアごとに順に\) \| `<tier>` の実装者 \(追随\) \| `d2-implement` `mode=follow uc=<落ちたテストの機能の slug> tier=<tier>` \|/);
+});
+
+test('基盤の差分で既存の機能の契約が変わったとき: 消えたものは差し戻し、課題が求めた共通の要素の変更だけなら、人に聞かずに受け入れる', () => {
+  const r = read('skills/d2-run/references/routing.md');
+  assert.match(r, /\| `removed` が 1 件でもある \([^|]*\) \| 契約の骨格の担当に差し戻す \|/);
+  assert.match(r, /\| `changed` だけ \([^|]*\) で、契約の骨格の担当の引き継ぎファイルの `decisions` に、変えた共通の要素と、その変更を求めた課題が書いてあり、[^|]*\| 受理する。人に聞かない/);
+  assert.match(r, /--page page:contract-shared-change:<課題> [^|]* --by rule/);
+  assert.match(r, /\| `changed` だけだが、`decisions` に書いていないか、書いた要素のほかも変わっているか、`validation_errors` がある \| 契約の骨格の担当に差し戻す \|/);
+});
+
+test('5 回目の実地確認の続きの直し: 整形だけの落ちで基盤の担当を派遣し直さない / 回し直しで通ったゲートを流さない / 契約へ戻す線 / 要求の承認の推奨', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  assert.match(f, /### 前の段の担当のファイルが整形で落ちたとき/);
+  assert.match(f, /基盤の担当には差し戻さない \(担当は、そのファイルを書けない\)。手順 4 からも繰り返さない/);
+  assert.match(f, /\| 2 \| 担当が直したファイルだけを名指しで `git add` \(`contracts\/\*\*`・`docs\/design\/\*\*` のうち、変わったもの\) → `git commit -m "foundation: format contracts and design"[^|]*\(名指しで add する。`git add -A` は、基盤の担当の未 commit の変更を巻き込む\) \|/);
+  assert.match(f, /\| 4 \| 受理の検査を、`--base` を最後の commit \(3。無ければ 2\) にして回し直す/);
+  const u = read('skills/d2-run/references/stage-uc.md');
+  assert.match(u, /\| 3 \| 回し直して通ったら、先へ進む。ただし、不安定として流さない [^|]*検証役の派遣文に `回し直しで通ったゲート: <写しの絶対パス>` を添える \(回し直しで通った写しが複数あれば、すべてを 1 行ずつ\)/);
+  assert.match(read('skills/d2-verify/references/viewpoints.md'), /\| 回し直しで通ったゲート \(派遣文に `回し直しで通ったゲート` があるときだけ\) \|[^\n]*本体の不具合 [^|]*なら `kind: rerun_passed` の \*\*blocker\*\*/);
+  assert.match(read('skills/d2-run/references/review.md'), /回し直しで通ったゲートの写し `reports\/gates\.failed-<n>\.json`/);
+  const h = read('skills/d2-common/references/handoff.md');
+  assert.match(h, /契約へ戻すのは、契約に書かれた内容と両立しないときと、応答・項目・エラーの種類を足すか変えないと満たせないときだけである/);
+  const r = read('skills/d2-run/references/routing.md');
+  assert.match(r, /指摘がすべて `accepted` \(直し済み\) か `refuted` \(反証済み\) なら、レビューの判定に FAIL があっても承認/);
+  assert.match(r, /\| 失敗したレビューを回し直すか \(規則で 1 回だけ回し直す。人に聞かない\) \| `page:review-retry:<場所>` \|/);
+});

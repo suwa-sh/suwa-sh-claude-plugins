@@ -1,0 +1,5 @@
+stage: deliver
+completed_at: "2026-11-29T00:35:06.286Z"
+squash: a3117bff6fa8c64f8941a4b61f821f548e5926f1
+base_head: cbb4f47e02e6288d3ea1a5a9a5f8703a8cb964a6
+acceptance_sha256: 7f56c5c0c2d5fcb3d168c4911cedad466d6717cf9646a9d4b6769bdedc6a6ac9

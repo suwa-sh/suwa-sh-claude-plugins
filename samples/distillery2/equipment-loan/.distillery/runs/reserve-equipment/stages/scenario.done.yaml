@@ -1,0 +1,3 @@
+stage: scenario
+completed_at: "2026-11-26T01:43:32.460Z"
+feature: features/uc/reserve-equipment.feature

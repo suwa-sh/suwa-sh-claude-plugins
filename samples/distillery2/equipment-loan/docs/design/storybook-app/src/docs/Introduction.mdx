@@ -1,0 +1,47 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="はじめに" />
+
+# 備品貸出予約システムの画面部品
+
+社員が備品の貸出を予約する画面 1 枚と、その部品の一覧です。
+
+<table>
+  <thead>
+    <tr>
+      <th>分類</th>
+      <th>部品</th>
+      <th>役割</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>共通 (UI)</td>
+      <td>Button / Badge / Card / Input / Select / Alert / AppHeader</td>
+      <td>どの画面でも使う部品</td>
+    </tr>
+    <tr>
+      <td>業務 (Domain)</td>
+      <td>ReservationForm</td>
+      <td>社員・備品・開始日・終了日を選んで予約する欄</td>
+    </tr>
+    <tr>
+      <td>業務 (Domain)</td>
+      <td>ReservationResult</td>
+      <td>成立した予約の備品・社員・開始日・終了日</td>
+    </tr>
+    <tr>
+      <td>業務 (Domain)</td>
+      <td>ReservationStatusBadge</td>
+      <td>貸出予約の状態 (予約済み)</td>
+    </tr>
+  </tbody>
+</table>
+
+## 守ること
+
+- 部品は API を呼びません。値は引数で受け取り、操作は呼び出し側の関数に渡します。
+- 入力の欄には見える label を付けます。誤りの文は role=alert で知らせます。
+- 予約の要求を送っている間は、「予約する」を押せません。
+- 開始日が今日より前の日でも、画面では止めません。
+- 書体は Noto Sans JP を第一にし、外部の CDN から読み込みません。

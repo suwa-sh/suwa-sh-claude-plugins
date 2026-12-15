@@ -1,0 +1,233 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="デザイントークン" />
+
+# デザイントークン
+
+色と書体は仮の値です (人の確認で「仮の値のまま」と決まっています)。値の正本は `src/tokens/tokens.json`、CSS 変数は `src/styles/design-tokens.css` です。
+
+## 色
+
+<table>
+  <thead>
+    <tr>
+      <th>見本</th>
+      <th>CSS 変数</th>
+      <th>用途</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--primary)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--primary</code>
+      </td>
+      <td>主の色 (#0F766E)。「予約する」のボタン</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--secondary)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--secondary</code>
+      </td>
+      <td>副の色 (#0369A1)。フォーカスの枠</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--accent)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--accent</code>
+      </td>
+      <td>強調の色 (#D97706)。重なる予約の注意</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--color-gray-600)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--color-gray-600</code>
+      </td>
+      <td>中立の色 (#475569)。補足の文字</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--success)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--success</code> / <code>--success-light</code>
+      </td>
+      <td>予約済み</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--warning)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--warning</code> / <code>--warning-light</code>
+      </td>
+      <td>重なる予約がある</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--destructive)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--destructive</code> / <code>--destructive-light</code>
+      </td>
+      <td>期間の指定の誤り・読み込みの失敗</td>
+    </tr>
+    <tr>
+      <td>
+        <span
+          style={{
+            display: "inline-block",
+            width: 32,
+            height: 20,
+            borderRadius: 4,
+            background: "var(--background)",
+            border: "1px solid var(--border)",
+          }}
+        />
+      </td>
+      <td>
+        <code>--background</code> / <code>--foreground</code>
+      </td>
+      <td>画面の地と文字</td>
+    </tr>
+  </tbody>
+</table>
+
+## 書体
+
+<table>
+  <thead>
+    <tr>
+      <th>CSS 変数</th>
+      <th>値</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>--font-family-base</code>
+      </td>
+      <td>Noto Sans JP、無ければ OS の日本語の sans-serif</td>
+    </tr>
+  </tbody>
+</table>
+
+## 余白と配置
+
+<table>
+  <thead>
+    <tr>
+      <th>CSS 変数</th>
+      <th>値</th>
+      <th>根拠</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <code>--page-padding</code>
+      </td>
+      <td>1.5rem</td>
+      <td>画面は 1 枚で、ナビを持たない</td>
+    </tr>
+    <tr>
+      <td>
+        <code>--section-gap</code>
+      </td>
+      <td>1.5rem</td>
+      <td>見出し・知らせ・予約の欄の 3 つの区切り</td>
+    </tr>
+    <tr>
+      <td>
+        <code>--component-gap</code>
+      </td>
+      <td>1rem</td>
+      <td>欄は 4 つで、詰めずに並べる</td>
+    </tr>
+    <tr>
+      <td>
+        <code>--card-padding</code>
+      </td>
+      <td>1.5rem</td>
+      <td>カードの中の項目は 4 つ</td>
+    </tr>
+    <tr>
+      <td>
+        <code>--content-max-width</code>
+      </td>
+      <td>64rem</td>
+      <td>PC だけを対象にする (lg)</td>
+    </tr>
+    <tr>
+      <td>
+        <code>--form-max-width</code>
+      </td>
+      <td>42rem</td>
+      <td>12 列の 2 + 8 + 2 の中央寄せのフォーム</td>
+    </tr>
+  </tbody>
+</table>

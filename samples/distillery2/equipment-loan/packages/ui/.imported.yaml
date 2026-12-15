@@ -1,0 +1,87 @@
+# basis: design@f55f9fb7380112214ea434fba9543dfc8f82065c
+basis: design@f55f9fb7380112214ea434fba9543dfc8f82065c
+from: docs/design/storybook-app
+imported_at: "2026-11-26T01:11:09.841Z"
+entry: index.ts
+content_sha256: ebf1ea5b8a3b8ec29d58fba7d75d0e79f4d243b65e87b7aafabc02e8e6828afa
+files:
+  - path: assets/favicon.svg
+    sha256: c06f63975eac255b7e1a87e64da7fe3e137a2a185b8e26407ebb217cc21482a1
+  - path: assets/icons/calendar.svg
+    sha256: 2b3f7ecf60d6221daa2e33b7190355240def2bb96079cdc2cac064f684927212
+  - path: assets/icons/equipment.svg
+    sha256: f2ae212bb4e3bd2b0cdb2dcca20c41fb2d70ae5fc28ddf8c7313d2cb5fac9028
+  - path: assets/icons/index.md
+    sha256: c40f017853a91ed6772cf869fb4679f0cde0f251db134653f217900c8057ce18
+  - path: assets/icons/key.svg
+    sha256: 13aa32a0a111a265a1de54c12acd663401774ae529ab8157375969edd666fa47
+  - path: assets/icons/user.svg
+    sha256: bf35a0a7a4fea7ac2d22fffb5b9cdc9adee7ca1ab8b89473bd774b4199d13835
+  - path: assets/logo-full.svg
+    sha256: b53df6d9fe8d91dc562f4e35f6064ee0c48be7516ae4dde890e948ee36be1de6
+  - path: assets/logo-icon.svg
+    sha256: e403674774b53ca924a8f9626cb8b2fe31a9038108af24e7a2d3497d42df4f9e
+  - path: assets/logo-stacked.svg
+    sha256: 552a1dfe0a8a6059b3ef6acf0ee422c578986e6c930162b9d894d59ba57072d2
+  - path: components/domain/ReservationForm.stories.tsx
+    sha256: d30971332caddb4ea72234daa4dfb97f91aef83cd62be64f1d1b347b71e89bb2
+  - path: components/domain/ReservationForm.tsx
+    sha256: ac838157a0f292a8a2fdd9ddae743f971bd6c598ecd74ce3f94f7e3f2f81ccf4
+  - path: components/domain/ReservationResult.stories.tsx
+    sha256: b701482caa9497c0d1f9b106240a43f46a4fa4433a0a3dbf8d07c61777d4e519
+  - path: components/domain/ReservationResult.tsx
+    sha256: bd899213e1eefdf91f50d1c88c0299b26976541a868a0c9e749737a531d875ae
+  - path: components/domain/ReservationStatusBadge.stories.tsx
+    sha256: 20aa081a06e1556d832b380103eb0b5faf363fbd9531ff6847250243d54df4e6
+  - path: components/domain/ReservationStatusBadge.tsx
+    sha256: abbf21054347b418a7aa1608c1376a8f7ad6cc074f7f5e9e7a077e18ffa52df3
+  - path: components/domain/reservationMessages.ts
+    sha256: 1bfc5713381116774b21b764caae9b78db9fe6d620a02f8993977829a17e19e7
+  - path: components/domain/types.ts
+    sha256: 607d97f7d43b31d4c0079fe3568da38d8d11d424031490bac99e35d1ae17712f
+  - path: components/ui/Alert.stories.tsx
+    sha256: 2e7ad8720f37ba0b5f7542284f429a66883e1fb40d778bdcbb4042b7bda18fbf
+  - path: components/ui/Alert.tsx
+    sha256: ab141741f77ce841b2cf6404ebc45ac910b7d942ed4af7096f9e16c0f843d9e9
+  - path: components/ui/AppHeader.stories.tsx
+    sha256: 758f3bb551eb3d553732d3b368b0df62942833fd7cf4aa5aacd2e3bea663f746
+  - path: components/ui/AppHeader.tsx
+    sha256: 53b41c58d84b058efff1e8437bb31ecb7f46642bcef3d2aa818acb9d972046bc
+  - path: components/ui/Badge.stories.tsx
+    sha256: 96355436acd77f6b57283e7ce04a108b58f57ad7244f27f0e8c85ed3ba1e2baa
+  - path: components/ui/Badge.tsx
+    sha256: c59cc078627afc23c55480f1c30bcf10c0e3526ddad84b7e8c2cc547f6953a29
+  - path: components/ui/Button.stories.tsx
+    sha256: 49595d0d6fd9557e2c869b241cc05d76bd50659d05c30b33f73e2f55d1920109
+  - path: components/ui/Button.tsx
+    sha256: 8da144f10f11e79ff380e1c905e43c1e37638f2feb32c8bebe7c553740847b4f
+  - path: components/ui/Card.stories.tsx
+    sha256: 22433917798a7a82b4433a0d259589300cae323d6c5c7f0f4cd06c0dc2597828
+  - path: components/ui/Card.tsx
+    sha256: 1d634c3fda2b239997252829d0d9fcb92ce324b847736b60d4b02da9129d8dfe
+  - path: components/ui/Input.stories.tsx
+    sha256: ec4fadfd576eb6aa6c10615d9aeb9da9e03f0dfa6f6447ef87b5b8315a93089d
+  - path: components/ui/Input.tsx
+    sha256: b82b38c0d313cbcb53f099ab48284b4eda5cc6996965f6c4ec74478d5addf5e4
+  - path: components/ui/Select.stories.tsx
+    sha256: 545ffec1548790fff08d385f41a28ee239022202e5687e8a90ee60d8652c836f
+  - path: components/ui/Select.tsx
+    sha256: 3b519ff238ff8c9dd81f3a8b20cd7df018615bb43f4ceea661cb5c5363bf3475
+  - path: docs/DesignTokens.mdx
+    sha256: 2130177ecc6bf89f52c03e37d20d8f7871d3708dd7015b05ab2ff1caf9101cfa
+  - path: docs/Introduction.mdx
+    sha256: 2eeae2141d7636ef8ee135c727877781078f931faeb204e1485125e0c219b42d
+  - path: docs/ScreenMapping.mdx
+    sha256: 96ed5f6a8ad878ac947c3eba6a050b881440c6ec56cabed0d46bc8a853d2ae37
+  - path: index.ts
+    sha256: b2d9e6dc95689d761a766cf118df97df63cfc27430a737916bd91f0f317e3660
+  - path: stories/EquipmentReservation.stories.tsx
+    sha256: 4c2194c6f35973e41811e73220f7af872c361327893ffee17f30f65acda52e26
+  - path: stories/sampleData.ts
+    sha256: 0b844655c2a8c8e3f74f331a3e7513b54f2f9e5cc646d85431593068f0e998f6
+  - path: styles/design-tokens.css
+    sha256: 5bf166a9caceb1d398b34a5e37f6828faf1e39877885d7bc5013a48158f4b745
+  - path: styles/globals.css
+    sha256: 85809c43022b75674c908067b6b1ea5f36517fa2b0a39e3604ed6348c03dd80d
+  - path: tokens/tokens.json
+    sha256: 36986d6a58652a7595802166255bd862c820dcfadabb961f38a50961e82f8d08

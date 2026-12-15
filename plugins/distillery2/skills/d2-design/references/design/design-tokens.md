@@ -2,7 +2,7 @@
 
 3 層 (primitive → semantic → component) のトークンを、JSON と CSS 変数の 2 形式で出力する。
 出力先は Storybook app の `src/tokens/tokens.json` と `src/styles/design-tokens.css`
-(どちらも `src/` 配下。F6 の `importUi.js` は `src/` だけを取り込むため)。
+(どちらも `src/` 配下。`importUi.js` は `src/` だけを取り込むため)。
 
 ## ブランド起点 (再推論しない)
 

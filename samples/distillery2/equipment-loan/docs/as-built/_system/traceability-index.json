@@ -1,0 +1,329 @@
+{
+  "acceptance": {
+    "SPEC-001-01-1": {
+      "scenarios": [
+        "予約が無い備品を予約すると、成立した予約が画面に表示される"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-2": {
+      "scenarios": [
+        "登録済みの予約の終了日に始まる予約は、期間が重なるため受け付けない"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-3": {
+      "scenarios": [
+        "登録済みの予約の終了日の翌日に始まる予約は、期間が重ならないため成立する"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-4": {
+      "scenarios": [
+        "備品が異なれば、同じ期間でも予約が成立する"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-5": {
+      "scenarios": [
+        "予約が無い備品に同時に届いた、期間の重なる 2 件の申込みは、1 件だけ成立する"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-6": {
+      "scenarios": [
+        "登録済みの予約と重なる、同時に届いた 2 件の申込みは、どちらも成立しない"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-7": {
+      "scenarios": [
+        "開始日が今日より前の日でも、予約が成立する"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    },
+    "SPEC-001-01-8": {
+      "scenarios": [
+        "終了日が開始日より前の日の予約は、期間の指定の誤りとして受け付けない"
+      ],
+      "ucs": [
+        "reserve-equipment"
+      ]
+    }
+  },
+  "ucs": {
+    "reserve-equipment": {
+      "as_built": "docs/as-built/備品貸出管理/備品の貸出を予約する/",
+      "business": "備品貸出管理",
+      "files": [
+        ".agents/memory/upstream-notes/20261126_013901_scenario_10fdd40e-scenario-20261126T013439Z_structure-criteria-unassigned.md",
+        ".agents/memory/upstream-notes/20261126_042130_refute_175f39a1-refute-implementation-web-20261126T041249Z_reservation-messages-validation.md",
+        ".agents/memory/upstream-notes/20261126_042130_refute_175f39a1-refute-implementation-web-20261126T041249Z_same-name-identifier.md",
+        ".agents/memory/upstream-notes/20261126_042458_refute_a6d9fdab-refute-implementation-api-20261126T041249Z_contract-bundle-cache.md",
+        ".distillery/distillery2.lock.json",
+        ".distillery/runs/reserve-equipment/attempt-1/assumptions.api.yaml",
+        ".distillery/runs/reserve-equipment/attempt-1/assumptions.web.yaml",
+        ".distillery/runs/reserve-equipment/attempt-2/assumptions.api.yaml",
+        ".distillery/runs/reserve-equipment/attempt-2/assumptions.web.yaml",
+        ".distillery/runs/reserve-equipment/attempt-2/attempt.json",
+        ".distillery/runs/reserve-equipment/attempt-2/findings.api.yaml",
+        ".distillery/runs/reserve-equipment/attempt-2/findings.web.yaml",
+        ".distillery/runs/reserve-equipment/decisions.jsonl",
+        ".distillery/runs/reserve-equipment/events.jsonl",
+        ".distillery/runs/reserve-equipment/handoff/contract-20261126T014349Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/contract-20261126T022251Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/contract-20261126T042943Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/integrate-20261126T035622Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/integrate-20261126T045103Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-contract-20261126T015256Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-contract-20261126T022742Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-contract-20261126T043818Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-implementation-api-20261126T041249Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-implementation-api-20261126T050336Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-implementation-web-20261126T041249Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-implementation-web-20261126T050336Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-implementation-web-20261126T052002Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/refute-scenario-20261126T014113Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/scaffold-20261126T015819Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/scaffold-20261126T023140Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/scaffold-20261126T044210Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/scenario-20261126T013439Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-api-20261126T021058Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-api-20261126T023426Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-api-20261126T044552Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-web-20261126T021058Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-web-20261126T023426Z.yaml",
+        ".distillery/runs/reserve-equipment/handoff/tier-web-20261126T044552Z.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_022224_contract.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_022224_scaffold.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_042505_contract-gate.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_042505_contract.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_042505_integrate.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_042505_scaffold.done.yaml",
+        ".distillery/runs/reserve-equipment/invalidated/20261126_042505_tier.done.yaml",
+        ".distillery/runs/reserve-equipment/issues/consumed/20261126_022214_contract-gate-format_reserve-equipment.md",
+        ".distillery/runs/reserve-equipment/issues/consumed/20261126_042458_refute_refute-implementation-api-20261126T041249Z_date-year-zero.md",
+        ".distillery/runs/reserve-equipment/issues/consumed/20261126_042458_refute_refute-implementation-api-20261126T041249Z_request-body-limits.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/1/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/1/prompt-round2.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/1/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/1/round2.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/2/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/2/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/3/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/contract/3/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/1/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/1/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/2/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/2/prompt-round2.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/2/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-api/2/round2.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/1/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/1/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/2/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/2/prompt-round2.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/2/round1.md",
+        ".distillery/runs/reserve-equipment/reviews/implementation-web/2/round2.md",
+        ".distillery/runs/reserve-equipment/reviews/scenario/1/prompt-round1.md",
+        ".distillery/runs/reserve-equipment/reviews/scenario/1/round1.md",
+        ".distillery/runs/reserve-equipment/stages/contract-gate.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/contract.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/integrate.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/review.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/scaffold.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/scenario.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/tier.done.yaml",
+        ".distillery/runs/reserve-equipment/stages/verify.done.yaml",
+        "apps/api/contracttest/createReservation_test.go",
+        "apps/api/contracttest/fixtures.go",
+        "apps/api/contracttest/jsonschema_test.go",
+        "apps/api/contracttest/listEmployees_test.go",
+        "apps/api/contracttest/listEquipment_test.go",
+        "apps/api/contracttest/openapi_test.go",
+        "apps/api/contracttest/operation_examples_test.go",
+        "apps/api/contracttest/support.go",
+        "apps/api/internal/app/app.go",
+        "apps/api/internal/domain/error.go",
+        "apps/api/internal/domain/period.go",
+        "apps/api/internal/domain/period_test.go",
+        "apps/api/internal/domain/reservation.go",
+        "apps/api/internal/domain/reservation_test.go",
+        "apps/api/internal/handler/choices.go",
+        "apps/api/internal/handler/choices_test.go",
+        "apps/api/internal/handler/errors.go",
+        "apps/api/internal/handler/reservations.go",
+        "apps/api/internal/handler/reservations_media_test.go",
+        "apps/api/internal/handler/reservations_test.go",
+        "apps/api/internal/store/store.go",
+        "apps/api/internal/store/store_test.go",
+        "apps/api/internal/usecase/list_choices.go",
+        "apps/api/internal/usecase/reserve_equipment.go",
+        "apps/api/internal/usecase/reserve_equipment_test.go",
+        "apps/web/src/api/masterData.test.ts",
+        "apps/web/src/api/masterData.ts",
+        "apps/web/src/api/reservations.test.ts",
+        "apps/web/src/api/reservations.ts",
+        "apps/web/src/pages/EquipmentReservationPage.test.tsx",
+        "apps/web/src/pages/EquipmentReservationPage.tsx",
+        "apps/web/src/pages/reserveEquipment.test.ts",
+        "apps/web/src/pages/reserveEquipment.ts",
+        "apps/web/src/routes.tsx",
+        "contracts/generated/openapi.bundle.yaml",
+        "contracts/generated/slices/reserve-equipment/contract-slice.json",
+        "contracts/generated/slices/reserve-equipment/rdb-slice.yaml",
+        "contracts/openapi/openapi.yaml",
+        "contracts/uc-index.yaml",
+        "docs/README.md",
+        "docs/feedback/20261126_011059_refute_refute-foundation-20261126T005416Z_acceptance-places-uc-features.md",
+        "docs/feedback/README.md",
+        "docs/requirements/use-cases.yaml",
+        "features/step_definitions/reserve-equipment.steps.js",
+        "features/uc/reserve-equipment.feature",
+        "scripts/check.mjs"
+      ],
+      "gates": "pass",
+      "gates_complete": true,
+      "generated_at": "2026-11-26T05:34:32.069Z",
+      "scenarios": [
+        {
+          "name": "予約が無い備品に同時に届いた、期間の重なる 2 件の申込みは、1 件だけ成立する",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-5",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "予約が無い備品を予約すると、成立した予約が画面に表示される",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-1",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "備品が異なれば、同じ期間でも予約が成立する",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-4",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "同じ種類の別の備品なら、同じ期間でも予約が成立する",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "同時に届いた 2 件のうち、登録済みの予約と重なる申込みだけを受け付けない",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "期間の指定の誤りは、重なりより先に確かめる",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "登録済みの予約と 1 日でも重なる期間は、受け付けない",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "登録済みの予約と 1 日も重ならない期間は、同じ備品でも予約が成立する",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "登録済みの予約と重なる、同時に届いた 2 件の申込みは、どちらも成立しない",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-6",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "登録済みの予約の終了日に始まる予約は、期間が重なるため受け付けない",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-2",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "登録済みの予約の終了日の翌日に始まる予約は、期間が重ならないため成立する",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-3",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "終了日が開始日より前の日の予約は、期間の指定の誤りとして受け付けない",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-8",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "開始日が今日より前の日でも、予約が成立する",
+          "status": "passed",
+          "tags": [
+            "@acceptance",
+            "@acceptance:SPEC-001-01-7",
+            "@browser",
+            "@uc:reserve-equipment"
+          ]
+        },
+        {
+          "name": "開始日と終了日が同じ日の予約は、1 日の期間として成立する",
+          "status": "passed",
+          "tags": [
+            "@uc:reserve-equipment"
+          ]
+        }
+      ],
+      "spec_ids": [
+        "SPEC-001-01"
+      ],
+      "uc": "備品の貸出を予約する"
+    }
+  }
+}

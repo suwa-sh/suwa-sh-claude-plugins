@@ -99,24 +99,44 @@ test('merge-tree の -z の出力: 衝突の記録のパスをすべて拾い、
   assert.deepEqual(m.groups.map((x) => x.paths), [['addadd.txt'], ['ren2.txt', 'ren.txt']]);
 });
 
-test('作り直せる生成物の表: 契約の分割ファイルは入らず、生成物 (bundle・slice・契約テスト・ルール・アーキテスト・README) は入る', () => {
+test('作り直せる生成物の表: 契約の分割ファイルは入らず、distillery2 が作る生成物 (bundle・slice・ルール・アーキテスト・README) は入る。契約テスト・移行ファイル・契約からのコードは入らない', () => {
   const t = R.REGENERABLE;
   for (const p of ['contracts/openapi/paths/rooms.yaml', 'contracts/contracts.json', 'contracts/uc-index.yaml', 'contracts/db/domains/room.yaml', 'apps/backend/src/x.ts', 'docs/adr/0001-x.md']) assert.equal(R.isRegenerable(p, t), false, p);
-  for (const p of ['contracts/generated/openapi.bundle.yaml', 'contracts/generated/slices/book-room/contract-slice.json', 'apps/backend/test/contract/createBooking.test.ts', 'docs/rules/common.md', '.dependency-cruiser.cjs', 'docs/README.md', 'docs/adr/index.md']) assert.equal(R.isRegenerable(p, t), true, p);
+  for (const p of ['contracts/generated/openapi.bundle.yaml', 'contracts/generated/slices/book-room/contract-slice.json', 'docs/rules/common.md', '.dependency-cruiser.cjs', 'docs/README.md', 'docs/adr/index.md']) assert.equal(R.isRegenerable(p, t), true, p);
   assert.equal(R.stageOfPath('features/rooms/book-room.feature'), 'scenario');
   assert.equal(R.stageOfPath('contracts/openapi/paths/rooms.yaml'), 'contract');
   assert.equal(R.stageOfPath('apps/backend/src/a.ts'), 'tier');
-  assert.equal(R.stageOfPath('apps/backend/migrations/001.sql'), 'contract', 'migration は契約の段が書く');
+  const CP = require(path.join(PLUGIN, 'd2-common/scripts/lib/contractPaths')).contractPathsOf({
+    tiers: [{ id: 'backend', dir: 'service/api', contract_tests: ['tests/contracts/**'] }], test_db: { migrations: ['service/api/db/migrations/**'] },
+  });
+  const tiersCP = [{ id: 'backend', dir: 'service/api' }];
+  assert.equal(R.stageOfPath('service/api/db/migrations/001.sql', tiersCP, null, CP), 'contract', '移行ファイル (実行設定の test_db.migrations) は契約の段が書く');
+  assert.equal(R.stageOfPath('service/api/tests/contracts/createBooking.test.js', tiersCP, null, CP), 'contract', '契約テスト (実行設定の tiers[].contract_tests) は契約の段');
+  assert.equal(R.stageOfPath('service/api/migrations/001.sql', tiersCP, null, CP), 'tier', '設定に無い置き場は、移行ファイルとみなさない');
+  assert.equal(R.stageOfPath('service/api/test/contract/createBooking.test.ts', tiersCP, null, CP), 'tier', '設定に無い置き場は、契約テストとみなさない');
+  assert.equal(R.stageOfPath('apps/backend/migrations/001.sql'), 'tier', '実行設定が無ければ、既定の置き場で補わない');
+  assert.equal(R.stageOfPath('apps/backend/test/contract/createBooking.test.ts'), 'tier');
+  assert.equal(R.stageOfPath('packages/contracts/api/client.ts', tiersCP, null, CP), 'tier', '契約から作るコードの置き場は決め打ちにしない');
   assert.equal(R.stageOfPath('features/step_definitions/book-room.steps.ts'), 'integrate', 'step 定義は結合に渡す (scaffold は red が前提)');
   assert.equal(R.stageOfPath('features/support/world.ts'), 'integrate');
-  assert.equal(R.stageOfPath('packages/contracts/api/client.ts'), 'contract', '契約の codegen は契約の段');
-  assert.equal(R.stageOfPath('apps/backend/test/contract/createBooking.test.ts'), 'contract');
-  // genContractTests が書く API の型・クライアントと、genRdbDdl が書く migration・row 型も生成物 (欠けると写し直しで消える。0.3.0 の実地確認)
-  for (const p of ['packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts', 'packages/contracts/db/tables.ts', 'apps/backend/migrations/0001_schema.sql', 'apps/backend/test/contract/db-schema.test.ts']) assert.equal(R.isRegenerable(p, t), true, p);
-  assert.equal(R.isRegenerable('apps/backend/migrations/0002_seed_rooms.sql', t), false, '手で書いた migration は生成物でない');
+  // 0.5.0: 契約テスト・移行ファイル・契約からのコードは担当が書くファイル。作り直せる生成物に数えると、写し直しが main の側で置き換えて担当の作業が消える
+  for (const p of ['packages/contracts/api/client.ts', 'packages/contracts/api/server.ts', 'packages/contracts/api/types.ts', 'packages/contracts/db/tables.ts',
+    'apps/backend/migrations/0001_schema.sql', 'apps/backend/migrations/0002_seed_rooms.sql', 'apps/backend/test/contract/db-schema.test.ts', 'apps/backend/test/contract/createBooking.test.ts']) assert.equal(R.isRegenerable(p, t), false, p);
   const gen = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/generators').GENERATORS.find((e) => e.id === 'contracts');
-  assert.ok(gen.gen.some((c) => c[0].endsWith('genRdbDdl.js') && c.includes('--skip-if-unused')));
-  assert.ok(gen.check.some((c) => c[0].endsWith('genRdbDdl.js') && c.includes('--check') && c.includes('--skip-if-unused')));
+  assert.ok(![...gen.gen, ...gen.check].some((c) => /genRdbDdl\.js|genContractTests\.js/.test(c[0])), '契約テストと移行ファイルの生成器は回さない');
+});
+
+test('0.5.0: 機能が書いた契約テスト・移行ファイル・契約からのコードは、写し直しの後もそのまま残る (本物の生成物の表で回す。main の側で置き換えない)', () => {
+  const mine = { 'apps/backend/test/contract/createBooking.test.mjs': '// 機能の担当が書いた契約テスト\n', 'apps/backend/migrations/0002_bookings.sql': 'create table bookings (id uuid primary key);\n', 'packages/contracts/api/client.ts': '// 生成のコマンドの出力\n' };
+  const { root } = makeRepo({
+    featureEdit: (r) => { for (const [rel, text] of Object.entries(mine)) w(r, rel, text); },
+    mainEdit: (r) => { w(r, 'apps/backend/test/contract/listRooms.test.mjs', '// main に入った別の機能の契約テスト\n'); },
+  });
+  const out = R.resume(root, SLUG);
+  assert.deepEqual(out.conflicts, []);
+  for (const [rel, text] of Object.entries(mine)) assert.equal(rd(root, rel), text, rel);
+  assert.equal(rd(root, 'apps/backend/test/contract/listRooms.test.mjs'), '// main に入った別の機能の契約テスト\n');
+  assert.ok(!out.regenerated.includes('contracts'), '契約のカタログが無いので、契約の生成物は作り直さない');
 });
 
 test('両方が別のファイルを変えた: 両方残る。衝突 0、続きは決定の課題なので tier。契約のレビューは残り、tier 以降の done が退避される', () => {
@@ -272,6 +292,13 @@ test('止めた課題が main に残っていれば写し直さない', () => {
   assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /まだ main に残っている/);
 });
 
+test('未追跡のファイルが作業ツリーにあれば写し直しを始めない (commit に混ぜない・後始末で消さない)', () => {
+  const { root, tmp } = makeRepo();
+  w(root, 'docs/draft.md', '下書き\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /未追跡のファイルがある[^\n]*docs\/draft\.md/);
+  assert.equal(rd(root, 'docs/draft.md'), '下書き\n');
+});
+
 for (const step of [2, 3, 4, 5, 6, 7, 8, 9]) {
   test(`写し直しの途中で止まる (${step} の後): 次の起動が続きから行い、写し直しは 1 回だけ記録される`, () => {
     const { root, tmp } = makeRepo({
@@ -405,6 +432,15 @@ test('付け替えの後で止まっている間に、写し直しが作らな�
   assert.equal(out.resumes, 1, '戻せば続きから終わる');
 });
 
+test('付け替えの後で止まっている間に、未追跡のファイルが足されても、commit に混ぜずに止まる', () => {
+  const { root, tmp } = makeRepo();
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 6 }), /で止めた/);
+  w(root, 'docs/draft.md', '下書き\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), /写し直しが作らない変更[^\n]*docs\/draft\.md/);
+  fs.rmSync(path.join(root, 'docs/draft.md'));
+  assert.equal(R.resume(root, SLUG, { table: table(tmp) }).resumes, 1, '退避すれば続きから終わる');
+});
+
 test('処理の記録が読めない (書く途中で壊れた) ときは、新しい写し直しとして始めずに止まる', () => {
   const { root, tmp } = makeRepo();
   assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 3 }), /で止めた/);
@@ -463,4 +499,123 @@ test('中身の無い attempt-<n> (branch を切り替えた後に残る空の�
   assert.equal(rs.currentAttempt(run), 1);
   g(root, 'switch', '-q', 'feature/x');
   assert.equal(rs.currentAttempt(run), 2);
+});
+
+// ---- 0.5.0: 行き詰まりの直し (言語が混ざる構成の実地確認) ----
+
+/** 契約のまとめの代わり: 機能の一覧 (uc-index) が指す操作が契約の入口に無ければ落ちる (本物の compileContracts.js の「Unknown openapi operation」と同じ形) */
+function contractTable(tmp) {
+  const gen = path.join(tmp, 'gen-bundle.js');
+  fs.writeFileSync(gen, [
+    "const fs=require('fs');",
+    "const entry=fs.readFileSync('contracts/openapi/openapi.yaml','utf8');",
+    "const ops=fs.readFileSync('contracts/uc-index.yaml','utf8').split('\\n').filter((l)=>l.startsWith('  - ')).map((l)=>l.slice(4).trim());",
+    "fs.mkdirSync('contracts/generated',{recursive:true});",
+    "fs.writeFileSync('contracts/generated/openapi.bundle.yaml','# 作りかけ\\n');",
+    "for(const op of ops) if(!entry.includes(op)){process.stderr.write('Unknown openapi operation: '+op);process.exit(1);}",
+    "fs.writeFileSync('contracts/generated/openapi.bundle.yaml','# bundle\\n'+entry);",
+  ].join('\n') + '\n');
+  return [{ id: 'contracts', outputs: [/^contracts\/generated\//], inputs: [/^contracts\/(?!generated\/)/], needs: 'contracts/uc-index.yaml', gen: [[gen]] }];
+}
+test('契約の入口が衝突して、契約のまとめの作り直しが落ちても止まらない: main の側のまとめを残し、差分を契約の担当へ渡す段まで進む', () => {
+  const { root, tmp } = makeRepo({
+    stopStage: 'integrate',
+    featureEdit: (r) => {
+      w(r, 'contracts/openapi/openapi.yaml', 'paths:\n  /bookings:\n    post: createBooking\nerrors:\n  - start_date_in_past\n');
+      w(r, 'contracts/uc-index.yaml', 'operations:\n  - createBooking\n');
+      w(r, 'contracts/generated/openapi.bundle.yaml', '# bundle (feature)\n');
+    },
+    mainEdit: (r) => {
+      // main だけを見る基盤の直しが、同じ入口を別の中身で足した (add/add の衝突)
+      w(r, 'contracts/openapi/openapi.yaml', 'paths: {}\nerrors:\n  - start_date_in_past\n');
+      w(r, 'contracts/generated/openapi.bundle.yaml', '# bundle (main)\n');
+    },
+  });
+  const mainSha = g(root, 'rev-parse', 'main');
+  const out = R.resume(root, SLUG, { table: contractTable(tmp) });
+  assert.deepEqual(out.conflicts, ['contracts/openapi/openapi.yaml']);
+  assert.equal(out.from_stage, 'contract', '衝突した契約の入口を書く段から続ける');
+  assert.deepEqual(out.regenerated, []);
+  assert.equal(out.regenerate_failed.length, 1);
+  assert.equal(out.regenerate_failed[0].id, 'contracts');
+  assert.match(out.regenerate_failed[0].error, /Unknown openapi operation: createBooking/);
+  assert.equal(out.diffs.length, 1, '機能側の差分は今までどおり残る');
+  assert.match(rd(root, out.diffs[0]), /\+    post: createBooking/);
+  assert.equal(rd(root, 'contracts/openapi/openapi.yaml'), 'paths: {}\nerrors:\n  - start_date_in_past\n', '入口は main の側');
+  assert.equal(rd(root, 'contracts/generated/openapi.bundle.yaml'), '# bundle (main)\n', '作りかけのまとめを残さない (main の側に戻す)');
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '');
+  assert.ok(!fs.existsSync(R.journalPath(root, SLUG)));
+  const ev = eventsOf(root).filter((e) => e.type === 'resumed_after_upstream');
+  assert.deepEqual(ev[0].regenerate_failed.map((x) => x.id), ['contracts']);
+  assertResumedHistory(root, mainSha);
+});
+
+test('作り直しの失敗が衝突したファイルと関係ない生成物なら、今までどおり止まる', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')),
+    mainEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')),
+  });
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp, { fail: true }) }), /作り直しが失敗/);
+});
+
+test('止まって報告した後、処理の記録の conflicts に載ったファイルを人が直して同じコマンドを回すと続きから終わり、手直しは続きの commit に入る', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => { w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')); w(r, 'notes/plan.txt', 'feature\n'); },
+    mainEdit: (r) => { w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')); w(r, 'notes/plan.txt', 'main\n'); },
+  });
+  const mainSha = g(root, 'rev-parse', 'main');
+  // 進行役が見るのと同じ形 (CLI の exit 1 と error) で止まる
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp, { fail: true }) }), /作り直しが失敗/);
+  const j = JSON.parse(rd(root, '.distillery/logs/resume-book-room.json'));
+  assert.deepEqual(j.conflicts, ['apps/backend/src/a.ts', 'notes/plan.txt']);
+  // 人の手直し: 衝突したファイル 2 つ (片方はティアのフォルダの外)
+  w(root, 'apps/backend/src/a.ts', rd(root, 'apps/backend/src/a.ts').replace('line 5 MAIN\n', 'line 5 MAIN\nline 5 FEATURE (人が足した)\n'));
+  w(root, 'notes/plan.txt', 'main + feature (人が合わせた)\n');
+  const out = R.resume(root, SLUG, { table: table(tmp) });
+  assert.equal(out.resumes, 1);
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '', '手直しが作業ツリーに残らない');
+  assert.match(g(root, 'show', `${out.commit}:apps/backend/src/a.ts`), /line 5 FEATURE \(人が足した\)/);
+  assert.equal(g(root, 'show', `${out.commit}:notes/plan.txt`), 'main + feature (人が合わせた)');
+  assertResumedHistory(root, mainSha);
+});
+
+test('conflicts に載っていないファイルへの手直しは、今までどおり commit に混ぜずに止まる (衝突したファイルの手直しと一緒でも)', () => {
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 FEATURE\n')),
+    mainEdit: (r) => w(r, 'apps/backend/src/a.ts', rd(r, 'apps/backend/src/a.ts').replace('line 5\n', 'line 5 MAIN\n')),
+  });
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp), stopAfter: 6 }), /で止めた/);
+  w(root, 'apps/backend/src/a.ts', rd(root, 'apps/backend/src/a.ts') + 'human\n');
+  w(root, 'apps/backend/src/b.ts', 'human edit\n');
+  assert.throws(() => R.resume(root, SLUG, { table: table(tmp) }), (e) => /写し直しが作らない変更/.test(e.message) && /b\.ts/.test(e.message) && !/a\.ts/.test(e.message));
+});
+
+test('上流の段の決めたことの記録 (.distillery/decisions.jsonl。追記だけ) を両方が足していても衝突に数えない: main の行の後に機能の側の行を残す (担当に渡す差分を作らない)', () => {
+  const line = (id) => `${JSON.stringify({ at: '2026-11-18T00:00:00Z', id, answer: 'x', by: 'human' })}\n`;
+  const { root, tmp } = makeRepo({
+    featureEdit: (r) => w(r, '.distillery/decisions.jsonl', line('page:workaround:feature-side')),
+    mainEdit: (r) => w(r, '.distillery/decisions.jsonl', line('page:upstream:i1') + line('page:foundation:approve')),
+  });
+  const out = R.resume(root, SLUG, { table: table(tmp) });
+  assert.deepEqual(out.conflicts, []);
+  assert.deepEqual(out.diffs, []);
+  assert.equal(rd(root, '.distillery/decisions.jsonl'), line('page:upstream:i1') + line('page:foundation:approve') + line('page:workaround:feature-side'));
+  assert.equal(g(root, 'status', '--porcelain', '--untracked-files=all'), '');
+});
+
+test('機能が共通の画面部品の置き場に足したファイルは、載せ直しの後も残る。main の側の取り込み直し (取り込んだ部品と一覧の更新) と衝突しない', () => {
+  const added = { 'packages/ui/components/DateRange.tsx': 'export const DateRange = () => null; // 機能が足した\n', 'packages/ui/stories/DateRange.stories.tsx': 'export default {};\n' };
+  const { root } = makeRepo({
+    featureEdit: (r) => { for (const [rel, text] of Object.entries(added)) w(r, rel, text); },
+    mainEdit: (r) => {
+      w(r, 'packages/ui/.imported.yaml', 'files:\n  - path: components/Button.tsx\n  - path: components/Badge.tsx\n');
+      w(r, 'packages/ui/components/Button.tsx', 'export const Button = () => 1; // 基盤の差分で直した\n');
+      w(r, 'packages/ui/components/Badge.tsx', 'export const Badge = () => null;\n');
+    },
+  });
+  const out = R.resume(root, SLUG);
+  assert.deepEqual(out.conflicts, []);
+  for (const [rel, text] of Object.entries(added)) assert.equal(rd(root, rel), text, rel);
+  assert.equal(rd(root, 'packages/ui/components/Button.tsx'), 'export const Button = () => 1; // 基盤の差分で直した\n');
+  assert.equal(R.stageOfPath('packages/ui/components/DateRange.tsx'), 'tier', '足した部品の差分は、ティアの担当が受け持つ');
 });

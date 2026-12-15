@@ -1,13 +1,14 @@
 # テストルール (testing)
 
 テストは 4 段。上 3 段は要求・契約からの転写であり、実装ハーネスが創作しない。第 4 段 (単体) だけが実装者の設計物。
+置き場・道具・レポートの形は決定の記録が決め、`.distillery/config.yaml` に出る。このファイルの決まった文と、下の「決定ごとのルール」が食い違うときは、決定ごとのルールを正とする。
 
 | 段 | 名称 | 出典 | 配置 | ゲート |
 |---|---|---|---|---|
-| ① | 受入 | USDM の受入基準を実現する `.feature` の `@acceptance:<SPEC>-<n>` タグ付き Scenario | `features/**/*.feature`, `features/acceptance/*.feature` | acceptance |
-| ② | UC BDD | UC 着手時に書いて人が承認した `.feature` (`@uc:<slug>`) | `features/<業務>/<slug>.feature` | uc-bdd |
-| ③ | 契約 | 契約 (OpenAPI/AsyncAPI/RDB) から **機械生成** | `apps/<provider>/test/contract/` | contract |
-| ④ | 単体 | 出典なし (実装者が red → green → refactor で設計) | `apps/<tier>/src/**/*.test.ts` (同居) | unit |
+| ① | 受入 | USDM の受入基準を実現するシナリオ (`@acceptance:<SPEC>-<n>` タグ付き) | 決定の記録が決めたシナリオの置き場 (`.distillery/config.yaml` の `testing.scenarios`。書いていなければ `features/` の下) | acceptance |
+| ② | UC BDD | UC 着手時に書いて人が承認したシナリオ (`@uc:<slug>`) | 同じ | uc-bdd |
+| ③ | 契約 | 契約 (OpenAPI / AsyncAPI / RDB / コマンド) の要素ごとに書く (テストの名前に要素の ID を入れる) | 決定の記録が決めた置き場 (`.distillery/config.yaml` の `tiers[].contract_tests`) | contract |
+| ④ | 単体 | 出典なし (実装者が red → green → refactor で設計) | 決定の記録が決めた置き場 (`.distillery/config.yaml` の `tiers[].unit_tests`) | unit |
 
 ## 転写 → タグ対応 (①②)
 
@@ -19,14 +20,18 @@
   `@acceptance:<SPEC>-<n>` は個別の受入基準への対応を表し、フィルタ選択には使わない。
 - UC の spec_ids が指す受入基準が、どこかの Scenario に `@acceptance:` タグで必ず現れること (網羅チェック)。
 
-## 契約テスト (③) は契約から生成する
+## 契約テスト (③)
 
-- 提供側 (provider) の契約テストは `packages/contracts` / 契約 bundle から生成され、手で書かない。
-- OpenAPI operation は examples 必須。無ければ d2-contract が停止する。
+- 提供側 (provider) の契約テストは、契約の要素 (operation・メッセージ・表・コマンド) ごとに書き、テストの名前に要素の ID を入れる (ゲートが、要素ごとに通った契約テストがあるかを名前で照合する。保留・飛ばしたテストは数えない)。
+- 契約テストは担当が書く。基盤の担当が、基盤の時点の要素の分を書く。機能の担当が、機能が足した・変えた要素の分を書く・直す。
+- 期待する値は、実行のたびに契約のまとめ (`contracts/generated/`) を読んで照合する。契約の値をテストに書き写さない。
+- DB の契約テストは、渡された接続先 (`.distillery/config.yaml` の `test_db.env` の環境変数) の DB を契約と照合するだけにする。自分で DB を起こさない・移行を流さない (ゲートが、空の DB を用意する → 移行を流す → 契約テスト の順で回す)。
+- 実装がまだ無い要素 (コマンド・operation・メッセージ) の契約テストは、中身を全部書いて保留にする。保留は、要素のまとまり (外側) に付ける。機能の担当が、実装した後に保留を外す (保留のままの要素は、機能の受理で落ちる)。
+- 機能が使う契約の要素 (OpenAPI の operation、コマンド) は examples 必須。無ければ d2-contract が停止する。
 
 ## 命名 (④ 単体)
 
-`テスト対象_XXXの場合_YYYであること`。vitest では `describe('貸出登録', () => it('在庫が0の場合、貸出不可エラーを返すこと', …))` の 2 分割も可。
+`テスト対象_XXXの場合_YYYであること`。道具の書き方 (まとまりとテストに分けるなど) は、決定の記録と道具の慣習に従う。
 
 ## AAA 構造 (④ 単体)
 
@@ -35,7 +40,7 @@ Arrange / Act / Assert を空行かコメントで 3 区画に分ける。Act �
 ## 実体 I/O テスト規約
 
 - I/O 境界 (RDB・メッセージング・外部プロセス・ファイル) はモックでなく実体で検証する。
-- 実 DB はテストが自前で起動・破棄する使い捨てインスタンスを使う (このサンプルは pglite。docker 不要)。
+- 実 DB は、テスト用の DB のコマンド (`.distillery/config.yaml` の `test_db`: 空の DB を用意する・移行を流す) で用意した使い捨ての DB を使う。
   常設サービスに接続しない。
-- 環境不足は fail にする (暗黙 skip 禁止)。意図的に外すときだけ明示 skip の環境変数を使い、理由を出力に残す。
-- テスト用 DDL は正本ではない。migration は `datastore_owner` ティアの `migrations/` が正本。
+- 環境不足は fail にする (暗黙 skip 禁止)。接続先の環境変数が無いときも、飛ばさずに落とす。
+- テスト用 DDL は正本ではない。移行ファイル (決定の記録が決めた置き場。`.distillery/config.yaml` の `test_db.migrations`) が正本で、足すだけにする (main に入った移行ファイルは書き換えない)。

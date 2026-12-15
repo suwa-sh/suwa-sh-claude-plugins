@@ -3,7 +3,8 @@
  * captureStories.js — Storybook の各 Story を headless chromium で撮って目視の証跡を残す
  *
  * 段取り:
- *   1. Storybook を静的ビルドする (`npx storybook build -o <tmp>`。--build-dir 指定時はスキップ)。
+ *   1. Storybook を静的ビルドする (`npx storybook build -o <repo>/.distillery/logs/storybook-static`。--build-dir 指定時はスキップ)。
+ *      出力はリポの中の git 管理外の置き場に作る (リポの外には書かない: 担当の書き込み範囲の外で、対話なしの実行では許可の検査で止まる)。
  *   2. 静的ビルドの `index.json` (`{v, entries}`。旧形式は `stories.json` の `stories`) から Story 一覧を読む。
  *   3. `playwright` が対象リポで解決できれば chromium を起動し、各 Story の iframe を撮って
  *      `docs/design/screenshots/<StoryId>.png` に保存し、`index.md` に一覧を書く。
@@ -15,13 +16,14 @@
  * Usage:
  *   node captureStories.js [--cwd <repo>] [--storybook-dir docs/design/storybook-app] \
  *     [--build-dir <static-dir>] [--out docs/design/screenshots]
+ *   node captureStories.js [--cwd <repo>] [--storybook-dir ...] --build-only
+ *     ビルド検証だけを回す (撮らない)。リポのルートで回せる。0 = ビルドが通った / 1 = 落ちた
  *
  * 終了コード: 0 = 撮影した / 2 = 目視未実施 (playwright 無し・index.json 無し・ビルド失敗・Story 0 件・chromium 起動/撮影失敗)
  */
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const http = require('node:http');
@@ -83,8 +85,14 @@ function serveStatic(root) {
   });
 }
 
-function buildStorybook(storybookDir) {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-static-'));
+/** Storybook のビルド出力の置き場 (リポの中。git 管理外)。手順書の `storybook build -o` と同じ場所 */
+const BUILD_OUT_REL = path.join('.distillery', 'logs', 'storybook-static');
+const buildOutDir = (cwd) => path.join(path.resolve(cwd), BUILD_OUT_REL);
+
+function buildStorybook(storybookDir, cwd) {
+  const out = buildOutDir(cwd);
+  fs.rmSync(out, { recursive: true, force: true }); // 前のビルドの Story を残さない
+  fs.mkdirSync(path.dirname(out), { recursive: true });
   execFileSync('npx', ['storybook', 'build', '-o', out], { cwd: storybookDir, stdio: 'inherit' });
   return out;
 }
@@ -127,7 +135,7 @@ async function run(opts) {
   // 1. ビルド (build-dir 指定時はスキップ)
   let buildDir = opts.buildDir ? path.resolve(cwd, opts.buildDir) : null;
   if (!buildDir) {
-    try { buildDir = buildStorybook(storybookDir); }
+    try { buildDir = buildStorybook(storybookDir, cwd); }
     catch (e) { console.error(`目視未実施: Storybook build に失敗した (${e.message})`); return { code: 2, reason: 'build_failed' }; }
   }
 
@@ -182,6 +190,7 @@ function parseArgs(argv) {
     else if (a === '--storybook-dir') o.storybookDir = argv[++i];
     else if (a === '--build-dir') o.buildDir = argv[++i];
     else if (a === '--out') o.outDir = argv[++i];
+    else if (a === '--build-only') o.buildOnly = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   return o;
@@ -189,6 +198,12 @@ function parseArgs(argv) {
 
 async function main(argv) {
   let o; try { o = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
+  if (o.buildOnly) {
+    if (o.buildDir) { console.error('--build-only と --build-dir は一緒に使えない'); return 2; }
+    const dir = path.resolve(o.cwd, o.storybookDir || 'docs/design/storybook-app');
+    try { console.log(`captureStories: ビルドが通った → ${buildStorybook(dir, o.cwd)}`); return 0; }
+    catch (e) { console.error(`Storybook build に失敗した (${e.message})`); return 1; }
+  }
   const r = await run(o);
   if (r.code === 0) console.log(`captureStories: ${r.captured} 枚 → ${o.outDir || 'docs/design/screenshots'}`);
   return r.code;
@@ -200,4 +215,4 @@ if (require.main === module) {
     .catch((e) => { console.error(`目視未実施: ${e && e.message ? e.message : e}`); process.exit(2); });
 }
 
-module.exports = { parseStories, readStoryIndex, run, writeIndexMd, prunePngs, serveStatic };
+module.exports = { parseStories, readStoryIndex, run, writeIndexMd, prunePngs, serveStatic, buildOutDir };

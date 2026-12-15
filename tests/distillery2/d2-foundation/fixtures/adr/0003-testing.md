@@ -5,6 +5,7 @@ status: accepted
 scope: [testing]
 nfr_refs: []
 capabilities: { browser: false }
+testing: { steps: typescript }
 rules:
   - scope: testing
     text: "I/O 境界は pglite の実体で検証する。"

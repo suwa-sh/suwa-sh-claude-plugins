@@ -1,0 +1,33 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "接続先の確かめは最初の 1 本の接続だけに掛かっていた。プールがつなぎ直した接続は確かめずに、表を空にする文に使われうる。"
+    change: "openPool が、プールの新しい接続ごとに接続先を確かめるようにした (pgxpool の AfterConnect で checkTestDB を回す)。確かめに落ちた接続はプールに入らず、テストは書き込まずに落ちる。確かめの基準は前の直しと同じである。前提 A-013 を直した。契約テストの試し回しは通った。"
+  - finding: "指摘 2"
+    result: accepted
+    reason: "契約は、送り直しでは成立済みの予約の時刻をそのまま返すと決める。秒より細かい桁を切り捨てると、応答の時刻と予約の行の記録時刻がずれる。"
+    change: "formatCreatedAt を、秒より細かい桁を DB の桁のまま返す形 (RFC 3339 の秒未満付き、末尾の 0 は付けない) にした。単体テストを、秒より細かい桁を持つ時刻で DB の桁のまま返すことを確かめる形に直した。前提 A-001 を直した。"
+  - finding: "指摘 3"
+    result: refuted
+    reason: "記憶に置いた指摘「契約のまとめの変更でも契約テストが前の成功を再利用する」(.agents/memory/upstream-notes/20261126_042458_refute_a6d9fdab-refute-implementation-api-20261126T041249Z_contract-bundle-cache.md) と同じことである。人が、次の機能の入口でまとめて直すと答えた。直す場所 (決定の記録 docs/adr/0013-machine-checks.md と実行設定 .distillery/config.yaml) は api の担当の書き込み範囲の外である。この機能では直さず、同じ課題も出し直さない。契約テストを手で確かめるときは -count=1 を付けるという、この機能の中の前提のまま進めた。"
+  - finding: "指摘 4"
+    result: accepted
+    reason: "pgx は、接続のときに DB が返した PgError を ConnectError で包む。wrap が PgError を先に見ていたので、接続の拒否が db_error になり、前提 A-009 と食い違っていた。"
+    change: "store の wrap で、失敗の種類の判定と SQLSTATE の取り出しを分けた。接続の失敗は、DB が SQLSTATE を返して断ったときも db_unavailable にし、SQLSTATE も残す。wrap の単体テストを足した。前提 A-009 に、この扱いを書き足した。"
+decisions:
+  - id: D1
+    topic: "契約テストの接続先の確かめの時機"
+    choice: "プールが新しくつなぐたびに確かめ、落ちた接続をプールに入らせない"
+    reason: "つなぎ直した接続が別の DB に向いても、その DB の表を空にしない"
+  - id: D2
+    topic: "記録した時刻の秒より細かい桁"
+    choice: "DB の桁 (マイクロ秒まで) のまま返し、末尾の 0 は付けない"
+    reason: "契約は送り直しで成立済みの時刻をそのまま返すと決める。秒より細かい桁が 0 の時刻は、契約の例と同じ秒までの形になる"
+  - id: D3
+    topic: "接続の拒否の失敗の種類"
+    choice: "DB が SQLSTATE を返して接続を断ったときも db_unavailable にし、SQLSTATE も残す"
+    reason: "運用者が db_unavailable で接続の障害を拾えるようにする。拒否の理由は SQLSTATE で見分けられる"

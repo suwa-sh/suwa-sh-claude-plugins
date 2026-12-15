@@ -1,7 +1,7 @@
 # アセット生成 (design-assets)
 
 ロゴ・ファビコン・アイコンセットを **SVG 直書き**で生成し、`docs/design/storybook-app/src/assets/` に置く。
-外部 AI API は使わない。`src/assets/` 配下なので F6 の `importUi.js` (`src/` を丸ごと取り込む) で `packages/ui/assets/` に入る。
+外部 AI API は使わない。`src/assets/` 配下なので `importUi.js` (`src/` を丸ごと取り込む) で `packages/ui/assets/` に入る。
 
 コンポーネント導出 (手順 3) の後、Storybook アプリ生成 (手順 4) の一部として作る。ブランドは UI ADR の `ui.brand`
 を起点にする (色は `brand.colors.primary`、フォントは `brand.typography`)。`ui.brand` が無ければトークンの主要色を使う。
@@ -98,4 +98,4 @@ RDRA の画面名・情報名・アクター名からキーワードを拾い、
 - [ ] logo-full / logo-icon / logo-stacked / favicon の 4 ファイルがある
 - [ ] ロゴの主要色が `ui.brand.colors.primary` (無ければトークンの主要色) と一致する
 - [ ] アイコンは RDRA から導いたものだけ (勝手に増やさない)
-- [ ] すべて `src/assets/` 配下 (F6 で `packages/ui/assets/` に取り込まれる)
+- [ ] すべて `src/assets/` 配下 (`importUi.js` で `packages/ui/assets/` に取り込まれる)

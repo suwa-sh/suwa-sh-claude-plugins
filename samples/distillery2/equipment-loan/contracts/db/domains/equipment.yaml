@@ -1,0 +1,19 @@
+subdomain_id: equipment
+tables:
+  - name: equipment
+    description: "備品。貸出予約の対象になる備品のマスタ。このシステムでは登録も更新もせず、読むだけにする。データは配備の側と初期データ (scripts/db/seed-dev.sql) が入れる。"
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        description: "備品ID。既定値は gen_random_uuid()。"
+      - name: name
+        type: text
+        nullable: false
+        description: "備品名 (例: プロジェクターA)。"
+      - name: kind
+        type: text
+        nullable: false
+        description: "備品の種類 (例: プロジェクター・検証用の端末・カメラ)。値を限らない。重なりの判定には使わない。"
+    primary_key:
+      - id

@@ -1,0 +1,108 @@
+schema_version: distillery2.handoff/v1
+step: decide
+asks:
+  - id: browser-acceptance
+    kind: choice
+    question: "画面に表示されることの受入を、ブラウザで画面を操作して確かめるか"
+    options:
+      - label: "ブラウザで確かめる"
+        impact: "chromium の実体 (数百 MB) をリポの中に入れる手順が要り、シナリオの時間が延びる。受入基準の「画面に表示される」をつながった姿で確かめられる"
+      - label: "ブラウザで確かめない"
+        impact: "受入は API の応答で確かめ、画面の表示は画面の単体テストに任せる。画面と API をつないだ姿を一度も確かめない"
+    recommended: "ブラウザで確かめる"
+    reason: "予約の UC の受入基準 8 件のうち 5 件が、結果が画面に表示されることを求めている"
+  - id: resend-same-reservation
+    kind: choice
+    question: "同じ社員が同じ備品・同じ期間の予約をもう一度送ったとき、どう返すか"
+    options:
+      - label: "成立済みの予約を返す"
+        impact: "新しく記録せず、最初と同じ成功の応答を返す。応答が届かずに送り直した社員にも成功と表示される"
+      - label: "重なる予約として断る"
+        impact: "送り直した社員に、自分の予約が「重なる予約がある」と表示される"
+    recommended: "成立済みの予約を返す"
+    reason: "同じ社員・同じ備品・同じ期間の予約を 2 件持つことは業務として起きず、送り直しと見分けられる"
+  - id: brand-colors
+    kind: unknown_fact
+    question: "画面の色と書体を何にするか (部署や会社で決まった色・書体があるか)"
+    options:
+      - label: "仮の値のまま (主の色 #0F766E・書体 Noto Sans JP)"
+        impact: "要求から推し量った落ち着いた業務向けの配色で作る"
+      - label: "決まった色と書体を指定する"
+        impact: "デザイントークンの値を差し替える"
+    recommended: "仮の値のまま (主の色 #0F766E・書体 Noto Sans JP)"
+    reason: "ブランドの資料が無い。値はデザイントークンで後から差し替えられる"
+  - id: recovery-level
+    kind: choice
+    question: "障害のときに、どこまでの予約を取り戻せればよいか"
+    options:
+      - label: "前日のバックアップまで"
+        impact: "失った日の予約は社員が入れ直す。バックアップは日に 1 回で足りる"
+      - label: "障害の直前まで"
+        impact: "配備の側で、継続的なバックアップか複製が要る"
+    recommended: "前日のバックアップまで"
+    reason: "部署の中の備品の予約で、止まっても表計算シートや手で調整できる"
+  - id: user-browser
+    kind: unknown_fact
+    question: "社員が予約の画面を開くブラウザは何か"
+    options:
+      - label: "Chromium 系 (Chrome か Edge)"
+        impact: "ブラウザの受入のテスト (chromium) が、利用者のブラウザとそろう"
+      - label: "Firefox か Safari"
+        impact: "受入のテストのブラウザを足すか、そのブラウザで手で確かめる必要がある"
+    recommended: "Chromium 系 (Chrome か Edge)"
+    reason: "要望にブラウザの指定が無い。社内の PC の標準は Chromium 系が多く、テストのブラウザとそろえられる"
+  - id: name-encryption
+    kind: choice
+    question: "社員の氏名を DB に保管するとき、暗号化するか"
+    options:
+      - label: "暗号化しない"
+        impact: "非機能グレード E.6.1.1 を、推論の目安 (氏名があれば 1) より下げた 0 にする"
+      - label: "氏名の列を暗号化する"
+        impact: "鍵の置き場と、暗号化と復号の仕組みが要る"
+    recommended: "暗号化しない"
+    reason: "氏名は部署の中で公開している社員名で、社内の閉じたネットワークで使う"
+  - id: log-retention
+    kind: choice
+    question: "API のログをどれだけの期間残すか"
+    options:
+      - label: "3 か月"
+        impact: "一般の業務の目安。保管は配備の側で行う"
+      - label: "1 か月"
+        impact: "モデルシステム 1 の既定。保管の量が減る"
+    recommended: "3 か月"
+    reason: "ログインが無く、予約の経緯をたどる手掛かりがログと予約の記録だけになる"
+upstream_issues:
+  - id: resend-acceptance
+    target_step: requirements
+    title: "同じ社員の同じ内容の送り直しの扱いが要求に無い"
+    detail: "要求は、同じ備品で期間が重なる予約を受け付けないと定める。同じ社員が同じ備品・同じ期間の予約を送り直したとき (応答が届かなかったときなど) の扱いが、条件の説明にも受入基準にも無い。決定では、成立済みの予約を成功として返すと決めた"
+    evidence: "SPEC-001-01 の受入基準と、条件.tsv の「予約期間の重なり判定」に、送り直しの場面が無い。決定の記録 0014-idempotency-and-retry.md"
+    recommended_fix: "「予約期間の重なり判定」に「例外: 同じ社員の同じ備品・同じ期間の送り直しは、新しく記録せず成立済みの予約を返す」を足し、その受入基準を 1 件足す"
+    blocking: false
+    assumption: "同じ社員・同じ備品・同じ開始日・同じ終了日の予約が成立済みなら、新しく記録せず、成立済みの予約を 201 と同じ本文で返す。判定は、期間の正しさと備品と社員の確かめの後、重なりの判定の前に行う"
+refutations: []
+decisions:
+  - {id: D1, topic: "ティア構成", choice: "画面 web (apps/web、TypeScript) と API api (apps/api、Go) の 2 つ。移行ファイルは api が持つ。取り込みは local", reason: "要望の構成の前提のとおり"}
+  - {id: D2, topic: "API の宛先の決め方", choice: "画面は同じ origin の /api を呼び、開発とテストでは Vite の proxy が API へ渡す。API は PORT と DATABASE_URL を環境変数で受け取る", reason: "環境ごとに画面を作り直さずに済む。画面と通知が同じ API を呼ぶ"}
+  - {id: D3, topic: "入口のパスと status", choice: "/api/ から始め、資源は英語の複数形。作成は 201、一覧は 200 と配列。JSON は snake_case、日付は YYYY-MM-DD", reason: "契約の担当がそろえる約束を先に決める"}
+  - {id: D4, topic: "枠組みとライブラリ", choice: "API は Go 1.26 以上の net/http・pgx v5・log/slog。画面は TypeScript 5・React 19・Vite の SPA。Node 22・npm 10、npm workspaces、ルートは type module", reason: "入口が少なく標準ライブラリで足りる。手元の版を含む"}
+  - {id: D5, topic: "レイヤ構成", choice: "API は handler・usecase・domain・store の 4 層、画面は pages・components・api。web は dependency-cruiser、api は archcheck で検査", reason: "期間の決まりを DB なしで確かめる"}
+  - {id: D6, topic: "データストアと移行", choice: "PostgreSQL 14 以上。素の SQL を psql で流す (apps/api/migrations/NNNN_name.sql、記録は public.schema_migrations)。ID は uuid、状態は reserved", reason: "手元の道具で足り、道具を増やさない"}
+  - {id: D7, topic: "重なりの最後の砦", choice: "EXCLUDE USING gist (備品の ID と daterange の両端を含む重なり) の排他の制約。btree_gist を最初の移行で入れる", reason: "同時の申込みでも 1 件だけを通す"}
+  - {id: D8, topic: "テスト用の DB", choice: "initdb と pg_ctl で起こす。DATABASE_URL=postgresql://equipment@127.0.0.1:54329/equipment_test", reason: "docker を前提にしない"}
+  - {id: D9, topic: "データの持ち方", choice: "貸出予約は追記だけ。備品と社員はこのシステムで変えない", reason: "取消・変更・返却を扱わない"}
+  - {id: D10, topic: "テストの道具", choice: "単体は go test (gotestsum で JUnit) と vitest、契約は go test、シナリオは cucumber-js (step は ES モジュールの JavaScript、features/uc/<slug>.feature)", reason: "言語ごとの標準の道具に寄せる"}
+  - {id: D11, topic: "画面の受入", choice: "capabilities.browser を true にし、@browser のシナリオを Playwright の chromium で確かめる。ブラウザの実体はリポの中に入れる", reason: "受入基準の多くが画面の表示を求める"}
+  - {id: D12, topic: "契約テストの保留", choice: "要素の t.Run の最初で pending(t, 理由) を呼ぶ (中で t.Skip)。中身は全部書く", reason: "Go のテストに「実行して保留」の印が無い"}
+  - {id: D13, topic: "未実装の入口", choice: "API は 501 と code NOT_IMPLEMENTED、画面は「準備中」", reason: "基盤と機能の担当が同じふるまいを前提にする"}
+  - {id: D14, topic: "時計", choice: "API は今日の日付を読まず、時計を固定する仕組みを作らない", reason: "開始日が今日より前でも制限しない"}
+  - {id: D15, topic: "UI とブランド", choice: "React の SPA・Tailwind・packages/ui を持つ。ブランドは推し量った仮の値 (主の色 #0F766E、Noto Sans JP、source inferred)", reason: "brand スキルの正本の文書が無く、書き込み範囲の外を書く"}
+  - {id: D16, topic: "認証と認可", choice: "置かない。予約する社員は本文の employee_id で受け取る", reason: "要望で対象外"}
+  - {id: D17, topic: "メッセージング", choice: "不要。すべて同期の HTTP", reason: "通知の側が日付を指定して取りに来る"}
+  - {id: D18, topic: "DDD の戦術設計", choice: "軽量。期間を値オブジェクト Period、ID を別々の型にする。ドメインイベントは出さない", reason: "状態が 1 つで業務のルールが 2 つ"}
+  - {id: D19, topic: "エラーハンドリング", choice: "Problem の JSON (code と trace_id を必ず持つ)。23P01 を RESERVATION_OVERLAP 409、23503 を UNKNOWN_EQUIPMENT か UNKNOWN_EMPLOYEE 422、期間の誤りは INVALID_PERIOD 422", reason: "DB の違反で 500 を返さない"}
+  - {id: D20, topic: "ログ", choice: "slog の JSON の 1 行。time・level・msg・trace_id・handler を持ち、氏名と本文を出さない", reason: "個人情報を残さず、trace_id で追える"}
+  - {id: D21, topic: "冪等性と再試行", choice: "同じ社員・備品・期間の送り直しは成立済みの予約を 201 で返す。冪等キーは使わない。画面は送信中にボタンを押せなくし、自動で送り直さない。DB の待ちは 5 秒", reason: "業務の内容で送り直しを見分けられる"}
+  - {id: D22, topic: "機械チェック", choice: "qlty (golangci-lint・eslint・gofmt・prettier・trufflehog)、CI は GitHub Actions の形 (ubuntu-24.04、contents read) で作り、手元では check.mjs --mode ci で代える", reason: "GitHub に置かないが、基盤の受理が CI の定義を求める"}
+  - {id: D23, topic: "道具の版", choice: "go 1.26 以上・Node 22・npm 10・PostgreSQL 14 以上・qlty 0.618.0 以上。手元と違う版は無い", reason: "手元の版を含む範囲で決めた"}
+  - {id: D24, topic: "非機能要求のモデルシステム", choice: "モデルシステム 1。認証・アクセス制御・監査ログは 0 (対象外)、保管時の暗号化は 0 に下げた", reason: "部署の中の社内の道具で、認証は要望で対象外"}

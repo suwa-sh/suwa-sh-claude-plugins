@@ -1,0 +1,22 @@
+schema_version: distillery2.handoff/v1
+step: tier
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "Content-Type の確かめ方"
+    choice: "予約の要求の Content-Type を mime.ParseMediaType で読み、メディアタイプが application/json のときだけ受ける。無いときと、読めない形のときは VALIDATION_ERROR の 400 にする (前提の記録 A-014)"
+    reason: "契約は大文字と小文字を区別せず、引数を許すと決めている。Go の標準の読み方は、メディアタイプを小文字にそろえて引数を分けるので、その決まりにそのまま合う"
+  - id: D2
+    topic: "本文の大きさの確かめ方"
+    choice: "宣言された Content-Length が 65536 バイトを超えたら、本文を読まずに VALIDATION_ERROR にする。宣言が無いか合わないときに備えて、読むのは 65537 バイトまでにし、超えたら同じく VALIDATION_ERROR にする"
+    reason: "契約は、64 KiB を超えた本文を中身を読まずに断ると決めている。宣言だけに頼ると、宣言の無い本文で上限を守れない"
+  - id: D3
+    topic: "判定の順番の中の並び"
+    choice: "Content-Type、本文の大きさ、本文の形の順に確かめる"
+    reason: "契約はこの 3 つを同じ 1 番目の判定に置き、どれも同じ VALIDATION_ERROR を返す。安く確かめられるものから先に見る"
+  - id: D4
+    topic: "契約で決まった前提の扱い"
+    choice: "attempt 1 の前提 A-003 (本文の上限)・A-004 (Content-Type)・A-012 (年 0000) を、attempt 2 の前提の記録から外す。ほかの前提は同じ ID のまま残す"
+    reason: "3 つとも契約に書かれ、もう補った前提ではない。同じ判断に同じ ID を付ける決まりに従う"

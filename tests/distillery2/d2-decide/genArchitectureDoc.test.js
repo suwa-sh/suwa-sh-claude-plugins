@@ -114,7 +114,9 @@ test('システムコンテキスト図は graph で、アクター (社内/社�
   assert.match(md, /sys\["図書館システム"\]:::system/);
   assert.match(md, /ext_1\["メール配信サービス"\]:::external/);
   assert.match(md, /actor_1 -->\|利用する\| sys/);
-  assert.match(md, /sys -->\|連携する\| ext_1/);
+  // 外の仕組みとの線は向きを持たない (呼ぶ向きは、要求からも契約からも機械で引けない。外の仕組みが API を呼ぶ構成で、矢印が逆にならない)
+  assert.match(md, /sys ---\|連携する\| ext_1/);
+  assert.doesNotMatch(md, /sys -->\|[^|]*\| ext_\d|ext_\d+ -->/);
   assert.match(md, /classDef actor /);
 });
 
@@ -217,9 +219,9 @@ test('契約を commit してから contracts= を渡すと basis に契約が�
   assert.ok(basisLib.check(out, { contracts: 'contracts' }, dir).entries.some((e) => e.name === 'contracts' && e.stale));
 });
 
-test('実サンプル (library-loan) の ADR・RDRA・contracts から C4 図を決定論的に生成する', () => {
+test('実サンプル (equipment-loan) の ADR・RDRA・contracts から C4 図を決定論的に生成する', () => {
   // 読み取り専用の実サンプルを入力にし、build は純粋関数なのでファイルは書かない
-  const sample = path.resolve(__dirname, '../../../samples/distillery2/library-loan');
+  const sample = path.resolve(__dirname, '../../../samples/distillery2/equipment-loan');
   if (!fs.existsSync(sample)) return; // サンプル未同梱の環境ではスキップ
   const o = {
     cwd: sample, adrDir: 'docs/adr', contracts: 'contracts/contracts.json',
@@ -230,8 +232,28 @@ test('実サンプル (library-loan) の ADR・RDRA・contracts から C4 図を
   assert.match(a, /## コンテナ図\n\n```mermaid\ngraph LR\n  subgraph sys/);
   assert.doesNotMatch(a, /C4Context|C4Container/);
   // 契約辺は consumer → provider
-  assert.match(a, /frontend -->\|"library-api \(openapi\)"\| backend_api/); // 0.1.13 の実走: ティアは frontend / backend-api / worker、契約 id は library-api
+  assert.match(a, /web -->\|"api-http \(openapi\)"\| api/); // 0.5.0 の実走: ティアは web / api、契約 id は api-http
   // 2 回の生成がバイト一致 (環境非依存の決定論)
   const b = build(o);
   assert.equal(a, b);
+});
+
+test('システムを操作しないアクター (BUC.tsv で UC のある行に出てこない) には、矢印を描かず注記を添える。立場 (受益者) では決めない', () => {
+  const dir = buildRepo();
+  // 利用者 (受益者) は UC のある行に出る = 自分で操作する。司書は UC の無い行 (人どうしの仕事) にしか出ない
+  W(dir, 'docs/requirements/rdra/BUC.tsv', [
+    '業務\tBUC\t先\tアクティビティ\t次\tUC\t関連モデル1\t関連オブジェクト1\t関連モデル2\t関連オブジェクト2\t説明\t立場',
+    '貸出業務\t本を探す\t\t本を検索する\t\t本を検索する\t画面\t検索画面\tアクター\t利用者\t\t受益者',
+    '貸出業務\t本を探す\t\t棚を案内する\t\t\t\t\tアクター\t司書\t\t提供者',
+  ].join('\n') + '\n');
+  const md = build(opts(dir));
+  assert.match(md, /actor_1\(\["利用者<br\/>\(社外\)"\]\):::actor/);
+  assert.match(md, /actor_1 -->\|利用する\| sys/);
+  assert.match(md, /actor_2\(\["司書<br\/>\(システムを操作しない\)"\]\):::actor/);
+  assert.doesNotMatch(md, /actor_2 -->/);
+  // BUC.tsv が無ければ分からないので、これまでどおり全員に矢印を描く
+  fs.rmSync(path.join(dir, 'docs/requirements/rdra/BUC.tsv'));
+  const md2 = build(opts(dir));
+  assert.match(md2, /actor_2 -->\|利用する\| sys/);
+  assert.doesNotMatch(md2, /システムを操作しない/);
 });

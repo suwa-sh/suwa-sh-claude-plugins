@@ -13,6 +13,14 @@
  *   hold <issue> --reason-file <f>   要求の差分の確認ページで外して残す課題に止まった印を付ける (main の作業ツリーで書き換えるだけ。commit は d2-run)
  *   reclassify <issue> --reason-file <f> [--workaround-file <f>] [--co-author <値>]   直す場所がプラグイン側の課題を kind: plugin に書き換え、今の branch に commit (決定・基盤の差分で使う)。
  *                               --workaround-file: リポの中で回避したときの回避の仕方。workaround: true を付け、止めない課題にする (0.3.0)
+ *   workaround <issue> --workaround-file <f> [--co-author <値>]   もう kind: plugin の課題を回避済み (workaround: true) に変え、今の branch に commit。
+ *                               担当が返した後で、進行役か人がリポの中で回避したときに使う。scan の plugin_blocking から外れる
+ *   take-postponed [--uc <slug>] [--mark-only]   後回しの課題 (postponed) の印を外して、上流の課題に戻す (上流の一時の branch の上で回す。commit は d2-run)。
+ *                               --uc: 機能の入口でまとめて直すとき。その機能の入口で扱った控え (.distillery/postponed/<slug>.json) を書く。
+ *                               戻した課題ごとに、「直す」と決めたことを規則で記録する (.distillery/decisions.jsonl に page:upstream:<課題>・answer 直す・by rule。
+ *                               後回しにした時点で直すと決まっているので、確認ページで「直すか」を聞かない。結果の decided)
+ *                               (自動選択は、控えのある機能を、後回しの課題が残っていても待たせない)
+ *   keep-postponed [--co-author <値>]   機能がもう無いときに、残った後回しの課題を「最後のまとめに載せて終える」と決めた印 (postponed: kept) を付け、今の branch に commit する
  *   status                      途中のバッチの地点 (none | issues | gate | rebuild | merge | cleanup | broken)
  *   merge                       main へ取り込み済み (cleanup) のバッチの push と後始末。それ以外の地点は拒む (abandon を使う)
  *   abandon                     main へ取り込む前のバッチを捨てる。対象の課題ファイルがすべて main に残っていることを確かめてから worktree・branch・状態を消す
@@ -26,12 +34,17 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./lib/yaml');
 const runState = require('./lib/runState');
+const scenarios = require('./lib/scenarios');
+const { deliveryMode } = require('./lib/delivery');
 
 // スキル群のルート (skills/)。兄弟スキルのスクリプトを相対で指す (プラグインでも ~/.agents/skills/ の平置きでも同じ関係。0.1.29)
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
 const WT_REL = path.join('.distillery', 'worktrees', 'feedback');
 const LOG_REL = path.join('.distillery', 'logs', 'feedback');
 const FEEDBACK_REL = path.join('docs', 'feedback');
+// まだ直していない前の段への指摘の置き場 (エージェントの記憶。mid-harness の .agents/memory/ の下)。
+// ここに置いた指摘は、機能を止めない。機能を取り込んだ後に、まとめて上流の課題に戻す (take-postponed)
+const NOTES_REL = path.join('.agents', 'memory', 'upstream-notes');
 const DIFF_MAX_LINES = 200;
 
 class Fail extends Error {
@@ -88,13 +101,21 @@ function targetOf(fm) {
 }
 
 function listFeedback(dir) {
-  const d = path.join(dir, FEEDBACK_REL);
+  return [...listDir(dir, FEEDBACK_REL, false), ...listDir(dir, NOTES_REL, true)];
+}
+
+/** 課題ファイルの一覧。note: 記憶に置いた指摘の置き場 (その中のファイルは、印が無くても後回しとして読む) */
+function listDir(dir, rel, note) {
+  const d = path.join(dir, rel);
   if (!fs.existsSync(d)) return [];
   return fs.readdirSync(d).filter((f) => f.endsWith('.md') && f !== 'README.md').sort().map((f) => {
     const { fm } = splitFrontMatter(fs.readFileSync(path.join(d, f), 'utf8'));
     const id = f.replace(/\.md$/, '');
-    return { id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
-      resume_from: fm.resume_from || null, chain: fm.chain || id, chain_depth: Number(fm.chain_depth || 0), workaround: Boolean(fm.workaround) };
+    if (note && !fm.postponed) fm.postponed = true;
+    return { note, rel: path.join(rel, f).split(path.sep).join('/'), id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
+      resume_from: fm.resume_from || null, chain: fm.chain || id, chain_depth: Number(fm.chain_depth || 0), workaround: Boolean(fm.workaround),
+      // 後回しの課題 (上流の直しのレビューで出た、その直しの差分に関わらない指摘)。kept は「最後のまとめに載せて終える」と人が決めたもの
+      postponed: Boolean(fm.postponed), postponed_kept: fm.postponed === 'kept' };
   });
 }
 
@@ -116,6 +137,7 @@ function chainOverrides(root) {
 }
 
 function feedbackPath(dir, id) { return path.join(dir, FEEDBACK_REL, `${id}.md`); }
+function notePath(dir, id) { return path.join(dir, NOTES_REL, `${id}.md`); }
 
 // ---- バッチの場所と状態 ----
 
@@ -230,8 +252,10 @@ function batchStatus(root) {
 function cmdScan(root) {
   const all = listFeedback(root);
   // 止まった課題は要求の差分のきっかけにしない (起動のたびに同じ課題で戻り、UC へ進めなくなる)。ほかの課題で回すときに一緒に読む
-  const requirement = all.filter((x) => x.kind === 'requirement' && !x.stopped).map((x) => x.id);
-  const requirementAll = all.filter((x) => x.kind === 'requirement').map((x) => x.id);
+  // 後回しの課題も、上流の差分のきっかけにしない (次に機能へ入るときに、まとめて直す)
+  const requirement = all.filter((x) => x.kind === 'requirement' && !x.stopped && !x.postponed).map((x) => x.id);
+  // 記憶に置いた指摘は入れない (要求の差分が、期限の前の指摘まで直す入力にしない)。止まった課題は今までどおり入れる
+  const requirementAll = all.filter((x) => x.kind === 'requirement' && !x.postponed).map((x) => x.id);
   const triggers = all.filter((x) => (x.kind === 'rule' || x.kind === 'contract') && !x.stopped).map((x) => x.id);
   const stopped = all.filter((x) => (x.kind === 'rule' || x.kind === 'contract') && x.stopped).map((x) => ({ id: x.id, stopped_count: x.stopped_count }));
   // プラグインへ持ち帰る課題は還流の対象でない (報告用に返すだけ。きっかけにしない)
@@ -265,7 +289,11 @@ function cmdScan(root) {
   // 連鎖の上限を超えた課題は upstream に入れず limit_reached に出す (人が「続ける」と答えた連鎖は除く)
   const overrides = chainOverrides(root);
   const limitBy = new Map();
+  const postponed = all.filter((x) => x.postponed && upstream[x.target_step]).map((x) => ({ id: x.id, target_step: x.target_step, title: x.title, kept: x.postponed_kept }));
+  // 記憶に置いた指摘かどうかは、ファイルごとの印で見る (課題と記憶に同じ名前のファイルがあっても、課題のほうを隠さない)
+  const isLater = (x) => x.postponed && Boolean(upstream[x.target_step]);
   for (const x of all) {
+    if (isLater(x)) continue;
     if (upstream[x.target_step] && x.chain_depth > MAX_CHAIN_DEPTH && !overrides.has(x.chain)) {
       const c = limitBy.get(x.chain) || { chain: x.chain, depth: 0, issues: [] };
       c.depth = Math.max(c.depth, x.chain_depth);
@@ -275,6 +303,7 @@ function cmdScan(root) {
   }
   const limited = new Set([...limitBy.keys()]);
   for (const x of all) {
+    if (isLater(x)) continue;
     if (upstream[x.target_step]) { if (!limited.has(x.chain)) upstream[x.target_step].push(x.id); continue; }
     if (!order.includes(x.target_step) || !x.from_uc) continue;
     if (!runState.isDone(runState.runDirOf(root, x.from_uc), 'deliver')) {
@@ -294,22 +323,15 @@ function cmdScan(root) {
   const batch = batchStatus(root);
   // 0.2.0: 還流は無い。feedback_due は 0.1.x の途中で止まったバッチがあること (片付けが要る) だけを表す。triggers・stopped は互換のため残す
   const feedbackDue = batch.point !== 'none';
-  return { requirement, requirement_all: requirementAll, triggers, stopped, plugin, plugin_blocking: pluginBlocking, unfiled_runs: unfiledRuns, legacy_runs: legacyRuns, carry_over_rows: carryOverRows(root), carry_over_pending: carryOverPending, uncovered_done: uncoveredDone(root), reopened: runState.reopenedSlugs(root), batch, feedback_due: feedbackDue, upstream, reopen_targets: [...reopenBy.values()], carried: [...carriedBy.values()], limit_reached: [...limitBy.values()], chain_limit: MAX_CHAIN_DEPTH, resume_from: Object.fromEntries(all.filter((x) => x.resume_from).map((x) => [x.id, x.resume_from])) };
+  return { requirement, requirement_all: requirementAll, triggers, stopped, plugin, plugin_blocking: pluginBlocking, unfiled_runs: unfiledRuns, legacy_runs: legacyRuns, carry_over_rows: carryOverRows(root), carry_over_pending: carryOverPending, uncovered_done: uncoveredDone(root), reopened: runState.reopenedSlugs(root), batch, feedback_due: feedbackDue, upstream, postponed, reopen_targets: [...reopenBy.values()], carried: [...carriedBy.values()], limit_reached: [...limitBy.values()], chain_limit: MAX_CHAIN_DEPTH, resume_from: Object.fromEntries(all.filter((x) => x.resume_from).map((x) => [x.id, x.resume_from])) };
 }
 
-/** features/ 配下 (features/acceptance/ を除く) の <slug>.feature を探す。無ければ null、複数なら配列のまま返す */
-function findFeature(root, slug) {
-  const base = path.join(root, 'features');
-  const hits = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (path.relative(base, p) !== 'acceptance' && e.name !== 'node_modules') walk(p); }
-      else if (e.name === `${slug}.feature`) hits.push(path.relative(root, p).split(path.sep).join('/'));
-    }
-  };
-  if (fs.existsSync(base)) walk(base);
-  return hits;
+/**
+ * 機能のシナリオのファイルを探す (リポ相対の配列。無ければ空、複数ならそのまま返す)。
+ * 置き場は実行設定の testing.scenarios.uc から引く (既定は features/ 配下の <slug>.feature。受入のシナリオの置き場は除く。lib/scenarios.js)
+ */
+function findFeature(root, slug, layout = scenarios.loadScenarios(root)) {
+  return scenarios.findUcFeatures(root, layout, slug);
 }
 
 /**
@@ -326,13 +348,14 @@ function uncoveredDone(root) {
   let doc;
   try { doc = parseYaml(fs.readFileSync(ucFile, 'utf8')); } catch { return []; }
   const script = path.join(SKILLS_ROOT, 'd2-implement', 'scripts', 'checkScenario.js');
+  const layout = scenarios.loadScenarios(root);
   const out = [];
   for (const uc of (doc && Array.isArray(doc.use_cases)) ? doc.use_cases : []) {
     if (!uc || uc.status !== 'done' || !uc.slug) continue;
     const slug = String(uc.slug);
-    const features = findFeature(root, slug);
+    const features = findFeature(root, slug, layout);
     if (features.length !== 1) { out.push({ slug, feature: features.length ? features : null, missing: null, error: features.length ? 'feature が複数ある' : 'feature が無い' }); continue; }
-    const r = spawnSync(process.execPath, [script, features[0], '--use-cases', ucFile, '--requirements', reqFile, '--uc', slug, '--acceptance-dir', path.join(root, 'features', 'acceptance')], { cwd: root, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [script, features[0], '--use-cases', ucFile, '--requirements', reqFile, '--uc', slug, '--root', root], { cwd: root, encoding: 'utf8' });
     let res = null;
     try { res = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch { res = null; }
     // 受入基準の文面だけが変わった UC は、main マージの done の指紋 (0.1.35 から) と今の指紋の違いで見つける (番号は網羅していても入れる)
@@ -430,19 +453,155 @@ function cmdReclassify(root, id, opts) {
   if (opts['workaround-file'] && !workaround) throw new Fail(`回避の内容が空: ${opts['workaround-file']}`);
   if (workaround) nfm.workaround = true;
   const section = ['## プラグインへ持ち帰る理由', '', reason, '', ...(workaround ? ['## リポの中での回避', '', workaround, ''] : [])].join('\n');
-  fs.writeFileSync(fp, joinFrontMatter(nfm, `\n${section}\n${body.replace(/^\n+/, '')}`));
   const rel = path.relative(root, fp).split(path.sep).join('/');
-  git(root, ['add', '--', rel]);
   const lines = [`feedback: plugin ${id}`, '', `Feedback-Reclassified: ${rel}`, 'Feedback-Kind: plugin', `Feedback-Kind-Original: ${original || 'unknown'}`, `Feedback-From-UC: ${fm.from_uc || 'unknown'}`];
   const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
   if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
-  const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
-  const msg = path.join(tmpDir, 'msg.txt');
-  fs.writeFileSync(msg, `${lines.join('\n')}\n`);
-  try { git(root, ['commit', '-q', '-F', msg, '--', rel]); } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  rewriteAndCommit(root, fp, rel, joinFrontMatter(nfm, `\n${section}\n${body.replace(/^\n+/, '')}`), lines);
   return { reclassified: id, kind_original: original, sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
 }
 
+/**
+ * もう kind: plugin の課題を「回避済み」に変え、今の branch に commit する。
+ * 担当が課題を返した時点では回避が無く、後から進行役か人がリポの中で回避した場合の口 (reclassify は kind: plugin の課題を拒む)。
+ * workaround: true が付くと scan の plugin_blocking から外れ、自動選択が次の機能へ進む。課題ファイルは main に残る (プラグインを直すまで消さない)。
+ * commit に失敗したら、課題ファイルと index を元に戻す (同じコマンドでやり直せる)。
+ * 書き換えた後・commit の前に落ちて、commit していない workaround: true が残っていたら、書き換えずに commit から続ける
+ */
+function cmdWorkaround(root, id, opts) {
+  if (!id || !opts['workaround-file']) throw new Fail('workaround <issue> --workaround-file <f> [--co-author <値>]', 2);
+  const fp = feedbackPath(root, id);
+  if (!fs.existsSync(fp)) throw new Fail(`課題ファイルが無い: ${path.relative(root, fp)}`);
+  const { fm, body } = splitFrontMatter(fs.readFileSync(fp, 'utf8'));
+  if (fm.kind !== 'plugin') throw new Fail(`kind: plugin の課題ではない (プラグインへ持ち帰る課題にするのは reclassify): ${id}`);
+  const rel = path.relative(root, fp).split(path.sep).join('/');
+  // commit していない workaround: true (HEAD の課題ファイルには付いていない) は、前の起動が commit の前に落ちた跡。commit から続ける
+  const committed = git(root, ['show', `HEAD:${rel}`], { allowFail: true });
+  const pending = Boolean(fm.workaround) && !(committed.ok && splitFrontMatter(`${committed.out}\n`).fm.workaround);
+  if (fm.workaround && !pending) throw new Fail(`もう回避済みの課題: ${id}`);
+  const workaround = fs.readFileSync(path.resolve(root, opts['workaround-file']), 'utf8').trim();
+  if (!workaround) throw new Fail(`回避の内容が空: ${opts['workaround-file']}`);
+  const section = ['## リポの中での回避', '', workaround, ''].join('\n');
+  const text = pending ? null : joinFrontMatter({ ...fm, workaround: true }, `\n${section}\n${body.replace(/^\n+/, '')}`);
+  const lines = [`feedback: plugin workaround ${id}`, '', `Feedback-Workaround: ${rel}`, 'Feedback-Kind: plugin'];
+  const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
+  if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
+  rewriteAndCommit(root, fp, rel, text, lines);
+  return { workaround: id, sha: revParse(root, 'HEAD'), branch: currentBranch(root), ...(pending ? { resumed: true } : {}) };
+}
+
+/**
+ * 課題ファイルを書き換えて、そのファイルだけを commit する (ほかの staged の変化は混ぜない)。
+ * commit に失敗したら (hook・署名・git の設定など)、課題ファイルと index を書き換える前に戻してから失敗を返す。
+ * 書き換えたまま残すと、同じコマンドのやり直しが「もう書き換え済み」で拒まれる。
+ * text が null なら書き換えず、今の中身を commit する (前の起動が書き換えた後に落ちたときの続き。失敗しても戻さない)
+ */
+function rewriteAndCommit(root, fp, rel, text, lines) {
+  const before = text === null ? null : { text: fs.readFileSync(fp, 'utf8'), index: git(root, ['ls-files', '-s', '--', rel]) };
+  const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
+  try {
+    if (text !== null) fs.writeFileSync(fp, text);
+    const msg = path.join(tmpDir, 'msg.txt');
+    fs.writeFileSync(msg, `${lines.join('\n')}\n`);
+    git(root, ['add', '--', rel]);
+    git(root, ['commit', '-q', '-F', msg, '--', rel]);
+  } catch (e) {
+    if (before) {
+      fs.writeFileSync(fp, before.text);
+      const m = /^(\d+) ([0-9a-f]+) 0\t/.exec(before.index);
+      if (m) git(root, ['update-index', '--cacheinfo', `${m[1]},${m[2]},${rel}`], { allowFail: true });
+      else git(root, ['rm', '-q', '--cached', '--ignore-unmatch', '--', rel], { allowFail: true });
+    }
+    throw new Fail(`${e.message}${before ? ' (課題ファイルは書き換える前に戻した。原因を直して、同じコマンドでやり直す)' : ''}`, e instanceof Fail ? e.code : 1, e.extra || {});
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+}
+
+
+/** 機能の入口で後回しの課題を扱った控え (リポ相対)。自動選択が、この機能を後回しの課題で待たせないために読む */
+const postponedMarker = (slug) => `.distillery/postponed/${slug}.json`;
+
+/**
+ * 後回しの課題の印を外して、上流の課題に戻す (課題ファイルを書き換えるだけ。commit は d2-run が、点検の課題と同じ commit に入れる)。
+ * main を途中の状態にしないよう、上流の一時の branch (upstream/*) の上でだけ回せる。
+ * --uc があれば、その機能の入口で扱った控えを書く: 直した後のレビューでまた後回しが出ても、その機能は待たずに始める
+ */
+function cmdTakePostponed(root, opts) {
+  const slug = opts.uc == null ? null : String(opts.uc);
+  if (slug !== null && !/^[a-z][a-z0-9-]*$/.test(slug)) throw new Fail(`--uc は UC の slug: ${slug}`, 2);
+  const branch = currentBranch(root);
+  if (!/^upstream\//.test(branch)) throw new Fail(`take-postponed は上流の一時の branch (upstream/*) の上で回す (今の branch: ${branch})`);
+  const taken = [];
+  // --mark-only: 指摘を移さず、この機能の入口で上流の直しに入った控えだけを書く (まだ機能を 1 つも取り込んでいないとき・移す指摘が無いとき。
+  // 控えが無いと、この直しのレビューが出した指摘で、同じ機能がもう一度待つ)
+  const targets = opts['mark-only'] ? [] : listFeedback(root).filter((i) => i.postponed);
+  /** 移した後の課題ファイルの中身 */
+  const converted = (x) => {
+    const { fm, body } = splitFrontMatter(fs.readFileSync(path.join(root, x.rel), 'utf8'));
+    delete fm.postponed;
+    delete fm.type;
+    return joinFrontMatter(fm, body);
+  };
+  // 書く前に全件を確かめる: 記憶の指摘と同じ名前の課題が課題の置き場にあれば、上書きせずに止まる
+  // (中身が、移した後の形と同じなら、前の起動が移した直後に切れたものなので、続きから進める)
+  const clash = targets.filter((x) => x.note && fs.existsSync(feedbackPath(root, x.id)) && fs.readFileSync(feedbackPath(root, x.id), 'utf8') !== converted(x)).map((x) => x.id);
+  if (clash.length) throw new Fail(`記憶に置いた指摘と同じ名前の課題ファイルがある (上書きしない): ${clash.join(', ')}。どちらかの名前を変えてから、同じコマンドでやり直す`);
+  // 控えと「直す」の記録を、移す前に書く (移した後は印が残らないので、途中で切れると、回し直しても何を扱ったかが分からなくなる。
+  // 先に書けば、回し直しが残りを移す。記録は同じ ID を二重に足さない)
+  const decisionLog = require('./decisionLog');
+  let marker = null;
+  if (slug) {
+    marker = postponedMarker(slug);
+    const file = path.join(root, marker);
+    const prev = readJson(file, null);
+    const issues = [...new Set([...((prev && Array.isArray(prev.issues)) ? prev.issues : []), ...targets.map((x) => x.id)])];
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ uc: slug, issues })}\n`);
+  }
+  // 記憶に置いた時点で、直すことは決まっている。課題ごとの「直すか」を人に聞かないように、規則で決めたこととして記録する
+  // (確認ページに載せるのは、その直しの承認の問いだけ。記録は、同じ branch の commit に入る)
+  const decided = targets.map((x) => decisionLog.add({ root, page: `page:upstream:${x.id}`, question: '記憶に置いた指摘を直すか (記憶に置いた時点で、後でまとめて直すと決まっている)', answer: '直す', by: 'rule' }).added);
+  for (const x of targets) {
+    const src = path.join(root, x.rel);
+    // 記憶に置いた指摘は、課題の置き場 (docs/feedback/) へ移す (上流の差分は、そこにある課題を直す)
+    const fp = feedbackPath(root, x.id);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, converted(x));
+    if (x.note) fs.rmSync(src);
+    taken.push(x.id);
+  }
+  return { taken, marker, decided };
+}
+
+/**
+ * 残った後回しの課題に「最後のまとめに載せて終える」印 (postponed: kept) を付け、課題ファイルだけを今の branch に commit する。
+ * 機能がもう無いときに人が決める。印が付くと、自動選択は同じ問いを繰り返さない。次に機能が足されたら、その入口でまとめて直す対象に戻る。
+ * commit に失敗したら、課題ファイルと index を書き換える前に戻す
+ */
+function cmdKeepPostponed(root, opts) {
+  const targets = listFeedback(root).filter((i) => i.postponed && !i.postponed_kept);
+  if (!targets.length) return { kept: [] };
+  const rels = targets.map((x) => x.rel);
+  const before = rels.map((rel) => ({ rel, text: fs.readFileSync(path.join(root, rel), 'utf8') }));
+  const lines = ['feedback: keep postponed', '', ...rels.map((rel) => `Feedback-Postponed-Kept: ${rel}`)];
+  const coAuthor = opts['co-author'] ? String(opts['co-author']).replace(/^Co-Authored-By:\s*/i, '').trim() : null;
+  if (coAuthor) lines.push(`Co-Authored-By: ${coAuthor}`);
+  const tmpDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'd2-fb-msg-'));
+  try {
+    for (const b of before) {
+      const { fm, body } = splitFrontMatter(b.text);
+      fs.writeFileSync(path.join(root, b.rel), joinFrontMatter({ ...fm, postponed: 'kept' }, body));
+    }
+    const msg = path.join(tmpDir, 'msg.txt');
+    fs.writeFileSync(msg, `${lines.join('\n')}\n`);
+    git(root, ['add', '--', ...rels]);
+    git(root, ['commit', '-q', '-F', msg, '--', ...rels]);
+  } catch (e) {
+    for (const b of before) fs.writeFileSync(path.join(root, b.rel), b.text);
+    git(root, ['reset', '-q', '--', ...rels], { allowFail: true });
+    throw new Fail(`${e.message} (課題ファイルは書き換える前に戻した。原因を直して、同じコマンドでやり直す)`, e instanceof Fail ? e.code : 1, e.extra || {});
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  return { kept: targets.map((x) => x.id), sha: revParse(root, 'HEAD'), branch: currentBranch(root) };
+}
 
 function cleanupBatch(ctx) {
   if (fs.existsSync(ctx.wt)) git(ctx.root, ['worktree', 'remove', '--force', ctx.wt]);
@@ -454,6 +613,8 @@ function cleanupBatch(ctx) {
 
 function pushMain(root) {
   if (!hasOrigin(root)) return { pushed: false, remote: false };
+  // PR で取り込む方式 (実行設定の delivery: pr。既定) では main へ直接 push しない (0.5.0)
+  if (deliveryMode(root) === 'pr') return { pushed: false, remote: true, delivery: 'pr' };
   const r = git(root, ['push', '-q', 'origin', 'main'], { allowFail: true });
   if (!r.ok) throw new Fail(`main の push が拒否された: ${r.err}。main は取り込み済み。force push はしない (人が remote との合わせ方を決める)`, 4, { merged: true });
   return { pushed: true, remote: true };
@@ -532,7 +693,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
-      if (k === 'json') opts[k] = true;
+      if (k === 'json' || k === 'mark-only') opts[k] = true;
       else opts[k] = argv[++i];
     } else opts._.push(a);
   }
@@ -550,9 +711,12 @@ function main(argv) {
     scan: () => cmdScan(root),
     hold: () => cmdHold(root, opts._[0], opts),
     reclassify: () => cmdReclassify(root, opts._[0], opts),
+    workaround: () => cmdWorkaround(root, opts._[0], opts),
     status: () => batchStatus(root),
     merge: () => cmdMerge(root),
     abandon: () => cmdAbandon(root),
+    'take-postponed': () => cmdTakePostponed(root, opts),
+    'keep-postponed': () => cmdKeepPostponed(root, opts),
   };
   if (!table[cmd]) {
     console.error(`Usage: feedbackBatch.js ${Object.keys(table).join('|')} [--cwd <repo>] ...`);
@@ -570,4 +734,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { main, batchStatus, cmdScan, splitFrontMatter, WT_REL, LOG_REL };
+module.exports = { main, batchStatus, cmdScan, splitFrontMatter, listFeedback, postponedMarker, notePath, WT_REL, LOG_REL, NOTES_REL };

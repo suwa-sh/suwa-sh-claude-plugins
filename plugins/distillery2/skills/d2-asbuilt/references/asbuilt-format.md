@@ -4,8 +4,13 @@
 **転記** (実行記録の写し) のラベルを付ける。要約は `<!-- 要約:begin <名前> -->…<!-- 要約:end -->` の中だけに、
 コード位置 `path:line` を根拠に書く。
 
-読者の問いの順に並べる: 何をする機能か → 結果は → 入口はどこか → どう動くか → 何を守っているか → 何を決めたか →
+読者の問いの順に並べる: 何をする機能か → 結果は → 入口はどこか → どう動くか (案内だけ) → 何を守っているか → 何を決めたか →
 残っている課題は → 証跡 → 付録。機械向けの情報 (sha、変更ファイルの全列挙、内部 ID) は本文に出さない。
+
+シナリオの実行は記録しない。
+入口からの呼び出しと読み書き (シーケンス図・データの流れ・表の読み書き) は、この記録に載せない。
+main に取り込んだ後のコードを as-built-atlas で分析して見るもので、distillery2 の流れには入れない。
+記録に載るのは、テストの結果・実行の状態 (前提・指摘・課題)・契約・git の変更ファイルから作れる節だけである。
 
 ## 出力ファイル
 
@@ -13,35 +18,31 @@
 docs/as-built/
   <業務>/<UC>/                  # 業務・UC は use-cases.yaml の日本語名
     index.md                    # 下表の節。front matter に basis/generated_at/code/uc/slug/attempt
-    sequence.md                 # 全シナリオの sequenceDiagram (index.md には正常系 1 本だけ載せる)
   _system/
-    traceability-index.json     # 全 UC 横断の追跡表 (canonical JSON。UC 単位でマージ。tables_rw / setup_tables_rw / instrumentation_gaps を持つ)
-    api-inventory.md            # openapi bundle の全 operation と使用状況
-    data-flow.md                # UC × テーブルの読み書き表と、UC → テーブルの図
-    dependency-graph.md         # 実態 (dependency-cruiser JSON) の依存グラフと違反。JSON が無ければ config の
+    traceability-index.json     # 全 UC 横断の追跡表 (canonical JSON。UC 単位でマージ。下の「追跡表の欄」)
+    api-inventory.md            # openapi bundle の全 operation と、使うと宣言した UC (下の「API の一覧」)
+    dependency-graph.md         # 実態 (依存の向きの検査の JSON。道具は決定の記録が選ぶ) の依存グラフと違反。JSON が無ければ config の
                                 # ティア・契約から「決定からの図」を描く (実態か決定かを本文に明記。空にしない)
     index.md                    # 全 UC の as-built 一覧
 ```
 
 抽出は、集計 `.distillery/runs/<slug>/reports/asbuilt.json` も書く。
-中身は slug、attempt、計装なしのティアである。
-d2-run が受理時に読む。
+中身は slug、attempt、generated_at、シナリオの数、宣言した操作の数、要約の書式違反の数である。
+d2-run が受理時に、slug と attempt を照合する。
 
 抽出の標準出力は 1 行である。
-`計装なしのティア: …` は、トレースに現れないティアを指す。
-`正常系に部品 (call) が無いティア: …` は、正常系のトレースに部品が無いティアを指す。
 文章で書かれた古い要約を引き継いだときは、その件数も標準出力に出る。
 
-0.1.4 以前の `coverage.md` は index.md の「証跡」に統合した (再実行時に古いファイルは消す)。
+前の版が書いて、いまは作らないファイルは、再実行のときに消す: `coverage.md` (0.1.4 まで。index.md の「証跡」に統合した)、`sequence.md` と `_system/data-flow.md` (0.4.0 まで。実行の記録から描いた図)。
 
 ## index.md の節
 
 | 節 | ラベル | 情報源と書き方 |
 |---|---|---|
 | (冒頭) 概要 | 要約 | 表 `\| 項目 \| 内容 \| 根拠 \|` (誰が / 何をする / 完了の条件)。要約ブロック名 `概要` |
-| 結果 | 抽出 | 表 1 つ: ゲート (全段 pass / 部分実行 (未実行: …) / fail (落ちた段)。警告扱いで通った検査があれば `5 段 pass (警告 1: generate exit 1)` の形で、検査の名前と終了コードを添える。下の「警告扱いで通った検査」)、受入基準の被覆 n/m、シナリオ本数と pass (受入・ブラウザの内訳)、前提の件数と処遇の内訳、未決の課題の件数と種類 (片付いた課題は数えない。下の「未決の課題の決め方」)、**計装の範囲** (トレースに現れたティアとレイヤ。UC の tiers に無いものは「計装なし」) |
-| 入口 | 抽出 | 表: API operation (http.in トレース + slice のパス。シナリオが前準備で呼んだ他の UC の操作には `(前準備)` を付ける)、画面 (screens.yaml の `uc_slugs`)、発行 / 購読イベント。続けて「主要な部品」(call トレースの component をティアごとに) |
-| どう動くか | 抽出 | 正常系 1 本のシーケンス図 (2xx を返した最も長いシナリオ)、他シナリオとの分岐表 (応答 / 書き込み / 発行)、sequence.md へのリンク。小節「データの流れ」に全シナリオ合算の flowchart (読み = 点線、書き = 太線、ティアごとに subgraph)。図と表の読み方は下の「図と表の決まり」 |
+| 結果 | 抽出 | 表 1 つ: ゲート (全段 pass / 部分実行 (未実行: …) / fail (落ちた段)。警告扱いで通った検査があれば `5 段 pass (警告 1: generate exit 1)` の形で、検査の名前と終了コードを添える。下の「警告扱いで通った検査」)、受入基準の被覆 n/m、シナリオ本数と pass (受入・ブラウザの内訳)、前提の件数と処遇の内訳、未決の課題の件数と種類 (片付いた課題は数えない。下の「未決の課題の決め方」) |
+| 入口 | 抽出 | 表: API (契約と機能の対応表 `contracts/uc-index.yaml` の、その UC の `operations`。メソッドとパスは slice から)、コマンド (同じく `commands`)、画面 (screens.yaml の `uc_slugs`)、メッセージ (同じく `messages`)、購読イベント (slice の asyncapi)、上流へのリンク (要求・シナリオ・契約)。表の下に「対応表が宣言したもので、実行して観測したものではない」と書く |
+| どう動くか | 案内 | 図も表も出さない。案内の文 2 行だけを置く (下の「どう動くかの案内」) |
 | 何を守るか | 要約 | 表 `\| 守ること \| 手段 \| 根拠 \|` (原子性 / 競合 / 冪等 / 障害と副作用。手段は `<br>` で 1 行 1 つ)。要約ブロック名 `整合性` |
 | 決めたこと | 転記 | AssumptionRecord を処遇 (人が承認 / 推奨案で承認 = `review_approved` の承認が `by: recommended` / 自動承認 / 却下 / 未確認) でグループ化した表: ティア / 分類 (日本語) / 何を決めたか (`title`) / 検証 (Verifier の判定。major 以上は太字で severity 併記) / 場所 (ファイル名:行)。前提の全文 (`assumption`) は各表の下の折りたたみ。続けて Verifier の未申告の判断、前提以外の指摘 (`title`。major 以上は本文、minor は折りたたみ、全文 `claim` は折りたたみ) |
 | 課題 | 抽出 + 要約 | 未決の課題の表 (種類 = ルール / 契約 / 要求、題名)、片付いた課題の件数の 1 行 (あるときだけ)、要約ブロック `課題` (表 `\| 課題 \| 背景 \| 今の実装 \| 対処 \| 根拠 \|`。課題が無ければ課題の列が `なし` の 1 行) |
@@ -78,60 +79,16 @@ decision (`auto_confirmed` → 自動承認 …)、issue kind (`rule` → ルー
 | `{kind, exit}` | 検査が落ちた。`kind` は `generate` (生成物の鮮度) か `security` (ティアの security) | `<検査の名前> exit <終了コード>`。ティアごとの検査は `<ティア>:<検査の名前>` |
 | `{plugin, count, rules, files}` | quality が、依存の脆弱性の指摘だけで落ちた | `<検査の名前> 依存の脆弱性 <件数> 件` |
 
-## UC 自身の操作と前準備の操作
+## 節がそろっていること (checkAsBuilt.js が機械で検査する)
 
-シナリオは、前準備や後の確認のために、他の UC の操作を呼ぶことがある (例: 一覧の UC のシナリオが、取消の操作を呼ぶ)。
-抽出は、その操作の中の読み書きと発行を、UC の読み書きと発行に数えない。
+実装の記録の段の完了条件である。
 
-| 事柄 | 決まり |
+| 規則 | 内容 |
 |---|---|
-| UC 自身の操作 | `contracts/uc-index.yaml` の、その UC の `operations` |
-| 分け方 | 出来事の祖先のうち、いちばん外側の `http.in` (シナリオが呼んだ操作) の `operationId` を見る。UC 自身の操作にあれば UC の分、無ければ前準備の分 |
-| UC の分だけを載せるもの | 入口の発行イベント、traceability-index の `operations`・`tables`・`tables_rw`・`messages` と横断の対応 (操作 → 使う UC、表 → 使う UC)、`_system/api-inventory.md` の「使う UC」、`_system/data-flow.md` の表と図、分岐の表の書き込みと発行 |
-| 前準備の分の出し方 (入口) | API の操作の名前の後ろに `(前準備)` を付ける |
-| 前準備の分の出し方 (分岐の表) | セルの後ろに `(前準備: <表か発行の名前>)` を付ける |
-| 前準備の分の出し方 (データの流れ) | 操作の名前の後ろに `(前準備)` を付ける。同じ操作が UC 自身の処理の中 (自身の操作が中で呼ぶ) と前準備の両方に現れるときは、別のノードにする。読み書きと発行は、細い点線 `前準備 Read` / `前準備 Write` / `前準備 Publish` で描く。UC 自身の線とは別の 1 本にする |
-| 前準備の分の出し方 (traceability-index) | `setup_operations` と `setup_tables_rw` だけに持つ。`operations` と、操作 → 使う UC の対応には入れない |
-| シーケンス図 | 分けない。シナリオが呼んだ順にすべて描く |
+| S1 | 節の見出しがそろっている: 結果 / 入口 / どう動くか (案内) / 何を守るか / 決めたこと / 課題 / 証跡 / 付録。要約ブロック 概要 / 整合性 / 課題 がある |
+| S2 | 「どう動くか」の節に案内の文があり、図 (mermaid) が無い |
 
-操作を特定できない出来事は、UC の分に数える。
-
-| 特定できない場合 | 理由 |
-|---|---|
-| `http.in` の外で起きた `db.query` と `publish` | API を入口にしない UC (worker など) の処理である。テストの前準備は、計装していない DB を直接触るので、トレースに出ない |
-| `operationId` の無い `http.in` の下の出来事 | 契約の slice から操作を引けなかった。前準備と決める根拠が無い |
-| uc-index にその UC が無い | UC 自身の操作が分からない。このときは、すべての操作を UC の分に数える |
-
-## 図と表の決まり
-
-| 事柄 | 描き方 |
-|---|---|
-| 並行の呼び出し | 同じ親の下で並行に動いた呼び出しを、シーケンス図の `par` / `and` / `end` で囲む。`par` と `and` の 1 つが 1 本の枝で、後ろはその枝の最初の呼び出しの名前である。枝の中に並ぶ呼び出しは、順に起きている (長い 1 本の間に順に起きた 2 本は、同じ枝に入る) |
-| 並行かどうかの判定 | 後の span の `seq` が、前の span の `seq_end` より小さいとき並行とする。時刻 (`ts`) はミリ秒までなので使わない。`seq_end` の無いトレースは順に描く |
-| 戻りの線の名前 | 例外なら `error`、値で返した結果の種類 (`meta.returned`) があればその名前、どちらでもなければ `ok` |
-| 失敗した文 | `meta.result` が `error` の `db.query` は、文ごと取り消されている。シーケンス図では名前の後ろに `(失敗)` を付ける。分岐の表・データの流れ・traceability-index の `tables` と `tables_rw` には数えない |
-| 60 行を超える図 | 切って残りの行数を注記する。開いたままの `par` は閉じる |
-| 前準備で呼んだ他の UC の操作 | 下の「UC 自身の操作と前準備の操作」 |
-
-`ok` は、例外が無かったことだけを示す。
-値で返した業務の拒否は例外ではないので、`meta.returned` が無ければ `ok` と描かれる。
-`meta.returned` に残るのは、call の戻り値が次の形のときだけである (tracer.ts の `returnLabel`)。
-
-| 戻り値の形 | `meta.returned` |
-|---|---|
-| `{ ok: false, error: { code } }` | `code` の値 |
-| `{ ok: false, error: { kind } }` (`code` が無い) | `kind` の値 |
-| `{ ok: false, error: "<文字列>" }` | その文字列 |
-| `{ ok: false }` で上のどれでもない | `rejected` |
-| `{ ok: true, value: { kind } }` | `kind` の値。`value` に `code` もあれば `kind code` |
-| `{ ok: true, value }` で `value` に `kind` が無い | 残さない |
-| `{ kind }` | `kind` の値 |
-| `{ kind, code }` | `kind code` |
-| ほかの形 (配列、fetch の Response、`kind` も `ok` も無い値) | 残さない |
-
-値は 40 字で切る。
-`code` と `kind` は、空でない文字列のときだけ読む。
-例外で終わった call と、call 以外の span には残さない。
+違反は、抽出を回し直して直す (抽出節と案内は手で書かない)。
 
 ## 要約の書式 (checkAsBuilt.js が機械で検査する)
 
@@ -167,42 +124,55 @@ decision (`auto_confirmed` → 自動承認 …)、issue kind (`rule` → ルー
   シナリオの結果はステップから導く (1 つでも failed なら failed、など)。
 - **vitest JSON reporter** (`--reporter=json`): `numTotalTests` / `numPassedTests` / `numFailedTests` /
   `numPendingTests` / `numTodoTests` と `testResults[]`。ティア別件数はこの数を使う。
+  JSON でない形のレポート (`junit-xml` / `tap`。bats や node:test など) は、`runGates.js` がこの形の最小のものに直して `<名前>.json` に置く。
+  抽出は、どの言語のティアでも `<名前>.json` を同じ読み方で読む。
 - **gates.json** (`runGates.js`): `{uc, result, all_recorded, gates:[{name, status, jobs:[...]}]}`。
   job の `advisory` は、落ちたが段を止めない検査の印である (下の「警告扱いで通った検査」)。
   未実行の段は `status: missing` として残り、`all_recorded` は全段が記録済みなら true。
   部分実行 (`--from`/`--upto`/`--only`) では `result: pass` でも `all_recorded: false` になり得る。
   traceability-index の UC エントリは `gates_complete` にこの値を持つ。
 
-## トレース JSONL の形 (tracer.ts v2 が書き、traceTree.js が読む)
+## どう動くかの案内
 
-1 行 = `{ts, ts_end?, seq, seq_end?, parent?, scenario, kind, name, meta}`。`scenario` はシナリオ ID (`<uc_slug>#<シナリオ名>`)。
+| 事柄 | 決まり |
+|---|---|
+| 節の見出し | `## どう動くか (案内)` |
+| 本文 | 案内の文 2 行だけ。入口からの呼び出しと読み書きは載せないこと、main に取り込んだ後のコードを as-built-atlas で分析して見ること |
+| 文の正本 | `d2-common/scripts/lib/atlasNotice.js` の 1 か所。抽出はここから書き、`checkAsBuilt.js` はここと照合する。文書に文面を写さない |
+| 載せないもの | 図 (mermaid)、as-built-atlas の使い方 (as-built-atlas の文書が正) |
+| 全体横断の一覧 | `_system/index.md` にも同じ案内を置く |
 
-- `ts` は**開始**、`ts_end` は完了。行は完了時に書くのでファイルは完了順。読み手は `seq` (開始順) で並べ直す
-- `seq_end` は、完了した時点で次に振られる `seq`。これより小さい `seq` の span は、この span が終わる前に始まっている
-- `parent` は呼び出し元 span の `seq`。HTTP 越しは `x-scenario-span` ヘッダで運ぶ。これで
-  画面 → API → ユースケース → リポジトリ → DB の入れ子が復元でき、要求が DB クエリより前に描かれる
-- `seq` の無い旧形式は、http.in の直前に並ぶ行をその要求の子として扱う
+## 追跡表の欄
 
-| kind | meta | 図での使い方 |
+`_system/traceability-index.json` は、UC ごとの欄 `ucs.<slug>` と、横断の対応 `acceptance` だけを持つ。
+
+| 欄 | 中身 | 情報源 |
 |---|---|---|
-| `http.in` | `{method, path, status, operationId?, tier, layer?}` | 送信元 → ティア。operation を抽出 |
-| `http.out` | `{method, url, status, tier, layer?}` | 直下に http.in があれば 1 本の矢印にまとめる (画面 → API)。無ければ外部ホストとの往復 |
-| `db.query` | `{sql, tables:[...], component, tier, layer?, result}` | 部品 → DB。SQL 動詞で読み / 書きに分類。`result` が `error` の文は読み書きに数えない |
-| `publish` | `{message, channel, component, tier}` | 部品 -) Broker |
-| `call` | `{component, fn, tier, layer?, result, returned?}` | 送信元 → 部品。子か `returned` があれば activate して戻る。戻りの線の名前は `error` / `returned` の値 / `ok` |
+| `ucs.<slug>.business` / `uc` / `spec_ids` / `as_built` | 業務、UC の名前、仕様の ID、記録の置き場 | use-cases.yaml |
+| `ucs.<slug>.scenarios` | シナリオの名前・タグ・結果 | シナリオのレポート |
+| `ucs.<slug>.files` | その UC の変更ファイル | git の差分 (`<base_head>..HEAD`。`--changed` があればそれ) |
+| `ucs.<slug>.gates` / `gates_complete` / `generated_at` | ゲートの結果、全段を記録したか、生成日時 | gates.json、実行のイベント |
+| `acceptance.<受入基準の ID>` | その受入基準を覆う UC とシナリオ | 全 UC の `scenarios` のタグ |
 
-`meta.tier` / `meta.layer` は **部品ごと**に付く (`traced(name, obj, {tier, layer})`)。同一プロセスで複数ティアを
-動かす in-process 実行のため、プロセス既定 (`setTier`) だけに頼らない。
+実行の記録に由来する欄 (観測した操作、テーブルの読み書き、前準備の操作、計装の抜け) は持たない。
+0.4.0 までの追跡表を読み込んだときは、その欄を落として書き直す。
+UC が契約のどの要素を使うかは、追跡表に写さない。正本は `contracts/uc-index.yaml` である。
 
-## 計装の範囲 (トレースに出ない部品は図に出ない)
+`files` は、検証役へ渡す「ほかの機能との重なり」の元になる (`runState.js verify-list` が、今の機能の変更ファイルと突き合わせる)。
 
-- UC の `tiers` (use-cases.yaml) のうちトレースに現れないティアを「計装なし」として結果の表と
-  traceability-index の `instrumentation_gaps` に出す。d2-run はこれを integrate の不備として扱う
-- ティアごとの ADR のレイヤ (arch_test `level: layer` の glob `apps/<tier>/src/<layer>/**`) と観測レイヤは
-  情報として持つ (domain のような純粋関数の層は計装しないのが正常なので、欠けを不備とはしない)
+## API の一覧
+
+`_system/api-inventory.md` は、openapi の bundle の全 operation を 1 行ずつ出す。
+
+| 列 | 決め方 |
+|---|---|
+| 使う UC | 契約と機能の対応表 (`contracts/uc-index.yaml`) で、その operation を `operations` に持つ UC。**宣言した対応**であり、実行して観測したものではない |
+| 状態: 実装済み | 使う UC のどれかが完了している。完了は、完了の記録 (`.distillery/runs/<slug>/stages/deliver.done.yaml`) があること。いま記録を作っている UC も数える (人レビューまで済み、この記録と同じ commit で main に入る) |
+| 状態: 未実装 | 使う UC はあるが、どれも完了していない |
+| 状態: 未使用 | どの UC も宣言していない |
 
 ## 決定論の規則
 
 - すべての一覧をコードポイント順にソートする (`localeCompare` は使わない)。`generated_at` だけ最新イベント ts
 - traceability-index.json は key をソートした canonical JSON (`canonicalJson.js`)。UC 単位で置換し、
-  横断マップ (acceptance / operations / tables) は全 UC から作り直す
+  横断の対応 (acceptance) は全 UC から作り直す

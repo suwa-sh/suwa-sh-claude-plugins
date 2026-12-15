@@ -1,19 +1,25 @@
 # 共通ルール (common)
 
 全ティア共通のコーディング規約。実装時は `common.md` + 自ティアの `tier-<kind>.md` + `testing.md` の 3 つだけ読む。
+このファイルの決まった文と、下の「決定ごとのルール」が食い違うときは、決定ごとのルール (決定の記録) を正とする。
 
 ## 必須 (Verifier が reject する違反)
 
-1. **契約型の直接編集禁止**: `packages/contracts/` 配下 (契約からの生成物) を手で書き換えない。
-   契約に不足があれば、前のステップの課題 (戻し先 contract) にして契約の変更を求める。再生成は d2-contract のみ。
-2. **共通 UI 部品は `packages/ui/` のみ使用**: 新規コンポーネントの自作は禁止。不足は design への変更要求を経由する。
-3. **仕様を実装側で曲げない**: 契約・ルールと実装が矛盾したら、実装を合わせるか、前のステップの課題として引き継ぎファイルに書く (課題のファイルを直接書かない)。
+1. **契約から作るコードの直接編集禁止**: 契約から作るコード (決定の記録の生成のコマンドの出力) を手で書き換えない。
+   契約に不足があれば、前のステップの課題 (戻し先 contract) にして契約の変更を求める。作り直しは、生成のコマンド (`.distillery/config.yaml` の `commands.generate`) で行う。
+   生成のコマンドが無い構成では、契約のまとめ (`contracts/generated/`) を直接読んで実装する。
+2. **仕様を実装側で曲げない**: 契約・ルールと実装が矛盾したら、実装を合わせるか、前のステップの課題として引き継ぎファイルに書く (課題のファイルを直接書かない)。
    「動くように契約と違うことをする」を禁止する。
-4. **formatter / linter / SAST を通過する**: コマンドは `.distillery/config.yaml` の `commands` が正。手元の速い検査は自ティアの
-   `format:check` / `lint` (biome)、リポ全体のゲートは `commands.quality` (qlty: lint + SAST、medium 以上で fail)。
-   整形は `qlty fmt --all` (または `biome format --write`)。**`qlty check --fix` は使わない**。指摘を消す目的で `[[exclude]]` にルールを書かない
+3. **整形・lint・セキュリティの検査を通過する**: コマンドは `.distillery/config.yaml` が正。
+   リポ全体の検査は `commands.format` (整形)・`commands.quality` (lint と SAST)・`commands.secrets` (秘密情報) で、どれも qlty が回す。ティアごとの検査は自ティアの `commands` にあるものだけを回す (無い観点は、リポ全体の検査が見る)。
+   整形は `qlty fmt <自分が変えたファイル>` で行う。**`qlty check --fix` は使わない**。指摘を消す目的で `[[exclude]]` にルールを書かない
    (無視は `[[ignore]]` / `[[triage]]`)。
-5. **Conventional Commits**: コミットは d2-run のみが行い、scope に UC slug を刻む。
+4. **Conventional Commits**: 機能のコミットは進行役 (d2-run) が行い、scope に UC slug を刻む。担当は commit しない。
+
+## 取り込みと配備 (どの構成でも同じ方針)
+
+<!-- rules:delivery -->
+- **配備 (CD) はこのリポの範囲外**: 配備の定義と実行は別のリポが持つ。このリポの責任は、成果物 (ビルドの出力) と移行ファイル、移行を流すコマンドを出すところまで。本番の環境にいつ流すかを、このリポで決めない。
 
 ## 推奨 (Verifier が指摘する品質基準)
 

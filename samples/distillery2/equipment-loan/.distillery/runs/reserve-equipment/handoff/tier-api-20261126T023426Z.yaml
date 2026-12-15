@@ -1,0 +1,34 @@
+schema_version: distillery2.handoff/v1
+step: tier
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: 業務のエラーとシステムのエラーの型の置き場
+    choice: "業務のエラー (domain.Error とコードの定数) と、システムのエラー (domain.SystemError。op・err_kind・sqlstate だけを持つ) を domain に置く"
+    reason: "handler は store を読み込めず、store は domain の型を返す決まりなので、両方が使えるのは domain だけである"
+  - id: D2
+    topic: usecase のログの渡し方
+    choice: "usecase は要求ごとの logger を返す関数 (LoggerFunc) を受け取り、app が handler.LoggerFrom を渡す"
+    reason: "成立と断りのログは usecase が出す決まりだが、usecase は handler を読み込めない"
+  - id: D3
+    topic: 重なりの判定と送り直しの判定の置き方
+    choice: "事前の確認と、排他の制約の違反の後の読み直しの両方で、同じ関数 (decideByExisting) が Period.Overlaps と Reservation.IsSameRequest で返し方を決める"
+    reason: "決定が、2 つの場面で同じ基準を使うよう求めている"
+  - id: D4
+    topic: 記録した時刻の形
+    choice: "created_at は UTC の秒までの RFC 3339 (末尾 Z) で返し、形はハンドラの formatCreatedAt の 1 か所で決める (前提の記録 A-001)"
+    reason: "契約は秒より細かい桁を決めていない。共通ルールが時刻精度を 1 か所に集めるよう求めている"
+  - id: D5
+    topic: DB の待ちの打ち切りを付ける層
+    choice: "5 秒の打ち切りは 3 つの入口のハンドラが要求の context に付ける (前提の記録 A-009)"
+    reason: "usecase と domain は時刻を扱わない決まりがある"
+  - id: D6
+    topic: 契約テストの保留の外し方
+    choice: "createReservation・listEmployees・listEquipment の契約テストの pending の 1 行だけを消し、照合の中身は変えない"
+    reason: "基盤の決めごと (契約テストの保留の外し方) のとおりにする"
+  - id: D7
+    topic: 契約の変更への追随
+    choice: "今回の契約の変更は 201 応答の説明文だけで、形と例が同じなので、API のコードと前提の記録を変えない"
+    reason: "足された説明は、画面が備品名と氏名を一覧の id と照合して引く話で、API の応答は今も ID だけを返している"

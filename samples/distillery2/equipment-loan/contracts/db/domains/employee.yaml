@@ -1,0 +1,15 @@
+subdomain_id: employee
+tables:
+  - name: employees
+    description: "社員情報。予約する社員を選ぶためのマスタ。このシステムでは登録も更新もせず、読むだけにする。氏名はログに出さない。"
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        description: "社員ID。既定値は gen_random_uuid()。"
+      - name: name
+        type: text
+        nullable: false
+        description: "氏名。"
+    primary_key:
+      - id

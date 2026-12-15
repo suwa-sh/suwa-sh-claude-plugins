@@ -1,0 +1,57 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: 指摘 1
+    result: accepted
+    reason: "正しい。1 ラウンド目の引き継ぎに「契約のまとめを変えると再実行される」と書いたのは誤りだった。写しで確かめ直すと、契約のまとめ (apps/api のモジュールの外) だけを変えたときは cached で通った。直すには、決定の記録 (ADR 0013) の契約テストのコマンドに -count=1 を足す。実行設定と一括チェックは distillery2 が作るので、基盤では直さない。この課題は 1 ラウンド目で前の段への課題 (contract-test-cache、戻し先 decide、blocking false) にしたので重ねない。blocking は false のまま: 移行ファイルを鍵に入れる手当てで今の段の作業は終えられる。契約のまとめだけを変えたときと、DB を作り直したときは、-count=1 が入るまで前の成功を再利用しうる"
+  - finding: 指摘 2
+    result: accepted
+    reason: "正しい。置き場の確かめと DB の作り直しを、別々の psql の接続で行っていた"
+    change: "scripts/db/test-db.sh の prepare を、1 つの psql の接続の中で、data_directory を比べてから DROP と CREATE を回す形にした (psql の \\if で分ける)。写しで 2 つのクラスタを起こし、別のクラスタの port を指すと止まり、その DB が残ることを確かめた。F9 を直した"
+  - finding: 指摘 3
+    result: accepted
+    reason: "正しい。名前の集合に入るかだけを見ていたので、2 つの外部キーの名前を入れ替えても通った"
+    change: "apps/api/contracttest/rdb_schema_test.go で、外部キーの名前を <表>_<列>_fkey (PostgreSQL の既定の付け方) と決め、契約の列から期待する名前を作る。列ごとに DB の制約の名前と比べる。写しで 2 つの名前を入れ替えると落ちることを確かめた。F4 に書いた"
+  - finding: 指摘 4
+    result: accepted
+    reason: "正しい。「既定値は」の語の無い書き方と、崩れた排他の制約の書き方を、指定なしとして扱っていた"
+    change: "「既定値」の語があって決まった言い方で読めない列を落とすようにした。表の説明の「排他」の語の数と、読めた排他の制約の数が違うときも落とす。写しで「排他の制約:」のコロンを全角にすると落ちることを確かめた。F4 に書いた"
+  - finding: 指摘 5
+    result: accepted
+    reason: "正しい。CHECK (lower(status) = 'reserved') は、式の文字列・許す値・契約に無い 1 値の 3 つの検査を全部通っていた"
+    change: "CHECK 制約の定義が、列そのものと列挙値を比べる形 (PostgreSQL が直した後の col = '…' か col = ANY (ARRAY[…])) かを確かめるようにした。一時の表で、列挙値の大文字と前後の空白の表記違いも断ることを試すようにした。写しで lower(status) の制約にすると、両方の検査で落ちることを確かめた。F4 に書いた"
+  - finding: 指摘 6
+    result: accepted
+    reason: "正しい。テスト方針の決定 (docs/adr/0006-testing-strategy.md の 36 行) は、画面のビルドを @browser のシナリオのために回すと決めている。1 ラウンド目は「BeforeAll で回す」の字面だけで反証したが、API だけの受入まで画面のビルドに頼るのは決定の意図と違う"
+    change: "features/support/hooks.js で、BeforeAll は API だけをビルドし、画面はその実行で最初の @browser のシナリオの前に 1 回だけビルドするようにした (制限時間 180 秒)。cucumber-js の BeforeAll は選ばれたシナリオのタグを知らないので、実行設定のコマンドを変えずに済むこの形にした。F6 を直した"
+  - finding: 指摘 8
+    result: refuted
+    reason: "件名で飛ばす分岐は、d2-run が記録付きのゲートを自分で回すための作りで、hook の中の注記にそう書いてある (.githooks/commit-msg の 4 行)。hook は通さない仕組みではなく、git commit --no-verify でどの hook も飛ばせる。件名を選んで飛ばすことは、--no-verify と同じ程度のことしかできない。決定の記録の決まりは「コミットの前に node scripts/check.mjs --mode hook が通る状態にする」で、通す義務はコミットする人にある (docs/adr/0013-machine-checks.md の 83 行)。hook は distillery2 が作るファイルで、今の段の作業も止まらない"
+decisions:
+  - id: D1
+    topic: テスト用の DB の作り直しの接続
+    choice: "1 つの psql の接続の中で data_directory を比べ、同じときだけその接続のまま DROP と CREATE を回す"
+    reason: "確かめたクラスタと消すクラスタを同じにする"
+    convention: F9
+  - id: D2
+    topic: 外部キーの名前と列の対応
+    choice: "外部キーの名前を <表>_<列>_fkey と決め、契約の列から期待する名前を作って列ごとに比べる"
+    reason: "契約の表の説明には名前しか無く、列との対応を読む欄が無い。PostgreSQL の既定の付け方で今の契約の名前と合う"
+    convention: F4
+  - id: D3
+    topic: 説明の文の読み落とし
+    choice: "「既定値」「排他」の語があって決まった言い方で読めないときは落とす"
+    reason: "指定なしと、指定はあるが読めないものを分ける"
+    convention: F4
+  - id: D4
+    topic: 列挙値の CHECK 制約の形
+    choice: "定義が列そのものと列挙値を比べる形かを確かめ、一時の表で大文字と前後の空白の表記違いも断ることを試す"
+    reason: "列に関数をかけた制約は、値の文字列と 1 つの見本だけでは見分けられない"
+    convention: F4
+  - id: D5
+    topic: 画面のビルドの時機
+    choice: "その実行で最初の @browser のシナリオの前に 1 回だけビルドする"
+    reason: "API だけの受入を画面のビルドに頼らせない。cucumber-js の BeforeAll は選ばれたシナリオのタグを知らない"
+    convention: F6

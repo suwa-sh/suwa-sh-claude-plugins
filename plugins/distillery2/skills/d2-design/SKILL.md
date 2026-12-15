@@ -2,13 +2,15 @@
 name: d2-design
 description: >-
   段階③「基盤」の画面部品。RDRA の UC と情報、ADR の UI 決定から、デザイントークンと Storybook 部品を作る。
-  画面と UC の対応 (docs/design/screens.yaml) を出し、d2-foundation phase=finish (F6) が packages/ui に取り込む。
+  画面と UC の対応 (docs/design/screens.yaml) を出し、進行役が importUi.js で packages/ui に取り込む。
   画面を持たないプロダクトでは呼ばれない。「デザインシステム」「Storybook を生成」「画面設計」「デザイントークン」で発動。
 ---
 
 # d2-design
 
 RDRA モデルと ADR の UI 決定から、デザイントークンと Storybook 部品を生成する。
+**画面のティア (kind が frontend) がある構成だけ**で呼ばれる。画面を持たない構成 (コマンドライン型だけ、バックエンドだけ) では呼ばれず、何も作らない。
+部品は React (TypeScript) の Storybook として作る。この文書の `packages/ui/` と npm の話は、画面のティアだけに当てはまる。
 LLM が主体の作業である。
 原則は「**Story = 画面構造の正**」である。
 画面の状態は、Story の named export (variants) で表す。
@@ -16,13 +18,13 @@ LLM が主体の作業である。
 残す文書は `docs/design/screens.yaml` だけである。
 これは、画面、Story、UC、コンポーネントの対応を持つ。
 部品一式は `docs/design/storybook-app/` に置く。
-基盤の仕上げ (F6) が、これを `packages/ui/` に取り込む。
+進行役が、これを `importUi.js` で `packages/ui/` に取り込む。
 
 ## 呼び出し
 
 | 呼ばれ方 | いつ | すること |
 |---|---|---|
-| 引数なし | 段階③。契約の骨格の後、基盤の仕上げの前に d2-run が呼ぶ | 下の手順 1〜6 で全生成する |
+| 引数なし | 段階③。契約の骨格の後、基盤の担当の派遣の前に d2-run が呼ぶ | 下の手順 1〜6 で全生成する |
 | `mode=feedback items=<項目>` | 要求の差分で、画面の見本の修正が残ったとき | 項目のファイルだけを直す。手順は [references/design/feedback.md](references/design/feedback.md) にある。全生成はしない |
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
@@ -47,7 +49,7 @@ LLM が主体の作業である。
 | 2 | デザイントークンを推論する | [design-tokens.md](references/design/design-tokens.md) | `src/tokens/tokens.json` と `src/styles/design-tokens.css` を作った |
 | 3 | コンポーネント一覧と画面を導出する | [design-components.md](references/design/design-components.md)、[design-infer.md](references/design/design-infer.md) | 各画面の `name / route / uc_slugs / story / variants / components` を決めた |
 | 3.5 | アセットを生成する (ロゴ / ファビコン / アイコン) | [design-assets.md](references/design/design-assets.md) | `src/assets/` に SVG を置いた |
-| 4 | Storybook アプリを生成する | [design-storybook.md](references/design/design-storybook.md) | `npx storybook build` が通り、目視で崩れが無い |
+| 4 | Storybook アプリを生成する | [design-storybook.md](references/design/design-storybook.md) | `captureStories.js --build-only` が exit 0 で、目視で崩れが無い |
 | 5 | screens.yaml を書いて検証する | (なし) | `validateScreens.js` が exit 0 を返す |
 | 6 | `_review-summary.md` を書く | (なし) | 要約を書いた |
 
@@ -73,7 +75,7 @@ GUI なら、RDRA、use-cases.yaml、ADR、NFR を読み、ポータル、画面
 - **`ui.brand` があれば primitive トークンはそこを起点にする** (再推論しない)。`ui.brand` が無いときだけ RDRA から推論する
 - `brand.colors` (primary / secondary / accent / neutral) を、primitive の色スケールの基点にする
 - `brand.typography` (heading / body) を、フォント指定に使う
-- primitive → semantic → component の 3 層で、`src/tokens/tokens.json` と `src/styles/design-tokens.css` を作る。どちらも `src/` 配下に置く (F6 は `src/` だけを取り込むため)
+- primitive → semantic → component の 3 層で、`src/tokens/tokens.json` と `src/styles/design-tokens.css` を作る。どちらも `src/` 配下に置く (`importUi.js` は `src/` だけを取り込むため)
 - レイアウトとスペーシングは、`design-infer.md` 5 節の推論値を使う。任意値をハードコードしない
 - 提案バリアントは出さず、⭐推奨のトークンを自動採用する。低確信の色とフォントの選択は、手順 6 の要約に明記する
 
@@ -81,7 +83,7 @@ GUI なら、RDRA、use-cases.yaml、ADR、NFR を読み、ポータル、画面
 
 - UI 共通部品 (Button / Badge / Card / Input) を必ず用意する
 - RDRA の情報 / 画面 / 状態から、ドメイン部品を導出する。RDRA に無い画面を増やさない
-- 各画面について `name / route / uc_slugs / story / variants / components` を決める。`uc_slugs` は use-cases.yaml の `slug` を指す
+- 各画面について `name / route / uc_slugs / story / variants / components` を決める。`uc_slugs` は use-cases.yaml の `slug` を指す (どの UC も担わない共通の画面は、空の配列 `[]`)
 
 ### 3.5 アセットを生成する
 
@@ -91,7 +93,7 @@ GUI なら、RDRA、use-cases.yaml、ADR、NFR を読み、ポータル、画面
 - 置くファイルは `logo-full.svg` / `logo-icon.svg` / `logo-stacked.svg` / `favicon.svg` / `icons/<name>.svg` / `icons/index.md` である
 - ロゴとファビコンの主要色は `ui.brand.colors.primary` を使う (無ければトークンの主要色)。フォントは `ui.brand.typography` を使う
 - アイコンは、RDRA (画面 / 情報 / アクター) から導いたものだけ作る。勝手に増やさない
-- `src/assets/` 配下なので、F6 の `importUi.js` が `packages/ui/assets/` に取り込む (`src/` を丸ごと取り込む)
+- `src/assets/` 配下なので、`importUi.js` が `packages/ui/assets/` に取り込む (`src/` を丸ごと取り込む)
 
 ### 4. Storybook アプリを生成する
 
@@ -102,7 +104,7 @@ ADR の方針と食い違う技術を選ばない (SPA 指定なのに Next.js �
 |---|---|
 | `rendering: spa` (既定) | SPA 構成 (例 Vite + React + TypeScript + Storybook)。**既定で Next.js を使わない。** |
 | `rendering: ssr` / `ssg` | SSR/SSG 構成 (例 Next.js + Storybook `@storybook/nextjs-vite`) |
-| `styling` | 既定は Tailwind CSS v4 |
+| `styling` | 既定は Tailwind CSS v4。Tailwind 以外 (CSS Modules など) を選んだ構成では、取り込みが CSS の入口 (`packages/ui/entry.css`) を作らない。`src/index.ts` の先頭で、トークンの CSS と土台の CSS を読み込む (画面が部品を読み込めば、色と書体が効く形にする) |
 | `framework` | 既定は React |
 
 選んだ構成で `docs/design/storybook-app/` を生成する。
@@ -111,12 +113,12 @@ ADR の方針と食い違う技術を選ばない (SPA 指定なのに Next.js �
 - **`src/index.ts` (部品の公開口) を必ず作る**。UI 部品とドメイン部品 (と部品が使う型) を再輸出する。story は再輸出しない
 - 部品群の生成は独立性が高いので、**サブエージェント分割 / 並列 Write** で時間を短縮する (派遣時はパスだけ渡す)
 
-`src/index.ts` は、F6 の `importUi.js` が `packages/ui` の入口 (package.json の main) にする。
+`src/index.ts` は、`importUi.js` が `packages/ui` の入口 (package.json の main) にする。
 画面 (`apps/<frontend>`) は `@repo/ui` から部品を取る。
 
 完了条件は 2 つある。
 
-1. ビルド検証: `npx storybook build` が通る (`docs/design/storybook-app/` をカレントにして回す)
+1. ビルド検証: `node <skills>/d2-design/scripts/captureStories.js --cwd . --build-only` が exit 0 (リポのルートで回す。スクリプトが `docs/design/storybook-app/` で `storybook build` を回し、出力をリポの中の `.distillery/logs/storybook-static/` (git 管理外) に置く。`storybook build` を手で回さない: 出力先を付け忘れると追跡される場所に出力ができ、リポの外は書き込み範囲の外である)
 2. **目視確認**: `captureStories.js` で各 Story を撮り、**はみ出し・文字切れ・コントラスト**を確認する。崩れがあれば部品を直して再ビルドする
 
 ビルドが通っても、表示崩れは残る。
@@ -209,6 +211,6 @@ d2-run が、この要約を `human-html-review` に渡して人に見せる。
 | [references/design/design-tokens.md](references/design/design-tokens.md) | 手順 2 の前 | 3 層トークンの生成ルール |
 | [references/design/design-components.md](references/design/design-components.md) | 手順 3 の前 | RDRA からのコンポーネント導出 |
 | [references/design/design-assets.md](references/design/design-assets.md) | 手順 3.5 の前 | ロゴ / ファビコン / アイコンの SVG 生成 (`src/assets/`) |
-| [references/design/design-storybook.md](references/design/design-storybook.md) | 手順 4 の前 | Storybook 生成と、F6 への受け渡し (`docs/design/storybook-app/` → `packages/ui/`) |
+| [references/design/design-storybook.md](references/design/design-storybook.md) | 手順 4 の前 | Storybook 生成と、取り込みへの受け渡し (`docs/design/storybook-app/` → `packages/ui/`) |
 | [references/design/feedback.md](references/design/feedback.md) | `mode=feedback` で呼ばれたとき | 項目のファイルだけを直す手順 |
 | [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) | 入出力を確かめるとき | 入出力の正本 (図は [dataflow.md](../d2-common/references/dataflow.md)) |

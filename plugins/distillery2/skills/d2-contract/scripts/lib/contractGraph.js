@@ -304,7 +304,7 @@ function testUrl(pathTemplate, testReq) {
 }
 
 /**
- * 契約テストの 1 件ごとの計画。生成 (genContractTests) と検査 (validateUcIndex の区別できない例) が同じ結果を使う。
+ * 契約テストの 1 件ごとの計画 (例ごとに、契約テストが送る要求と期待する結果)。検査 (validateUcIndex の区別できない例) が使う。
  * 返す要素は { todo } か { status, name, hasContent, reqExample, request: { url, headers, fixture, body? } }。
  *  - 2xx / 4xx は従来どおり。5xx は `x-test-requests[名前].fixture` があるときだけテストにし、無ければ todo。
  *  - それ以外の status (1xx / 3xx) は扱わない。

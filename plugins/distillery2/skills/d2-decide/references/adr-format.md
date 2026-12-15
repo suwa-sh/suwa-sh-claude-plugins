@@ -69,28 +69,31 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 
 - `scope`: `common` (全ティア) / `testing` / `tier:<kind>` (`tier:frontend` `tier:backend` `tier:worker` 等)。
 - `text`: `docs/rules/*.md` に転記される 1 文。
-- `arch_test` (任意): `from` / `to` (glob) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
+- `arch_test` (任意): `from` / `to` (glob。書き方は下の「glob の書き方」) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
   - `level`: `arch_test` があるとき**必須**。`tier` = ティア間の依存方向規則 (例: frontend → backend-api の内部)、
     `layer` = ティア内のレイヤ依存規則 (例: domain → infrastructure)。段階③の `genArchTests` は `level` を読まない
     (dependency-cruiser のルールは `from`/`to`/`effect` だけで作る)。`level` は下記カバレッジ検証専用の宣言。
 
 ## 段階③が読む追加の front matter (ティア構成 / テスト方針の ADR)
 
-`rules[]` のほかに、次のキーを特定の ADR が持つ。d2-foundation の `genConfig` / `genSkeleton` / `genRules` が読む
+`rules[]` のほかに、次のキーを特定の ADR が持つ。d2-foundation の `genConfig` / `genRules` と、基盤の担当が読む
 (正本: `../../d2-common/references/adr-inputs.md`)。`status: accepted` の ADR だけが寄与する。
 
 ```yaml
 # ティア構成の ADR (tiers[] を宣言する 1 本だけ。通常 scope に system を含む) — 必須
 tiers:
-  - id: backend-api            # apps/ 配下のディレクトリ名と同じ
-    dir: apps/backend-api
+  - id: backend-api            # ティアの id
+    dir: apps/backend-api      # ティアのフォルダ (リポのルートからの相対。リポ直下の facade でもよい。書かなければ apps/<id>)
     kind: backend              # frontend | backend | worker | data-pipeline | cli | mcp-server
-    lang: typescript
+    lang: typescript           # 言語 (必須)。言語ごとの既定の道具は無い。検査のコマンドは機械チェックの ADR の checks に書く
     provides: [api, events]    # 提供する契約 id (contracts.json と一致させる。骨格前は空でよい)
     consumes: [db]
-    packages: [express, pg, jose]                 # 必須 (無ければ [])。決めた枠組み・DB のクライアント・認証などの npm の名前 (版は付けない)
-    dev_packages: ['@types/express', '@types/pg'] # 任意。型定義など。基盤の F7 が npm install で入れる (版は npm が解決する)
-datastore_owner: backend-api   # migration を持つティア
+    # 使う枠組み・ライブラリは、ここには書かない (packages / dev_packages / profile の欄は 0.5.0 で外した。書くと validateAdr が誤りにする)。
+    # 決定の本文と rules に書き、基盤の担当が、その言語の道具で入れる
+datastore_owner: backend-api   # 移行ファイルを持つティア
+
+# 取り込みの方式 (任意。scope に system を含む ADR の 1 本だけ。書かなければ pr)
+delivery: pr                   # pr = 機能ごとに PR を作り、CI が通ってから取り込む / local = 手元で main を早送りする
 
 # コンテキストの境界 (任意。通常はティア構成 ADR に書く) — genArchitectureDoc がコンテキストマップ図を描く
 contexts:
@@ -103,9 +106,18 @@ contexts:
   - id: catalog
     name: 蔵書コンテキスト
 
-# テスト方針の ADR (scope に testing を含む) — 任意
+# テスト方針の ADR (scope に testing を含む) — capabilities と testing は必須
 capabilities:
-  browser: false               # @browser シナリオをブラウザドライバで実行するか (既定 false)
+  browser: false               # @browser シナリオをブラウザドライバで実行するか
+testing:                       # step 定義の言語とシナリオの置き場 (0.5.0)。step 定義の置き場は必ず決める: steps か scenarios.steps のどちらかを書く
+  steps: javascript            # step 定義と support の言語: typescript | javascript (既定の置き場の拡張子が決まる)。ほかの言語の step 定義は、scenarios.steps に置き場を書く
+  scenarios:                   # シナリオと step 定義の置き場。書かなかった欄は既定 (features/<業務>/<slug>.feature など)
+    uc: features/uc/<slug>.feature                          # 機能のシナリオのファイルのひな形 (<業務> と <slug> を置き換える)
+    acceptance: ["features/atdd/**/*.feature"]              # 受入のシナリオの置き場 (glob の配列)
+    steps: features/uc/steps/<slug>.steps.js                # 機能のシナリオの step 定義のファイルのひな形
+    acceptance_steps: features/atdd/steps/<slug>.steps.js   # 受入のシナリオの step 定義のファイルのひな形 (既定は steps と同じ)
+    support: ["features/support/**"]                        # World・hooks・ドライバの置き場 (glob の配列)
+    acceptance_first: true                                  # 受入のシナリオが先にある (既定 false)
 
 # UI 部品の方針の ADR (scope に ui を含む) — 任意。d2-design がヒントとして読む
 ui:
@@ -132,9 +144,45 @@ ui:
 
 ## 機械チェック `checks` (機械チェックの ADR。0.3.0)
 
-`scope` に `system` を含む accepted ADR 1 本だけが持つ。6 観点 (generate / format / lint / build / test / security) のうち、generate 以外の道具を
-リポ全体 (`repo`: 文書類・設定) とティアごと (`tiers`: `*` が全ティアの既定、ティア id で上書き) に書く。値は既知の道具の名前か `{cmd: "<コマンド>"}`。
-形と既知の道具は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。validateAdr が道具の名前とティア id を検査する。
+`scope` に `system` を含む accepted ADR のちょうど 1 本が持つ (無ければ validateAdr が誤りにする)。言語ごとの既定は無く、次の 4 つを全部書く。
+
+| 欄 | 書くこと |
+|---|---|
+| `repo` | リポ全体の観点: `generate` (生成のコマンド。無ければ `none`)・`format`・`lint`・`security`・`uc_bdd`・`acceptance_api` は必須。`security`・`uc_bdd`・`acceptance_api` は `none` にできない (ゲートが必ず回す)。`arch` (依存の向き) と `acceptance_browser` は、書かなければ回さない |
+| `tiers` | ティアごとの 6 観点 (`format` / `lint` / `build` / `test` / `contract` / `security`)。`*` が全ティア、ティア id で観点ごとに上書きする。どのティアも 6 つすべてが決まっていること。`test` (単体テスト) と、契約を提供するティアの `contract` は `none` にできない (ゲートが必ず回す) |
+| `test_db` | テスト用の DB: `prepare` (空の DB を用意する)・`migrate` (移行を流す)・`stop` (止める。無くてよい)・`env` (接続先の環境変数)・`migrations` (移行ファイルの glob)。DB を使わなければ `none` |
+| `ci` | `setup`: CI の準備の手順の並び。要らなければ `[]` |
+
+値は `{cmd: "<コマンド>"}` か、どの言語でも使える道具の名前 (`qlty` / `secrets` / `sast` / `cucumber-js` / `dependency-cruiser`) か `none`。
+テストのコマンド (`test`・`contract`・`uc_bdd`・`acceptance_*`) は `{cmd, report}` と書き、コマンドに `{report}` を入れる。ティアの `test` と `contract` には `files` (テストのファイルの glob) も書く。glob の書き方は、下の「glob の書き方」にある。
+`pre_merge` (取り込む前のコマンド) は 0.5.0 で外した (PR の CI が同じ役割を果たす)。
+形と例は [decision-candidates/machine-checks.md](decision-candidates/machine-checks.md)。
+
+## glob の書き方
+
+決定の記録に書く glob は、どの欄も同じ書き方で読む。
+対象の欄は、`checks` の `files` (単体テスト・契約テスト) と `test_db.migrations`、`testing.scenarios` の `acceptance` と `support`、`rules[].arch_test` の `from` と `to` である。
+
+| 書き方 | 当たるもの | 例 |
+|---|---|---|
+| `**` | フォルダをまたいで、0 文字以上。`**/` は、フォルダ 0 個以上 | `test/**`、`src/**/*.test.ts` (`src/a.test.ts` にも `src/x/y/a.test.ts` にも当たる) |
+| `*` | 1 つの名前の中で、0 文字以上 (`/` をまたがない) | `migrations/*.sql` |
+| `{a,b}` | 並びのどれか。入れ子にでき、中に `*` と `**` を書ける | `src/**/*.test.{ts,tsx}`、`src/{domain,usecase}/**` |
+| ほかの文字 | その文字そのもの | `test/unit/a.bats` |
+
+使えない書き方は、`?` (任意の 1 文字)、`[...]` (文字の集まり)、先頭の `!` (除外)、`\` (打ち消し) である。書くと validateAdr が誤りにする。
+除外したいときは、当てたい側を `{a,b}` で並べる。
+
+読み手は 1 つである (`<skills>/d2-common/scripts/lib/glob.js`)。決定の検査・基盤の受理・足場の段の受理・契約の変更の分類・一括チェック・依存の向きの検査の生成が、同じ読み方をする。
+
+## 取り込みの方式 `delivery` (0.5.0)
+
+`pr` (既定) か `local`。`scope` に `system` を含む accepted ADR の 1 本だけが書ける。書いた値は実行設定 (`.distillery/config.yaml`) の `delivery` に出る。
+選び方は [required-decisions.md](required-decisions.md) の「決めない領域」。
+
+## 知らない欄
+
+front matter に、このファイルに無い欄を書くと validateAdr が誤りにする (書いたつもりの決定が、黙って無視されるのを防ぐ)。
 
 ## コンテキストの境界 `contexts[]` (任意)
 
@@ -169,6 +217,19 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
 - `capabilities` は `scope` に `testing` を含む ADR だけが宣言でき、あるなら `{ browser: boolean }` の形
   (それ以外のキーはエラー)。`accepted` かつ `scope` に `testing` を含む ADR は `capabilities.browser` を**必須**とし、
   `capabilities` を宣言する `accepted` ADR は**1 本まで**。
+- `testing` (step 定義の言語とシナリオの置き場) は `scope` に `testing` を含む ADR だけが宣言でき、宣言する `accepted` ADR は**1 本まで**。
+  `accepted` かつ `scope` に `testing` を含む ADR は、`testing` に `steps` か `scenarios.steps` のどちらかを**必須**とする
+  (step 定義の置き場を、ティアの言語から推し量らない)。
+  step 定義の置き場は `scenarios.steps` に書く。`steps` (言語) だけで済ませてよいのは、step 定義のファイルの置き場と拡張子が、既定
+  (`features/step_definitions/<slug>.steps.ts` か `.js`) とちょうど同じになるときだけである。シナリオの道具が読むファイルの拡張子が違う構成
+  (モジュールの形式で拡張子が変わる、ほかの言語の step 定義、など) では、必ず `scenarios.steps` に実際のパスのひな形を書く。
+  基盤の担当は、この置き場に見本の step 定義を置き、シナリオの道具の設定をこの形に合わせる (基盤の受理の検査が、置き場と道具の食い違いを落とす)。
+  欄は `steps` / `scenarios` だけで、知らない欄と知らない値は誤りになる。`drivers` と `db` は 0.5.0 で外した (書くと誤りになる。
+  シナリオが対象を動かす口は決定の本文と rules に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く)。
+  `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
+  ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
+  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。
+- `tiers[]` の `profile` / `packages` / `dev_packages` は 0.5.0 で外した (書くと誤りになる)。使う枠組み・ライブラリは決定の本文と rules に書く。
 
 ## rules[] のカバレッジ (validateAdr が検査)
 

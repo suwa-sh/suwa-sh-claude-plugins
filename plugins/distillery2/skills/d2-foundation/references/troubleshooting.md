@@ -1,41 +1,179 @@
 # d2-foundation トラブルシューティング
 
-基盤 (genSkeleton / genQlty / biome / qlty) で踏んだ問題。実走で踏んだ環境依存の問題と回避策をためる (手順そのものには書かない)。項目は「症状 → 原因 → 回避」の順。
+基盤を作るときに、道具で踏んだ問題。実走で踏んだ環境依存の問題と回避策をためる (手順そのものには書かない)。項目は「症状 → 原因 → 回避」の順。
+決定の記録が別の道具を選んでいる構成では、当てはまらない項目がある。
 他のスキルの項目: [索引](../../d2-common/references/troubleshooting.md) (d2-common)
 
-## npm 10 の `npm install` が `Cannot read properties of null (reading 'edgesOut')` で落ちる
+## qlty
 
-- 症状: F7 の `npm install` が npm 10 の内部エラーで止まる (2026-09-26 の実走。当時は d2-run が回していた)
-- 原因: 任意の peer 依存の解決 (vitest → browser-playwright → jsdom → canvas) で npm 10 が落ちる
-- 回避: `npx npm@11 install` で `package-lock.json` を作る。その lockfile があれば npm 10 の `npm ci` (CI と同じ) は通る。
-  npm 11 は esbuild の postinstall を走らせないが、その後の `npm ci` を含めゲートは通った
+### 整形を崩しても、整形の検査が通る (整形器が有効になっていない)
 
-## `qlty init` が「already initialized」で何も出さない
+- 症状: `.qlty/qlty.toml` を `qlty init` の出力から作ると、整形の検査 (`--fail-level fmt`) が何も指摘しない
+- 原因: 整形器 (shfmt、ruff の format など) は `qlty init` では有効にならない (qlty 0.618.0 で実測)
+- 回避: 決定の記録が選んだ整形器を、`[[plugin]]` で設定に足す。足した後に、写しで整形を 1 か所崩して検査が落ちることを確かめる
+
+### `qlty init` の既定の除外が、検査したいフォルダを外す
+
+- 症状: `scripts/db/` のようなフォルダのファイルが、検査されない
+- 原因: `qlty init --dry-run` の既定の除外に `**/db/**` などが入る (qlty 0.618.0 で実測)
+- 回避: 除外は、決定の記録が決めたものだけを書く。`qlty init` の出力を元にするときは、除外の一覧を読んで削る
+
+### `qlty init` が「already initialized」で何も出さない
 
 - 症状: `.qlty/qlty.toml` がある状態で `qlty init --dry-run` を回すと拒否される
 - 原因: qlty は既存の設定があると dry-run でも初期化を拒む
-- 回避: `genQlty.js --refresh` を使う (提案を取る間だけ設定を退避して戻す)。手で回すなら `qlty.toml` を一時的に別名にする
+- 回避: 提案を見たいときは、写しで設定を消してから回す
 
-## qlty の提案に osv-scanner (依存の脆弱性検査) が入らない
+### qlty の提案に、依存の脆弱性の検査器が入らない
 
-- 症状: `qlty.toml` の plugins に osv-scanner が無い
-- 原因: 提案はその時点でリポにあるファイル種別で決まる。lockfile が無い時点で提案を取ると入らない
-- 回避: `npm install` の後に `genQlty.js --refresh` を回す (F7 の手順に入っている)
+- 症状: `qlty init` の提案に osv-scanner が無い
+- 原因: 提案は、その時点でリポにあるファイルの種類で決まる。lockfile が無い時点では入らない
+- 回避: 依存の導入の後に提案を取る。決定の記録が選んだ検査器は、提案に関わらず設定に書く
 
-## 契約テストが `biome format` で落ちる
+### 整形器が、ファイルの種類によって対象にしない
 
-- 症状: 生成した `apps/<tier>/test/contract/*.ts` の埋め込み JSON を biome が展開して format_check が落ちる
-- 原因: 生成物先頭の `// biome-ignore-all format:` は biome 2.2.5 では効かない (2.5.14 では効く)
-- 回避: ルート `biome.json` の `files.includes` に `!**/test/contract` を入れる (0.1.23 の genSkeleton は入れる。旧リポは `genSkeleton.js --migrate`)
+- 症状: 整形を崩しても指摘されないファイルがある (例: shfmt は `.bats` を対象にしない。qlty 0.618.0 で実測)
+- 原因: 整形器が対象にする拡張子は、整形器ごとに決まっている。字下げは `.editorconfig` に従う整形器がある (shfmt)
+- 回避: 対象外のファイルは、整形の検査では守れない。決定の記録に「対象外」と書いてあるかを確かめ、無ければ引き継ぎファイルに書く
 
-## qlty の quality ゲートが biome.json の `useBiomeIgnoreFolder` で落ちる
+整形器が構文を読めないファイルを指摘なしで通す件は、[索引](../../d2-common/references/troubleshooting.md) から辿る進行役の項目にある。
 
-- 症状: ③ のチェックポイント (F9) の quality が `lint/suspicious/useBiomeIgnoreFolder` (biome.json の `!**/test/contract/**`) で落ちる (0.1.22 の試し運転)
-- 原因: biome 2.2.0 以降の既定の規則が、フォルダの除外に末尾 `/**` を付けた書き方を違反にする (https://biomejs.dev/linter/rules/use-biome-ignore-folder/)。0.1.15〜0.1.22 の genSkeleton がこの形で書いていた
-- 回避: `genSkeleton.js --migrate` で `!**/test/contract` に置き換える (0.1.23)。biome 単体の `biome lint` は警告で exit 0 になるので、qlty を通して確かめる
+### まだ追跡していないファイルの種類が、qlty の提案に入らない
 
-## `git add -N` が `index.lock` で失敗し、`genQlty.js` が固定リストに落ちる
+- 症状: 新しいリポで `qlty init --dry-run` の提案が、秘密情報の検査器 (trufflehog) だけになる
+- 原因: qlty は、git が追跡しているファイルの種類から提案を決める。追跡していないファイルは数えない (qlty 0.618.0 で実測)
+- 回避: 提案を取る間だけ、ファイルを index に載せる (`git add -N` でよい)。決定の記録が選んだ検査器は、提案に関わらず設定に書く
 
-- 症状: `genQlty --refresh: 追加なし (未追跡ファイルを index に載せられない ...)`
-- 原因: 別の git プロセスが index を掴んでいる
-- 回避: 他の git 操作が終わってから再実行する。固定リストで生成された場合は後で `--refresh` すれば提案の分が足される
+### 整形器の版が、道具の設定・qlty・依存の間でずれる
+
+- 症状: lint が「設定の版と道具の版が合わない」で落ちる (biome 2.2.5 は、`biome.json` の `$schema` の版と CLI の版が違うと指摘を出し、qlty のゲートが落ちた)
+- 原因: 同じ道具の版を、依存の定義・道具の設定ファイル・qlty の設定の 3 か所に書く構成になっている
+- 回避: 版を 1 つ決め、3 か所を同じ値にする。既にあるリポでは、lockfile が解決した版に合わせる
+
+### qlty の golangci-lint が、モジュールの定義がリポの直下に無い構成で失敗する
+
+- 症状: Go のモジュールの定義 (`go.mod`) がティアのフォルダにあり、リポの直下に無い構成で、qlty の golangci-lint が失敗する (画面 + Go のバックエンドの実地確認での、基盤の担当の報告。プラグインの側では再現を確かめていない)
+- 原因: qlty は、検査器をリポの直下で回す。golangci-lint は、モジュールの中で回さないと読めない
+- 回避: `.qlty/qlty.toml` の golangci-lint の `[[plugin]]` に、モジュールのフォルダ (`prefix = "<ティアのフォルダ>"`) と版 (`version`。実地確認では 2.15.0) を書く。版は決定の記録に書き、依存の定義と同じ値にする
+
+### qlty の biome が、版を書かないと古い系列で回り、新しい系列の設定を読めない
+
+- 症状: `biome.json` を 2 系の書き方 (`overrides` の `includes` など) で書くと、qlty の biome が設定を読めずに落ちる (同じ実地確認での、基盤の担当の報告。プラグインの側では再現を確かめていない)
+- 原因: `.qlty/qlty.toml` の biome の `[[plugin]]` に版を書かないと、qlty は既定の版 (1 系) で回す
+- 回避: `[[plugin]] name = "biome"` に `version` を書く (実地確認では 2.3.7)。値は、上の「整形器の版が、道具の設定・qlty・依存の間でずれる」のとおり、依存の定義・道具の設定と同じにする
+
+### distillery2 の生成物と記録が、整形と lint に通らない
+
+- 症状: 整形か lint の検査が、担当が書いていないファイル (`scripts/check.mjs`・`.dependency-cruiser.cjs`・`contracts/contracts.json`・`contracts/generated/**`・`.distillery/**` の 1 行の JSON・`docs/**` の JSON) で落ちる (biome で実測)
+- 原因: distillery2 のスクリプトは、対象リポの整形器の書式に合わせて書かない。整形して直すと、生成物の鮮度の検査 (`--check`) で差分になる
+- 回避: 直さずに、整形と lint の対象から外す (整形器の設定と qlty の設定の両方)。外す範囲は生成物と記録だけにし、`contracts/**` や `docs/**` を丸ごと外さない
+
+### フォルダを除外する書き方が、整形器の版で違う
+
+- 症状: 除外したはずのフォルダが検査される。または、除外の行そのものが lint で落ちる
+- 原因: biome 2.2.5 では、`!!<フォルダ>` はフォルダを外さず、`!<フォルダ>` は外した。ファイルの先頭の `biome-ignore-all format` は 2.2.5 では効かず、2.5.14 では効いた (どちらも実測)。末尾に `/**` を付けた除外は、2.2.0 以降の既定の規則が違反にする (下の「lint の道具が、フォルダの除外の書き方を違反にする」)
+- 回避: 入れた版で、除外したフォルダのファイルを 1 つ崩して、検査が指摘しないことを確かめる
+
+### 依存を入れた後、依存の定義のファイルの整形がずれる
+
+- 症状: `npm install` の後、整形の検査が `package.json` で落ちる
+- 原因: npm は `package.json` を自分の書式で書き直す。短い配列を 1 行にするなど、整形器の書式と違う所がある (JSON を機械で書き出した `tsconfig.json` でも同じ。biome で実測)
+- 回避: 依存を入れた後に、そのファイルだけを整形する (例 `qlty fmt package.json`)。リポ全体の整形は回さない
+
+## テストの道具
+
+### テストが 0 件のときの終了コードが、道具で違う
+
+- 症状: テストのファイルが無いティアで、単体テストのコマンドが落ちる道具 (bats 1.14.0 は exit 1) と、通る道具 (cucumber-js はシナリオ 0 本で exit 0) がある
+- 原因: 道具ごとの仕様
+- 回避: 見本のテストを、決めた置き場に 1 本以上置く。シナリオが 0 本のときは、ゲートが落とす (タグの打ち間違いを通さない)
+
+### `node --test` にフォルダを渡すと失敗する
+
+- 症状: `node --test <フォルダ>/` が、テストを見つけずに失敗する (Node 22 で実測)
+- 原因: Node 22 の引数の扱い (細目は確かめていない)
+- 回避: ファイルの並び (glob) で渡す。決定の記録のコマンドがフォルダを渡す形なら、引き継ぎファイルに書く (戻し先 `decide`)
+
+### テストのまとまりの中のテストにだけ保留を付けると、外側が通った扱いになる
+
+- 症状: 保留にしたはずの契約テストが、レポートでは通ったことになる
+- 原因: 中のテストにだけ保留の印を付けると、外側のまとまりの行に印が付かない道具がある (Node 22 の `node:test` の TAP で実測)
+- 回避: 保留は、要素のまとまり (外側) に付ける
+
+### テストの道具に「実行して保留」の印が無い
+
+- 症状: 契約テストを保留にする印を探すと、「実行しない」(skip) か「落ちることを期待する」しか無い (vitest で実測。node:test の `todo` は、実行して落ちても通す)
+- 原因: 道具ごとの仕様。「落ちることを期待する」印 (vitest の `test.fails`) は、落ちると通った扱いになり、通った数を誤る
+- 回避: 「実行しない」印を、契約の要素の名前のまとまり (外側) に付ける (vitest は `describe.skip`)。保留を外すときは、その印を消す。どの印を使うかは、決定の記録に書く (無ければ引き継ぎファイルに書く。戻し先 `decide`)
+
+### 単体テストと契約テストの対象が重なる
+
+- 症状: 契約テストの失敗が、単体テストのゲートにも出る
+- 原因: 2 つのコマンドが同じ設定を読み、テストのファイルの対象 (include) が重なっている (vitest で実測)
+- 回避: 単体テストと契約テストで、設定か対象の指定を分ける。決定の記録の `checks.tiers.<id>` の `test.files` と `contract.files` が重ならないことも確かめる
+
+## 型の検査と依存の向きの検査 (TypeScript)
+
+### 依存の向きの検査が、TypeScript のファイルを読まない
+
+- 症状: dependency-cruiser が `typescript@7.0 is not supported` と出し、違反があっても通る (TypeScript 7.0.2 と dependency-cruiser 18.8.0 で実測)
+- 原因: dependency-cruiser は、対応する TypeScript の版の範囲を持つ。範囲の外の版では、TypeScript のファイルを読まない
+- 回避: TypeScript を、入れた dependency-cruiser が対応する版にする (実測では 6 系)。版を上げるときは、`supportedTranspilers` の typescript の範囲に入ることを確かめる。写しで違反を 1 つ作り、検査が落ちることも確かめる
+
+### 依存の向きの検査が、ビルドの出力を二重に数える・別名の import を解決しない
+
+- 症状: 違反が、ソースとビルドの出力 (`dist/` など) の両方で出る。または、tsconfig の別名 (`paths`) で書いた import の先が、依存に数えられない
+- 原因: distillery2 が作る `.dependency-cruiser.cjs` は、規則だけを持つ。tsconfig の場所と、検査から外すフォルダは持たない (プロジェクトごとに違う)。設定に、無いファイルを指す `tsConfig` を書くと、dependency-cruiser は `TS5083: Cannot read file` で exit 1 になる (18.8.0 で実測)
+- 回避: 決定の記録の `checks.repo.arch` を `{cmd}` にし、`--ts-config <tsconfig>` と `--exclude "<正規表現>"` を引数で渡す。決定の記録が名前 (`dependency-cruiser`) のままなら、引き継ぎファイルに書く (戻し先 `decide`)
+
+### 型の検査が、テストのフォルダや空のフォルダで落ちる
+
+- 症状: `tsc --noEmit -p .` が TS6059 (ファイルが `rootDir` の外) で落ちる。または、対象のファイルが無いと言って落ちる
+- 原因: `tsconfig.json` に `rootDir` を書くと、`include` に入れたテストのフォルダが外になる。`src/` が空の時点では、tsc は対象を見つけられない
+- 回避: `rootDir` を書かない (tsc が入力から決める)。入口のスタブを 1 つ置く。Node.js の組み込み (`process` など) を使うなら、`types` に `node` を入れる
+
+## CI の定義
+
+### CI だけで、生成物の鮮度の検査 (`[generate] rules`・`[generate] adr-index` など) が落ちる
+
+- 症状: 手元のゲートと一括チェックは通るのに、PR の CI で `[generate]` の項目が STALE で落ちる。ログに「浅い clone」の文が出る
+- 原因: 生成物は、基準の commit の ID を git の履歴から引いて持つ。CI がリポを履歴の一部だけ (既定は 1 commit) で取り出すと、引ける commit が変わり、必ず食い違う
+- 回避: 一括チェックを呼ぶ job の、リポを取り出す手順 (`uses: actions/checkout`) の `with` に `fetch-depth: 0` を書く。受理の検査の `ci` は、これが無い定義を落とす
+
+### CI が、一括チェックのためのプラグインを取れない (`プラグインの commit <ID> を … から取れない`)
+
+- 症状: CI の `[generate]` の項目が、どれも「distillery2 のスクリプトが見つからない」で落ちる
+- 原因: 一括チェックは、作ったときのプラグインの commit (`.distillery/distillery2.lock.json`) を、プラグインの公開のリポから取る。公開されていない commit (手元の作業中の版) で一括チェックを作ると、CI は取れない
+- 回避: 公開済みの版のプラグインで一括チェックを作り直して commit する (`node <skills>/d2-foundation/scripts/genCheck.js --cwd .`)。公開済みの版なら起きない
+
+### 別の版のプラグインで作ったリポで、一括チェックの `[generate]` が落ちる
+
+- 症状: clone したリポで `node scripts/check.mjs --mode ci` を回すと、`[generate]` の項目がまとめて STALE になる。または「プラグインの commit … を … から取れない」で落ちる
+- 原因: 鮮度の検査は、一括チェックを作ったときの版 (`.distillery/distillery2.lock.json` の commit) の生成器で比べる。入っているプラグインの版が違えば使わず、lock の commit をプラグインのリポから取る。`D2_SKILLS` に別の版を明示すると、その版で比べるので、生成物が古くなくても落ちる
+- 回避: `D2_SKILLS` を外して回す (lock の commit を取る)。プラグインを上げたいなら、新しい版で生成物と一括チェックを作り直して commit する (基盤の差分)
+
+### apt で入れた PostgreSQL のコマンドが、PATH に無い
+
+- 症状: CI で `initdb` や `pg_ctl` が見つからない
+- 原因: Ubuntu の PostgreSQL のパッケージは、`initdb` などを `/usr/lib/postgresql/<版>/bin` に置き、PATH に載せない
+- 回避: 入れた後に、その `bin` を `$GITHUB_PATH` に足す
+
+### CI の定義が、ワークフローの検査で指摘される
+
+- 症状: ワークフローの検査器 (zizmor) が、checkout の認証情報の保持と、広い権限を指摘する
+- 原因: `actions/checkout` は、既定で認証情報を作業フォルダに残す。権限を書かないと、既定の広い権限になる
+- 回避: checkout に `persist-credentials: false` を付け、`permissions` を最小 (`contents: read`) にする。外の action は、commit の SHA で固定する
+
+## 依存の導入
+
+### npm 10 の `npm install` が `Cannot read properties of null (reading 'edgesOut')` で落ちる
+
+- 症状: `npm install` が npm 10 の内部エラーで止まる (2026-09-26 の実走)
+- 原因: 任意の peer 依存の解決で npm 10 が落ちる組み合わせがある (vitest とブラウザのテストの道具の組み合わせで起きた)
+- 回避: `npx npm@11 install` で `package-lock.json` を作る。その lockfile があれば npm 10 の `npm ci` (CI と同じ) は通る
+
+### lint の道具が、フォルダの除外の書き方を違反にする
+
+- 症状: 静的なゲートの lint が、設定ファイルの除外の行で落ちる (biome 2.2.0 以降は、フォルダの除外に末尾 `/**` を付けた書き方を違反にする)
+- 原因: 道具の既定の規則。道具を単体で回すと警告で exit 0 になり、qlty を通すと落ちることがある
+- 回避: 道具の決めた書き方にする。確かめは、実行設定のコマンド (qlty を通す) で行う

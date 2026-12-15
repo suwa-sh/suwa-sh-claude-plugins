@@ -1,0 +1,58 @@
+schema_version: distillery2.handoff/v1
+step: contract-skeleton
+asks: []
+upstream_issues:
+  - id: rdb-contract-default-exclusion
+    target_step: decide
+    title: "表の契約に既定値と排他の制約の欄が無い"
+    detail: "表の契約の形に既定値と排他の制約の欄が無く、テスト方針の決定の 2 つの決まりを同時には守れない。1 つ目の決まりは、表の契約テストに既定値と排他の制約の照合を求める。2 つ目の決まりは、期待する値を書き写さず、契約のまとめを読んで照合せよと定める。"
+    evidence: "docs/adr/0006-testing-strategy.md の rules (DB の契約テストは既定値・排他の制約を確かめる、期待する値を書き写さない)。表に書けるキーは contract-registry.md の「表の書き方」の 6 つだけで、列に既定値の欄が無い。"
+    recommended_fix: "テスト方針の決定に例外を 1 つ足す。既定値と排他の制約だけは、契約の表と列の説明に書いた値を、契約テストが固定の写しとして持ってよいとする。"
+    blocking: false
+    assumption: "表と列の説明に、決まった言い方で書いた。排他の制約の名前は reservations_no_overlap で、定義は EXCLUDE USING gist (equipment_id WITH =, daterange(start_date, end_date, '[]') WITH &&)。外部キーの名前は reservations_equipment_id_fkey と reservations_employee_id_fkey。既定値は各表の id が gen_random_uuid()、reservations.created_at が now()。DB の契約テストは、この 3 種類だけをテストの中に写して照合する。ほかの項目 (列・型・NULL 可否・主キー・列挙値・外部キー) は契約のまとめを読んで照合する。"
+refutations: []
+decisions:
+  - id: D1
+    topic: "契約の種類"
+    choice: "HTTP の契約 (api-http、openapi) と表の契約 (api-rdb、rdb-schema) の 2 つ。どちらも提供は api"
+    reason: "ティア構成の決定は画面と API の 2 ティアで、非同期の決定は AsyncAPI を作らないと定める。コマンドを提供するティアも無い"
+  - id: D2
+    topic: "HTTP の契約の使う側"
+    choice: "consumers は web だけにし、部署チャット通知は書かない"
+    reason: "consumers はティアの id を書く欄で、部署チャット通知はこのリポのティアではない外部システムである"
+  - id: D3
+    topic: "パスの /api の置き場"
+    choice: "servers は / にし、各 path のキーに /api を含める"
+    reason: "path のキーが net/http の ServeMux のパターンとそのまま一致し、契約テストが組み立てる URL も同じになる"
+  - id: D4
+    topic: "認証の宣言"
+    choice: "securitySchemes と x-test-headers を書かない"
+    reason: "認証を置かない決定 (API は Authorization のヘッダを読まない) に従う"
+  - id: D5
+    topic: "共通のコンポーネント"
+    choice: "Problem (6 項目必須。ほかの項目を持たない additionalProperties: false)、ErrorCode (7 つのコード)、ReservationStatus (reserved)、Date、Uuid、X-Request-Id のヘッダと引数、400・409・422・500・501 の共通の応答を置く。ページングは置かない"
+    reason: "エラーの決定のコードと項目をそのまま写した。ティア構成の決定は、一覧を配列で返すと定めている"
+  - id: D6
+    topic: "共通の応答の例"
+    choice: "共通の応答には example を付けず、UC の operation ごとに書く"
+    reason: "共通の応答に例を付けると、それを参照する UC のすべてに同名の request example が要り、mode=uc の検査が止まる"
+  - id: D7
+    topic: "表と領域の名前"
+    choice: "領域は reservation・equipment・employee。表は reservations・equipment・employees にする"
+    reason: "ティア構成の決定の資源の名前 (/api/reservations・/api/equipment・/api/employees) と合わせた"
+  - id: D8
+    topic: "列の名前と型"
+    choice: "reservations は id・equipment_id・employee_id・start_date・end_date・status・created_at。equipment は id・name・kind。employees は id・name。型は uuid・date・text・datetime を使う"
+    reason: "情報モデルの属性と、データストアの決定の型の対応 (uuid・date・text・timestamptz) に合わせた"
+  - id: D9
+    topic: "状態と種類の列挙"
+    choice: "reservations.status だけに enum [reserved] を付け、equipment.kind には付けない"
+    reason: "状態は予約済みだけである。情報モデルは、例に無い種類の備品も予約できると定めている"
+  - id: D10
+    topic: "制約の名前"
+    choice: "排他の制約は reservations_no_overlap、外部キーは reservations_equipment_id_fkey と reservations_employee_id_fkey にし、表の説明に書く"
+    reason: "エラーの決定は、store が制約の名前で業務のエラーに変えると定める。移行ファイルと store と契約テストで名前をそろえる必要がある"
+  - id: D11
+    topic: "契約のまとめの道具"
+    choice: "リポのルートに package.json (private のみ) を作り、@redocly/cli 2.51.1 を版を固定して devDependencies に入れた。package-lock.json もできた"
+    reason: "OpenAPI の契約のまとめに要る。リポにまだ package.json が無かった。type: module と workspaces は基盤の担当が足す"

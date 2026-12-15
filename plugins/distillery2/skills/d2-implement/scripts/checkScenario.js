@@ -2,15 +2,27 @@
 /**
  * checkScenario.js — UC シナリオ (.feature) の静的確認
  *
- *   node checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml [--uc <slug>] [--json]
+ *   node checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml [--uc <slug>] [--root <リポのルート>] [--json]
+ *
+ * <feature> は機能のシナリオのファイル。受入のシナリオの置き場は、<リポのルート> (既定は今のフォルダ) の実行設定
+ * (.distillery/config.yaml の testing.scenarios.acceptance。無ければ features/acceptance) から引く (d2-common/scripts/lib/scenarios.js)。
+ * --acceptance-dir <dir> を渡すと、そのフォルダの直下の *.feature も探索範囲に足す (0.4.0 までの呼び方)。
  *
  * 確認すること:
  * - parse できる。Feature 名がある。Scenario が 1 つ以上ある
  * - `@uc:<slug>` タグが Feature に付いている (slug は use-cases.yaml に存在する)
- * - UC の spec_ids が持つ受入基準 (acceptance_criteria) の各項目が、どこかの Scenario に `@acceptance:<SPEC>-<n>` で対応している
- *   (--acceptance-dir で features/acceptance/ も探索範囲に含める)
+ * - UC の受入基準の各項目が、どこかの Scenario に `@acceptance:<SPEC>-<n>` で対応している
+ *   (設定にあるすべての置き場から、その UC のタグ `@uc:<slug>` を持つシナリオを集めて数える。1 つのシナリオが複数の UC のタグを持ってよい)
+ *   UC の受入基準 = `acceptance_ids` の欄が無ければ spec_ids の仕様が持つ受入基準 (acceptance_criteria) のすべて、
+ *   欄があればその ID の受入基準だけ (集合の決め方は d2-common/scripts/lib/acceptance.js)
  * - 使われている `@acceptance:` タグが実在する受入基準を指している
- * 出力: JSON 1 行 {ok, slug, scenarios, covered, missing: [...], unknown_tags: [...], browser}。ok=false なら exit 1
+ * - `acceptance_ids` の欄がある UC では、その UC のシナリオの `@acceptance:` タグが割り当てた ID だけを指している。
+ *   複数の `@uc:` を持つシナリオでは、この UC に割り当てた ID を 1 つ以上持っていれば、残りの ID は同じシナリオに付いたほかの UC に
+ *   割り当てたものでもよい。この UC に割り当てた ID を 1 つも持たないシナリオに、この UC の `@uc:` が付いていたら誤り
+ * - `acceptance_ids: []` と `no_acceptance_reason` の両方がある UC (受入基準が 0 件の UC) は、網羅の対象が 0 件として通す
+ *   (Scenario が 1 つ以上あることは同じく求める。`@acceptance:` タグが付いていれば割り当て外の誤り)
+ * 出力: JSON 1 行 {ok, slug, scenarios, covered, missing: [...], unknown_tags: [...], unassigned_tags: [...], browser, files, layout}。ok=false なら exit 1
+ *   files: この UC のシナリオがあるファイル (リポのルートからの相対)。layout: {acceptance_first, steps, acceptance_steps} (この UC の step 定義のファイル)
  */
 'use strict';
 
@@ -18,6 +30,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { parseFeature, parseAcceptanceTag } = require('../../d2-common/scripts/lib/gherkin');
+const { acceptanceIndex, hasAcceptanceIds, hasNoAcceptance, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { loadScenarios, acceptanceFeatureFiles, effectiveTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath } = require('../../d2-common/scripts/lib/scenarios');
 
 function parseArgs(argv) {
   const o = { files: [] };
@@ -27,37 +41,32 @@ function parseArgs(argv) {
     else if (a === '--requirements') o.requirements = argv[++i];
     else if (a === '--uc') o.uc = argv[++i];
     else if (a === '--acceptance-dir') o.acceptanceDir = argv[++i];
+    else if (a === '--root') o.root = argv[++i];
     else if (a === '--json') o.json = true;
     else if (a.startsWith('--')) throw new Error(`Unknown arg: ${a}`);
     else o.files.push(a);
   }
-  if (!o.files.length || !o.useCases || !o.requirements) throw new Error('Usage: checkScenario.js <feature> --use-cases <yaml> --requirements <yaml> [--uc <slug>] [--acceptance-dir <dir>]');
+  if (!o.files.length || !o.useCases || !o.requirements) throw new Error('Usage: checkScenario.js <feature> --use-cases <yaml> --requirements <yaml> [--uc <slug>] [--root <dir>] [--acceptance-dir <dir>]');
   return o;
 }
 
 function listUseCases(doc) { return doc.use_cases || doc.ucs || []; }
 
-/** requirements.yaml → { 'SPEC-001-01': ['criterion text', ...] } */
-function acceptanceIndex(reqDoc) {
-  const idx = {};
-  for (const r of reqDoc.requirements || []) for (const s of r.specifications || []) idx[s.id] = s.acceptance_criteria || [];
-  return idx;
-}
-
 /**
- * タグを集める。追加 feature (acceptance/ 等) は、対象 UC のタグ (@uc:<slug>) を Feature か Scenario に持つシナリオだけ数える
- * (他 UC 向けのシナリオが同じ受入基準タグを持っていても、対象 UC の充足にはしない)
+ * 探索範囲のシナリオのファイル。先頭が機能のシナリオのファイル、後ろが受入のシナリオの置き場のファイル (重複は除く)。
+ * 受入の置き場は、引数の追加ファイル → --acceptance-dir の直下 → 実行設定の置き場 (lib/scenarios.js) の順に足す
  */
-function collectTags(features, slug) {
-  const tags = new Set();
-  features.forEach((f, i) => {
-    for (const s of f.scenarios) {
-      const all = [...f.tags, ...s.tags];
-      if (i > 0 && slug && !all.includes(`@uc:${slug}`)) continue;
-      for (const t of all) tags.add(t);
-    }
-  });
-  return tags;
+function scenarioFiles(o) {
+  const root = path.resolve(o.root || process.cwd());
+  const seen = new Set();
+  const out = [];
+  const add = (p) => { const abs = path.resolve(p); if (!seen.has(abs)) { seen.add(abs); out.push(abs); } };
+  for (const f of o.files) add(f);
+  if (o.acceptanceDir && fs.existsSync(o.acceptanceDir)) {
+    for (const name of fs.readdirSync(o.acceptanceDir).sort()) if (name.endsWith('.feature')) add(path.join(o.acceptanceDir, name));
+  }
+  for (const rel of acceptanceFeatureFiles(root, loadScenarios(root))) add(path.join(root, rel));
+  return out;
 }
 
 function check(o) {
@@ -74,25 +83,66 @@ function check(o) {
   const uc = listUseCases(ucDoc).find(u => u.slug === slug);
   if (!uc) errors.push(`use-cases.yaml に slug ${slug} がありません`);
   // 受入基準の対応先が無い UC は静的確認が空集合で通ってしまう。spec_ids が空なら明示的に止める
+  // (受入基準が 0 件の UC として理由付きで確定したもの = acceptance_ids: [] + no_acceptance_reason は通す)
+  else if (hasNoAcceptance(uc)) { /* 網羅の対象は 0 件 */ }
   else if (!Array.isArray(uc.spec_ids) || uc.spec_ids.length === 0) errors.push(`use-cases.yaml の ${slug} に spec_ids がありません (受入基準の対応先が無い UC は実装に進めない。要求段階で spec_ids を確定する)`);
+  // 受入基準の単位で割り当てた UC も、理由なしに割り当てが空なら同じ理由で止める
+  else if (hasAcceptanceIds(uc) && uc.acceptance_ids.length === 0) errors.push(`use-cases.yaml の ${slug} の acceptance_ids が空で、no_acceptance_reason がありません (受入基準が 0 件の UC は、理由を no_acceptance_reason に書いて確定する)`);
   const idx = acceptanceIndex(reqDoc);
-  const others = [];
-  for (const f of o.files.slice(1)) others.push(parseFeature(fs.readFileSync(f, 'utf8')));
-  if (o.acceptanceDir && fs.existsSync(o.acceptanceDir)) {
-    for (const name of fs.readdirSync(o.acceptanceDir)) if (name.endsWith('.feature')) others.push(parseFeature(fs.readFileSync(path.join(o.acceptanceDir, name), 'utf8')));
-  }
-  const tags = collectTags([main, ...others], slug);
+  // UC の受入基準の集合 (仕様単位か、acceptance_ids の欄があればその ID だけ)
+  const target = ucAcceptance(uc, idx);
+  const assigned = target.by === 'acceptance' ? new Set(target.items.map(it => it.id)) : null;
+  const root = path.resolve(o.root || process.cwd());
+  const layout = loadScenarios(root);
+  const paths = scenarioFiles(o);
+  const others = paths.slice(1).map(f => parseFeature(fs.readFileSync(f, 'utf8')));
+  const used = new Set([paths[0]]);
+  // シナリオに付いたほかの UC に割り当てた受入基準 (1 つのシナリオが複数の UC に属する形で、ほかの UC の分と区別する)
+  const ucBySlug = new Map(listUseCases(ucDoc).filter(u => u && u.slug).map(u => [String(u.slug), u]));
+  const assignedCache = new Map();
+  const assignedOf = (s) => {
+    if (!assignedCache.has(s)) assignedCache.set(s, ucBySlug.has(s) ? new Set(ucAcceptance(ucBySlug.get(s), idx).items.map(it => it.id)) : new Set());
+    return assignedCache.get(s);
+  };
   const covered = new Set();
-  const unknown = [];
-  for (const t of tags) {
-    const a = parseAcceptanceTag(t);
-    if (!a) continue;
-    if (!idx[a.spec] || a.n < 1 || a.n > idx[a.spec].length) unknown.push(t); else covered.add(`${a.spec}-${a.n}`);
-  }
+  const unknown = new Set();
+  const unassigned = new Set();
+  [main, ...others].forEach((f, i) => {
+    for (const sc of f.scenarios) {
+      const all = effectiveTags(f, sc);
+      // 機能のシナリオのファイル (先頭) はすべてのシナリオを数える。ほかのファイルは、この UC のタグを持つシナリオだけ
+      // (他 UC 向けのシナリオが同じ受入基準タグを持っていても、この UC の充足にはしない)
+      if (i > 0 && slug && !all.includes(`@uc:${slug}`)) continue;
+      used.add(paths[i]);
+      const ids = [];
+      for (const t of new Set(all)) {
+        const a = parseAcceptanceTag(t);
+        if (!a) continue;
+        if (!idx[a.spec] || a.n < 1 || a.n > idx[a.spec].length) unknown.add(t);
+        else ids.push({ tag: t, id: `${a.spec}-${a.n}` });
+      }
+      if (!assigned) { for (const x of ids) covered.add(x.id); continue; }
+      const mine = ids.filter(x => assigned.has(x.id));
+      for (const x of mine) covered.add(x.id);
+      const otherUcs = ucSlugsOf(f, sc).filter(s => s !== slug);
+      for (const x of ids) {
+        if (assigned.has(x.id)) continue;
+        // 実在するが、この UC に割り当てていない受入基準のタグ (割り当てと食い違う)。
+        // この UC の分を 1 つ以上持つシナリオでは、同じシナリオに付いたほかの UC に割り当てた ID は食い違いにしない
+        if (mine.length && otherUcs.some(s => assignedOf(s).has(x.id))) continue;
+        unassigned.add(x.tag);
+      }
+    }
+  });
+  if (unassigned.size) errors.push(`${slug} に割り当てていない受入基準のタグがあります: ${[...unassigned].sort().join(', ')} (use-cases.yaml の acceptance_ids に足すか、そのシナリオから @uc:${slug} かタグを外す)`);
   const missing = [];
-  for (const spec of (uc && uc.spec_ids) || []) {
-    if (!idx[spec]) { missing.push({ spec, n: null, text: '(requirements.yaml に無い SPEC id)' }); continue; }
-    idx[spec].forEach((text, i) => { if (!covered.has(`${spec}-${i + 1}`)) missing.push({ spec, n: i + 1, tag: `@acceptance:${spec}-${i + 1}`, text }); });
+  for (const it of target.items) {
+    if (it.text === null) {
+      if (target.by === 'spec') missing.push({ spec: it.spec, n: null, text: '(requirements.yaml に無い SPEC id)' });
+      else missing.push({ spec: it.spec, n: it.n, id: it.id, text: '(requirements.yaml に無い受入基準の ID)' });
+      continue;
+    }
+    if (!covered.has(it.id)) missing.push({ spec: it.spec, n: it.n, tag: `@acceptance:${it.id}`, text: it.text });
   }
   // 印タグの整合: @acceptance:<SPEC>-<n> を持つシナリオは @acceptance も持つ (受入ゲートのタグ式はワイルドカードを使えない)
   for (const f of [main, ...others]) {
@@ -105,8 +155,11 @@ function check(o) {
     }
   }
   const browser = main.scenarios.filter(s => s.tags.includes('@browser')).length;
-  const ok = errors.length === 0 && missing.length === 0 && unknown.length === 0;
-  return { ok, slug, feature: main.name, scenarios: main.scenarios.length, browser, covered: [...covered].sort(), missing, unknown_tags: unknown, errors };
+  const ok = errors.length === 0 && missing.length === 0 && unknown.size === 0;
+  const rel = (p) => path.relative(root, p).split(path.sep).join('/');
+  const files = paths.filter(p => used.has(p)).map(rel);
+  const layoutOut = { acceptance_first: layout.acceptance_first, steps: slug ? stepFilePath(layout, slug) : null, acceptance_steps: slug ? acceptanceStepFilePath(layout, slug) : null };
+  return { ok, slug, feature: main.name, scenarios: main.scenarios.length, browser, covered: [...covered].sort(), missing, unknown_tags: [...unknown], unassigned_tags: [...unassigned].sort(), errors, files, layout: layoutOut };
 }
 
 function main(argv) {

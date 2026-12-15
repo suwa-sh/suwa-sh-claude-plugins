@@ -1,0 +1,17 @@
+schema_version: distillery2.handoff/v1
+step: refute
+asks: []
+upstream_issues: []
+refutations:
+  - finding: "指摘 1"
+    result: accepted
+    reason: "ADR 0014 の rules (23 行) と開発ルール tier-backend.md (129 行) は、1 つの要求の DB の待ちを 5 秒で打ち切り、INTERNAL_ERROR を返すと定める。契約の 500 の説明には、この条件が無かった"
+    change: "createReservation の説明に、DB の待ちを 5 秒で打ち切り 500 (INTERNAL_ERROR) を返す 1 文を足した。共通の応答 InternalError の説明にも、打ち切りのときに返すことを足した。bundle と UC の切り出しを作り直した"
+  - finding: "指摘 2"
+    result: refuted
+    reason: "記憶に置いた指摘 .agents/memory/upstream-notes/20261126_042130_refute_175f39a1-refute-implementation-web-20261126T041249Z_reservation-messages-validation.md と同じことである。直す場所は画面の部品 (packages/ui/components/domain/reservationMessages.ts と ReservationForm.tsx) で、契約の範囲の外にある。契約の VALIDATION_ERROR の範囲 (openapi.yaml の createReservation の説明) は ADR 0011 の対応どおりで、直す所は無い。記憶の前提 (今の既定の文のまま出す) のまま進め、同じ課題を出し直さない"
+decisions:
+  - id: D1
+    topic: "DB の待ちの打ち切りを契約に書く場所"
+    choice: "createReservation の説明と、共通の応答 InternalError の説明の両方に書く。打ち切りの応答の例とテスト用の例は足さない"
+    reason: "ADR 0014 の決まりはすべての要求に効くので、共通の応答にも書く。5 秒の待ちは契約テストの入力で起こせないので、例は説明だけにした"

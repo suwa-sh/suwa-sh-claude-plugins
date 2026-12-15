@@ -39,6 +39,8 @@ node <skill-path>/scripts/generateRequirementsMd.js docs/requirements/requiremen
 内包された RDRA フルビルド手順（`references/rdra-phases/rdra-fullbuild.md` および `references/rdra-phases/phase1~5/`）の Phase1-5 + RDRA統合を実行する。
 **ただし、各フェーズの共通コンテキストで `初期要望.txt` の代わりに `docs/requirements/requirements.yaml` を入力として使用する。**
 
+委譲の単位は、タスクプロンプト 1 つにつき subagent 1 つである（同じフェーズのタスクは並列に派遣し、フェーズは順に進める。フェーズごとに 1 つの subagent へまとめない）。
+
 各 subagent には以下のように指示する:
 - `rdra-knowledge.md` を読み込む（従来どおり）
 - `docs/requirements/requirements.yaml` を読み込む（`初期要望.txt` の代わり）
@@ -137,4 +139,4 @@ rm -rf 1_RDRA/
 - `BUC.tsv`
 - `関連データ.txt`
 - `ZeroOne.txt`
-- `views/README.md`（+ `00_不整合チェック.md` 〜 `07_条件・バリエーション.md`）
+- `views/README.md`（+ `00_不整合チェック.md` 〜 `07_条件・バリエーション.md` のうち、データのあるビュー。状態が 1 つも無ければ `06_状態モデル.md` は作られない）

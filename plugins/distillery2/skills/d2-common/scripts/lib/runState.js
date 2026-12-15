@@ -7,7 +7,7 @@
  *   stages/<stage>.done.yaml   完了判定の正。存在 = 完了
  *   attempt-<n>/               ティア実装と検証の試行ごとの成果 (assumptions / findings)
  *   invalidated/<ts>_<stage>.done.yaml   無効化した done の退避
- *   reports/ traces/ issues/ learnings/  各スクリプトの出力先
+ *   reports/ issues/ learnings/  各スクリプトの出力先
  *
  * 再開は「done が無い stage から」。status は events と done から都度計算し、ファイルに持たない。
  *
@@ -20,11 +20,13 @@
  *     base_head = 有効な分岐元 (最後の resumed_after_upstream、無ければ branch_started)、paused / paused_issues = 上流で止めているか、resumes = 写し直しの回数 (0.3.0)
  *   node runState.js scenario-approve <runDir> --feature <feature> [--acceptance-dir <dir>]
  *     scenario の承認を scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}} で記録する。feature_sha256 は feature の bytes の sha256。
- *     acceptance は <dir> の *.feature のうち Feature か Scenario に @uc:<slug> を持つシナリオがあるファイル (人が承認した対象。checkScenario.js の collectTags と同じ範囲。0.1.33 P16)
+ *     acceptance は、受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。既定は features/acceptance。lib/scenarios.js) の *.feature のうち
+ *     Feature か Scenario に @uc:<slug> を持つシナリオがあるファイル (人が承認した対象。checkScenario.js と同じ範囲。0.1.33 P16)。
+ *     設定に testing.scenarios があるときは、ファイルの bytes ではなく「その機能のタグを持つシナリオ」の内容の指紋を書く (acceptance_by: uc-scenarios。0.5.0)。
+ *     --acceptance-dir を渡すと、設定を見ずにそのフォルダの直下だけを見る (0.4.0 までの呼び方)
  *   node runState.js mark-legacy-delivered <runDir>   (0.1.25 までに PR で main マージ済みの run に deliver の done を作る。人が確認ページで main マージ済みと答えたときだけ)
  *   node runState.js invalidate <runDir> <stage> <reason>
  *   node runState.js invalidate <runDir> <stage> <reason> --from   (その段階と後ろの段階をまとめて退避)
- *   node runState.js return-to-integrate <runDir> '{"instrumentation_gaps":[...],"instrumentation_happy_gaps":[...]}'   (as-built から integrate へ戻す)
  *   node runState.js uc-status <root> <slug> <status>   (use-cases.yaml の status の 1 行だけ書き換える。main マージの done など。0.1.35 R21)
  *   node runState.js reopen <root> <slug> [--data-file <scan の uncovered_done のその UC の記録の json>]   (main マージ済みの UC をやり直す: run を .distillery/archive/runs/<slug>/<ts>/ へ移し、status を planned に。0.1.35 R3)
  *   node runState.js reopened <root>   (やり直し中の UC の slug の一覧)
@@ -34,6 +36,10 @@
  *   node runState.js regression-targets <root> [--except <slug>]   (他 UC への回帰を回す相手: status が done の UC と、開き直した UC)
  *   node runState.js carry-assumptions <runDir> --tiers <a,b> [--from <n>] [--to <n>]   (attempt を上げた後、戻さないティアの assumptions を新しい attempt に複製する。既定は 今の attempt - 1 → 今の attempt)
  *   node runState.js verify-list <runDir>   (検証役と実装のレビューに渡す変更ファイルの一覧と、変更前との差分を .distillery/logs/ に書く。未 commit の変更も含める)
+ *   node runState.js scaffold-base <runDir>   (足場の段をやり直すときの基準の commit。JSON 1 行 {commit, source, ref?})
+ *     前回の足場の commit (件名 impl(<slug>): scaffold) を、今の branch の <有効な分岐元>..HEAD から探し (source: branch)、
+ *     無ければ載せ直しの前の feature の控え (resumed_after_upstream の paused_ref。新しい順) から探す (source: paused_ref。
+ *     載せ直しは機能の commit を 1 つにまとめるので、今の branch の履歴からは引けない)。どこにも無ければ有効な分岐元 (source: base_head。開き直した機能)
  *   node runState.js reopen <root> <slug> --from scenario|contract|implementation [--issue <docs/feedback/...md> ...] [--override-limit]
  *     main マージ済みの UC を、その段から開き直す (0.2.0)。前の段の done と scenario の承認を引き継ぐ (承認した feature の sha256 が今と違えば scenario から)。同じ UC の開き直しは 3 回まで
  */
@@ -45,6 +51,8 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
+const scenarios = require('./scenarios');
+const { hasAcceptanceIds, ucAcceptance } = require('./acceptance');
 
 // 0.1.27: UC は main マージで終わる。還流は UC の外の独立した段階 (scripts/feedbackBatch.js) で、溜まった課題ファイルをまとめて直す。
 // 0.1.25 までの run (還流 → main マージの順) と 0.1.26 の run が持つ feedback の done は、旧形式の判定 (isLegacyOrder) でだけ読む
@@ -57,7 +65,7 @@ function runDirOf(root, slug) { return path.join(root, '.distillery', 'runs', sl
 
 function openRun(root, slug, meta = {}) {
   const dir = runDirOf(root, slug);
-  for (const sub of ['stages', 'reports', 'traces', 'issues', 'learnings']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+  for (const sub of ['stages', 'reports', 'issues', 'learnings']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   if (!fs.existsSync(path.join(dir, 'events.jsonl'))) appendEvent(dir, 'run_opened', { slug, ...meta });
   return dir;
 }
@@ -91,12 +99,24 @@ function validateAssumptionResolved(runDir, data) {
 
 function sha256File(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 
+/** run のフォルダ (<root>/.distillery/runs/<slug>) からリポのルートを引く。その形でなければ今のフォルダ */
+function rootOfRun(runDir) {
+  const runs = path.dirname(path.resolve(runDir));
+  const state = path.dirname(runs);
+  return path.basename(runs) === 'runs' && path.basename(state) === '.distillery' ? path.dirname(state) : process.cwd();
+}
+
 /**
  * scenario の承認を記録する (0.1.33 P16)。計算と範囲をコードで固定し、進行役に計算させない。
  * - feature_sha256: feature ファイルの bytes の sha256 (改行の正規化はしない。git の内容と 1 対 1)
- * - acceptance: acceptanceDir の *.feature のうち、Feature か Scenario に @uc:<slug> を持つシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
- *   checkScenario.js の collectTags と同じ範囲 = 人が承認した対象。他 UC だけのファイルは入れない。path 昇順。dir が無ければ {}
- * パスは渡された形 (リポ相対) のまま記録する
+ * - acceptance: 受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。lib/scenarios.js) の *.feature のうち、
+ *   Feature か Scenario に @uc:<slug> を持つシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
+ *   checkScenario.js と同じ範囲 = 人が承認した対象。他 UC だけのファイルは入れない。path 昇順。無ければ {}
+ *   - 既定の置き場 (設定に testing.scenarios が無い): 値はファイルの bytes の sha256 (0.4.0 までと同じ値)
+ *   - 設定に testing.scenarios がある: 値は「その機能のタグを持つシナリオ」の内容の指紋 (scenarios.ucScenarioFingerprint)。
+ *     受入のシナリオのファイルにほかの機能のシナリオが混ざるので、ほかの機能のシナリオが変わってもこの機能の値は変わらない。acceptance_by: 'uc-scenarios' を付ける
+ * - acceptanceDir を渡すと、設定を見ずにそのフォルダの直下の *.feature を bytes の sha256 で記録する (0.4.0 までの呼び方)
+ * パスはリポ相対で記録する (acceptanceDir を渡したときは渡された形のまま)
  */
 function scenarioApprove(runDir, featurePath, acceptanceDir) {
   if (!featurePath) throw new Error('scenario-approve には --feature <feature のパス> が要る');
@@ -104,16 +124,33 @@ function scenarioApprove(runDir, featurePath, acceptanceDir) {
   const main = parseFeature(fs.readFileSync(featurePath, 'utf8'));
   const ucTag = main.tags.find(t => t.startsWith('@uc:'));
   if (!ucTag) throw new Error(`feature に @uc:<slug> タグが無い: ${featurePath}`);
+  const slug = ucTag.slice(4);
   const acceptance = {};
-  if (acceptanceDir && fs.existsSync(acceptanceDir)) {
-    for (const name of fs.readdirSync(acceptanceDir).filter(n => n.endsWith('.feature')).sort()) {
-      const p = path.join(acceptanceDir, name);
-      const f = parseFeature(fs.readFileSync(p, 'utf8'));
-      const hit = f.scenarios.some(s => [...f.tags, ...s.tags].includes(ucTag));
-      if (hit) acceptance[p] = sha256File(p);
+  const extra = {};
+  if (acceptanceDir) {
+    if (fs.existsSync(acceptanceDir)) {
+      for (const name of fs.readdirSync(acceptanceDir).filter(n => n.endsWith('.feature')).sort()) {
+        const p = path.join(acceptanceDir, name);
+        const f = parseFeature(fs.readFileSync(p, 'utf8'));
+        if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[p] = sha256File(p);
+      }
     }
+  } else {
+    const root = rootOfRun(runDir);
+    const layout = scenarios.loadScenarios(root);
+    const mainAbs = path.resolve(featurePath);
+    for (const rel of scenarios.acceptanceFeatureFiles(root, layout)) {
+      const abs = path.join(root, rel);
+      if (abs === mainAbs) continue;
+      const f = parseFeature(fs.readFileSync(abs, 'utf8'));
+      if (layout.custom) {
+        const fp = scenarios.ucScenarioFingerprint(f, slug);
+        if (fp) acceptance[rel] = fp;
+      } else if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[rel] = sha256File(abs);
+    }
+    if (layout.custom) extra.acceptance_by = 'uc-scenarios';
   }
-  return appendEvent(runDir, 'scenario_approved', { feature: featurePath, feature_sha256: sha256File(featurePath), acceptance });
+  return appendEvent(runDir, 'scenario_approved', { feature: featurePath, feature_sha256: sha256File(featurePath), acceptance, ...extra });
 }
 
 function appendEvent(runDir, type, data = {}) {
@@ -136,6 +173,8 @@ function readDone(runDir, stage) {
 /**
  * UC の受入基準の指紋 (0.1.35 R3)。use-cases.yaml の spec_ids (昇順) ごとに、requirements.yaml の受入基準の文面を並べた sha256。
  * main マージの done に残し、要求の差分で受入基準の文面だけが変わった main マージ済みの UC を見つける (checkScenario は番号しか見ない)。
+ * UC に acceptance_ids の欄 (受入基準の単位の割り当て) があれば、その ID (昇順) と文面だけから計算する
+ * (割り当てていない受入基準が変わっても指紋は変わらない。欄が無い UC の計算は従来のまま)。
  * root は対象リポのルート。読めなければ null
  */
 function acceptanceSha256(root, slug) {
@@ -145,6 +184,12 @@ function acceptanceSha256(root, slug) {
     const idx = {};
     for (const r of parseYaml(fs.readFileSync(path.join(root, 'docs', 'requirements', 'requirements.yaml'), 'utf8')).requirements || []) {
       for (const s of r.specifications || []) idx[s.id] = (s.acceptance_criteria || []).map(String);
+    }
+    if (hasAcceptanceIds(uc)) {
+      // 先頭の見出し行で、仕様単位の本文 (SPEC の ID で始まる) と同じ bytes にならないようにする。requirements.yaml に無い ID の文面は空
+      const items = ucAcceptance(uc, idx).items.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const byIds = ['acceptance_ids', ...items.map(it => `${it.id}\n${it.text === null ? '' : it.text}`)].join('\n\n');
+      return crypto.createHash('sha256').update(byIds).digest('hex');
     }
     const body = [...uc.spec_ids].map(String).sort().map(id => `${id}\n${(idx[id] || []).join('\n')}`).join('\n\n');
     return crypto.createHash('sha256').update(body).digest('hex');
@@ -239,39 +284,7 @@ function uniqueDest(dest) {
   for (let i = 2; ; i++) { const d = `${base}_${i}${ext}`; if (!fs.existsSync(d)) return d; }
 }
 
-/**
- * as-built の受理で計装が足りないとき、integrate へ戻す (1 操作。途中で止まっても再開できる順に行う)。
- *  1. 今の attempt の Verifier の結果 (findings.<tier>.yaml) を invalidated/<ts>_attempt-<n>_findings.<tier>.yaml へ移す
- *     (先に移すので、どこで止まっても再検証の前の結果が残らない。attempt は上げない)
- *  2. integrate 以降の done をまとめて退避する (invalidateFrom)
- *  3. returned_to_integrate {from, instrumentation_gaps, instrumentation_happy_gaps, moved_findings} を記録する
- */
-function returnToIntegrate(runDir, detail = {}) {
-  const count = rewindCount(runDir);
-  if (count >= MAX_REWINDS && !detail.override_limit) throw new LimitError(`巻き戻しが上限 (${MAX_REWINDS} 回) に達した (${count} 回)。人に返す`);
-  const n = currentAttempt(runDir);
-  const dir = path.join(runDir, `attempt-${n}`);
-  const moved = [];
-  if (fs.existsSync(dir)) {
-    for (const f of fs.readdirSync(dir).filter(x => /^findings\..+\.yaml$/.test(x)).sort()) {
-      const dest = uniqueDest(path.join(runDir, 'invalidated', `${ts()}_attempt-${n}_${f}`));
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.renameSync(path.join(dir, f), dest);
-      moved.push(path.relative(runDir, dest));
-    }
-  }
-  const reason = `as-built に計装の足りないティア: ${[...(detail.instrumentation_gaps || []), ...(detail.instrumentation_happy_gaps || [])].join(', ') || '(なし)'}`;
-  const invalidated = invalidateFrom(runDir, 'integrate', reason).map(p => path.relative(runDir, p));
-  appendEvent(runDir, 'returned_to_integrate', {
-    from: detail.from || 'asbuilt',
-    instrumentation_gaps: detail.instrumentation_gaps || [],
-    instrumentation_happy_gaps: detail.instrumentation_happy_gaps || [],
-    moved_findings: moved,
-  });
-  return { moved_findings: moved, invalidated };
-}
-
-/** 戻り道の回数の上限 (0.2.0)。巻き戻し (rewound) と as-built からの差し戻し (returned_to_integrate) を数える。開き直しは UC ごとの退避の数 */
+/** 戻り道の回数の上限 (0.2.0)。巻き戻し (rewound) を数える。開き直しは UC ごとの退避の数 */
 const MAX_REWINDS = 3;
 const MAX_REOPENS = 3;
 /** 上流で止めた機能の写し直しの上限 (0.3.0。resumeAfterUpstream.js が数える) */
@@ -280,11 +293,13 @@ const REWIND_TO = { scenario: 'scenario', contract: 'contract', implementation: 
 
 class LimitError extends Error { constructor(msg) { super(msg); this.code = 3; } }
 
-function rewindCount(runDir) { return readEvents(runDir).filter(e => e.type === 'rewound' || e.type === 'returned_to_integrate').length; }
+function rewindCount(runDir) { return readEvents(runDir).filter(e => e.type === 'rewound').length; }
 
 /**
  * 機能の中で前のステップへ巻き戻す (0.2.0)。前のステップの課題 (target_step) が scenario / contract / implementation のとき、進行中の run で行う。
  *  - implementation は attempt を 1 つ上げて tier から (今の attempt++ と同じ。契約ゲート・結合・検証・人レビューの差し戻しもこれで行う)
+ *  - scenario / contract も、tier を終えた後 (tier の done がある) なら attempt を 1 つ上げる。tier をもう一度回すことになり、
+ *    上げないと前回の前提の記録と検証結果 (attempt-<n>/assumptions.*・findings.*) を上書きして、検証結果を次の担当へ渡せない
  *  - 課題の下書き (issues/*.md) を渡すと issues/consumed/ へ移す (その場で直すので課題ファイルにしない。main マージの file-issues は consumed/ を読まない)
  *  - 回数が上限なら巻き戻さずに LimitError (人に返す)
  */
@@ -311,7 +326,8 @@ function rewind(runDir, target, { issue = null, issues = null, reason = '', over
   }
   if (count >= MAX_REWINDS && !overrideLimit) throw new LimitError(`巻き戻しが上限 (${MAX_REWINDS} 回) に達した (${count} 回)。人に返す`);
   let attempt = currentAttempt(runDir);
-  if (target === 'implementation') { attempt += 1; attemptDir(runDir, attempt); }
+  // done を退避する前に見る: tier を終えていれば、戻り先がどこでも tier をやり直すので attempt を上げる
+  if (target === 'implementation' || isDone(runDir, 'tier')) { attempt += 1; attemptDir(runDir, attempt); }
   const invalidated = invalidateFrom(runDir, stage, reason || `前のステップへ巻き戻す: ${target}`).map(x => path.relative(runDir, x));
   const consumed = consume();
   appendEvent(runDir, 'rewound', { to: target, stage, attempt, issue: consumed[0] || null, ...(consumed.length > 1 ? { issues: consumed } : {}), reason, ...(overrideLimit && count >= MAX_REWINDS ? { over_limit: true } : {}) });
@@ -356,12 +372,50 @@ function blockedIssues(ev) {
   }).filter(x => x.id);
 }
 
+/**
+ * 止めた課題が、まだ機能を止めているか。text は main の課題ファイルの中身 (無ければ null)。
+ * 課題ファイルが main から消えたら止めていない。回避済みのプラグイン宛の課題 (kind: plugin と workaround: true) も止めていない
+ * (課題ファイルは、プラグインを直すまで main に残る。リポの中の回避で先へ進める)
+ */
+function issueStillBlocks(text) {
+  if (text == null) return false;
+  const m = String(text).match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return true;
+  const kind = (m[1].match(/^kind:\s*["']?([\w-]+)["']?\s*$/m) || [])[1];
+  const workaround = /^workaround:\s*["']?true["']?\s*$/m.test(m[1]);
+  return !(kind === 'plugin' && workaround);
+}
+
+/** 回数に数える写し直しの数。counted: false の記録 (main が進んだだけで、衝突も、機能が変えたファイルへの main の差分も無い載せ直し) は数えない */
+const countedResumes = (events) => events.filter(e => e.type === 'resumed_after_upstream' && e.counted !== false).length;
+
 /** 有効な分岐元: 最後の写し直しの base_head、無ければ branch_started の base_head */
 function effectiveBaseHead(events) {
   const r = [...events].reverse().find(e => e.type === 'resumed_after_upstream' && e.base_head);
   if (r) return r.base_head;
   const b = [...events].reverse().find(e => e.type === 'branch_started' && e.base_head);
   return b ? b.base_head : null;
+}
+
+/** 足場の段をやり直すときの基準の commit (前回の足場の commit。載せ直した後は控えの ref から引く。無ければ有効な分岐元) */
+function scaffoldBase(runDir) {
+  const root = path.resolve(runDir, '..', '..', '..');
+  const slug = path.basename(runDir);
+  const events = readEvents(runDir);
+  const base = effectiveBaseHead(events);
+  const find = (range) => {
+    const r = spawnSync('git', ['log', '-1', '--format=%H', '--fixed-strings', '--grep', `impl(${slug}): scaffold`, range], { cwd: root, encoding: 'utf8' });
+    return r.status === 0 ? String(r.stdout || '').trim() : '';
+  };
+  const here = find(base ? `${base}..HEAD` : 'HEAD');
+  if (here) return { commit: here, source: 'branch' };
+  for (const e of [...events].reverse()) {
+    if (e.type !== 'resumed_after_upstream' || !e.paused_ref) continue;
+    const c = find(e.paused_ref);
+    if (c) return { commit: c, source: 'paused_ref', ref: e.paused_ref };
+  }
+  if (!base) throw new Error(`run に分岐元 (branch_started の base_head) が無い: ${runDir}`);
+  return { commit: base, source: 'base_head' };
 }
 
 /** issue のパスを run ディレクトリ相対 (`issues/<file>.md`) にそろえる。記録ごとの書き方の差 (絶対パス・.distillery/runs/... 始まり) を吸収する */
@@ -471,8 +525,10 @@ function setUcStatus(root, slug, value, { dryRun = false } = {}) {
 
 /**
  * 関与ティアを契約から決めて、use-cases.yaml の slug の行の tiers に書き戻す (contract 段階の完了時)。
- * 決め方: contracts/uc-index.yaml のその UC の operations / messages / tables が空でない種別 (openapi / asyncapi / rdb-schema) の契約について、
- * contracts/contracts.json の provider と consumers を集め、.distillery/config.yaml の tiers の順に並べる。
+ * 決め方: contracts/uc-index.yaml のその UC の要素 (operations / messages / tables / commands) が空でない種類の契約について、
+ * 提供するティアと使うティアを集め、.distillery/config.yaml の tiers の順に並べる。
+ * 要素からティアを引く方法は契約の種類の表 (d2-contract/scripts/lib/contractKinds.js の tiers) が持つ:
+ * openapi / asyncapi / rdb-schema は contracts/contracts.json の provider と consumers、cli-command は機能が使うコマンドの tier と consumers。
  * 同じ種別の契約が 2 つ以上あると、UC がどちらを使うかをここでは決められないので、その種別の契約をすべて数えて ambiguous に種別を返す (進行役が確かめる)
  */
 function ucTiers(root, slug, { dryRun = false } = {}) {
@@ -481,13 +537,16 @@ function ucTiers(root, slug, { dryRun = false } = {}) {
   const entry = ((parseYaml(read(path.join('contracts', 'uc-index.yaml'))) || {}).ucs || []).find(u => u && u.slug === slug);
   if (!entry) throw new Error(`contracts/uc-index.yaml に slug: ${slug} が無い (contract 段階の後に回す)`);
   const order = ((parseYaml(read(path.join('.distillery', 'config.yaml'))) || {}).tiers || []).map(t => t && t.id).filter(Boolean);
-  const used = { openapi: (entry.operations || []).length > 0, asyncapi: (entry.messages || []).length > 0, 'rdb-schema': (entry.tables || []).length > 0 };
+  // 契約の種類の表 (d2-contract の側がこのファイルの仲間を読むので、使う時に読む)
+  const K = require('../../../d2-contract/scripts/lib/contractKinds');
+  const used = Object.fromEntries(K.KINDS.map(k => [k.type, (entry[k.ucIndexKey] || []).length > 0]));
   const hit = catalog.filter(c => c && used[c.type]);
-  const ids = new Set(hit.flatMap(c => [c.provider, ...(c.consumers || [])]).filter(Boolean));
+  const contractsDir = path.join(root, 'contracts');
+  const ids = new Set(hit.flatMap(c => { const k = K.kindOf(c.type); return k.tiers(c, entry[k.ucIndexKey] || [], { contractsDir }); }).filter(Boolean));
   const unknown = [...ids].filter(t => !order.includes(t));
   if (unknown.length) throw new Error(`契約のティアが config.yaml の tiers に無い: ${unknown.join(', ')}`);
   const tiers = order.filter(t => ids.has(t));
-  if (!tiers.length) throw new Error(`slug: ${slug} が使う契約が無い (uc-index.yaml の operations / messages / tables がすべて空)`);
+  if (!tiers.length) throw new Error(`slug: ${slug} が使う契約が無い (uc-index.yaml の ${K.UC_INDEX_KEYS.join(' / ')} がすべて空)`);
   const ambiguous = Object.keys(used).filter(t => used[t] && catalog.filter(c => c && c.type === t).length > 1);
   const file = path.join(root, 'docs', 'requirements', 'use-cases.yaml');
   const lines = read(path.join('docs', 'requirements', 'use-cases.yaml')).split('\n');
@@ -560,12 +619,14 @@ function carryAssumptions(runDir, tiers, { from = null, to = null } = {}) {
 }
 
 // どの UC も書く簿記のファイル (検証役に渡す変更ファイルの一覧から除く)
-const BOOKKEEPING = [/^docs\/README\.md$/, /^docs\/requirements\/use-cases\.yaml$/, /^docs\/feedback\//];
+// .agents/memory: 記憶に置いた前の段への指摘 (実装者が置いた前提の本文)。検証役は、前提を見る前に仕様から独立に確かめる
+const BOOKKEEPING = [/^docs\/README\.md$/, /^docs\/requirements\/use-cases\.yaml$/, /^docs\/feedback\//, /^\.agents\/memory\//, /^\.distillery\/runs\/[^/]+\/handoff\//];
 
 /**
  * 検証役と実装のレビューに渡す変更ファイルの一覧を .distillery/logs/verify-<slug>-attempt-<n>.txt に書く。
  * 変更ファイル = base_head から今の作業ツリーまでの差分 (commit 済み・未 commit・未追跡)。commit 済みの差分だけから作ると、commit 前の直しが漏れた (会議室の予約の実地確認)。
  * 共有の候補 = 変更ファイルと、追跡表 (docs/as-built/_system/traceability-index.json) の他 UC の files の共通部分。
+ * 追跡表の files は、その UC の変更ファイル (git の差分から作る。シナリオの実行の記録には依らない)。
  * 変更前との差分を同じ場所の .diff に書く (検証役は git を使えないので、変更前のコードと比べる材料にする)
  */
 function verifyList(runDir) {
@@ -607,7 +668,7 @@ function verifyList(runDir) {
 /**
  * main マージ済みの UC をやり直す (0.1.35 R3)。要求の差分で新しい受入基準が付き、シナリオが網羅しなくなった UC を、main から新しい run で回し直せるようにする。
  *  1. 進行中 (feature/<slug> がある) か run が無ければ拒む
- *  2. run の reports/ と traces/ を消す (.gitignore の `.distillery/runs/<slug>/reports/` の形は退避先に効かず、git add -A で main に入るため。作り直せる生成物)
+ *  2. run の reports/ を消す (.gitignore の `.distillery/runs/<slug>/reports/` の形は退避先に効かず、git add -A で main に入るため。作り直せる生成物)
  *  3. run を .distillery/archive/runs/<slug>/<ts>/ へ移し (runs/ の外。run の列挙に乗せない)、reopened.json を書く
  *  4. use-cases.yaml の status を planned にする
  * detail は scan の uncovered_done のその UC の記録 ({missing, acceptance_changed})。配列なら missing とみなす。
@@ -628,7 +689,7 @@ function reopen(root, slug, detail = {}, { from = 'scenario', issues = [], overr
   setUcStatus(root, slug, 'planned', { dryRun: true }); // 書き換えられることを run を移す前に確かめる (移した後に落ちると手で戻すことになる)
   const dest = path.join(root, '.distillery', 'archive', 'runs', slug, ts());
   if (fs.existsSync(dest)) throw new Error(`退避先が既にある: ${dest}`);
-  for (const sub of ['reports', 'traces']) fs.rmSync(path.join(runDir, sub), { recursive: true, force: true });
+  fs.rmSync(path.join(runDir, 'reports'), { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.renameSync(runDir, dest);
   const inherited = from === 'scenario' ? { stages: [], reason: null } : inherit(root, slug, dest, from);
@@ -672,11 +733,31 @@ function status(runDir) {
   const legacy = isLegacyOrder(runDir);
   const next = legacy ? null : (STAGES.find(s => stages[s] === 'pending') || null);
   const last = events[events.length - 1] || null;
-  const rewinds = events.filter(e => e.type === 'rewound' || e.type === 'returned_to_integrate').length;
+  const rewinds = events.filter(e => e.type === 'rewound').length;
   const paused = pausedEvent(events);
   // 巻き戻さずに先送りした課題 (rewind_deferred) のうち、その段がまだ done でないもの。その段の派遣文に添える
   const deferred = events.filter(e => e.type === 'rewind_deferred' && !isDone(runDir, e.stage)).map(e => ({ stage: e.stage, to: e.to, issues: e.issues || [] }));
-  return { run_dir: runDir, slug: (events[0] && events[0].slug) || path.basename(runDir), attempt: currentAttempt(runDir), stages, next_stage: next, legacy_order: legacy, events: events.length, last_event: last, pending_feedback: pendingFeedback(runDir), filed_issues: filedIssues(runDir), unfiled_issues: unfiledIssues(runDir), rewinds, rewind_limit: MAX_REWINDS, base_head: effectiveBaseHead(events), paused: Boolean(paused), paused_issues: blockedIssues(paused), resumes: events.filter(e => e.type === 'resumed_after_upstream').length, resume_limit: MAX_RESUMES, deferred_issues: deferred };
+  return { run_dir: runDir, slug: (events[0] && events[0].slug) || path.basename(runDir), attempt: currentAttempt(runDir), stages, next_stage: next, legacy_order: legacy, events: events.length, last_event: last, pending_feedback: pendingFeedback(runDir), filed_issues: filedIssues(runDir), unfiled_issues: unfiledIssues(runDir), rewinds, rewind_limit: MAX_REWINDS, base_head: effectiveBaseHead(events), paused: Boolean(paused), paused_issues: blockedIssues(paused), resumes: countedResumes(events), resume_limit: MAX_RESUMES, deferred_issues: deferred };
+}
+
+/** 機能の中の段 (機能へ運ぶ課題の戻し先) */
+const CARRIED_TARGETS = ['scenario', 'contract', 'implementation'];
+
+/**
+ * event の data の形の検査 (CLI だけ。形が決まっていて、ほかのスクリプトが読む記録)。
+ *   carried_issues: {issues: [{issue, target_step, resume_from?}]} — feedbackBatch.js scan の carried のその UC の items をそのまま渡す。
+ *     extractAsBuilt.js (片付いた課題) と main マージ (課題ファイルを消す) が issues[].issue を読む。課題の名前だけの配列では読めない
+ */
+function checkEventShape(type, data) {
+  if (type !== 'carried_issues') return;
+  const issues = data && data.issues;
+  const hint = 'carried_issues の data は {"issues": [{"issue": "<課題ファイルの名前 (.md を除く)>", "target_step": "scenario|contract|implementation", "resume_from": <段か null>}]} (feedbackBatch.js scan の carried の、その UC の items をそのまま渡す)';
+  if (!Array.isArray(issues) || !issues.length) throw new Error(`${hint}: issues が配列でないか空`);
+  issues.forEach((x, i) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`${hint}: issues[${i}] がオブジェクトでない (課題の名前だけの配列は読めない)`);
+    if (typeof x.issue !== 'string' || !x.issue.trim() || /[\\/]/.test(x.issue) || /\.md$/.test(x.issue)) throw new Error(`${hint}: issues[${i}].issue は課題ファイルの名前 (パスと .md を付けない)`);
+    if (!CARRIED_TARGETS.includes(x.target_step)) throw new Error(`${hint}: issues[${i}].target_step は ${CARRIED_TARGETS.join(' / ')}`);
+  });
 }
 
 /** event / done の data。argv の JSON か `--data-file <f>` (排他。長い日本語の JSON を argv で渡すとハーネスの検査で止まる。0.1.32 O18) */
@@ -718,7 +799,12 @@ function main(argv) {
   switch (cmd) {
     case 'scenario-approve': console.log(JSON.stringify(scenarioApprove(path.resolve(args[0]), feature, acceptanceDir))); return 0;
     case 'open': console.log(openRun(path.resolve(args[0]), args[1])); return 0;
-    case 'event': console.log(JSON.stringify(appendEvent(path.resolve(args[0]), args[1], dataArg(args, dataFile)))); return 0;
+    case 'event': {
+      const data = dataArg(args, dataFile);
+      checkEventShape(args[1], data);
+      console.log(JSON.stringify(appendEvent(path.resolve(args[0]), args[1], data)));
+      return 0;
+    }
     case 'done': console.log(JSON.stringify(markDone(path.resolve(args[0]), args[1], dataArg(args, dataFile)))); return 0;
     case 'invalidate': {
       // --from: その段階と後ろの段階の done をまとめて退避する
@@ -742,8 +828,8 @@ function main(argv) {
     case 'regression-targets': console.log(JSON.stringify(regressionTargets(path.resolve(args[0]), exceptArg))); return 0;
     case 'carry-assumptions': console.log(JSON.stringify(carryAssumptions(path.resolve(args[0]), tiersArg, { from, to: toArg }))); return 0;
     case 'verify-list': console.log(JSON.stringify(verifyList(path.resolve(args[0])))); return 0;
+    case 'scaffold-base': console.log(JSON.stringify(scaffoldBase(path.resolve(args[0])))); return 0;
     case 'set-aside-asbuilt-drafts': console.log(JSON.stringify({ moved: setAsideAsbuiltDrafts(path.resolve(args[0])) })); return 0;
-    case 'return-to-integrate': console.log(JSON.stringify(returnToIntegrate(path.resolve(args[0]), args[1] ? JSON.parse(args[1]) : {}))); return 0;
     case 'status': {
       const s = status(path.resolve(args[0]));
       if (json) console.log(JSON.stringify(s, null, 2));
@@ -761,7 +847,7 @@ function main(argv) {
       }
       return 0;
     }
-    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|return-to-integrate|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|reopen|reopened ...'); return 2;
+    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|scaffold-base|reopen|reopened ...'); return 2;
   }
 }
 
@@ -770,4 +856,4 @@ if (require.main === module) {
   catch (e) { if (e instanceof LimitError) { console.log(JSON.stringify({ limit_reached: true, error: e.message })); process.exit(3); } throw e; }
 }
 
-module.exports = { MAX_RESUMES, pausedEvent, blockedIssues, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, returnToIntegrate, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };
+module.exports = { scaffoldBase, MAX_RESUMES, countedResumes, checkEventShape, pausedEvent, blockedIssues, issueStillBlocks, effectiveBaseHead, setAsideReviews, MAX_REWINDS, MAX_REOPENS, LimitError, rewind, rewindCount, inherit, STAGES, runDirOf, openRun, readEvents, appendEvent, isDone, readDone, markDone, invalidate, invalidateFrom, setAsideAsbuiltDrafts, attemptDir, currentAttempt, pendingFeedback, filedIssues, unfiledIssues, isLegacyOrder, markLegacyDelivered, status, validateAssumptionResolved, scenarioApprove, setUcStatus, ucTiers, regressionTargets, carryAssumptions, verifyList, reopen, reopenedSlugs, acceptanceSha256 };

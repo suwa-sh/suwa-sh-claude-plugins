@@ -1,0 +1,8 @@
+{
+  "contracts/generated/asyncapi.bundle.yaml": "f717c22dfe9b0d3a7f15eb5447bd4872744cc99d630fe86a26043cd9d0b7ee4a",
+  "contracts/generated/openapi.bundle.yaml": "b8ec74bb7123d95c7eadceee007fc63664eb5600a773ddcfa22c92e3ce2792e5",
+  "contracts/generated/rdb-schema.bundle.yaml": "ae7b5e5b8cd947a48de1558034288ed987979fa584f5d27bb94e97df32828fff",
+  "contracts/generated/slices/loan-register/contract-slice.json": "2d0818a90728172cb68c63df51aaf12d23f20d28f78a314bdf04ce0b45b55cd7",
+  "contracts/generated/slices/loan-register/rdb-slice.yaml": "ff345034b2ff988624988c88d17a9dfeaf10b705954e742e4ee31b00e7da3f5a",
+  "contracts/generated/table-index.yaml": "88217a0f98aebd73a18684e5bc69e759cfd16ae14079cb6a537c8567b6bfd33e"
+}

@@ -4,6 +4,10 @@
  *
  * 書き先: 機能の中は <run>/decisions.jsonl (feature 上で追跡し、squash で機能の 1 commit に入る)、
  *         上流の段 (要求・決定・基盤・要求の差分ほか) は .distillery/decisions.jsonl (その段の commit に入れる)
+ * 確認ページの答えを書く場所は 1 つ: 控え (page-open) に run があればその機能の記録、無ければルートの記録 (控えの answers_to)。
+ * feature の branch の上では、ルートの記録に書かない (add --root と、--run の無い page-open を exit 1 で拒む。
+ * main の側の記録と食い違い、branch を切り替えられなくなる。載せ直しでも衝突する)。
+ * 上流で止めた機能の確認ページを閉じる page-close は、答えを書いた機能の記録を feature に commit する (件名 impl(<slug>): answers。作業ツリーを clean に戻す)
  *
  * Usage:
  *   node decisionLog.js add (--run <runDir> | --root <repo>) --handoff <file> --ask <id> --answer <label> --by recommended|human|rule [--provisional]
@@ -13,10 +17,22 @@
  *     引き継ぎファイル 1 つ分をまとめて記録する (推奨で決める問いと、担当が決めたこと)。人に返す問いと進行役が推奨を作る問いは記録せずに返す。回し直して安全
  *   node decisionLog.js list --root <repo> [--since <ISO 時刻>] [--format json|md]
  *     list は上流・すべての run に加えて、上流で止めた feature/* の run の記録を git show で読む (where に paused:feature/<slug>。0.3.0)
+ *   node decisionLog.js page-open --root <repo> [--run <runDir>] --stage <段の名前> --file <確認ページ> --ask <問いの ID> [--ask <問いの ID> ...] [--handoff <引き継ぎファイル> ...]
+ *     問いの ID は、記録 (add) が作る ID だけを受け付ける (ほかは exit 1。記録と合わない ID を控えると、答えを記録しても閉じられない):
+ *     確認ページの問いは page:<step>:<question>、引き継ぎファイルの問いは handoff:<そのファイルの step>:<問いの id>。
+ *     引き継ぎファイルの問いを並べるときは、そのファイルを --handoff で渡す (検証役の findings は step が verify)
+ *     人に返して止まる前に、答え待ちの確認ページを控える (.distillery/logs/reviews/pending.json。git 管理外)。
+ *     控えには、開いたときの branch (branch。nextAction.js が、控えが指す段を返すのに使う) と、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
+ *     (時刻は秒の単位なので、同じ秒に開き直すと、開き直す前の答えを時刻では区別できない)。
+ *     確認ページは .distillery/logs/reviews/ の下に置く (ほかの場所は拒む: 追跡される場所に置くと、次の段の commit に混ざる)
+ *   node decisionLog.js page-status --root <repo>     答え待ちの確認ページ (無ければ pending: null)
+ *   node decisionLog.js page-close --root <repo> [--co-author "<attribution の値>"]
+ *     控えた問いすべてに、控えた後の答えが記録されていれば控えを消す。足りなければ exit 1 (足りない問いの ID と、答えを書く記録を返す)。
+ *     控えの機能が上流で止まっていれば、答えを書いた機能の記録を feature に commit する (結果の committed)
  * 推奨の無い問い (recommended: null) は、推奨で進めるモードで進行役が推奨を作って --by recommended --provisional で記録してよい (recommended_by: orchestrator)
  *
  * 確認ページの問いの ID は page:<step>:<question> (例 page:requirements:approve、page:review:assumption:<tier>:<A-id>)。
- * 終了コード: 0 = 成功 / 2 = 引数・読み込みの失敗
+ * 終了コード: 0 = 成功 / 1 = 確認ページの置き場の誤り・答えの足りない page-close / 2 = 引数・読み込みの失敗
  */
 'use strict';
 
@@ -36,11 +52,15 @@ function logPath({ run, root }) {
 
 function parseArgs(argv) {
   const o = {};
-  const names = { '--decision': 'decision', '--run': 'run', '--root': 'root', '--handoff': 'handoff', '--ask': 'ask', '--answer': 'answer', '--by': 'by', '--page': 'page', '--question': 'question', '--recommended': 'recommended', '--since': 'since', '--format': 'format', '--mode': 'mode' };
+  const names = { '--decision': 'decision', '--run': 'run', '--root': 'root', '--ask': 'ask', '--answer': 'answer', '--by': 'by', '--page': 'page', '--question': 'question', '--recommended': 'recommended', '--since': 'since', '--format': 'format', '--mode': 'mode', '--stage': 'stage', '--file': 'file', '--co-author': 'coAuthor' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--provisional') o.provisional = true;
     else if (a === '--findings') o.findings = true;
+    // --ask は page-open で並べられる (asks)。add は最後の 1 つ (ask) を使う
+    else if (a === '--ask') { o.ask = argv[++i]; (o.asks = o.asks || []).push(o.ask); }
+    // --handoff は page-open で並べられる (handoffs)。add は最後の 1 つ (handoff) を使う
+    else if (a === '--handoff') { o.handoff = argv[++i]; (o.handoffs = o.handoffs || []).push(o.handoff); }
     else if (names[a]) o[names[a]] = argv[++i];
     else throw new Fail(`不明な引数: ${a}`);
   }
@@ -94,7 +114,15 @@ function entryOf(o) {
   };
 }
 
+/** feature の branch の上では、ルートの記録に書かせない (機能の記録に書くか、branch を移ってから書く) */
+function assertRootWritable(o) {
+  if (o.run || !o.root) return;
+  const b = currentBranch(o.root);
+  if (b && /^feature\//.test(b)) throw new Fail(`feature の branch の上では、ルートの記録に書かない (今は ${b}。機能の中の答えと決めたことは --run <run> で機能の記録に書く。上流の段の答えは、その段の branch に移ってから --root で書く)`, 1);
+}
+
 function add(o) {
+  assertRootWritable(o);
   const entry = entryOf(o);
   const file = logPath(o);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -110,6 +138,7 @@ function add(o) {
  */
 function addHandoff(o) {
   if (!o.handoff) throw new Fail('--handoff が要る');
+  assertRootWritable(o);
   const handoff = require('./handoff');
   const text = fs.readFileSync(o.handoff, 'utf8');
   const raw = (o.handoff.endsWith('.json') ? JSON.parse(text) : parseYaml(text)) || {};
@@ -192,16 +221,174 @@ function toMarkdown(entries) {
   return [head, ...entries.map((e) => `| ${e.at} | ${cell(e.where)} | ${cell(e.id)} | ${cell(e.question)} | ${cell(e.answer)} | ${how(e)} |`)].join('\n');
 }
 
+// ---- 答え待ちの確認ページの控え ----
+
+/** 確認ページの置き場 (リポ相対。git 管理外)。確認ページを作る所は、すべてここを出力先に渡す */
+const REVIEWS_REL = path.join('.distillery', 'logs', 'reviews');
+const pendingPath = (root) => path.join(path.resolve(root), REVIEWS_REL, 'pending.json');
+const relPath = (root, p) => path.relative(path.resolve(root), path.resolve(p)).split(path.sep).join('/');
+
+/** 今の branch (git のリポでない・切り離された HEAD なら null) */
+function currentBranch(root) {
+  const { spawnSync } = require('node:child_process');
+  const r = spawnSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd: path.resolve(root), encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
+/** 答え待ちの控え。無ければ null。あるのに読めなければ例外 (「控えなし」として先へ進ませない) */
+function readPending(root) {
+  const file = pendingPath(root);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`答え待ちの控えを読めない: ${file} (${e.message})`); }
+  let v;
+  try { v = JSON.parse(text); } catch (e) { throw new Error(`答え待ちの控えが壊れている: ${file} (${e.message})。確認ページ (同じフォルダの html) の答えを人に確かめ、控えを消してから page-open で控え直す`); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`答え待ちの控えが壊れている: ${file} (オブジェクトでない)。確認ページの答えを人に確かめ、控えを消してから page-open で控え直す`);
+  const str = (k) => typeof v[k] === 'string' && v[k] !== '';
+  const missing = [
+    ...['stage', 'file', 'answers_to'].filter((k) => !str(k)),
+    ...(Array.isArray(v.asks) && v.asks.length && v.asks.every((a) => typeof a === 'string' && a) ? [] : ['asks']),
+    ...(v.run == null || str('run') ? [] : ['run']),
+    ...(v.branch == null || str('branch') ? [] : ['branch']),
+  ];
+  if (missing.length) throw new Error(`答え待ちの控えが壊れている: ${file} (欄が無いか形が違う: ${missing.join(', ')})。確認ページの答えを人に確かめ、控えを消してから page-open で控え直す`);
+  return v;
+}
+
+/** 引き継ぎファイルの問いの、記録の ID (entryOf が作る形と同じ: handoff:<step>:<問いの id>。検証役の findings は step が verify) */
+function handoffAskIds(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  const data = (file.endsWith('.json') ? JSON.parse(text) : parseYaml(text)) || {};
+  const step = data.step || (Array.isArray(data.findings) ? 'verify' : '?');
+  return (data.asks || []).filter((a) => a && a.id).map((a) => `handoff:${step}:${a.id}`);
+}
+
+/** 控える問いの ID が、記録 (add) の作る ID かを確かめる。合わない ID を控えると、答えを記録しても page-close が閉じられない */
+function checkAskIds(asks, handoffFiles) {
+  const known = new Set();
+  for (const f of handoffFiles) {
+    if (!fs.existsSync(f)) throw new Fail(`--handoff の引き継ぎファイルが無い: ${f}`);
+    for (const id of handoffAskIds(f)) known.add(id);
+  }
+  const bad = [];
+  for (const id of asks) {
+    if (/^page:[a-z0-9-]+:.+$/.test(id)) continue;
+    if (/^handoff:/.test(id)) {
+      if (!handoffFiles.length) bad.push(`${id} (引き継ぎファイルの問いは、そのファイルを --handoff で渡す)`);
+      else if (!known.has(id)) bad.push(`${id} (渡された引き継ぎファイルの問いではない)`);
+      continue;
+    }
+    bad.push(`${id} (page:<step>:<question> か handoff:<step>:<問いの id> の形ではない)`);
+  }
+  if (bad.length) throw new Fail(`記録が作らない問いの ID がある: ${bad.join(' / ')}${known.size ? `。渡された引き継ぎファイルの問いの ID: ${[...known].join(', ')}` : ''}`, 1);
+}
+
+/** 人に返して止まる前に、答え待ちの確認ページを控える */
+function pageOpen(o) {
+  if (!o.root) throw new Fail('--root が要る');
+  if (!o.stage) throw new Fail('--stage (段の名前) が要る');
+  if (!o.file) throw new Fail('--file (確認ページ) が要る');
+  const asks = [...new Set((o.asks || []).filter(Boolean))];
+  if (!asks.length) throw new Fail('--ask (人に返す問いの ID) が 1 つ以上要る');
+  checkAskIds(asks, o.handoffs || (o.handoff ? [o.handoff] : []));
+  const rel = relPath(o.root, o.file);
+  const dir = `${REVIEWS_REL.split(path.sep).join('/')}/`;
+  if (!rel.startsWith(dir)) throw new Fail(`確認ページは ${dir} の下に置く (git 管理外。ほかの場所に置くと、次の段の commit に混ざる): ${rel}`, 1);
+  if (!fs.existsSync(path.resolve(o.file))) throw new Fail(`確認ページが無い: ${rel}`, 1);
+  const prev = readPending(o.root);
+  const run = o.run ? relPath(o.root, o.run) : null;
+  const here = currentBranch(o.root);
+  if (!run && here && /^feature\//.test(here)) throw new Fail(`feature の branch の上の確認ページは --run <run> を付けて控える (今は ${here}。答えは機能の記録に書く)`, 1);
+  const log_lines = Object.fromEntries(pendingLogs(o.root, run).map((l) => [l.rel, readLog(l.file, null).length]));
+  // 開いたときの branch も控える (自動選択が、控えが指す段を返すのに使う: 同じ段の名前でも、最初の段か上流の直しかは branch で決まる)
+  const entry = { stage: o.stage, file: rel, asks, run, answers_to: pendingLogs(o.root, run)[0].rel, branch: here, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
+  fs.mkdirSync(path.dirname(pendingPath(o.root)), { recursive: true });
+  const tmp = `${pendingPath(o.root)}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);
+  fs.renameSync(tmp, pendingPath(o.root)); // 書きかけの控えを残さない
+  return { opened: entry, ...(prev ? { replaced: prev } : {}) };
+}
+
+/** 確認ページの答えを書く記録 (1 つ: run があればその run の記録、無ければ上流の記録)。rel は控えの log_lines のキー (リポ相対) */
+function pendingLogs(root, run) {
+  const rels = [run ? `${run}/decisions.jsonl` : '.distillery/decisions.jsonl'];
+  return rels.map((rel) => ({ rel, file: path.join(path.resolve(root), rel) }));
+}
+
+/**
+ * 控えた問いごとの、控えた後に記録された答え (無ければ null)。控えに run があればその run の記録、無ければ上流の記録を読む。
+ * 「控えた後」は、控えが持つ行数 (log_lines) より後の行。時刻では決めない (秒の単位なので、同じ秒の開き直しを区別できない)。
+ * 記録が控えた時点より短くなっていたら (記録を作り直した)、その記録は先頭から読み、開いた時刻より前の行を除く
+ */
+function pendingAnswers(root, pending) {
+  const lines = pending.log_lines || {};
+  const entries = pendingLogs(root, pending.run).flatMap(({ rel, file }) => {
+    const all = readLog(file, null);
+    const from = Number.isInteger(lines[rel]) ? lines[rel] : null;
+    return from !== null && from <= all.length ? all.slice(from) : all.filter((e) => e.at >= pending.opened_at);
+  });
+  return pending.asks.map((id) => {
+    const hit = entries.filter((e) => e.id === id).pop();
+    return { id, answer: hit ? hit.answer : null, by: hit ? hit.by : null };
+  });
+}
+
+function pageStatus(o) {
+  if (!o.root) throw new Fail('--root が要る');
+  const pending = readPending(o.root);
+  if (!pending) return { pending: null };
+  const answers = pendingAnswers(o.root, pending);
+  return { pending, answers, missing: answers.filter((a) => a.answer == null).map((a) => a.id) };
+}
+
+/** 控えた問いすべてに答えが記録されていれば、控えを消す */
+function pageClose(o) {
+  const st = pageStatus(o);
+  if (!st.pending) return { closed: null };
+  const place = pendingLogs(o.root, st.pending.run)[0].rel;
+  if (st.missing.length) throw new Fail(`答えが記録されていない問いがある (decisionLog.js add ${st.pending.run ? `--run ${st.pending.run}` : '--root <repo>'} で ${place} に記録してから閉じる): ${st.missing.join(', ')}`, 1);
+  const committed = commitPausedAnswers(o.root, st.pending, o.coAuthor);
+  fs.rmSync(pendingPath(o.root), { force: true });
+  return { closed: st.pending.stage, file: st.pending.file, answers: st.answers, ...(committed ? { committed } : {}) };
+}
+
+/**
+ * 控えの機能が上流で止まっていれば (最後の止まりが blocked_on_upstream)、答えを書いた機能の記録を feature に commit する。
+ * 止めた機能は、変更をすべて commit してある。答えの記録だけが未 commit で残ると、main へ切り替えられない
+ * (進行中の機能では commit しない: 答えは、その段の commit に入る)
+ */
+function commitPausedAnswers(root, pending, coAuthor) {
+  if (!pending.run) return null;
+  const r = path.resolve(root);
+  const { readEvents, pausedEvent } = require('./lib/runState');
+  const slug = path.basename(pending.run);
+  let paused = null;
+  try { paused = pausedEvent(readEvents(path.join(r, pending.run))); } catch { return null; }
+  if (!paused || currentBranch(r) !== `feature/${slug}`) return null;
+  const { spawnSync } = require('node:child_process');
+  const git = (args, input = null) => spawnSync('git', args, { cwd: r, encoding: 'utf8', input });
+  const rel = `${pending.run}/decisions.jsonl`;
+  if (!git(['status', '--porcelain', '--untracked-files=all', '--', rel]).stdout.trim()) return null;
+  const msg = [`impl(${slug}): answers`, '', '上流で止めた後の確認ページの答えを、機能の記録に残す'];
+  if (coAuthor) msg.push('', `Co-Authored-By: ${coAuthor}`);
+  if (git(['add', '--', rel]).status !== 0) throw new Fail(`答えの記録を git add できない: ${rel}`, 1);
+  const c = git(['commit', '-q', '-F', '-', '--', rel], `${msg.join('\n')}\n`);
+  if (c.status !== 0) throw new Fail(`答えの記録を commit できない (控えは残す。直してから page-close を回し直す): ${String(c.stderr || c.stdout || '').trim().slice(-400)}`, 1);
+  return git(['rev-parse', 'HEAD']).stdout.trim();
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
   const o = parseArgs(rest);
+  if (cmd === 'page-open') return JSON.stringify(pageOpen(o));
+  if (cmd === 'page-status') return JSON.stringify(pageStatus(o));
+  if (cmd === 'page-close') return JSON.stringify(pageClose(o));
   if (cmd === 'add') return JSON.stringify(add(o));
   if (cmd === 'add-handoff') return JSON.stringify(addHandoff(o));
   if (cmd === 'list') {
     const entries = list(o);
     return o.format === 'md' ? toMarkdown(entries) : JSON.stringify({ count: entries.length, entries });
   }
-  throw new Fail('decisionLog.js add|add-handoff|list ...');
+  throw new Fail('decisionLog.js add|add-handoff|list|page-open|page-status|page-close ...');
 }
 
 if (require.main === module) {
@@ -209,4 +396,4 @@ if (require.main === module) {
   catch (e) { console.log(JSON.stringify({ ok: false, error: e.message })); process.exit(e.code || 2); }
 }
 
-module.exports = { add, addHandoff, list, entryOf, toMarkdown, main, pausedLogs };
+module.exports = { add, addHandoff, list, entryOf, toMarkdown, main, pausedLogs, pageOpen, pageStatus, pageClose, readPending, REVIEWS_REL };

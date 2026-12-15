@@ -1,0 +1,16 @@
+basis: requirements@0123456789abcdef0123456789abcdef01234567 adr@89abcdef0123456789abcdef0123456789abcdef
+screens:
+  - name: BookSearch
+    route: /books
+    uc_slugs: [book-search]
+    story: stories/BookSearch.stories.tsx
+    variants: [Default, Empty]
+    components: [BookCard, Button]
+  - name: NotFound
+    route: /not-found
+    uc_slugs: []
+    story: stories/BookSearch.stories.tsx
+    variants: [Default]
+    components: [Button]
+tokens:
+  file: tokens/tokens.json

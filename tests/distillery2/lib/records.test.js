@@ -99,6 +99,10 @@ test('validate --report: 決めたことが無いときは「なし」の 1 行�
   }
   assert.ok(H.checkReport(none, '## 決めたこと\n\nなし。ただし並び順は開始時刻にした\n').some((e) => /D<n> で始まらない行/.test(e)), '「なし」の後に判断を書いた行は拒む');
   assert.ok(H.checkReport(HO, '## 決めたこと\n\nなし (手順書どおり)\n').some((e) => /件数/.test(e)));
+  // 見出しが無い報告 (英語の見出しで返った報告) は、決めたことが 0 件でも受理しない
+  for (const text of ['## Files\n- x\n\n## Decisions\n\nNone\n', '作ったもの: x\n']) {
+    assert.ok(H.checkReport(none, text).some((e) => /報告に「決めたこと」の見出しが無い \(報告は日本語で書き/.test(e)), text);
+  }
 });
 
 test('decisionLog add --decision: 決めたことを同じ D<n> で記録し、list と md の一覧に残る (担当が決めた)', () => {
@@ -270,3 +274,37 @@ test('同じ秒に同じ名前のレビューの置き場を 2 度退避して�
   assert.notEqual(a[0], b[0]);
 });
 
+
+// ---- 0.5.0: 上流の段でも、レビューの指摘を課題にする口がある ----
+
+test('上流の段のレビューの指摘を課題ファイルにする (file-drafts --review --root。--run は要らない)。--finding で指摘を選び、--chain-from で連鎖を数える', () => {
+  const root = repo();
+  const md = path.join(root, '.distillery', 'reviews', 'decide', '1', 'round1.md');
+  w(md, ROUND);
+  w(path.join(root, 'docs/feedback/20261118_000000_foundation_x.md'), '---\nkind: decide\ntitle: 元の課題\ntarget_step: decide\nchain_depth: 1\n---\n本文\n');
+  const from = path.join(root, 'docs/feedback/20261118_000000_foundation_x.md');
+  const r = spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'foundation', '--root', root, '--finding', '2', '--chain-from', from], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.written.length, 1, '選んだ指摘だけ');
+  assert.ok(out.written[0].startsWith(path.join(root, 'docs', 'feedback') + path.sep), '課題ファイルは docs/feedback/ に直接');
+  const text = fs.readFileSync(out.written[0], 'utf8');
+  assert.match(text, /^title: 取り消しの期限を見ていない$/m);
+  assert.match(text, /^target_step: foundation$/m);
+  assert.match(text, /^kind: foundation$/m);
+  assert.match(text, /^status: open$/m);
+  assert.match(text, /^chain_depth: 2$/m);
+  const again = spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'foundation', '--root', root, '--finding', '2'], { encoding: 'utf8' });
+  assert.equal(JSON.parse(again.stdout).written.length, 0, '2 回回しても重ねない');
+  // 機能の中へ戻す指摘は、対象の機能 (--uc) が要る
+  w(path.join(root, 'docs/requirements/use-cases.yaml'), 'use_cases:\n  - slug: book-room\n    status: done\n');
+  const noUc = spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'implementation', '--root', root, '--finding', '1'], { encoding: 'utf8' });
+  assert.equal(noUc.status, 1);
+  assert.match(JSON.parse(noUc.stdout).error, /uc/);
+  const withUc = spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'implementation', '--root', root, '--finding', '1', '--uc', 'book-room'], { encoding: 'utf8' });
+  assert.equal(withUc.status, 0, withUc.stdout);
+  assert.match(fs.readFileSync(JSON.parse(withUc.stdout).written[0], 'utf8'), /^from_uc: book-room$/m);
+  // 無い指摘の番号・置き場の指定なしは誤り
+  assert.equal(spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'foundation', '--root', root, '--finding', '9'], { encoding: 'utf8' }).status, 2);
+  assert.equal(spawnSync(process.execPath, [HANDOFF, 'file-drafts', md, '--review', '--target', 'foundation'], { encoding: 'utf8' }).status, 2);
+});

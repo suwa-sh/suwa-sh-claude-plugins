@@ -304,3 +304,15 @@ test('未処理の課題は段階的に開く: README は件数と内訳と一�
   assert.equal(run(opts(dir)).code, 1);
   assert.ok(!fs.existsSync(path.join(dir, 'docs/feedback/README.md')));
 });
+
+test('基盤の決めごとの文書 (docs/foundation/conventions.md) があれば、段階の表と「決めたこと」に載せる。「distillery2 以外の文書」には数えない', () => {
+  const dir = repo();
+  run(opts(dir));
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'docs/README.md'), 'utf8'), /基盤の決めごと/);
+  W(dir, 'docs/foundation/conventions.md', '# 基盤の決めごと\n');
+  assert.equal(run(opts(dir)).code, 0);
+  const md = fs.readFileSync(path.join(dir, 'docs/README.md'), 'utf8');
+  assert.match(md, /\| ③ 基盤 \| [^|]* \| [^|]*\[基盤の決めごと\]\(foundation\/conventions\.md\)/);
+  assert.match(md, /^- 基盤の決めごと: \[conventions\.md\]\(foundation\/conventions\.md\)。/m);
+  assert.doesNotMatch(md, /distillery2 以外の文書/);
+});

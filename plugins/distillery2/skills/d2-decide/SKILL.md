@@ -68,6 +68,7 @@ node <skills>/d2-common/scripts/lib/basis.js stamp requirements=docs/requirement
 `docs/requirements/rdra/*.tsv` (全ファイル)、`docs/requirements/requirements.yaml`、`docs/requirements/use-cases.yaml` を読む。
 次のことを把握する。
 これが、NFR 推論と ADR の判断材料になる。
+要求の「構成の前提」の仕様 (言語・実行環境・取り込みの方式・道具の版など) は、決定の制約として扱う。違う決定をするなら、理由を ADR に書く。
 
 - アクター種別 (社内 / 社外)
 - 状態遷移の数
@@ -138,6 +139,10 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 | 題 (`title`) | **題 (`title`) は決めたこと 1 つを 60 字までで言い切る**。別の ADR の番号から始めない (`validateAdr.js` が止める) |
 | `rules[]` | 該当する ADR は `rules[]` を最低 1 つ持つ。段階③の入力になる。カタログの「派生するルール例」を土台にする |
 | 言語 / FW が未定のとき | 「未定」と明記した ADR を書く。ベンダーニュートラルにし、特定サービス名を使わない |
+| 根拠にしないもの | このプラグインの中のスクリプト・テスト・見本を、決定の根拠や写しの元にしない。決定は、要求・非機能グレード表・決定の手引きから決める。骨格とテストの土台は、基盤の担当が決定の記録に従って作る |
+| 後の段が頼る細目 | [required-decisions.md](references/required-decisions.md) の「後の段が頼る細目」を、該当する領域の ADR の `rules[]` に先に書く (書かないと、担当が決めて、後から決定の直しが連なる) |
+| 道具の版 | 版を決める前に、手元の版を `localTools.js` で集める。手元と違う版を決めたら、理由を ADR と要約に書く ([scripts.md](references/scripts.md) の「手元の道具の版」) |
+| 検査のコマンド | 言語ごとの既定は無い。どのティアも、機械チェックの ADR に全観点のコマンド・テストのファイルの glob・テスト用の DB・CI の準備を書く ([tiers.md](references/decision-candidates/tiers.md) の「言語と道具」) |
 
 題は、開発ルールの要点の表と `docs/README.md` にそのまま出る。
 前の決定を置き換える ADR も、新しい決定だけを題にする ([writing.md](../d2-common/references/writing.md))。
@@ -148,17 +153,17 @@ node <skills>/d2-decide/scripts/generateNfrGradeMd.js docs/nfr/nfr-grade.yaml
 |---|---|
 | ティア構成 (scope に system を含む 1 本だけ) | `arch_test.level: tier`。front matter に `tiers[]` と `datastore_owner` |
 | レイヤ構成 | `arch_test.level: layer` |
-| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser` |
-| 機械チェック (scope に system。1 本だけ) | front matter に `checks`。形は [decision-candidates/machine-checks.md](references/decision-candidates/machine-checks.md)。段階③が、一括チェックとコマンドを生成する入力にする |
+| テスト方針 (accepted。scope に testing を含む) | `capabilities.browser`。`testing` (step の言語・シナリオの置き場。[testing-stack.md](references/decision-candidates/testing-stack.md)) |
+| 機械チェック (scope に system。1 本だけ) | front matter に `checks`。形は [decision-candidates/machine-checks.md](references/decision-candidates/machine-checks.md)。段階③が実行設定と一括チェックを作る入力にする |
+| 取り込みの方式を変えるとき | `delivery: local` (既定は `pr`。[required-decisions.md](references/required-decisions.md)) |
 | UI (scope に ui を含む。presentation ティアがあるとき) | `ui.brand` |
 
 **ティア構成の ADR は `arch_test.level: tier` を、レイヤ構成の ADR は `arch_test.level: layer` を持つ**。
 
-`tiers[]` には、ティアごとに `packages` を書く。
-`packages` は、そのティアの決定 (枠組み・DB のクライアント・認証) で使う npm のパッケージ名である。
-無ければ `[]` にする。
-型定義は `dev_packages` に書く。
-これらは、段階③の config、骨格、rules の入力になる。
+`tiers[]` には、ティアごとにフォルダ (`dir`)・種類 (`kind`)・言語 (`lang`) を書く。
+`dir` はリポのルートからの相対パスで、リポの直下でもよい。
+そのティアの決定で使う枠組み・ライブラリ (DB のクライアント・認証など) は、決定の本文と `rules[]` に書く (`tiers[]` に依存の欄は無い)。
+これらは、段階③の config と rules、基盤の担当の入力になる。
 形は adr-format.md の「段階③が読む追加の front matter」にある。
 
 `ui.brand` の埋め方:
@@ -197,7 +202,7 @@ d2-run が、human-html-review で人に提示する材料になる。
 
 - NFR 表のハイライト (重要メトリクスと、確信度が低い項目)
 - 各 ADR を「決定」と「却下した案」の対で、平易な言葉で説明する。内部 ID や専門ジャーゴンを本文に出さない
-- `confidence: low` の決定を「確認してほしいこと」として明示する
+- `confidence: low` の決定と、手元と違う版を決めた道具 (手元の版・決めた版・理由) を「確認してほしいこと」として明示する
 - **ブランド方針の由来** (`ui.brand.source`) を書く。`inferred` (RDRA から推論・低確信) のときは、色とフォントを「確認してほしいこと」に含める。`brand skill` のときは、その旨を記す
 
 `confidence: low` の決定や確認してほしいことは、選択肢と推奨を、引き継ぎファイルの `asks` にも書く。
@@ -210,6 +215,7 @@ d2-run が、human-html-review で人に提示する材料になる。
 - 生成した `docs/nfr/nfr-grade.yaml` と ADR 群のパス、ADR 件数
 - 覆った決定領域の一覧 (「不要」とした領域も明記する)
 - `confidence: low` の決定と、確認推奨項目 (上位数件)
+- 手元と違う版を決めた道具 (`localTools.js` の `differs`。無ければ「なし」)
 - 検証スクリプトがすべて PASS したこと
 
 mode=feedback の報告は [references/feedback.md](references/feedback.md) にある。

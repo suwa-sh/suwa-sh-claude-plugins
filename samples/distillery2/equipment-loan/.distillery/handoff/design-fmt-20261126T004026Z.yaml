@@ -1,0 +1,14 @@
+schema_version: distillery2.handoff/v1
+step: design
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: 要約の「目視未実施」の記述
+    choice: 撮り直しで 44 枚撮れたが、要約 (_review-summary.md) の「目視未実施」の行は書き換えず、整形だけにした
+    reason: 項目は「中身を変えずに整形だけを直す」なので、文の中身を変えない。記述が古くなったことは報告に書いた
+  - id: D2
+    topic: 色の値の大文字と小文字
+    choice: 整形器が design-tokens.css の色の値 (#0F766E など) を小文字にしたのを、そのまま受け入れた
+    reason: CSS の色の値は大文字と小文字を区別しないので、表示は変わらない。整形の検査もこの形で通る

@@ -1,0 +1,30 @@
+schema_version: distillery2.handoff/v1
+step: tier
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: 一覧の API の口の置き場
+    choice: "社員と備品の一覧の API (listEmployees・listEquipment) を apps/web/src/api/masterData.ts に置き、結果を「読めた一覧」か「読めなかった」の 2 つで返す"
+    reason: "fetch は api の中だけで呼ぶ決まりがある。画面の側は結果の形だけを見て、読めないときの表示を決める"
+  - id: D2
+    topic: 画面を開いたときの入口関数
+    choice: "loadReservationOptions(listEmployees, listEquipment) を pages/reserveEquipment.ts に足し、両方の一覧を読めたときだけ選べるようにする"
+    reason: "画面の操作をブラウザ無しで呼べる入口関数にする決まりに、開いたときの読み込みも合わせた"
+  - id: D3
+    topic: code の無い失敗の理由のコード
+    choice: "届かなかった失敗と本文の読めない失敗は、理由のコードを INTERNAL_ERROR にして「予約できませんでした」を出す (前提 A-001)"
+    reason: "画面部品は空のコードでは何も出さない。契約の ErrorCode の「想定外のこと」に寄せた"
+  - id: D4
+    topic: 成立した予約の表示の名前
+    choice: "備品名と社員の氏名は、読んだ一覧から ID で引く。一覧に無ければ ID を出す (前提 A-002)"
+    reason: "契約の応答は ID だけを持ち、シナリオは名前を画面で確かめる"
+  - id: D5
+    topic: 画面の部品の構成
+    choice: "pages/EquipmentReservationPage.tsx に、story と同じ並び (見出し・読み込めなかった知らせ・成立した予約・予約の欄) で組み、routes の / に足す。共通の帯は App が描くので画面では描かない"
+    reason: "story を構造の正とする決まりと、画面の足し方の決めごと (routes に 1 行足す) に従った。packages/ui に足す部品は無い"
+  - id: D6
+    topic: 重ねて押したときの送り方
+    choice: "送っている間はボタンを押せなくし、画面の中でも送り中の印で 2 つ目の要求を送らない"
+    reason: "送っている間は押せなくする決まりがある。描画が追いつく前に重ねて押されても要求を 1 つにする"

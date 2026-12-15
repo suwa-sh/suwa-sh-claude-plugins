@@ -1,0 +1,38 @@
+{"seq":1,"ts":"2026-11-26T01:34:00.738Z","type":"run_opened","slug":"reserve-equipment"}
+{"seq":2,"ts":"2026-11-26T01:34:02.030Z","type":"branch_started","base_branch":"main","base_head":"cbb4f47a03c4b70d934e9e63be84d2ae52c94d2d","feature_branch":"feature/reserve-equipment"}
+{"seq":3,"ts":"2026-11-26T01:34:06.927Z","type":"branch_started","base_branch":"main","base_head":"cbb4f47e02e6288d3ea1a5a9a5f8703a8cb964a6","feature_branch":"feature/reserve-equipment"}
+{"seq":4,"ts":"2026-11-26T01:34:21.128Z","type":"models_resolved","session":"claude-opus-5-5","implementer":"claude-opus-5-5","verifier":"claude-opus-5-5"}
+{"seq":5,"ts":"2026-11-26T01:34:22.052Z","type":"mode_resolved","mode":"auto"}
+{"seq":6,"ts":"2026-11-26T01:43:31.416Z","type":"scenario_approved","feature":"features/uc/reserve-equipment.feature","feature_sha256":"0025c12aa16787e11f534abbb92b6cd0e714dca232a1d98db0dd02440f3852cf","acceptance":{},"acceptance_by":"uc-scenarios"}
+{"seq":7,"ts":"2026-11-26T01:43:32.461Z","type":"stage_completed","stage":"scenario"}
+{"seq":8,"ts":"2026-11-26T01:58:00.805Z","type":"stage_completed","stage":"contract"}
+{"seq":9,"ts":"2026-11-26T02:10:38.490Z","type":"stage_completed","stage":"scaffold"}
+{"seq":10,"ts":"2026-11-26T02:22:24.538Z","type":"stage_invalidated","stage":"contract","reason":"契約の段が書いた openapi.yaml が整形の検査で落ちる","moved_to":"invalidated/20261126_022224_contract.done.yaml"}
+{"seq":11,"ts":"2026-11-26T02:22:24.541Z","type":"stage_invalidated","stage":"scaffold","reason":"契約の段が書いた openapi.yaml が整形の検査で落ちる","moved_to":"invalidated/20261126_022224_scaffold.done.yaml"}
+{"seq":12,"ts":"2026-11-26T02:22:24.542Z","type":"rewound","to":"contract","stage":"contract","attempt":1,"issue":"issues/consumed/20261126_022214_contract-gate-format_reserve-equipment.md","reason":"契約の段が書いた openapi.yaml が整形の検査で落ちる"}
+{"seq":13,"ts":"2026-11-26T02:31:27.292Z","type":"stage_completed","stage":"contract"}
+{"seq":14,"ts":"2026-11-26T02:34:13.016Z","type":"stage_completed","stage":"scaffold"}
+{"seq":15,"ts":"2026-11-26T02:37:51.598Z","type":"stage_completed","stage":"tier"}
+{"seq":16,"ts":"2026-11-26T02:38:13.727Z","type":"stage_completed","stage":"contract-gate"}
+{"seq":17,"ts":"2026-11-26T04:02:05.666Z","type":"stage_completed","stage":"integrate"}
+{"seq":18,"ts":"2026-11-26T04:25:05.181Z","type":"stage_invalidated","stage":"contract","reason":"年 0000 の日付を受けるかが契約に無い","moved_to":"invalidated/20261126_042505_contract.done.yaml"}
+{"seq":19,"ts":"2026-11-26T04:25:05.181Z","type":"stage_invalidated","stage":"scaffold","reason":"年 0000 の日付を受けるかが契約に無い","moved_to":"invalidated/20261126_042505_scaffold.done.yaml"}
+{"seq":20,"ts":"2026-11-26T04:25:05.182Z","type":"stage_invalidated","stage":"tier","reason":"年 0000 の日付を受けるかが契約に無い","moved_to":"invalidated/20261126_042505_tier.done.yaml"}
+{"seq":21,"ts":"2026-11-26T04:25:05.186Z","type":"stage_invalidated","stage":"contract-gate","reason":"年 0000 の日付を受けるかが契約に無い","moved_to":"invalidated/20261126_042505_contract-gate.done.yaml"}
+{"seq":22,"ts":"2026-11-26T04:25:05.187Z","type":"stage_invalidated","stage":"integrate","reason":"年 0000 の日付を受けるかが契約に無い","moved_to":"invalidated/20261126_042505_integrate.done.yaml"}
+{"seq":23,"ts":"2026-11-26T04:25:05.191Z","type":"rewound","to":"contract","stage":"contract","attempt":2,"issue":"issues/consumed/20261126_042458_refute_refute-implementation-api-20261126T041249Z_date-year-zero.md","reason":"年 0000 の日付を受けるかが契約に無い"}
+{"seq":24,"ts":"2026-11-26T04:29:19.290Z","type":"rewind_deferred","to":"contract","stage":"contract","issues":["issues/consumed/20261126_042458_refute_refute-implementation-api-20261126T041249Z_request-body-limits.md"],"reason":"要求のメディアタイプと本文の上限が契約に無い"}
+{"seq":25,"ts":"2026-11-26T04:40:11.829Z","type":"stage_completed","stage":"contract"}
+{"seq":26,"ts":"2026-11-26T04:45:33.991Z","type":"stage_completed","stage":"scaffold"}
+{"seq":27,"ts":"2026-11-26T04:50:05.725Z","type":"stage_completed","stage":"tier"}
+{"seq":28,"ts":"2026-11-26T04:50:51.324Z","type":"stage_completed","stage":"contract-gate"}
+{"seq":29,"ts":"2026-11-26T04:53:52.253Z","type":"stage_completed","stage":"integrate"}
+{"seq":30,"ts":"2026-11-26T05:27:28.490Z","type":"stage_completed","stage":"verify"}
+{"seq":31,"ts":"2026-11-26T05:34:25.903Z","type":"review_approved","assumption_decisions":[{"tier":"api","id":"A-001","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-002","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-005","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-006","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-007","required":true,"decision":"confirmed","by":"human"},{"tier":"api","id":"A-008","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-009","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-010","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-011","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"A-013","required":true,"decision":"confirmed","by":"human"},{"tier":"api","id":"A-014","required":false,"decision":"auto_confirmed"},{"tier":"api","id":"V-001","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-001","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-002","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-003","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-004","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-005","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-006","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-007","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"A-008","required":false,"decision":"auto_confirmed"},{"tier":"web","id":"V-001","required":false,"decision":"auto_confirmed"}],"assumption_evidence_sha256":"33680295f1892aeaa35d43c06d995aac83947bdfd18ca6d9529220f3820563f5","gates_result":"pass","head":"035eadfc55840e0ba97c49129402ad0afa9307ab"}
+{"seq":32,"ts":"2026-11-26T05:34:32.069Z","type":"stage_completed","stage":"review"}
+{"seq":33,"ts":"2026-11-29T00:32:40.213Z","type":"stage_completed","stage":"asbuilt"}
+{"seq":34,"ts":"2026-11-29T00:34:15.496Z","type":"feedback_filed","kind":"plugin","ref":"docs/feedback/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-dependency-graph-scope.md","issue_path":"issues/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-dependency-graph-scope.md"}
+{"seq":35,"ts":"2026-11-29T00:34:15.501Z","type":"feedback_filed","kind":"plugin","ref":"docs/feedback/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-open-notes-uncounted.md","issue_path":"issues/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-open-notes-uncounted.md"}
+{"seq":36,"ts":"2026-11-29T00:34:15.507Z","type":"feedback_filed","kind":"plugin","ref":"docs/feedback/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-outline-examples-merged.md","issue_path":"issues/20261126_055025_refute_refute-asbuilt-20261126T054324Z_asbuilt-outline-examples-merged.md"}
+{"seq":37,"ts":"2026-11-29T00:34:15.511Z","type":"feedback_filed","kind":"requirement","ref":"docs/feedback/20261129T003026Z_asbuilt_reserve-equipment.md","issue_path":"issues/20261129T003026Z_asbuilt_reserve-equipment.md"}
+{"seq":38,"ts":"2026-11-29T00:35:06.287Z","type":"stage_completed","stage":"deliver"}

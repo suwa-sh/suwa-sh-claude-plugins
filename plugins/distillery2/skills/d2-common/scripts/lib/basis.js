@@ -28,13 +28,32 @@ const SCAN_LINES = 10;
 // 含めると、決定が変わっていないのに ADR を基にした成果物 (契約など) がすべて古く見え、写し直しが契約の段まで戻る (0.3.0 の実地確認で実測)
 const EXCLUDE = { requirements: ['use-cases.yaml'], adr: ['architecture.md', 'index.md'] };
 
+/** 上流のフォルダの、basis の比較から外すファイルの pathspec (lastCommit と、内容で比べる側が同じ範囲を見る) */
+function excludeSpecs(dir, name) {
+  return (EXCLUDE[name] || []).map((f) => `:(exclude)${path.posix.join(String(dir).replace(/\\/g, '/').replace(/\/$/, ''), f)}`);
+}
+
 function lastCommit(dir, cwd = process.cwd(), ref = null, name = null) {
-  const ex = (EXCLUDE[name] || []).map((f) => `:(exclude)${path.posix.join(String(dir).replace(/\\/g, '/').replace(/\/$/, ''), f)}`);
+  const ex = excludeSpecs(dir, name);
   try {
     const out = execFileSync('git', ['log', '-1', '--format=%H', ...(ref ? [ref] : []), '--', dir, ...ex], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return out || null;
   } catch { return null; }
 }
+
+/**
+ * 浅い clone (履歴の一部だけを取ったリポ) か。git のリポでなければ false。
+ * 浅い clone では、lastCommit が「そのフォルダを最後に変えた commit」ではなく、取れている履歴の端の commit を返す。
+ * 生成物に書いた基準の commit と必ず食い違うので、鮮度の検査 (--check) は古いと判定する
+ */
+function isShallow(cwd = process.cwd()) {
+  try {
+    return execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+  } catch { return false; }
+}
+
+/** 鮮度の検査が古いと判定したときに、浅い clone なら添える理由の文 */
+const SHALLOW_NOTE = '浅い clone (履歴の一部だけを取ったリポ) なので、基準の commit を git の履歴から引けず、生成物が古く見える。全履歴を取ってから回す (CI では、リポを取り出す手順が全履歴を取る。手元では git fetch --unshallow)';
 
 /** @param {Record<string,string>} dirs  name → directory */
 /** ref を渡すとその commit から遡る (main マージ trailer は squash で消える branch 上の commit を指さないよう base 側で取る) */
@@ -105,4 +124,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { EXCLUDE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };
+module.exports = { EXCLUDE, excludeSpecs, isShallow, SHALLOW_NOTE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };

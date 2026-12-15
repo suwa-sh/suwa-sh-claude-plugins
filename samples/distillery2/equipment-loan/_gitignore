@@ -1,0 +1,18 @@
+# distillery2 実行状態 (reports / logs は生成物なので追跡しない)
+.distillery/runs/*/reports/
+.distillery/logs/
+# qlty の作業ディレクトリ (qlty init --dry-run は .qlty/.gitignore を書かない)
+.qlty/logs
+.qlty/out
+.qlty/results
+.qlty/plugin_cachedir
+.qlty/sources
+# distillery2 の一時の worktree と、worktree に張る node_modules の symlink
+.distillery/worktrees/
+node_modules
+# distillery2 の管理ブロックの終わり (この行より上は genGitignore.js が置き換える。行を足すなら、この行より下に書く)
+# 基盤: テスト用の DB のデータ、ビルドの出力、テストのレポート
+.tmp/
+apps/api/dist/
+apps/web/dist/
+coverage/

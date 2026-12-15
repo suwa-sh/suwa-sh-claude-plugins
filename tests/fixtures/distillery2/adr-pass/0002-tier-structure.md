@@ -29,6 +29,8 @@ tiers:
     provides: []
     consumes: [events, db]
 datastore_owner: backend-api
+# 検査のコマンド (言語ごとの既定は無いので、明示で書く)
+checks: {"repo":{"generate":"none","format":{"cmd":"npx biome format ."},"lint":"qlty","security":["secrets"],"arch":"dependency-cruiser","uc_bdd":"cucumber-js","acceptance_api":"cucumber-js"},"tiers":{"*":{"format":{"cmd":"npm run format:check -w {dir}"},"lint":{"cmd":"npm run lint -w {dir}"},"build":{"cmd":"npm run build -w {dir}"},"test":{"cmd":"npm run test -w {dir} -- --run --reporter=json --outputFile={report}","report":"vitest-json","files":["src/**/*.test.ts","src/**/*.test.tsx"]},"contract":{"cmd":"npm run test:contract -w {dir} -- --run --reporter=json --outputFile={report}","report":"vitest-json","files":["test/contract/**"]},"security":[{"cmd":"npm audit -w {dir} --audit-level=high --omit=dev"},"sast"]}},"test_db":"none","ci":{"setup":[]}}
 rules:
   - scope: common
     text: "ティアは frontend / backend-api / worker の 3 つに分ける"

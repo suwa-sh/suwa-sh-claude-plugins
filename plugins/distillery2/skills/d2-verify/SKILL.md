@@ -1,7 +1,7 @@
 ---
 name: d2-verify
 description: >-
-  段階④の独立検証。実装者とは別モデルの Verifier が、ゲート結果・テストレポート・実行トレース・AssumptionRecord を読み、
+  段階④の独立検証。実装者とは別モデルの Verifier が、ゲート結果・テストレポート・変更したコード・AssumptionRecord を読み、
   「UC の意図どおりか」「実装者が補った前提が要求・契約・ルールと矛盾しないか」の 2 観点だけで findings を書く。
   テストを再実行しない。コードを直さない。d2-run のサブエージェント (agents/d2-verifier.md) として呼ばれる。
 ---
@@ -34,6 +34,7 @@ git は使わない。
 | `assumptions` | 実装者の前提のファイル (`attempt-<n>/assumptions.<tier>.yaml`) へのパス |
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
+`<tier-dir>` (自ティアのフォルダ) も、同じ決まりの置き換えである。
 定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にある。
 
 ## 手順
@@ -49,7 +50,7 @@ git は使わない。
 | 4 | findings を `<run>/attempt-<n>/findings.<tier>.yaml` に書き、下の検査を実行する | 検査が ok を返す。ok でなければ直す |
 | 5 | 結果を報告する | blocker、major、minor の件数と、`requires_answer` の件数を書いた。blocker があれば、戻すべきティアと理由も書いた |
 
-手順 2 の根拠には、レポートの該当箇所、トレースの行、要求の行のどれかを書く。
+手順 2 の根拠には、レポートの該当箇所 (シナリオと step)、コード位置 `path:line`、要求の行のどれかを書く。
 
 手順 4 で findings に書く値:
 
@@ -80,17 +81,17 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 
 | 種類 | パス |
 |---|---|
-| ゲート結果 | `<run>/reports/gates.json` と各ゲートの JSON レポート (`unit.<tier>.json`、`contract.<tier>.json`、`uc-bdd.json`、`acceptance-api.json`) |
-| トレース | `<run>/traces/*.jsonl` |
+| ゲート結果 | `<run>/reports/gates.json` と各ゲートの JSON レポート (`unit.<tier>.json`、`contract.<tier>.json`、`uc-bdd.json`、`acceptance-api.json`)。派遣文に `回し直しで通ったゲート` があれば、その写し (`<run>/reports/gates.failed-<n>.json`。1 回目に落ちたテストの名前と出力の末尾) |
 | 前提 | 引数の assumptions ファイル `<run>/attempt-<n>/assumptions.<tier>.yaml` (**観点 1 を終えてから開く**) |
 | シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く) |
 | 要求 | `docs/requirements/requirements.yaml` の該当 spec_ids、`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` |
+| 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が決めて作ったことの記録。ここで決まっていることは、仕様に照合先がある扱いにする) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json` (と rdb-slice.yaml) |
-| 画面 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story |
-| 実装 | `git diff --name-only <base_head>..HEAD` の変更ファイルと、commit 前の変更 (呼び出し側が一覧を渡す)。自ティアの `apps/<tier>/`。変更前との差分 (呼び出し側が渡す差分ファイル。git を使わずに、変更前のコードと比べる材料にする) |
+| 画面 (画面を持つティア) | `docs/design/screens.yaml` の該当画面、`packages/ui/` の部品と story (この機能が足した部品は、変更ファイルの一覧のうち `packages/ui/` の下) |
+| 実装 | `git diff --name-only <base_head>..HEAD` の変更ファイルと、commit 前の変更 (呼び出し側が一覧を渡す)。自ティアのフォルダ `<tier-dir>/`。変更前との差分 (呼び出し側が渡す差分ファイル。git を使わずに、変更前のコードと比べる材料にする) |
 | 固定指示 | 派遣文で渡された「実装者の固定指示」のパス (`<skills>/<実装者のスキル>/references/<固定指示>.md` の形)。前提の照合先として読む。このスキルから他スキルの手順書を直接参照しない |
-| 他 UC への波及 (例外) | 呼び出し側が渡す「他 UC と共有する変更ファイル」、自ティアの変更ファイルの import 元 (`rg` で辿る)、`contracts/uc-index.yaml`、`docs/as-built/_system/traceability-index.json`、候補に紐づく他 UC のシナリオ (`features/<業務>/<他 slug>.feature`) |
+| 他 UC への波及 (例外) | 呼び出し側が渡す「他 UC と共有する変更ファイル」、自ティアの変更ファイルを読み込んでいる側 (`rg` で辿る)、`contracts/uc-index.yaml`、`docs/as-built/_system/traceability-index.json`、候補に紐づく他 UC のシナリオ (`features/<業務>/<他 slug>.feature`) |
 
 ## 書いてよいもの (write-set)
 
@@ -101,7 +102,7 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 
 | 決まり | 扱い |
 |---|---|
-| 根拠の無い severity を付けない | レポート、トレース、要求の行のどれかを必ず指す |
+| 根拠の無い severity を付けない | レポート、コード位置、要求の行のどれかを必ず指す |
 | 一般論を指摘しない | 可読性、性能、運用性は、ルールに書かれているときだけ指摘する。機械のゲートが見るものは繰り返さない |
 | 仕様の側に立つ | 「動くように仕様と違うことをしている」は `contradicts` で blocker にする。仕様の側が間違っていると思っても同じである |
 | 仕様の問題は前のステップの課題にする | findings の `upstream_issues` に、戻し先を付けて書く。振り分けは進行役が行う |

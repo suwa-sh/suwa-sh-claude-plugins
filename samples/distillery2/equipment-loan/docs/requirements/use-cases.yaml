@@ -1,0 +1,32 @@
+version: "1.0"
+system_name: 備品貸出予約システム
+use_cases:
+  - uc_id: 21036f9e
+    business: 備品貸出管理
+    buc: 備品貸出予約フロー
+    uc: 備品の貸出を予約する
+    slug: reserve-equipment
+    spec_ids:
+      - SPEC-001-01
+    spec_ids_rejected: []
+    actors:
+      - 社員
+    tiers_hint:
+      - frontend
+      - backend
+    tiers:
+      - web
+      - api
+    status: done
+  - uc_id: fed9bd87
+    business: 備品貸出管理
+    buc: 貸出開始予約取得フロー
+    uc: 貸出開始の予約一覧を取得する
+    slug: list-reservations-starting-on-date
+    spec_ids:
+      - SPEC-002-01
+    spec_ids_rejected: []
+    actors: []
+    tiers_hint:
+      - backend
+    status: planned

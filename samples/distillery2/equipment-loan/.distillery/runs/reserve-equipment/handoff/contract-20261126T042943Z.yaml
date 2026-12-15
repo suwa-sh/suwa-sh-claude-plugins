@@ -1,0 +1,26 @@
+schema_version: distillery2.handoff/v1
+step: contract
+asks: []
+upstream_issues: []
+refutations: []
+decisions:
+  - id: D1
+    topic: "日付の年の範囲"
+    choice: "Date の年を 0001 から 9999 に限る。pattern を先読み無しの正規表現にして、年 0000 を形の誤りにする"
+    reason: "記録する PostgreSQL の date が年 0000 を受けない。Go の正規表現 (RE2) は先読みを扱えないので、契約テストで使える書き方にした"
+  - id: D2
+    topic: "本文の上限の測り方"
+    choice: "64 KiB は、送られた本文の 65536 バイトとする。超えた本文は中身を読まずに VALIDATION_ERROR の 400 にする"
+    reason: "API の今の上限 (前提 A-003) と同じ値で、人が契約で決めると答えた"
+  - id: D3
+    topic: "Content-Type の受け方"
+    choice: "メディアタイプが application/json なら受ける。大文字と小文字は区別せず、charset などの引数を許す。Content-Type が無いときも VALIDATION_ERROR にする"
+    reason: "application/json; charset=utf-8 を送る呼び出し側を落とさないため。無いときを別扱いにすると、返すコードが 2 つに分かれる"
+  - id: D4
+    topic: "新しい誤りの status とコード"
+    choice: "413 や 415 を足さず、どちらも VALIDATION_ERROR の 400 にする。判定の順番では、本文の形と同じ 1 番目に置く"
+    reason: "課題の推奨どおり。ErrorCode と status の対応 (ADR 0011) を変えずに済む"
+  - id: D5
+    topic: "本文の上限の例の作り方"
+    choice: "社員ID に 66000 文字の a を入れた例を置く (JSON にして 66122 バイト)。この例は 400 になることだけを確かめる"
+    reason: "知らない項目を許さないので、上限を超える本文は必ずどれかの項目の形も崩れる。どちらで落ちても同じ 400 なので、呼び出し側から見た結果は変わらない"

@@ -67,6 +67,31 @@ test('rewind: 契約へ巻き戻すと contract 以降の done を退避し、�
   assert.equal(rs.status(dir).rewinds, 1);
 });
 
+test('rewind: tier を終えた後に契約・シナリオへ巻き戻すと attempt を上げる (前回の前提の記録と検証結果を上書きしない)。tier の前なら上げない', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-rewind-'));
+  const dir = rs.openRun(root, 'resubmit');
+  // tier の前: 上げない
+  for (const s of ['scenario', 'contract', 'scaffold']) rs.markDone(dir, s, {});
+  assert.equal(rs.rewind(dir, 'contract').attempt, 1);
+  assert.equal(rs.currentAttempt(dir), 1);
+  // 実装へ戻して attempt 2。検証まで終えてから契約へ戻す (実地確認で起きた並び)
+  for (const s of ['contract', 'scaffold', 'tier', 'contract-gate']) rs.markDone(dir, s, {});
+  assert.equal(rs.rewind(dir, 'implementation').attempt, 2);
+  w(dir, 'attempt-2/assumptions.backend-api.yaml', 'attempt: 2\n');
+  w(dir, 'attempt-2/findings.backend-api.yaml', 'attempt: 2\n');
+  for (const s of ['tier', 'contract-gate', 'integrate']) rs.markDone(dir, s, {});
+  const r = rs.rewind(dir, 'contract', { reason: '例が足りない' });
+  assert.equal(r.attempt, 3);
+  assert.equal(rs.currentAttempt(dir), 3);
+  assert.equal(rs.status(dir).attempt, 3);
+  assert.equal(rs.readEvents(dir).filter((e) => e.type === 'rewound').pop().attempt, 3);
+  assert.ok(fs.existsSync(path.join(dir, 'attempt-2/findings.backend-api.yaml')), '前回の検証結果が残る (tier の派遣に渡す)');
+  assert.ok(fs.existsSync(path.join(dir, 'attempt-3/attempt.json')));
+  // シナリオへ戻すときも同じ (--override-limit: 4 回目の巻き戻し)
+  for (const s of ['contract', 'scaffold', 'tier']) rs.markDone(dir, s, {});
+  assert.equal(rs.rewind(dir, 'scenario', { overrideLimit: true }).attempt, 4);
+});
+
 test('rewind implementation: attempt を 1 つ上げて tier から (契約ゲート・結合・検証・人レビューの差し戻しと同じ)', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-rewind-'));
   const dir = rs.openRun(root, 'resubmit');
@@ -79,19 +104,20 @@ test('rewind implementation: attempt を 1 つ上げて tier から (契約ゲ�
   assert.throws(() => rs.rewind(dir, 'tier'), /scenario \/ contract \/ implementation/);
 });
 
-test('上限: 巻き戻しと as-built からの差し戻しを合わせて 3 回で止まり、--override-limit のときだけ越える (CLI は exit 3)', () => {
+test('上限: 巻き戻しは 3 回で止まり、--override-limit のときだけ越える (CLI は exit 3)。結合の段へ戻す操作 (0.4.0 まで) は無い', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-rewind-'));
   const dir = rs.openRun(root, 'resubmit');
   const doneAll = () => { for (const st of rs.STAGES.slice(0, -1)) if (!rs.isDone(dir, st)) rs.markDone(dir, st); };
   doneAll();
   rs.rewind(dir, 'implementation');
   doneAll();
-  rs.returnToIntegrate(dir, {});
+  rs.rewind(dir, 'scenario');
   doneAll();
   rs.rewind(dir, 'contract');
   doneAll();
   assert.throws(() => rs.rewind(dir, 'contract'), (e) => e instanceof rs.LimitError && /上限 \(3 回\)/.test(e.message));
-  assert.throws(() => rs.returnToIntegrate(dir, {}), rs.LimitError);
+  assert.equal(rs.returnToIntegrate, undefined);
+  assert.equal(run([RS, 'return-to-integrate', dir, '{}']).code, 2, '無い操作は使い方を出して exit 2');
   const r = run([RS, 'rewind', dir, 'scenario']);
   assert.equal(r.code, 3);
   assert.equal(JSON.parse(r.out).limit_reached, true);
