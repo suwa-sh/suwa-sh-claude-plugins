@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('./yaml');
-const { hasNoAcceptance } = require('./acceptance');
+const { hasNoAcceptance, uniqueUseCasesBySlug } = require('./acceptance');
 
 const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
 const NOT_APPLICABLE = 'not_applicable';
@@ -12,7 +12,7 @@ function findUseCase(cwd, docsRoot, slug) {
   const file = path.join(cwd, docsRoot, 'requirements', 'use-cases.yaml');
   if (!fs.existsSync(file)) return null;
   const doc = parseYaml(fs.readFileSync(file, 'utf8'));
-  return (doc.use_cases || doc.ucs || []).find(u => u && u.slug === slug) || null;
+  return uniqueUseCasesBySlug(doc).get(slug) || null;
 }
 
 function acceptanceExemption(name, uc) {

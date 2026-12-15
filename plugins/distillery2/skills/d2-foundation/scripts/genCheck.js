@@ -44,7 +44,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
-const { hasAcceptanceIds, hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { hasAcceptanceIds, hasNoAcceptance, uniqueUseCasesBySlug } = require('../../d2-common/scripts/lib/acceptance');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
 const { scenariosOf, templateGlob, staticRoot, globToRe } = require('../../d2-common/scripts/lib/scenarios');
@@ -158,6 +158,7 @@ ${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').t
 })();
 ${hasAcceptanceIds.toString()}
 ${hasNoAcceptance.toString()}
+${uniqueUseCasesBySlug.toString()}
 const { summarize, summarizeJson, isNativeJson } = (() => {
   const module = { exports: {} };
 ${plan.scenarios.uc_bdd?.includes('{report}') ? fs.readFileSync(require.resolve('../../d2-common/scripts/lib/testReport'), 'utf8').trimEnd() : ''}
@@ -268,12 +269,10 @@ function acceptanceExemptions() {
   if (!fs.existsSync(file)) return new Map();
   const doc = parseYaml(fs.readFileSync(file, 'utf8'));
   const reasons = new Map();
-  for (const uc of doc.use_cases || []) {
-    if (!uc?.slug) continue;
-    const reason = !reasons.has(uc.slug) && hasNoAcceptance(uc) ? uc.no_acceptance_reason.trim() : null;
-    reasons.set(uc.slug, reason);
+  for (const [slug, uc] of uniqueUseCasesBySlug(doc)) {
+    if (hasNoAcceptance(uc)) reasons.set(slug, uc.no_acceptance_reason.trim());
   }
-  return new Map([...reasons].filter(([, reason]) => reason !== null));
+  return reasons;
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。

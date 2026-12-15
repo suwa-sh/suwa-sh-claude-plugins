@@ -43,7 +43,7 @@ const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
 const { GATES, NOT_APPLICABLE, acceptanceExemption, gateSucceeded, gateRecordReady } = require('../../d2-common/scripts/lib/gateResults');
-const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { acceptanceIndex, hasAcceptanceIds, uniqueUseCasesBySlug, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
 const { listOpenUpstreamNotes } = require('../../d2-common/scripts/feedbackBatch');
@@ -170,8 +170,7 @@ function collect(opts) {
   const docs = (rel) => path.resolve(cwd, docsRoot, rel);
 
   const ucDoc = readYamlIfExists(docs('requirements/use-cases.yaml')) || {};
-  const ucs = ucDoc.use_cases || ucDoc.ucs || [];
-  const uc = ucs.find((u) => u.slug === slug) || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
+  const uc = uniqueUseCasesBySlug(ucDoc).get(slug) || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
 
   const reqDoc = readYamlIfExists(docs('requirements/requirements.yaml')) || {};
 

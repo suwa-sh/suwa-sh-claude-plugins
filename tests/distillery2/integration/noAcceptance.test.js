@@ -182,4 +182,12 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   gates(['--only', 'acceptance']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(cwd, gatePath), 'utf8')).gates.find(g => g.name === 'acceptance').note, '# 記号を割り当てるだけ');
   assert.match(check(), /対象なし: # 記号を割り当てるだけ/);
+
+  write(ucPath, { use_cases: [uc, { ...uc, no_acceptance_reason: undefined }] });
+  write(gatePath, record);
+  extract();
+  assert.equal(entry().gates, 'fail');
+  assert.match(strict(1), /gates.json: ゲート記録の不一致/);
+  assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/);
+  assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/);
 });
