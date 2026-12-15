@@ -379,7 +379,7 @@ test('文書だけの pipeline 見本を点検し、要求・契約・課題の�
 
 test('実装ありを写し、完了済みと未着手の対応を分け、削除のあともタグの原本から照合する', (t) => {
   const { repo } = fixture(t);
-  const { info, scoped } = inspectScope(t, repo, ['--allow-setting', '.git*']);
+  const { info, scoped } = inspectScope(t, repo, ['--allow-setting', '.gitignore']);
   assert.equal(info.kind, 'implemented');
   assert.deepEqual(info.instructions, [{ path: 'AGENTS.md', repo: 'target' }]);
   assert.deepEqual(info.cross_cutting.find((entry) => entry.path.endsWith('規約.md')).referenced_by,
@@ -451,7 +451,6 @@ test('控えの外部の親は実体を使い、控え自体とリポ内の親�
   call(repo, 'verifyUnchanged', [...ref, '--scope', scope]);
   fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
   assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
-  fs.symlinkSync(destination, path.join(repo, '.git', 'scope-target'), 'dir');
   const insideLink = path.join(repo, 'scope-target');
   fs.symlinkSync(destination, insideLink, 'dir');
   assert.match(call(repo, 'verifyUnchanged', [...ref, '--scope', path.join(insideLink, 'scope.json')], 1).errors[0], /シンボリックリンク/);
@@ -654,8 +653,19 @@ test('実行設定は保護を緩めず、控えの設定一覧と新規ファ�
   const { repo } = fixture(t, { implemented: false, change(target) {
     write(target, 'service/settings/custom.def', 'before');
     write(target, 'package.json', '{}');
+    fs.chmodSync(path.join(target, 'service/src/main.txt'), 0o755);
   } });
-  const { scoped } = inspectScope(t, repo, ['--allow-setting', 'service/settings/*.def']);
+  const rejected = new Map([
+    ['service/**', /個別のファイル/], ['service', /通常ファイル/], ['unknown.conf', /通常ファイル/],
+    [ACCEPTANCE, /シナリオ/], [REQ, /削除対象/], ['service/src/main.txt', /実行可能ファイル/],
+  ]);
+  for (const [file, reason] of rejected) {
+    const out = call(repo, 'inspect', ['--write-scope', path.join(tmp(t), 'scope.json'), '--allow-setting', file], 1);
+    assert.match(out.errors[0], reason);
+  }
+  const { scoped, info, scope } = inspectScope(t, repo, ['--allow-setting', 'service/settings/custom.def']);
+  assert.deepEqual(info.settings_files, ['service/settings/custom.def']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(scope)).settings_files, info.settings_files);
   call(repo, 'copyUseCases', ref);
   call(repo, 'tagScenarios', ref);
   writeYaml(repo, '.distillery/config.yaml', { commands: { lint: 'runner --config service/src/main.txt' } });
@@ -769,7 +779,7 @@ test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行�
   git(relay, ['archive', '--output', archive, 'HEAD']);
   execFileSync('tar', ['-xf', archive, '-C', repo]);
   start(repo);
-  const { info, scoped } = inspectScope(t, repo, ['--allow-setting', '.git*']);
+  const { info, scoped } = inspectScope(t, repo);
   assert.equal(info.kind, 'implemented');
   const { requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files } = info.counts;
   assert.deepEqual([requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files],

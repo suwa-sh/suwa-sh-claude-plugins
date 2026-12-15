@@ -6,19 +6,24 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
-const { globToRe, globProblems } = require('../../../d2-common/scripts/lib/glob');
 
 const plainFile = ({ mode }) => /^100[67]/.test(mode);
 
-function settingFiles(patterns, entries, removal) {
-  demand(Array.isArray(patterns), '設定を変更できるパスの一覧が不正です');
-  const rules = patterns.map((pattern) => {
-    relative(pattern);
-    demand(!globProblems(pattern).length, `設定のパスの形が不正です: ${pattern}`);
-    return globToRe(pattern);
+function settingFiles(source, paths, entries, removal, onDisk = false) {
+  demand(Array.isArray(paths), '設定を変更できるパスの一覧が不正です');
+  const tierDirs = (source.config?.tiers || []).map(({ dir }) => dir === '.' ? '' : relative(dir));
+  return [...new Set(paths)].sort().map((file) => {
+    relative(file);
+    demand(!/[?*\[\]{}]/.test(file), `設定には個別のファイルを指定してください: ${file}`);
+    const entry = entries.get(file);
+    demand(entry && plainFile(entry), `設定が追跡済みの通常ファイルではありません: ${file}`);
+    demand(!removal.has(file) && !file.endsWith('.feature'), `シナリオや削除対象を設定に指定できません: ${file}`);
+    if (tierDirs.some((dir) => !dir || file.startsWith(`${dir}/`))) {
+      const mode = onDisk ? lstat(locate(source.target.root, file))?.mode : 0;
+      demand(entry.mode !== '100755' && !(mode & 0o111), `ティア内の実行可能ファイルを設定に指定できません: ${file}`);
+    }
+    return file;
   });
-  return [...entries].filter(([file, entry]) => plainFile(entry) && !removal.has(file) && !file.endsWith('.feature')
-    && rules.some((rule) => rule.test(file))).map(([file]) => file).sort();
 }
 
 function scopeLocation(root, file) {
@@ -45,9 +50,9 @@ function saveScope(source, inspection, file, settings, commit) {
   const entries = snapshot(source.target.root, commit).entries;
   const remove = inspection.remove.map(relative).sort();
   demand(remove.every((entry) => entries.has(entry) && plainFile(entries.get(entry))), '点検した commit に通常ファイルとして存在しない削除候補があります');
+  const allowed = settingFiles(source, settings, entries, new Set(remove), true);
   const scope = { version: 1, source: inspection.source, repo: inspection.repo, commit,
-    copy: inspection.copy, remove, settings,
-    settings_files: settingFiles(settings, entries, new Set(remove)) };
+    copy: inspection.copy, remove, settings: allowed, settings_files: allowed };
   const absolute = scopeLocation(source.target.root, file);
   const specRoot = path.join(source.specs.root, source.prefix);
   const specRepo = specificationRepo(source);
@@ -70,7 +75,7 @@ function readScope(source, file) {
   const expected = removalPaths(source, [...entries.keys()]).sort();
   demand(isDeepStrictEqual(scope.remove, expected) && expected.every((entry) => plainFile(entries.get(entry))),
     '範囲の控えの削除一覧が点検した commit と一致しません');
-  demand(isDeepStrictEqual(scope.settings_files, settingFiles(scope.settings, entries, new Set(expected))),
+  demand(isDeepStrictEqual(scope.settings_files, settingFiles(source, scope.settings, entries, new Set(expected))),
     '範囲の控えの設定一覧が点検した commit と一致しません');
   const expectedCopy = JSON.parse(JSON.stringify(copyInventory(source)));
   demand(isDeepStrictEqual(scope.copy, expectedCopy),
@@ -99,7 +104,8 @@ function verifyUnchanged(source, scopeFile) {
     const unchanged = kind === 'scenarios'
       ? equalBytes(source.target, file, scenarioContent(source, context, file))
       : source.target.has(file) && git(source.target.root, ['hash-object', '--no-filters', '--', file]).trim() === entry.id;
-    if (unchanged) continue;
+    const executable = Boolean(lstat(locate(source.target.root, file))?.mode & 0o100);
+    if (unchanged && executable === (entry.mode === '100755')) continue;
     if (kind === 'settings') changedSettings.push(file);
     else errors.push(`${kind === 'scenarios' ? 'シナリオ' : '保護対象'}が変わりました: ${file}`);
   }

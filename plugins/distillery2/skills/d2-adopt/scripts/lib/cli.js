@@ -15,6 +15,7 @@ const commands = {
     if (result.ok && opts['write-scope']) {
       const scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || [], commit);
       result.scope = { file: opts['write-scope'], commit: scope.commit };
+      result.settings_files = scope.settings_files;
     }
     return result;
   },
