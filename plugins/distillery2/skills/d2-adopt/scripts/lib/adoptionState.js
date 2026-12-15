@@ -110,6 +110,8 @@ function activeAdoption(root) {
   const incorporated = main && requireCompleted(root, main, { required: false });
   const state = head && recordAt(root, head);
   if (!state || incorporated?.source_tag === state.source_tag) return { incorporated };
+  demand(command(root, ['symbolic-ref', '--quiet', BRANCH_REF], { allow: [1] }) === null,
+    `${BRANCH} が別の参照を指しています。作業ブランチを確認してください`);
 
   // 完了の記録で省いた復旧情報も、作業ブランチの履歴から読む。
   const initial = command(root, ['log', '--first-parent', '--format=%H', '--diff-filter=A', '--reverse', head, '--', FILE]).split('\n')[0];
@@ -118,7 +120,7 @@ function activeAdoption(root) {
     && ref(root, `${initial}^1`) === saved.start_commit, '開始時の乗り換えの記録を確認できません');
   const tag = sourceTagRef(saved);
   const tagId = command(root, ['rev-parse', '--verify', '--quiet', tag], { allow: [1] })?.trim();
-  demand(tagId === saved.start_commit,
+  demand(tagId === saved.start_commit && command(root, ['symbolic-ref', '--quiet', tag], { allow: [1] }) === null,
     `復旧用のタグ ${saved.source_tag} が見つからないか、開始時の commit と違います。タグを ${saved.start_commit} を直接指す状態に戻してください`);
   return { head, state, saved };
 }
@@ -398,7 +400,7 @@ function abort(opts) {
   }
   requireWorktree(root, saved);
   command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
-    input: `start\nverify ${MAIN} ${saved.start_commit}\ndelete ${BRANCH_REF} ${head}\ndelete ${sourceTagRef(saved)} ${saved.start_commit}\nprepare\ncommit\n`,
+    input: `start\nverify ${MAIN} ${saved.start_commit}\noption no-deref\ndelete ${BRANCH_REF} ${head}\noption no-deref\ndelete ${sourceTagRef(saved)} ${saved.start_commit}\nprepare\ncommit\n`,
   });
   return { action: 'aborted', commit: saved.start_commit };
 }

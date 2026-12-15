@@ -357,17 +357,28 @@ test('復旧用タグの消失と移動を検出し、元の commit に戻した
   const begun = adoption(repo, 'begin');
   const { source_tag: tag, start_commit: startCommit } = begun.state;
   git(repo, ['tag', '-d', tag]);
-  for (const moved of [false, true]) {
-    if (moved) git(repo, ['tag', tag]);
+  const states = [
+    () => {},
+    () => git(repo, ['tag', tag]),
+    () => {
+      git(repo, ['tag', '-d', tag]);
+      git(repo, ['tag', 'user-tag', startCommit]);
+      git(repo, ['symbolic-ref', `refs/tags/${tag}`, 'refs/tags/user-tag']);
+    },
+  ];
+  for (const changeTag of states) {
+    changeTag();
     const before = adoptionSnapshot(repo);
     for (const op of ['detect', 'begin', 'abort']) {
       assert.match(adoption(repo, op, [], 1).errors[0], /復旧用のタグ/);
       assert.deepEqual(adoptionSnapshot(repo), before);
     }
   }
-  git(repo, ['tag', '-f', tag, startCommit]);
+  git(repo, ['symbolic-ref', '--delete', `refs/tags/${tag}`]);
+  git(repo, ['tag', tag, startCommit]);
   assert.equal(adoption(repo, 'detect').next, 2);
   assert.equal(adoption(repo, 'abort').action, 'aborted');
+  assert.equal(git(repo, ['rev-parse', 'user-tag']).trim(), startCommit);
 });
 
 test('無関係な同名ブランチと docs/impl のリンクがあっても通常の起動を選ぶ', (t) => {
