@@ -216,6 +216,20 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘3: 未着手の機能にも試行と完了印の混入を拒む', (t) => {
+  const { repo } = fixture(t);
+  call(repo, 'copyUseCases', ref);
+  call(repo, 'copyRecords', ref);
+  const args = [...ref, '--only', 'records', '--phase', 'final'];
+  call(repo, 'verifyCopies', args);
+  for (const file of ['attempt-7/attempt.json', 'stages/deliver.done.yaml']) {
+    const run = '.distillery/runs/check-notice';
+    write(repo, run + '/' + file, '{}');
+    assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /check-notice/);
+    fs.rmSync(path.join(repo, run), { recursive: true });
+  }
+});
+
 test('第3回・指摘2: API カタログの空欄は同じ機能の DB・コマンドに及ばない', (t) => {
   const { repo } = fixture(t, { implemented: false, change(target) {
     const file = IMPL + '/uc-map.yaml';

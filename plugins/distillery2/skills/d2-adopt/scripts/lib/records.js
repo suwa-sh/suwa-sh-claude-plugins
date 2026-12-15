@@ -203,16 +203,23 @@ function completedRecords(source) {
 function verifyRecords(source) {
   const { counts, notes, add } = recordSummary();
   const errors = [];
-  if (!source.useCases.length) return { counts, notes, errors };
-  // 写しの出力を利用せず、旧版のファイルと承認イベントから索引を集計する。
-  for (const evidence of evidenceRecords(source)) {
-    const { index, files, run } = evidence;
-    const adopted = `${run}/adopted`;
-    add(index);
-    const target = source.target;
+  const { target } = source;
+  const runs = '.distillery/runs';
+  const completed = new Set();
+  const delivered = new Set();
+  for (const slug of target.children(runs)) {
+    const run = `${runs}/${segment(slug)}`;
     if (target.children(run).some((name) => name.startsWith('attempt-'))) {
       errors.push(`別の試行の記録が混ざっています: ${run}`);
     }
+    if (target.has(`${run}/stages/deliver.done.yaml`)) delivered.add(run);
+  }
+  // 写しの出力を利用せず、旧版のファイルと承認イベントから索引を集計する。
+  for (const evidence of source.useCases.length ? evidenceRecords(source) : []) {
+    const { index, files, run } = evidence;
+    const adopted = `${run}/adopted`;
+    add(index);
+    completed.add(run);
     const expected = [...files.keys(), 'index.yaml'].map((file) => `${adopted}/${file}`).sort();
     if (!isDeepStrictEqual(target.list(adopted), expected)) errors.push(`引き継いだファイルの集合が一致しません: ${adopted}`);
     for (const [file, bytes] of files) {
@@ -227,6 +234,9 @@ function verifyRecords(source) {
     if (!target.has(marker) || !isDeepStrictEqual(parseYaml(target.read(marker).toString('utf8')), parseYaml(asYaml(deliverMarker(source, evidence))))) {
       errors.push(`完了の記録が一致しません: ${marker}`);
     }
+  }
+  for (const run of delivered) {
+    if (!completed.has(run)) errors.push(`旧版で完了していない機能に完了の記録があります: ${run}`);
   }
   return { counts, notes, errors };
 }

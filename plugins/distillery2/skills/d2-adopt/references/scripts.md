@@ -92,7 +92,7 @@ adopted/
 | `without_decision` | 承認判断がない判定の `tier` と `id`。点検では `missing.assumption_decisions` に機能 ID を添えて表示する |
 
 `stages/deliver.done.yaml` の `adopted_from` に `kind`、`uc_id`、`review_event`、`attempt`、機能の実行フォルダから索引への相対パス `index: adopted/index.yaml` を書く。
-一致検査は旧版からファイルと索引を照合し、実行フォルダ直下に `attempt-*` があれば止まる。
+一致検査は旧版からファイルと索引を照合する。移行先のすべての実行フォルダで `attempt-*` の混入を検査し、完了印を持つ機能は旧版の完了済み機能と一致させる。
 承認判断の件数は `counts.legacy_decisions` に出す。
 [旧版の記録の点検範囲](legacy-evidence.md) は `inspect.js` の `unchecked` とあわせて確認ページに示す。
 
