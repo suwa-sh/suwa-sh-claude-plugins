@@ -24,7 +24,7 @@ function checkResult(result, handoff = { upstream_issues: [] }) {
 
 test('結果ファイルの形: 手引きに書いた欄がそろっていれば通る (applied と blocked)', () => {
   assert.deepEqual(checkResult({ status: 'applied', targets: ['docs/adr/0016-x.md'], reason: '既定値の照合を外した', foundation_work: [] }), { code: 0, json: { ok: true, errors: [] } });
-  assert.equal(checkResult({ status: 'applied', targets: ['docs/nfr/nfr-grade.yaml'], reason: 'r', foundation_work: [{ what: '版を固定する', issue: 'pin' }] }, { upstream_issues: [{ id: 'pin', target_step: 'foundation' }] }).code, 0);
+  assert.equal(checkResult({ status: 'applied', targets: ['docs/nfr/nfr-grade.yaml'], reason: 'r', foundation_work: [{ what: '版を固定する', issue: 'pin' }] }, { upstream_issues: [{ id: 'pin', target_step: 'foundation', blocking: true }] }).code, 0);
   assert.equal(checkResult({ status: 'blocked', reason: 'スクリプトの直しが要る', reason_kind: 'plugin' }).code, 0);
   assert.equal(checkResult({ status: 'blocked', reason: 'ティア構成が変わる', reason_kind: 'scope' }).code, 0);
 });

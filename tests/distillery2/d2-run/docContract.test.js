@@ -1436,8 +1436,8 @@ test('5 回目の実地確認の続きの直し: 整形だけの落ちで基盤�
   const f = read('skills/d2-run/references/stage-foundation.md');
   assert.match(f, /### 前の段の担当のファイルが整形で落ちたとき/);
   assert.match(f, /基盤の担当には差し戻さない \(担当は、そのファイルを書けない\)。手順 4 からも繰り返さない/);
-  assert.match(f, /\| 2 \| 担当が直したファイルだけを名指しで `git add` \(`contracts\/\*\*`・`docs\/design\/\*\*` のうち、変わったもの\) → `git commit -m "foundation: format contracts and design"[^|]*\(名指しで add する。`git add -A` は、基盤の担当の未 commit の変更を巻き込む\) \|/);
-  assert.match(f, /\| 4 \| 受理の検査を、`--base` を最後の commit \(3。無ければ 2\) にして回し直す/);
+  assert.match(f, /\| 2 \| 「契約・画面だけを直したときの commit」に従い、件名 `foundation: format contracts and design`/);
+  assert.match(f, /\| 3 \| 受理の検査を、`--base` を 2 の最後の commit にして回し直す/);
   const u = read('skills/d2-run/references/stage-uc.md');
   assert.match(u, /\| 3 \| 回し直して通ったら、先へ進む。ただし、不安定として流さない [^|]*検証役の派遣文に `回し直しで通ったゲート: <写しの絶対パス>` を添える \(回し直しで通った写しが複数あれば、すべてを 1 行ずつ\)/);
   assert.match(read('skills/d2-verify/references/viewpoints.md'), /\| 回し直しで通ったゲート \(派遣文に `回し直しで通ったゲート` があるときだけ\) \|[^\n]*本体の不具合 [^|]*なら `kind: rerun_passed` の \*\*blocker\*\*/);
@@ -1447,4 +1447,19 @@ test('5 回目の実地確認の続きの直し: 整形だけの落ちで基盤�
   const r = read('skills/d2-run/references/routing.md');
   assert.match(r, /指摘がすべて `accepted` \(直し済み\) か `refuted` \(反証済み\) なら、レビューの判定に FAIL があっても承認/);
   assert.match(r, /\| 失敗したレビューを回し直すか \(規則で 1 回だけ回し直す。人に聞かない\) \| `page:review-retry:<場所>` \|/);
+});
+
+test('基盤の lint の戻し先・解消後の問い・レビュー後の commit の範囲を定める', () => {
+  const f = read('skills/d2-run/references/stage-foundation.md');
+  const lint = section('skills/d2-run/references/stage-foundation.md', '### lint で落ちたとき', '### 契約・画面だけを直したときの commit');
+  assert.match(lint, /複数のファイルが落ちたときは戻し先ごとに分ける/);
+  assert.match(lint, /落ちたコマンド・規則・対象ファイルを指定して差し戻す/);
+  assert.match(lint, /該当の課題を確認ページにも `page-open` の問いにも入れない/);
+  assert.match(f, /レビュー後に契約や画面部品を直すときは、下の「契約・画面だけを直したときの commit」に従う/);
+  assert.match(f, /`git add -- <直したファイル>` → `git commit --only -m "<件名>" -m "<attribution 行>" -- <同じファイル>`/);
+});
+
+test('決定を確定するために必須の基盤の作業は止める課題として引き継ぐ', () => {
+  assert.match(read('skills/d2-decide/references/feedback.md'), /戻し先 `foundation`、`blocking: true` の課題/);
+  assert.match(routingSection('### 決定の差分'), /`foundation_work` に載る課題は[^。]*`blocking: false` なら受理で差し戻す/);
 });
