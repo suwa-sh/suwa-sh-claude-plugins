@@ -203,7 +203,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   // 受理: 入口の文書を作り直してから、受理の検査を回す
   const acc = s3.slice(s3.indexOf('## 受理の検査 (手順 5)'));
   assert.ok(acc.indexOf('genDocsReadme.js --cwd .') < acc.indexOf('checkFoundation.js --base'), '入口の文書を作り直してから検査する');
-  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <手順 5 の 2 の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd \.` が exit 0/);
+  assert.match(acc, /`node <skills>\/d2-foundation\/scripts\/checkFoundation\.js --base <比較元の commit の ID> --handoff <基盤の担当の引き継ぎファイル> --cwd \.` が exit 0。比較元は手順 5 の 2 の commit/);
   // 担当が決めたことのうち後の段が頼るものは、決定への課題にせず、基盤の決めごとの文書に記録させる (受理の検査が照合する)
   assert.match(acc, /\| 基盤の決めごとの文書 \(`docs\/foundation\/conventions\.md`\) があり、形が合う。担当が決めたこと \(引き継ぎファイルの `decisions`\) のうち後の段が頼るものが、文書に載っている \| 基盤の担当 \|/);
   assert.match(acc, /基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない/);
@@ -1438,8 +1438,7 @@ test('5 回目の実地確認の続きの直し: 整形だけの落ちで基盤�
   const f = read('skills/d2-run/references/stage-foundation.md');
   assert.match(f, /### 前の段の担当のファイルが整形で落ちたとき/);
   assert.match(f, /基盤の担当には差し戻さない \(担当は、そのファイルを書けない\)。手順 4 からも繰り返さない/);
-  assert.match(f, /\| 2 \| 「契約・画面だけを直したときの commit」に従い、件名 `foundation: format contracts and design`/);
-  assert.match(f, /\| 3 \| 受理の検査を、`--base` を 2 の最後の commit にして回し直す/);
+  assert.match(f, /\| 2 \| 「契約・画面を直した後の手順」に従い、件名 `foundation: format contracts and design`/);
   const u = read('skills/d2-run/references/stage-uc.md');
   assert.match(u, /\| 3 \| 回し直して通ったら、先へ進む。ただし、不安定として流さない [^|]*検証役の派遣文に `回し直しで通ったゲート: <写しの絶対パス>` を添える \(回し直しで通った写しが複数あれば、すべてを 1 行ずつ\)/);
   assert.match(read('skills/d2-verify/references/viewpoints.md'), /\| 回し直しで通ったゲート \(派遣文に `回し直しで通ったゲート` があるときだけ\) \|[^\n]*本体の不具合 [^|]*なら `kind: rerun_passed` の \*\*blocker\*\*/);
@@ -1453,12 +1452,25 @@ test('5 回目の実地確認の続きの直し: 整形だけの落ちで基盤�
 
 test('基盤の lint の戻し先・解消後の問い・レビュー後の commit の範囲を定める', () => {
   const f = read('skills/d2-run/references/stage-foundation.md');
-  const lint = section('skills/d2-run/references/stage-foundation.md', '### lint で落ちたとき', '### 契約・画面だけを直したときの commit');
+  const lint = section('skills/d2-run/references/stage-foundation.md', '### lint で落ちたとき', '### 契約・画面を直した後の手順');
+  assert.match(lint, /`lint` \(ティアごと\) か `quality` \(リポ全体で 1 回\)/);
   assert.match(lint, /複数のファイルが落ちたときは戻し先ごとに分ける/);
   assert.match(lint, /落ちたコマンド・規則・対象ファイルを指定して差し戻す/);
+  assert.match(lint, /「契約・画面を直した後の手順」に従い、件名 `foundation: fix contracts and design lint`/);
   assert.match(lint, /該当の課題を確認ページにも `page-open` の問いにも入れない/);
-  assert.match(f, /レビュー後に契約や画面部品を直すときは、下の「契約・画面だけを直したときの commit」に従う/);
-  assert.match(f, /`git add -- <直したファイル>` → `git commit --only -m "<件名>" -m "<attribution 行>" -- <同じファイル>`/);
+  assert.match(f, /レビュー後に契約や画面部品を直すときは、下の「契約・画面を直した後の手順」に従う/);
+});
+
+test('契約・画面の修正後は生成物を作り直して比較元を更新し、内容が変わったら基盤の成果物と目視を更新する', () => {
+  const doc = read('skills/d2-run/references/stage-foundation.md');
+  const fix = doc.slice(doc.indexOf('### 契約・画面を直した後の手順\n'));
+  assert.match(fix, /`git add -- <直したファイル>` → `git commit --only -m "<件名>" -m "<attribution 行>" -- <同じファイル>`/);
+  assert.match(fix, /この修正を入力に使う生成物を作り直す。画面の見本を直したら `importUi\.js` も回す/);
+  assert.match(fix, /変わった生成物だけを 1 と同じ方法・件名で commit する。最後の commit の ID を比較元として控える/);
+  assert.match(fix, /受理の検査の `--base` に使い、基盤の担当を再派遣するときも派遣文の `受理の検査の --base` にこの ID を渡す/);
+  assert.match(fix, /内容を変えたときは、影響を受ける契約テスト・移行ファイル・見本を基盤の担当に更新させる/);
+  assert.match(fix, /整形だけで内容が同じなら、この更新と目視のやり直しは省ける/);
+  assert.match(fix, /更新した比較元で受理の検査を回し直す。内容を変えたときは、検査が通ってから [^\n]+ の当てはまる目視の項目もやり直す/);
 });
 
 test('決定を確定するために必須の基盤の作業は止める課題として引き継ぐ', () => {
