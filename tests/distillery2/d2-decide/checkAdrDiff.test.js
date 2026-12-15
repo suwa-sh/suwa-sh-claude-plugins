@@ -75,7 +75,7 @@ test('決定の直しの結果 (--result) に基盤の作業 (foundation_work) �
     const r = spawnSync(process.execPath, [script, '--result', w('result.json', result), '--handoff', w('handoff.json', handoff)], { encoding: 'utf8' });
     return { code: r.status, json: JSON.parse(r.stdout.trim().split('\n').pop()) };
   };
-  const issue = (id, target_step) => ({ id, target_step, title: 't', detail: 'd', evidence: 'e', recommended_fix: 'f' });
+  const issue = (id, target_step) => ({ id, target_step, title: 't', detail: 'd', evidence: 'e', recommended_fix: 'f', blocking: true, blocking_reason: '設定が決定と食い違う' });
   const handoff = (issues) => ({ schema_version: 'distillery2.handoff/v1', step: 'decide', asks: [], upstream_issues: issues });
   const applied = (foundation_work) => ({ status: 'applied', targets: ['docs/adr/0015-machine-checks.md'], reason: 'r', ...(foundation_work === undefined ? {} : { foundation_work }) });
   // 実地確認の形: lint の規則と道具の版の固定を決定に書いたが、基盤への課題にしなかった (実行設定の欄には出ないので、実行設定の差の検査も拾わない)
@@ -85,6 +85,11 @@ test('決定の直しの結果 (--result) に基盤の作業 (foundation_work) �
   assert.equal(check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([issue('biome-rules', 'requirements')])).code, 1, '戻し先が基盤でない課題は数えない');
   const ok = check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([issue('biome-rules', 'foundation')]));
   assert.equal(ok.code, 0, JSON.stringify(ok.json));
+  const noted = { ...issue('biome-rules', 'foundation'), blocking: false, assumption: '今の設定で進む' };
+  const wrong = check(applied([{ what: 'biome の規則を設定に足す', issue: 'biome-rules' }]), handoff([noted]));
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.json.errors.join('\n'), /biome-rules.*blocking: true/);
+  assert.equal(check(applied([]), handoff([noted])).code, 0, '必須の作業に含まれない指摘は後回しにできる');
   assert.equal(check(applied([]), handoff([])).code, 0, '基盤の作業が無いと明示した結果は通る');
   const noField = check(applied(undefined), handoff([]));
   assert.equal(noField.code, 1);

@@ -15,7 +15,7 @@
 
 ## 回し方
 
-1. `reviewStep.js run --point <場所> (--target <パス> ... | --targets-file <一覧> [--tier <ティアの id> | --prefix <前方一致>]) --out <場所の置き場> [--known <課題ファイル> ...]` (Bash の timeout は 600000 ms。スクリプトは 540 秒で切り上げる)。場所の置き場は機能の中なら `<run>/reviews/<場所>[-<tier>]/`、上流なら `.distillery/reviews/<場所>/` (どちらも追跡する)。
+1. `reviewStep.js run --point <場所> (--target <パス> ... | --targets-file <一覧> [--tier <ティアの id> | --prefix <前方一致>]) [--run <run>] [--known <課題ファイル> ...]` (Bash の timeout は 600000 ms。スクリプトは 540 秒で切り上げる)。機能のレビューでは `--run <run>` が要る。スクリプトが決める置き場は機能の中なら `<run>/reviews/<場所>[-<tier>]/`、上流なら `.distillery/reviews/<場所>/` (どちらも追跡する)。`--out` は省く。指定した場合は正規の置き場と違えば、何も作らず正しい引数を返す。
    スクリプトが `<場所の置き場>/<n>/round<k>.md` に書く (1 ラウンド目は新しい `<n>`、2 ラウンド目は同じ `<n>`。結果の `dir`)。同じ場所を同じ起動で 2 回回しても前の結果を上書きしない。
    課題にした指摘 (この場所の成果物への課題ファイル) は `--known` で渡す (依頼文の「既知 (報告不要)」に載り、次のラウンドで出直さない)。
    課題ファイルの無い既知のこと (上流で止めている機能が持つ、まだ main に載っていない契約の変更) は `--known-note "<1 行の文>"` で渡す (基盤の差分のレビューでの選び方は、d2-run の routing.md「基盤の差分」)。
@@ -26,7 +26,7 @@
 2. 結果の JSON の `status`:
    - `reviewed`: 指摘が 1 件以上なら、その場所の担当を「反証して直す」で派遣し直す (write-set はその場所と同じ。引き継ぎファイルの `refutations` に全件)。0 件なら次へ。
      `--diff-base` を付けたときは、記憶に置いた指摘を除いた件数 (`in_scope`) で見る (`refutations` も、記憶に置いた指摘を除く全件)
-   - `unavailable` / `timed_out` / `failed`: **未レビュー**。`timed_out` と `failed` は、先に同じコマンドを 1 回だけ回し直す (routing.md「縦・横レビュー」の 4)。それでも未レビューのときと `unavailable` は、自律モードは人に返し、「同じモデルで代わりにレビューする / このまま進む / 止める」を聞く。推奨案で進めるモードは、同じ依頼文 (`prompt` のファイル) を新しいサブエージェント (Agent ツール、同じモデル) に渡して、そのラウンドの結果 (`round<k>.md`) を書かせ、`fallback: same-model` を決めたことの記録に残す
+   - `unavailable` / `timed_out` / `failed`: **未レビュー**。[routing.md「縦・横レビュー」](../../d2-run/references/routing.md#縦横レビュー) の未レビュー時の手順に従う。
 3. **2 ラウンド目**は 1 回だけ、1 ラウンド目に `FAIL` の観点があるか、反証で `accepted` になった指摘に high / critical があるときに回す (`--round 2 --previous <round1.md>`)。それ以外は直したまま進め、「外部の再レビューなし」を決めたことの記録に残す
 4. 反証で `needs_info` が残ったら、自律モードは人に返し、推奨案で進めるモードは進行役が推奨を作って仮置きする (d2-run の routing.md「人に返すとき」)
 
@@ -41,7 +41,7 @@
 | 基盤 | 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) | 派遣しない。指摘が正しければ、入力 (決定の記録・契約) の課題にするか、進行役がスクリプトを回し直す |
 | 基盤 | 骨格・テストの土台・qlty の設定・CI の定義・契約テスト・基盤の決めごとの文書 (担当が作るもの) | `d2-foundation` (直す内容を派遣文に添える) |
 | 基盤 | 契約 (UC がまだ無い) | `d2-contract mode=skeleton` |
-| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添え、受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 (派遣の前の commit から、UC のエントリと operation の定義が変わっていない)。直している課題が求めた共通の要素の変更で exit 1 になるときは、routing.md「基盤の差分」の 3 の表で決める |
+| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添える。派遣の直前の HEAD を比較元として、担当の変更を commit する前の受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 であることを確かめる (この 1 回の派遣で、UC のエントリと operation の定義を変えていないかを見る)。直している課題が求めた共通の要素の変更で exit 1 になるときと、変更を確定した後の差分全体の再検査は、routing.md「基盤の差分」の 3 に従う |
 | 基盤 | 画面部品 | `d2-design mode=feedback items=<直すファイルと内容>` |
 | 契約 | — | `d2-contract mode=uc uc=<slug>` |
 | 実装 | — | `d2-implement mode=tier uc=<slug> tier=<tier> attempt=<今の n>` |

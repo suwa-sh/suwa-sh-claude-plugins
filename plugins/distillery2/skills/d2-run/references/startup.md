@@ -8,7 +8,7 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 
 | 結果の `next` | すること |
 |---|---|
-| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
+| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` の場合のレビュー方法は [routing.md](routing.md)「別系統のレビューを回せないとき」に従う |
 | `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
 | `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は足りないファイル、`harness.untracked` は在るが commit していないファイル (前の起動が展開の途中で切れた。下の手順を 1 からやり直す: 展開のスクリプトは在るファイルを飛ばすので、続きから進む) |
 
@@ -82,3 +82,5 @@ headless の起動では、`python3` の実行の許可が要る (許可が無�
 ### 再開のときの例外
 
 ④ の再開では、対象の変更がすべて `runState.js status` の `next_stage` の派遣の書き込み範囲 (派遣表) の中なら、止まった段の成果物なので整理を依頼せず、その段の受理の検査からやり直す (範囲の外が 1 つでもあれば止まる。引き継ぎファイル `<run>/handoff/**` は範囲の外でも数えない)。
+
+④ の再開で `pending_page` があるときは、`implPaths.js dirty --cwd . --resume-pending` で判定する。同じ feature の run にある正規の未追跡記録だけを判定から外す ([run-state.md「確認ページの回答待ちで残る記録」](run-state.md#確認ページの回答待ちで残る記録))。run の追跡済みファイルに変更があれば、引き継ぎファイルも含めて止まり、整理を依頼する。run の外の段の成果物には上の派遣の書き込み範囲の判定を適用し、通ったら routing.md「確認ページの置き場と、止まった後の再開」に従う。

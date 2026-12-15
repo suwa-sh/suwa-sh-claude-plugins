@@ -149,6 +149,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // 生成物は Node.js だけで動くように、共有 YAML パーサと UC の判定を埋め込む。
 const { parseYaml } = (() => {
@@ -175,8 +176,12 @@ const only = opt('--only');
 const noCodegen = args.includes('--no-codegen');
 if (!['ci', 'hook'].includes(mode)) { console.error('--mode は ci か hook'); process.exit(2); }
 if (only && !ASPECTS.includes(only)) { console.error(\`--only は \${ASPECTS.join(' / ')}\`); process.exit(2); }
-const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).stdout.trim() || process.cwd();
-process.chdir(root);
+const root = fs.realpathSync(process.cwd());
+const scriptRoot = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+if (scriptRoot !== root) {
+  console.error(\`一括チェックは対象リポのルートで実行してください: \${scriptRoot} (現在: \${root})。そのルートの node scripts/check.mjs --mode \${mode} を使ってください\`);
+  process.exit(2);
+}
 
 const q = (s) => \`'\${String(s).replace(/'/g, \`'\\\\''\`)}'\`;
 const results = [];

@@ -9,7 +9,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 
 ## 始めるとき
 
-新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
+新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ git-delivery.md「UC branch の開始と再開」の 2 に従って `startFeature.js` で branch と run を作り、その後に `models_resolved` を記録する。
 自動選択の結果に `postponed` があり `due: true` なら (人が途中で直すと頼んだときだけ)、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。`due: false` なら、記憶に置いた指摘では待たずに始める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
@@ -176,7 +176,7 @@ sub が「結線の変更は不要」と判断し、integrate.md の完了条件
 
 1. `node runState.js verify-list <run>` で、変更ファイルの一覧 `.distillery/logs/verify-<slug>-attempt-<n>.txt` と、変更前との差分 `.distillery/logs/verify-<slug>-attempt-<n>.diff` を書く (どちらも gitignore。件数で渡し方を変えず、**常に**ファイルで渡す)。
    結果の `uncommitted` が 0 でなければ、先に commit する (verify の前の段の変更が残っている。作業ツリーが clean の状態で検証させる)
-2. 実装のレビュー (`--point implementation`) を、ティアごとに 1 依頼を順に回す: `reviewStep.js run --point implementation --targets-file <一覧> --tier <tier> --out <run>/reviews/implementation-<tier>` (対象は一覧のそのティアの分。ティアのフォルダは実行設定から引く)。
+2. 実装のレビュー (`--point implementation`) を、ティアごとに 1 依頼を順に回す: `reviewStep.js run --point implementation --targets-file <一覧> --tier <tier> --run <run>` (対象は一覧のそのティアの分。ティアのフォルダは実行設定から引く)。
    一覧にそのティアのフォルダで始まる行が 1 つも無いティア (契約の生成物だけが変わったティアなど) は、レビューを回さない (`reviewStep.js` は対象が無いと exit 2 で拒む)。`decisionLog.js add --run <run> --page page:review-skip:implementation-<tier> --question "実装のレビューを回すか" --answer "回さない (変更ファイルが無い)" --by rule` で残し、検証役は派遣する
 3. 指摘があれば routing.md「縦・横レビュー」のとおり、そのティアの担当を「反証して直す」で派遣する。
    引き継ぎファイルの `refutations` に `accepted` が 1 件でもあれば (コードか前提が変わった)、全ティアで `validateAssumptions.js record` を回し直し、`runGates.js --uc <slug> --tiers <関与ティア>` で全段を回し直して pass を確かめ、`impl(<slug>): review fixes` で commit し、1 の `verify-list` を回し直す

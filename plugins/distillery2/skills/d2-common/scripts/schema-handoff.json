@@ -53,9 +53,9 @@
         "uc": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "resume_from": { "enum": ["scenario", "contract", "implementation"] },
         "workaround": { "type": "string", "minLength": 1, "description": "戻し先が plugin で、リポの中で回避したときの回避の仕方 (0.3.0)。書いた課題では機能を止めない" },
-        "blocking": { "type": "boolean", "description": "戻し先が要求・決定・基盤の課題に書く。直さないと今の段の作業を終えられないなら true (止めて直す)。終えられるなら false (記憶に置き、機能を取り込んだ後にまとめて直す)。迷ったら false" },
+        "blocking": { "type": "boolean", "description": "戻し先が要求・決定・基盤の課題に書く。判定は handoff.md「止める課題と、記憶に置く指摘」" },
         "assumption": { "type": "string", "minLength": 1, "description": "blocking が false のとき: 直さずに進めるために置いた前提" },
-        "blocking_reason": { "type": "string", "minLength": 1, "description": "blocking が true のとき: 直さないと、今の段の何が作れないか" }
+        "blocking_reason": { "type": "string", "minLength": 1, "description": "blocking が true のときに、直さないと満たせない完了条件と、その理由を書く" }
       }
     },
     "decision": {

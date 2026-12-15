@@ -276,10 +276,10 @@ test('file-drafts --review --postponed: この直しの差分に関わらない�
   assert.throws(() => H.main(['file-drafts', path.join(root, 'h.yaml'), '--postponed', '--root', root]), /--postponed は --review/);
 });
 
-test('blocking: 前の段への課題には、直さないと今の段を終えられないかを必ず書く。false は置いた前提が要り、記憶に置いて止めない', () => {
+test('blocking: 前の段への課題は止めるかを必ず書く。false は置いた前提が要り、記憶に置いて止めない', () => {
   const base = { schema_version: 'distillery2.handoff/v1', step: 'tier', asks: [], upstream_issues: [] };
   const issue = (extra) => ({ id: 'gap', target_step: 'decide', title: '時刻の丸めが決定に無い', detail: 'd', evidence: 'e', recommended_fix: 'f', ...extra });
-  assert.match(H.validate({ ...base, upstream_issues: [issue({})] }).join('\n'), /blocking: 戻し先が decide の課題には要る/);
+  assert.match(H.validate({ ...base, upstream_issues: [issue({})] }).join('\n'), /blocking: 戻し先が decide の課題には要る \(判定は handoff\.md「止める課題と、記憶に置く指摘」\)/);
   assert.match(H.validate({ ...base, upstream_issues: [issue({ blocking: false })] }).join('\n'), /assumption: blocking が false なら要る/);
   assert.match(H.validate({ ...base, upstream_issues: [issue({ blocking: true })] }).join('\n'), /blocking_reason: blocking が true なら要る/);
   assert.match(H.validate({ ...base, upstream_issues: [{ ...issue({ blocking: false, assumption: 'a' }), target_step: 'contract' }] }).join('\n'), /blocking: 戻し先が要求・決定・基盤の課題だけに書く/);
