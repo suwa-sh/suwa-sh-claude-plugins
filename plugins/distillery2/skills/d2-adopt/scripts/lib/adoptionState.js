@@ -18,7 +18,7 @@ const BRANCH_REF = `refs/heads/${BRANCH}`;
 const MAIN = 'refs/heads/main';
 const ABORT_REF = 'refs/distillery2/adoption-abort';
 const FILE = '.distillery/adoption.json';
-const TEMP_STATE = /^\.distillery\/\.adoption-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+const TEMP_STATE = /^\.distillery\/adoption\.json\.d2-tmp-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CONFIG = `${IMPL}/impl-config.yaml`;
 const USE_CASES = 'docs/requirements/use-cases.yaml';
 const KINDS = ['documents-only', 'prepared', 'implemented'];
@@ -307,14 +307,27 @@ function initialCommit(root, state) {
   }
 }
 
+function outsideTemp(root, prefix) {
+  const common = command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).replace(/\n$/, '');
+  const excluded = [root, gitDir(root), common].map(dir => fs.realpathSync(dir));
+  for (const candidate of [os.tmpdir(), '/tmp', '/var/tmp']) {
+    const base = fs.realpathSync(candidate);
+    if (excluded.every(dir => path.relative(dir, base).startsWith(`..${path.sep}`) || path.relative(dir, base) === '..')) {
+      return fs.mkdtempSync(path.join(base, prefix));
+    }
+  }
+  throw new Error('対象リポと Git 管理領域の外に一時フォルダを作れません');
+}
+
 function ignoredInAdoption(root, head, paths) {
   // 作業ツリーの代わりに、作業ブランチの無視規則だけを置いた場所で Git に判定させる。
   const isIgnore = (file) => path.posix.basename(file) === '.gitignore';
   const directory = gitDir(root);
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adopt-ignore-'));
+  const temp = outsideTemp(root, 'd2-adopt-ignore-');
   try {
     const tree = snapshot(root, head);
-    for (const file of tree.list('').filter(isIgnore)) {
+    const sources = new Set(tree.list('').filter(isIgnore));
+    for (const file of sources) {
       const output = locate(temp, file);
       fs.mkdirSync(path.dirname(output), { recursive: true });
       fs.writeFileSync(output, tree.read(file), { flag: 'wx' });
@@ -324,7 +337,9 @@ function ignoredInAdoption(root, head, paths) {
     const records = matches?.split('\0') ?? [];
     const ignored = new Set();
     for (let i = 0; i + 3 < records.length; i += 4) {
-      if (records[i + 2] && !records[i + 2].startsWith('!')) ignored.add(records[i + 3]);
+      if (sources.has(records[i]) && records[i + 2] && !records[i + 2].startsWith('!')) {
+        ignored.add(records[i + 3]);
+      }
     }
     return ignored;
   } finally {
@@ -335,15 +350,24 @@ function ignoredInAdoption(root, head, paths) {
 function untrackedStateTemps(root) {
   if (!lstat(path.join(root, '.distillery'))?.isDirectory()) return [];
   return command(root, ['ls-files', '--others', '-z', '--', '.distillery/']).split('\0')
-    .filter(file => TEMP_STATE.test(file) && lstat(path.join(root, file))?.isFile());
+    .filter(file => TEMP_STATE.test(file))
+    .flatMap(file => {
+      const info = lstat(path.join(root, file));
+      return info?.isFile() && info.nlink === 1 && (info.mode & 0o777) === 0o600
+        && (process.getuid === undefined || info.uid === process.getuid()) ? [{ file, info }] : [];
+    });
 }
 
 function removeStateTemps(root, files) {
-  for (const file of files) fs.rmSync(locate(root, file), { force: true });
+  for (const { file, info } of files) {
+    const target = locate(root, file);
+    const current = lstat(target);
+    if (current?.dev === info.dev && current.ino === info.ino) fs.unlinkSync(target);
+  }
 }
 
 function requireClean(root, adoptionHead) {
-  const temps = adoptionHead ? new Set(untrackedStateTemps(root)) : new Set();
+  const temps = new Set(adoptionHead ? untrackedStateTemps(root).map(({ file }) => file) : []);
   let dirty = status(root).filter(entry => !entry.startsWith('?? ') || !temps.has(entry.slice(3)));
   if (adoptionHead && branch(root) === 'main') {
     const untracked = dirty.filter(entry => entry.startsWith('?? ')).map(entry => entry.slice(3));
@@ -393,7 +417,7 @@ function workingState(root) {
 
 function commitState(root, previous, next, message, { stagedWork = false } = {}) {
   const temps = untrackedStateTemps(root);
-  const stale = new Set(temps);
+  const stale = new Set(temps.map(({ file }) => file));
   const dirty = status(root);
   const refused = dirty.filter(entry => entry.slice(3) !== FILE
     && !(entry.startsWith('?? ') && stale.has(entry.slice(3)))
@@ -419,8 +443,8 @@ function commitState(root, previous, next, message, { stagedWork = false } = {})
 
 function writeState(root, state) {
   const file = locate(root, FILE);
-  const pending = path.join(path.dirname(file), `.adoption-${randomUUID()}.tmp`);
-  const fd = fs.openSync(pending, 'wx');
+  const pending = `${file}.d2-tmp-${randomUUID()}`;
+  const fd = fs.openSync(pending, 'wx', 0o600);
   try {
     try { fs.writeFileSync(fd, json(state)); }
     finally { fs.closeSync(fd); }

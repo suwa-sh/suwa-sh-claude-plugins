@@ -391,16 +391,78 @@ test('記録は同じフォルダで置き換え、残った一時ファイル�
   `);
   const env = { NODE_OPTIONS: `--require=${preload}` };
   assert.equal(adoption(repo, 'update', ['--step', '2'], 0, env).next, 3);
-  const stale = '.distillery/.adoption-12345678-abcd-abcd-abcd-123456789abc.tmp';
-  write(repo, stale, '書き込み途中\n');
+  const stale = '.distillery/adoption.json.d2-tmp-12345678-abcd-4bcd-8bcd-123456789abc';
+  const interruptedWrite = () => fs.writeFileSync(path.join(repo, stale), '書き込み途中\n', { mode: 0o600 });
+  interruptedWrite();
   assert.equal(adoption(repo, 'update', ['--step', '10']).next, 'finish');
   assert.equal(fs.existsSync(path.join(repo, stale)), false);
-  write(repo, stale, '書き込み途中\n');
+  interruptedWrite();
   assert.equal(adoption(repo, 'finish', ['--counts', '{"completed":0}'], 0, env).next, 'integrate');
-  write(repo, stale, '書き込み途中\n');
+  interruptedWrite();
   assert.equal(adoption(repo, 'abort').action, 'aborted');
   assert.equal(fs.existsSync(path.join(repo, stale)), false);
   assert.equal(adoptionSnapshot(repo).status, '');
+});
+
+test('取りやめは作業ブランチの .gitignore に当たる状態だけを消し、個人の除外設定を保つ', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  const excludes = path.join(tmp(t), 'personal-excludes');
+  fs.writeFileSync(excludes, 'personal.log\n');
+  git(repo, ['config', 'core.excludesFile', excludes]);
+  fs.appendFileSync(path.join(repo, '.git/info/exclude'), 'private.log\n');
+  for (const file of ['personal.log', 'private.log']) write(repo, `.distillery/${file}`, file);
+  adoption(repo, 'begin');
+  write(repo, '.gitignore', '.distillery/generated.log\n');
+  git(repo, ['add', '.gitignore']);
+  adoption(repo, 'update', ['--step', '2']);
+  write(repo, '.distillery/generated.log', '乗り換え用');
+  const result = adoption(repo, 'abort');
+  assert.deepEqual(result.left_untracked, []);
+  for (const file of ['personal.log', 'private.log']) {
+    assert.equal(fs.readFileSync(path.join(repo, '.distillery', file), 'utf8'), file);
+  }
+  assert.equal(fs.existsSync(path.join(repo, '.distillery/generated.log')), false);
+});
+
+test('状態の一時ファイルに似た利用者のファイルを取りやめで消さない', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  adoption(repo, 'begin');
+  const file = '.distillery/.adoption-12345678-abcd-abcd-abcd-123456789abc.tmp';
+  write(repo, file, '利用者のファイル\n');
+  assert.match(adoption(repo, 'abort', [], 1).errors[0], /未追跡/);
+  assert.equal(read(repo, file), '利用者のファイル\n');
+  fs.unlinkSync(path.join(repo, file));
+  assert.equal(adoption(repo, 'abort').action, 'aborted');
+});
+
+test('TMPDIR が対象内でも、main からの検出は対象と Git 管理領域に書かない', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  adoption(repo, 'begin');
+  write(repo, '.gitignore', '.distillery/report.txt\n');
+  git(repo, ['add', '.gitignore']);
+  adoption(repo, 'update', ['--step', '2']);
+  git(repo, ['switch', '-q', 'main']);
+  write(repo, '.distillery/report.txt', '途中の控え\n');
+  const preload = path.join(tmp(t), 'monitor.cjs');
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const temp = fs.mkdtempSync;
+    fs.mkdtempSync = (prefix, ...args) => {
+      const parent = fs.realpathSync(path.dirname(prefix));
+      if (parent === process.env.MONITOR_ROOT || parent.startsWith(process.env.MONITOR_ROOT + '/')) {
+        throw new Error('対象に一時フォルダを書こうとした');
+      }
+      return temp(prefix, ...args);
+    };
+  `);
+  const env = { NODE_OPTIONS: `--require=${preload}`, MONITOR_ROOT: fs.realpathSync(repo) };
+  for (const TMPDIR of [repo, path.join(repo, '.git')]) {
+    assert.equal(adoption(repo, 'detect', [], 0, { ...env, TMPDIR }).next, 'switch-branch');
+  }
 });
 
 test('復旧用タグの消失と移動を検出し、元の commit に戻した後だけ再開・取りやめできる', (t) => {
