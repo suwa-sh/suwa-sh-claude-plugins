@@ -146,6 +146,7 @@ test('コロンを含む補足のキーを YAML と JSON の正本から保持�
   const metadata = { grants: { 'role:reader': 'select', 'role:writer': 'insert' } };
   for (const source of [
     `${original}\nmetadata:\n  grants:\n    "role:reader": select\n    'role:writer': insert\n`,
+    `${original}\nmetadata:\n  grants:\n    role:reader: select\n    role:writer: insert\n`,
     JSON.stringify({ ...parseYaml(original), metadata }),
   ]) {
     fs.writeFileSync(entry, source);

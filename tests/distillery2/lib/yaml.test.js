@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { parseYaml, stringifyYaml, parseValue } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
 
 test('scalars, nested maps, arrays', () => {
@@ -13,13 +15,13 @@ test('array of objects with sibling keys and nested first key (v1 が壊して�
   assert.deepEqual(doc.items, [{ id: 'a', meta: { k: 1 } }, { meta: { k: 2 }, id: 'b' }, { list: ['x', 'y'], id: 'c' }]);
 });
 
-test('block scalars keep relative indent, drop trailing newline, fold with >', () => {
+test('ブロック文字列は字下げを保ち、末尾改行と折り返しを指示子に従って読む', () => {
   const doc = parseYaml(['lit: |', '  line1', '    indented', '', '  line3', '', 'strip: |-', '  a', 'fold: >', '  one', '  two', 'after: 1', 'inArr:', '  - text: |', '      Given x', '      - not a list', '    id: q'].join('\n'));
-  assert.equal(doc.lit, 'line1\n  indented\n\nline3');
+  assert.equal(doc.lit, 'line1\n  indented\n\nline3\n');
   assert.equal(doc.strip, 'a');
-  assert.equal(doc.fold, 'one two');
+  assert.equal(doc.fold, 'one two\n');
   assert.equal(doc.after, 1);
-  assert.deepEqual(doc.inArr, [{ text: 'Given x\n- not a list', id: 'q' }]);
+  assert.deepEqual(doc.inArr, [{ text: 'Given x\n- not a list\n', id: 'q' }]);
 });
 
 test('JSON text is parsed as JSON', () => {
@@ -51,7 +53,7 @@ test('コメントを除いてから値の型を決め、免除の理由は空�
   const { hasNoAcceptance } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/acceptance');
   for (const [value, exempt] of [
     ['"" # "TBD"', false], ["' ' # 'TBD'", false], ['Null', false], ['NULL', false], ['~', false],
-    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['[]', false],
+    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['+42', false], ['0x2A', false], ['1e3', false], ['[]', false],
     ['"# 記号" # "メモ"', true], ["'it''s # a reason'\t# 'note'", true], ['a#b', true],
     ['"NULL"', true], ["it's a reason # note", true],
   ]) {
@@ -96,4 +98,38 @@ test('stringifyYaml: YAML 1.1 の読み手が文字列以外に読む形 (日付
     assert.deepEqual(parseYaml(text), { v }, v);
   }
   for (const v of ['2.2.5', 'room-a', 'yesterday', 'v1']) assert.equal(stringifyYaml({ v }), 'v: ' + v, v);
+});
+
+test('実物の機能一覧・ADR・契約・実行設定を js-yaml と同じ内容に読む', () => {
+  const { load } = require('js-yaml');
+  const root = path.resolve(__dirname, '../../../samples/distillery2/equipment-loan');
+  for (const file of [
+    'docs/requirements/use-cases.yaml', 'docs/adr/0013-machine-checks.md',
+    'contracts/db/rdb-schema.yaml', 'contracts/openapi/openapi.yaml', '.distillery/config.yaml',
+  ]) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    const yaml = file.endsWith('.md') ? source.split(/^---$/m)[1] : source;
+    assert.deepEqual(parseYaml(yaml), load(yaml), file);
+  }
+});
+
+test('コメント・コロン・入れ子・空の値を組み合わせても js-yaml と同じ結果になる', () => {
+  const { load } = require('js-yaml');
+  const cases = [
+    ['機能の一覧', 'use_cases:\n- slug: book-room\n  acceptance_ids: [SPEC-001-01-1]\n  no_acceptance_reason: # 未記入\n- slug: set-default\n  acceptance_ids: []\n  no_acceptance_reason: "既定値: #0" # "注記"\n'],
+    ['決定の記録', `checks: {run: ["a # b", it's ok, "say \\"yes\\""], repo: {"mode":"check # group"}} # "注記"\n`],
+    ['契約の補足', "metadata:\n  grants:\n    role:reader: select\n    'role:writer': insert\n  items:\n    - role:owner: update\n    - role:guest\n  required:\n  - name\n  flow: {role:reader: select, role:writer: insert}\n"],
+    ['実行設定', 'commands:\n  uc_bdd: node run.cjs --name api:read\t# "注記"\n  acceptance_browser: Null\nreports:\n  uc_bdd: tap # 注記\n  acceptance_browser:\n'],
+    ['ブロック文字列', 'clip: | # 注記\n  # 本文\nkeep: |+\n  a\n\nfold: >-\n  a\n  b\n\n  c\n    code\n  d\narray:\n  - |2-\n    先頭\n      字下げ\n'],
+  ];
+  for (const [label, yaml] of cases) assert.deepEqual(parseYaml(yaml), load(yaml), label);
+});
+
+test('未対応の YAML は内容を落としたり別の値に変えたりせず拒む', () => {
+  const { load } = require('js-yaml');
+  for (const yaml of ['v: &anchor x\ncopy: *anchor', 'v: .inf', 'items:\n  - - nested', 'flow: {implicit-null}']) {
+    assert.ok(load(yaml));
+    assert.throws(() => parseYaml(yaml), /未対応の YAML/, yaml);
+  }
+  assert.throws(() => parseYaml('items:\n  [one, two\nafter: 1'), /閉じていない YAML/);
 });
