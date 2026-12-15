@@ -38,7 +38,10 @@ test('受入基準 0 件の機能をゲートから一括チェックまで通�
     tiers: [{ id: 'api', dir: 'api', commands: { lint: 'node -e "process.exit(0)"', unit: 'node -e "process.exit(0)"' } }],
     commands: { uc_bdd: 'node scenarios.cjs bdd {slug} {report}', acceptance_api: 'node scenarios.cjs acceptance {slug} {report}' },
   });
-  write('features/settings/assign-default.feature', `@uc:${slug}\nFeature: 既定の設定\n  Scenario: 既定値を割り当てる\n`);
+  const featurePath = 'features/settings/assign-default.feature';
+  const featureHeader = `@uc:${slug}\nFeature: 既定の設定\n`;
+  const feature = `${featureHeader}  Scenario: 既定値を割り当てる\n`;
+  write(featurePath, feature);
   write('scenarios.cjs', `const fs = require('node:fs');
 const [kind, slug, report] = process.argv.slice(2);
 fs.appendFileSync('ran.log', kind + ' ' + slug + '\\n');
@@ -85,8 +88,13 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   write(`${prefix}/stages/deliver.done.yaml`, '{}');
   node('d2-foundation/scripts/genCheck.js');
   const check = (code = 0) => run(process.execPath, ['scripts/check.mjs', '--mode', 'ci', '--only', 'test'], code);
+  const log = () => fs.readFileSync(path.join(cwd, 'ran.log'), 'utf8');
+  const beforeCheck = log();
   assert.match(check(), /acceptance assign-default: skip \(対象なし/);
-  assert.doesNotMatch(fs.readFileSync(path.join(cwd, 'ran.log'), 'utf8'), /^acceptance /m);
+  assert.equal(log(), `${beforeCheck}bdd ${slug}\n`);
+  write(featurePath, featureHeader);
+  assert.match(check(1), /取り込み済みの機能のシナリオが無い: assign-default/);
+  write(featurePath, feature);
 
   write(gatePath, { ...record, gates: record.gates.map(g => g === acceptance ? { ...g, note: '古い理由' } : g) });
   gates(['--check-record'], 1);

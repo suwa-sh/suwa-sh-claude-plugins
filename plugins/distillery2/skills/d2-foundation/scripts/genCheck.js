@@ -251,15 +251,22 @@ function acceptanceExemptions() {
   const file = PLAN.scenarios.use_cases;
   if (!fs.existsSync(file)) return new Map();
   const doc = parseYaml(fs.readFileSync(file, 'utf8'));
-  return new Map((doc.use_cases || []).filter(hasNoAcceptance).map(u => [u.slug, u.no_acceptance_reason.trim()]));
+  const reasons = new Map();
+  for (const uc of doc.use_cases || []) {
+    if (!uc?.slug) continue;
+    const reason = !reasons.has(uc.slug) && hasNoAcceptance(uc) ? uc.no_acceptance_reason.trim() : null;
+    reasons.set(uc.slug, reason);
+  }
+  return new Map([...reasons].filter(([, reason]) => reason !== null));
 }
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
-// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。need があるときは、シナリオの見出しでだけ数える
+// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。
 // (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しは、語の直後にコロン (英語と日本語)。
 // 見るのは見出しとタグまで (例の行が 0 件のアウトライン・コマンドのタグ式に当たる本数は見ない)
 const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ|テンプレ):/;
-function tagSlugs(f, need) {
+function tagSlugs(f, { need, scenariosOnly = false } = {}) {
+  const includeLooseTags = !need && !scenariosOnly;
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
   const found = new Set();
@@ -283,12 +290,12 @@ function tagSlugs(f, need) {
         if (!line || line.startsWith('#')) continue;
         // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
         if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
-        if (featureTags === null) { featureTags = pending; if (!need) add(pending); pending = []; continue; }
+        if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
         if (SCENARIO_HEAD.test(line)) { const tags = [...featureTags, ...pending]; if (!need || tags.includes(need)) add(tags); pending = []; continue; }
         // そのほかの見出し (Rule・Examples など) の前のタグ
-        if (pending.length) { if (!need) add(pending); pending = []; }
+        if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
       }
-      if (!need) add(pending);
+      if (includeLooseTags) add(pending);
     }
   };
   walk(f.root);
@@ -413,12 +420,14 @@ if (mode === 'ci') {
         results.push({ aspect: 'test', name: 'scenarios', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
       }
-      // 取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていたら落とす。
+      // 取り込み済みの機能には、その機能のタグを持つ機能のシナリオが少なくとも 1 本必要。
       // 見本のタグが残っていると、機能のシナリオを消しても「タグが 0」にならず、その機能のシナリオと受入を回さないまま通る。
       // 取り込み中の機能は、完了の記録と同じ作業ブランチにシナリオがある。開き直した機能は、run を退避するので完了の記録が無い
-      const missing = deliveredSlugs().filter((s) => !slugs.includes(s));
+      const delivered = deliveredSlugs();
+      const bdd = new Set(delivered.length ? tagSlugs(PLAN.scenarios.features, { scenariosOnly: true }).slugs : []);
+      const missing = delivered.filter((s) => !bdd.has(s));
       if (missing.length) {
-        const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> が無い。シナリオのファイルかタグが消えていないかを確かめる)\`;
+        const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> を持つシナリオの見出しが無い)\`;
         results.push({ aspect: 'test', name: 'scenarios delivered', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
       }
@@ -427,8 +436,8 @@ if (mode === 'ci') {
       // 機能で絞らない受入のコマンド ({slug} が無い) は、機能ごとに回らないので見ない
       if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
         // 受入のシナリオは、機能のシナリオのファイルにも置ける (タグ @acceptance を持つファイル。lib/scenarios.js「機能のシナリオのファイルは常に含む」)
-        const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, '@acceptance').slugs]);
-        const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s) && !exempt.has(s));
+        const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, { need: '@acceptance' }).slugs]);
+        const noAcc = delivered.filter((s) => bdd.has(s) && !acc.has(s) && !exempt.has(s));
         if (noAcc.length) {
           const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無く、機能のシナリオのファイルにもタグ @acceptance が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
           results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });

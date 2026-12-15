@@ -38,7 +38,7 @@ function repo() {
   w(root, 'apps/frontend/src/b.ts', 'export const b = 1;\n');
   w(root, 'docs/notes.md', '# notes\n');
   // 機能のシナリオが 1 つある (一括チェックは、機能のシナリオの置き場のタグから機能の一覧を取る)
-  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n  Scenario: 部屋を予約する\n');
   const r = GC.run({ cwd: root, config: '.distillery/config.yaml' });
   assert.equal(r.code, 0);
   g(root, 'add', '-A');
@@ -101,11 +101,29 @@ test('機能で絞れない受入は、すべての機能が対象外のとき�
   const exempt = check(root, args);
   assert.equal(exempt.status, 0, exempt.stdout + exempt.stderr);
   assert.match(exempt.stdout, /acceptance: skip \(対象なし/);
+  assert.ok(log(root).includes('uc-bdd'));
   assert.ok(!log(root).includes('acceptance'));
   w(root, 'features/rooms/cancel-booking.feature', '@uc:cancel-booking\nFeature: 予約を取り消す\n');
   const mixed = check(root, args);
   assert.equal(mixed.status, 1, mixed.stdout + mixed.stderr);
   assert.equal(log(root).filter(l => l === 'acceptance').length, 1);
+});
+
+test('同じ slug の行が重複すると、片方だけの理由で受入を飛ばさない', () => {
+  const root = repo();
+  const uc = { slug: 'book-room', acceptance_ids: [], no_acceptance_reason: '初期設定の割り当て' };
+  const update = rows => w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: rows }));
+  const args = ['--mode', 'ci', '--only', 'test'];
+  w(root, 'fail-acceptance', '');
+  update([uc]);
+  assert.equal(check(root, args).status, 0);
+  for (const rows of [[uc, { slug: uc.slug }], [{ slug: uc.slug }, uc], [uc, uc]]) {
+    update(rows);
+    const result = check(root, args);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /FAIL \[test\] acceptance/);
+  }
+  assert.equal(log(root).filter(name => name === 'acceptance').length, 3);
 });
 
 test('hook モード: 変えたティアだけ format・lint・build・単体テスト。文書類はコミットするファイルだけ。契約・シナリオ・ティアの security は回さない', () => {
@@ -557,7 +575,7 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   // 取り込み済みの機能が 1 つ (book-room)。取り込み中の機能 (cancel-room) は、完了の記録とシナリオが同じ作業ブランチにある
   done('book-room');
   done('cancel-room');
-  w(root, 'features/rooms/cancel-room.feature', '@uc:cancel-room\nFeature: 取り消す\n');
+  w(root, 'features/rooms/cancel-room.feature', '@uc:cancel-room\nFeature: 取り消す\n  Scenario: 予約を取り消す\n');
   // 記録の途中の run (完了の記録が無い) と、開き直した機能 (run を退避したので完了の記録が無い) は数えない
   w(root, '.distillery/runs/extend-room/stages/tier.done.yaml', 'stage: tier\n');
   w(root, '.distillery/archive/runs/reopened-room/20261118T000000Z/stages/deliver.done.yaml', 'stage: deliver\n');
@@ -575,7 +593,7 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   // hook と、ほかの観点だけの --only は対象外
   assert.equal(check(root, ['--mode', 'ci', '--only', 'build']).status, 0);
   // タグを戻せば通る
-  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n  Scenario: 部屋を予約する\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
 });
 
@@ -631,7 +649,7 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   fs.rmSync(path.join(root, '.distillery/runs/other-uc'), { recursive: true });
   // Feature のタグと見出しだけが残ったファイル・タグの行のコメントの中の @acceptance は、受入に数えない。続けて書いたタグは分けて読む
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n');
-  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /scenarios delivered — 取り込み済みの機能のシナリオが無い: book-room /);
   // Feature に付けた @acceptance は、タグの無いシナリオが継ぐ (日本語の見出しでも)
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n\n  Scenario: 受入\n    Given x\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
