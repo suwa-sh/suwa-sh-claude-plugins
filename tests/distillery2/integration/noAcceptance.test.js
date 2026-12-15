@@ -103,6 +103,21 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   const entry = () => JSON.parse(fs.readFileSync(path.join(cwd, 'docs/as-built/_system/traceability-index.json'), 'utf8')).ucs[slug];
   assert.equal(entry().gates, 'pass');
   assert.equal(entry().gates_complete, true);
+  gates(['--only', 'acceptance']);
+  gates(['--check-record']);
+  const afterPartial = () => JSON.parse(fs.readFileSync(path.join(cwd, gatePath), 'utf8'));
+  assert.deepEqual(afterPartial().gates.find(g => g.name === 'uc-bdd'), record.gates.find(g => g.name === 'uc-bdd'));
+  write(gatePath, { ...record, uc: 'another-uc' });
+  gates(['--check-record'], 1);
+  gates(['--only', 'acceptance']);
+  assert.equal(afterPartial().uc, slug);
+  assert.equal(afterPartial().all_recorded, false);
+  assert.deepEqual(afterPartial().gates.filter(g => g.name !== 'acceptance').map(g => g.status), Array(4).fill('missing'));
+  gates(['--check-record'], 1);
+  strict(1);
+  extract();
+  assert.equal(entry().gates, 'partial');
+  write(gatePath, record);
   const regular = { ...uc, spec_ids: ['SPEC-001-01'], acceptance_ids: ['SPEC-001-01-1'], no_acceptance_reason: undefined };
   // 同じ記録を取り込み、検証、実装の記録、ゲート記録の確認へ渡す。
   for (const [row, evidence, status] of [

@@ -547,10 +547,12 @@ async function main(argv) {
   if (orphan.length) { console.error(`contract provider not in tiers: ${orphan.map(c => `${c.id}→${c.provider}`).join(', ')} (config.yaml の contracts[].provider / tiers[].id を確認)`); return 2; }
   const ctx = { cwd: o.cwd, slug: o.uc, uc, reportsDir, trial: Boolean(o.trial), tiers: o.tiers || null, contractElements: o.contractElements, contractTests: o.contractTests };
   const selected = selectGates(o);
-  // 部分実行 (--from / --upto / --only) では既存の gates.json を読み、今回実行した段だけ置き換える (他段の証跡を消さない)
+  // 部分実行 (--from / --upto / --only) では、同じ機能の記録から対象外の段だけを引き継ぐ。
   const gatesFile = path.join(reportsDir, 'gates.json');
   const previous = fs.existsSync(gatesFile) ? safeJson(fs.readFileSync(gatesFile, 'utf8')) : null;
-  const kept = previous && Array.isArray(previous.gates) ? previous.gates.filter(g => !selected.includes(g.name)) : [];
+  const kept = previous?.uc === o.uc && Array.isArray(previous.gates)
+    ? previous.gates.filter(g => GATES.includes(g?.name) && !selected.includes(g.name))
+    : [];
   const summary = { uc: o.uc, ...(o.trial ? { trial: true } : {}), started_at: new Date().toISOString(), expect_red: o.expectRed, run_gates: selected, gates: [] };
   if (o.trial && !o.json) console.log(`trial: 記録を残さない試し回し (結果は ${path.relative(o.cwd, gatesFile)})`);
   let ok = true;
