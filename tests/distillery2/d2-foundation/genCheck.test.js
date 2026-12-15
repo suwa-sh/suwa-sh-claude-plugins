@@ -678,8 +678,13 @@ test('取り込み済みの機能の実行レポートを読み、0 本・欠落
   w(root, 'report.cjs', "const fs = require('node:fs'); if (fs.existsSync('scenario.json')) process.stdout.write(fs.readFileSync('scenario.json'));\n");
   reconfigure(root, (cfg) => { cfg.commands.uc_bdd = 'node report.cjs {slug} > {report}'; });
   const run = () => check(root, ['--mode', 'ci', '--only', 'test']);
-  w(root, 'scenario.json', JSON.stringify([{ elements: [{ type: 'scenario', name: '予約する', steps: [] }] }]));
+  const reportWith = (status) => JSON.stringify([{ elements: [{ type: 'scenario', name: '予約する', steps: [{ result: { status } }] }] }]);
+  w(root, 'scenario.json', reportWith('passed'));
   assert.equal(run().status, 0);
+  w(root, 'scenario.json', reportWith('skipped'));
+  const skipped = run();
+  assert.equal(skipped.status, 1);
+  assert.match(skipped.stdout, /通った機能のシナリオが 0 本/);
   w(root, 'scenario.json', '[]');
   const empty = run();
   assert.equal(empty.status, 1, empty.stdout);
@@ -688,6 +693,11 @@ test('取り込み済みの機能の実行レポートを読み、0 本・欠落
   const missing = run();
   assert.equal(missing.status, 1, missing.stdout);
   assert.match(missing.stdout, /レポートが書かれていないか読めない/);
+  reconfigure(root, (cfg) => { cfg.reports = { uc_bdd: 'tap' }; });
+  w(root, 'scenario.json', 'TAP version 13\nok 1 - 予約する # SKIP\n1..1\n');
+  assert.equal(run().status, 1);
+  w(root, 'scenario.json', 'TAP version 13\nok 1 - 予約する\n1..1\n');
+  assert.equal(run().status, 0);
 });
 
 test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオが消えたら落とす (機能のシナリオのタグが残っていても通さない)。受入のコマンドが機能で絞らない構成では見ない', () => {

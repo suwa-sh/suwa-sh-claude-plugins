@@ -159,7 +159,7 @@ ${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').t
 ${hasAcceptanceIds.toString()}
 ${hasNoAcceptance.toString()}
 ${uniqueUseCasesBySlug.toString()}
-const { summarize, summarizeJson, isNativeJson } = (() => {
+const { summarize, summarizeJson, isNativeJson, passedScenarioCount } = (() => {
   const module = { exports: {} };
 ${plan.scenarios.uc_bdd?.includes('{report}') ? fs.readFileSync(require.resolve('../../d2-common/scripts/lib/testReport'), 'utf8').trimEnd() : ''}
   return module.exports;
@@ -198,7 +198,8 @@ function scenarioReportProblem(file) {
     summary = format && !isNativeJson(format) ? summarize(text, format) : summarizeJson(JSON.parse(text));
   } catch {}
   if (!summary) return '機能のシナリオのレポートが書かれていないか読めない';
-  return summary.total > 0 ? null : 'タグに当たる機能のシナリオが 0 本';
+  if (summary.total === 0) return 'タグに当たる機能のシナリオが 0 本';
+  return passedScenarioCount(summary) > 0 ? null : '通った機能のシナリオが 0 本 (保留とスキップは数えない)';
 }
 function step(aspect, name, rawCmd, { skip = null, env = null, countScenarios = false } = {}) {
   if (only && aspect !== only) return false;

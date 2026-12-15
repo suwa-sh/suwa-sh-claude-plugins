@@ -57,7 +57,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
-const { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
+const { summarize, summarizeJson, passedScenarioCount, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
 
 const { GATES, NOT_APPLICABLE, findUseCase, acceptanceExemption, gateRecordReady } = require('./lib/gateResults');
 const ELEMENT_SCOPES = ['uc', 'all'];
@@ -400,17 +400,17 @@ function checkContractElements(results, ctx, config = null) {
   return { ...base, checked: true, ...matchContractElements(elements, tests, level), ...(duplicates.length ? { duplicate_ids: duplicates } : {}) };
 }
 
-/** シナリオのゲートで回ったシナリオの数 (レポートから)。レポートを書かないコマンドがあれば null (数えられない) */
+/** シナリオのゲートで通ったシナリオの数 (レポートから)。 */
 function scenarioCount(results) {
   const ran = results.filter(r => !r.setup && r.status !== 'skipped');
-  if (!ran.length || ran.some(r => !r.report)) return null;
-  let total = 0;
+  let total = 0, passed = 0;
   for (const r of ran) {
-    const s = fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
+    const s = r.report && fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
     if (!s) return { total: 0, unreadable: `${r.name}: レポートが書かれていないか読めない` };
     total += s.total;
+    passed += passedScenarioCount(s);
   }
-  return { total };
+  return { total, passed };
 }
 
 async function runGate(gate, config, ctx) {
@@ -498,11 +498,12 @@ async function runGate(gate, config, ctx) {
       out.note = `${ce.level === 'passed' ? '通った契約テストが無い' : '契約テストが無い'}契約の要素: ${ce.missing.map(m => m.id).join(', ')} (契約テストの名前に要素の ID を入れる。${ce.level === 'passed' ? '保留 (# TODO / # SKIP) と飛ばしたテストは数えない' : '保留のテストは数える'})`;
     }
   }
-  // タグに当たるシナリオが 0 本なら落とす (cucumber-js は 0 本でも exit 0。タグの打ち間違いが黙って通る)
+  // 終了コードが 0 でも、実際に通ったシナリオが無ければ落とす。
   if (plan.scenarios && out.status === 'pass') {
     const sc = scenarioCount(results);
-    if (sc && sc.unreadable) { out.status = 'fail'; out.note = `シナリオのレポートが読めない (${sc.unreadable})`; }
-    else if (sc && sc.total === 0) { out.status = 'fail'; out.note = `タグに当たるシナリオが 0 本 (機能の slug ${ctx.slug} のタグ @uc:${ctx.slug} が付いたシナリオが無いか、タグの打ち間違い)`; }
+    if (sc.unreadable) { out.status = 'fail'; out.note = `シナリオのレポートが読めない (${sc.unreadable})`; }
+    else if (sc.total === 0) { out.status = 'fail'; out.note = `タグに当たるシナリオが 0 本 (機能の slug ${ctx.slug} のタグ @uc:${ctx.slug} が付いたシナリオが無いか、タグの打ち間違い)`; }
+    else if (sc.passed === 0) { out.status = 'fail'; out.note = '通ったシナリオが 0 本 (保留とスキップは数えない)'; }
   }
   return out;
 }

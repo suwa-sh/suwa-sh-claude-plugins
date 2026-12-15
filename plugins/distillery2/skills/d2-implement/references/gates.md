@@ -14,7 +14,7 @@
 ## 判定規則
 
 - **exit code が正**。出力文字列の grep で pass 判定しない
-- pending / skipped のシナリオは pass に数えない (cucumber は strict で実行する)
+- 機能のシナリオと受入は、`{report}` のレポートで通ったシナリオが 1 本以上あることを確かめる。pending / skipped のシナリオは pass に数えない (cucumber は strict で実行する)
 - 定義の無いコマンドは原則 skipped だが、**必須ジョブ** (各ティアの unit、契約を提供するティアの contract) が skipped ならゲートは fail
   (`required job(s) skipped`)。uc-bdd / acceptance_api も未定義のまま UC を完了にしない
 - `--tiers a,b` で UC に関与するティアだけに絞れる。未知のティア名は exit 2。空の範囲指定や範囲外の `--expect-red` も exit 2
