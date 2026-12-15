@@ -135,6 +135,8 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 ## 起動シーケンス
 
+[startup.md](references/startup.md) を読み、先に乗り換えを判定する。`normal` なら手順 0 へ。
+
 | 順 | すること |
 |---|---|
 | 0 | 前提 (使うスキルと、リポの中ハーネス) を確かめる: `node <skills>/d2-common/scripts/prereq.js .`。exit 0 でなければ、結果の `next` のとおりにする (startup.md「手順 0」) |
@@ -143,9 +145,6 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | 3 | ④ なら UC を解決する |
 | 4 | ④ の再開で、旧形式の run なら「旧形式の run」に従う |
 | 5 | 作業ツリーの clean 判定をする (④ と上流の差分の開始時) |
-
-手順 0 と 2〜5 の細目は [references/startup.md](references/startup.md) にある。
-起動のたびに、手順 0 を行う前に読む。
 
 ## 完了報告
 

@@ -217,6 +217,207 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+function adoption(repo, command, args = [], expected = 0, env = {}) {
+  const result = spawnSync(process.execPath, [path.join(SCRIPTS, 'adoptionState.js'), command, '--repo', repo, ...args], {
+    cwd: repo, encoding: 'utf8', env: { ...process.env, ...env },
+  });
+  assert.equal(result.status, expected, result.stdout + result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+function adoptionRepo(repo) {
+  git(repo, ['branch', '-M', 'main']);
+  git(repo, ['config', 'user.name', 'Adopt Test']);
+  git(repo, ['config', 'user.email', 'adopt@example.test']);
+}
+
+test('起動は仕様を指定順に読み、読めない指定・YAML は通常の構築へ流さない', (t) => {
+  const { repo, specs } = fixture(t, { sourceApart: true });
+  adoptionRepo(repo);
+  const broken = { D2_YAML_MODULE: path.join(repo, 'no-such-yaml.cjs') };
+  const empty = tmp(t);
+  git(empty, ['init', '-q', '-b', 'main']);
+  assert.deepEqual(adoption(empty, 'detect', [], 0, broken), { ok: true, action: 'normal' });
+  assert.equal(adoption(repo, 'detect', [], 1, broken).action, 'stop');
+  assert.match(adoption(repo, 'detect', [], 1, broken).errors[0], /ライブラリ/);
+  const missingDependency = spawnSync(process.execPath, ['-e', `
+    const [dependency, script, root] = process.argv.slice(1);
+    require(dependency).resolveDep = () => null;
+    process.argv = [process.execPath, script, 'detect', '--repo', root];
+    require(script);
+  `, path.join(PLUGIN, 'd2-common/scripts/lib/resolveDep.js'), path.join(SCRIPTS, 'adoptionState.js'), repo],
+  { encoding: 'utf8' });
+  assert.equal(missingDependency.status, 1, missingDependency.stdout + missingDependency.stderr);
+  const missing = JSON.parse(missingDependency.stdout);
+  assert.equal(missing.action, 'stop');
+  assert.match(missing.errors[0], /ライブラリ .*見つかりません.*npm install --no-save yaml/);
+
+  const persisted = () => git(repo, ['status', '--porcelain=v1']) + git(repo, ['show-ref']);
+  const before = persisted();
+  const location = { root: fs.realpathSync(path.join(specs, 'docs')), prefix: '' };
+  assert.deepEqual(adoption(repo, 'detect').source, location);
+  assert.equal(persisted(), before);
+  writeYaml(repo, REQ, { requirements: [] });
+  write(repo, CONF, 'storage: &storage {specs_root: missing}\n<<: *storage\n');
+  const invalid = adoption(repo, 'detect', [], 1);
+  assert.equal(invalid.action, 'stop');
+  assert.match(invalid.errors[0], /missing/);
+  assert.deepEqual(adoption(repo, 'detect', ['--source', path.join(specs, 'docs')]).source, location);
+  assert.equal(adoption(repo, 'detect', ['--source', 'missing'], 1).action, 'stop');
+  fs.rmSync(path.join(repo, CONF));
+  fs.symlinkSync(path.join(specs, REQ), path.join(repo, CONF));
+  assert.deepEqual(adoption(repo, 'detect', ['--source', path.join(specs, 'docs')]).source, location);
+  assert.match(adoption(repo, 'detect', [], 1).errors[0], /シンボリックリンク/);
+  fs.rmSync(path.join(repo, CONF));
+  assert.equal(adoption(repo, 'detect').action, 'adopt');
+  writeYaml(repo, UC_OUT, { use_cases: [] });
+  assert.deepEqual(adoption(repo, 'detect', [], 0, broken), { ok: true, action: 'normal' });
+});
+
+for (const hooks of [[], ['--old hooks\nlocal', '.more-hooks']]) {
+  test(`開始と取りやめで元の作業ツリー・ブランチ・タグ・hook 設定に戻る (設定 ${hooks.length ? 'あり' : 'なし'})`, (t) => {
+    const { repo } = fixture(t, { implemented: false });
+    adoptionRepo(repo);
+    for (const value of hooks) git(repo, ['config', '--local', '--add', 'core.hooksPath', value]);
+    const snapshot = () => ({
+      status: git(repo, ['status', '--short']), branch: git(repo, ['branch', '--show-current']),
+      refs: git(repo, ['show-ref']), config: git(repo, ['config', '--local', '--null', '--list']),
+    });
+    const before = snapshot();
+    assert.equal(adoption(repo, 'abort').action, 'unchanged');
+    assert.deepEqual(snapshot(), before);
+    const begun = adoption(repo, 'begin');
+    assert.equal(begun.next, 2);
+    assert.equal(git(repo, ['rev-parse', 'main']).trim(), begun.state.start_commit);
+    assert.equal(git(repo, ['rev-parse', begun.state.source_tag]).trim(), begun.state.start_commit);
+    assert.deepEqual(begun.state.hooks_path, { present: Boolean(hooks.length), values: hooks });
+    assert.deepEqual(adoption(repo, 'begin'), begun);
+    git(repo, ['switch', '-q', 'main']);
+    assert.equal(adoption(repo, 'detect').next, 'switch-branch');
+    assert.deepEqual(adoption(repo, 'begin'), begun);
+    git(repo, ['config', '--local', '--replace-all', 'core.hooksPath', '.githooks']);
+    fs.rmSync(path.join(repo, REQ));
+    writeYaml(repo, UC_OUT, { use_cases: [] });
+    assert.equal(adoption(repo, 'detect').action, 'resume');
+    assert.equal(adoption(repo, 'abort').action, 'aborted');
+    assert.deepEqual(snapshot(), before);
+    assert.equal(adoption(repo, 'detect').action, 'adopt');
+  });
+}
+
+test('記録の更新は作業ブランチで行い、確認ページから再開し、取り込み用の記録に置き換える', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  adoption(repo, 'update', ['--step', '3'], 1);
+  const begun = adoption(repo, 'begin');
+  const page = { number: 2, url: 'https://example.test/review' };
+  const waiting = adoption(repo, 'update', ['--step', '3', '--pending-page', JSON.stringify(page)]);
+  assert.equal(waiting.next, 'await-page');
+  assert.deepEqual(waiting.state.pending_page, page);
+  commit(repo, '確認ページの控え');
+  assert.deepEqual(adoption(repo, 'detect'), waiting);
+  adoption(repo, 'update', ['--step', '2'], 1);
+  adoption(repo, 'finish', ['--counts', '{"completed":1}'], 1);
+  adoption(repo, 'update', ['--step', '10', '--pending-page', 'null']);
+  const result = adoption(repo, 'finish', ['--counts', '{"completed":1}']);
+  assert.equal(result.next, 'integrate');
+  assert.deepEqual(result.state, {
+    version: 1, status: 'completed', kind: 'implemented', source_tag: begun.state.source_tag, counts: { completed: 1 },
+  });
+  commit(repo, '取り込み用の記録');
+  assert.deepEqual(adoption(repo, 'detect'), result);
+  git(repo, ['switch', '-q', 'main']);
+  git(repo, ['merge', '--ff-only', begun.branch]);
+  assert.equal(adoption(repo, 'detect').action, 'normal');
+  assert.equal(adoption(repo, 'abort').action, 'unchanged');
+});
+
+test('文書だけの乗り換えを main に取り込むと通常の基盤を選ぶ', (t) => {
+  const repo = tmp(t);
+  fs.cpSync(path.join(ROOT, 'samples/distillery/pipeline'), path.join(repo, 'docs'), { recursive: true });
+  start(repo);
+  adoptionRepo(repo);
+  const begun = adoption(repo, 'begin');
+  assert.equal(begun.state.kind, 'documents-only');
+  const args = ['--ref', begun.state.source_tag];
+  for (const script of ['copyDocuments', 'copyContracts']) call(repo, script, args);
+  execFileSync(process.execPath, [path.join(PLUGIN, 'd2-requirements/scripts/genUseCases.js'),
+    REQ_OUT, 'docs/requirements/rdra/BUC.tsv', UC_OUT], { cwd: repo, stdio: 'pipe' });
+  write(repo, 'docs/adr/0001-tiers.md', '# ティアの決定\n');
+  write(repo, 'docs/design/screens.yaml', 'screens: []\n');
+  write(repo, 'packages/design/button.js', 'export const button = "button";\n');
+  adoption(repo, 'update', ['--step', '10']);
+  adoption(repo, 'finish', ['--counts', '{"completed":0}']);
+  commit(repo, '文書の乗り換え');
+  git(repo, ['switch', '-q', 'main']);
+  git(repo, ['merge', '--ff-only', begun.branch]);
+  assert.equal(adoption(repo, 'detect').action, 'normal');
+  assert.ok(fs.existsSync(path.join(repo, 'contracts/planned')));
+  assert.ok(fs.existsSync(path.join(repo, UC_OUT)));
+  assert.ok(!fs.existsSync(path.join(repo, '.distillery/config.yaml')));
+  const { decide } = require(path.join(PLUGIN, 'd2-common/scripts/nextAction'));
+  assert.deepEqual(decide(repo), { action: 'foundation' });
+});
+
+test('旧版の完了印を持つ機能を飛ばし、記録・一括チェック・引き継ぎ・載せ直し・開き直しが扱える', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  const common = 'd2-common/scripts';
+  const load = (file) => require(path.join(PLUGIN, file));
+  const runState = load(`${common}/lib/runState`);
+  const { decide } = load(`${common}/nextAction`);
+  const { resume } = load(`${common}/resumeAfterUpstream`);
+  const marker = '.distillery/runs/send-notice/stages/deliver.done.yaml';
+  edit(repo, `${IMPL}/01234567/status.yaml`, (text) =>
+    text + 'git_delivery:\n  base_head: "0123456789abcdef0123456789abcdef01234567"\n');
+  commit(repo, '旧版の取り込み元の記録');
+  for (const script of ['copyDocuments', 'copyUseCases', 'copyRecords', 'tagScenarios']) call(repo, script, ['--ref', 'HEAD']);
+  const data = parseYaml(read(repo, marker));
+  assert.deepEqual(data.adopted_from, { kind: 'distillery-impl', uc_id: '01234567', review_event: REVIEW, attempt: 2, index: 'adopted/index.yaml' });
+  assert.equal(Object.hasOwn(data, 'squash'), false);
+  assert.equal(Object.hasOwn(data, 'base_head'), false);
+  const config = '.distillery/config.yaml';
+  writeYaml(repo, config, { delivery: 'local', commands: { uc_bdd: 'node --version' }, tiers: [] });
+  write(repo, '.gitignore', '.distillery/logs/\n');
+  write(repo, 'docs/adr/0001-tiers.md', '# ティアの決定\n');
+  const check = load('d2-foundation/scripts/genCheck');
+  assert.equal(check.run({ cwd: repo, config }).code, 0);
+  execFileSync(process.execPath, ['scripts/check.mjs', '--mode', 'ci', '--only', 'test'], { cwd: repo, stdio: 'pipe' });
+  git(repo, ['config', '--local', '--unset-all', 'core.hooksPath']);
+  commit(repo, '完了済みの機能を取り込む');
+  const next = decide(repo);
+  assert.equal(next.action, 'uc');
+  assert.equal(next.slug, 'check-notice');
+
+  const run = runState.runDirOf(repo, 'send-notice');
+  assert.equal(runState.status(run).next_stage, null);
+  assert.equal(load('d2-asbuilt/scripts/extractAsBuilt').run({ cwd: repo, run, config }).slug, 'send-notice');
+  const handoff = path.join(repo, 'adoption-handoff.json');
+  write(repo, 'adoption-handoff.json', JSON.stringify({ schema_version: 'distillery2.handoff/v1', step: 'verify', asks: [],
+    upstream_issues: [{ id: 'I1', title: '通知動作を確認する', target_step: 'scenario', uc: 'send-notice',
+      detail: '通知が届く場合の確認が必要', evidence: '通知の記録', recommended_fix: '事例を追加する' }] }));
+  const drafted = spawnSync(process.execPath, [path.join(PLUGIN, common, 'handoff.js'), 'file-drafts', handoff, '--root', repo], { encoding: 'utf8' });
+  assert.equal(drafted.status, 0, drafted.stdout + drafted.stderr);
+  assert.equal(JSON.parse(drafted.stdout).written.length, 1);
+  commit(repo, '引き継ぎと実装記録');
+
+  const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  git(repo, ['switch', '-q', '-c', 'feature/check-notice']);
+  const nextRun = runState.openRun(repo, 'check-notice');
+  runState.appendEvent(nextRun, 'branch_started', { feature_branch: 'feature/check-notice', base_branch: 'main', base_head: base });
+  write(repo, 'service/src/check.txt', '通知の確認\n');
+  commit(repo, 'impl(check-notice): tier');
+  git(repo, ['switch', '-q', 'main']);
+  write(repo, 'docs/maintenance.md', '運用の記録\n');
+  commit(repo, '運用の記録');
+  assert.equal(resume(repo, 'check-notice', { reason: 'main-advanced', table: [] }).slug, 'check-notice');
+  assert.deepEqual(parseYaml(read(repo, marker)), data);
+  git(repo, ['switch', '-q', 'main']);
+  const reopened = runState.reopen(repo, 'send-notice');
+  assert.equal(reopened.status, 'planned');
+  assert.deepEqual(parseYaml(read(repo, `${reopened.archived_to}/stages/deliver.done.yaml`)), data);
+});
+
 test('Cucumber の同名シナリオもファイルと例のステップで識別する', (t) => {
   const repo = tmp(t);
   const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));

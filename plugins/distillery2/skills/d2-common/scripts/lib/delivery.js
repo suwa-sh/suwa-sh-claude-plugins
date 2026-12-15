@@ -16,8 +16,9 @@ const { parseYaml } = require('./yaml');
 
 const MODES = ['pr', 'local'];
 const DEFAULT_MODE = 'pr';
+const ADOPTION_PREFIX = 'adopt/';
 // distillery2 が作る作業ブランチの接頭辞 → PR の種類。ここに無いブランチは PR にしない (人のブランチに push しない)
-const KINDS = [['feature/', 'feature'], ['upstream/', 'upstream'], ['foundation/', 'foundation'], ['feedback-req/', 'issues'], ['main-work/', 'main-work']];
+const KINDS = [['feature/', 'feature'], ['upstream/', 'upstream'], ['foundation/', 'foundation'], ['feedback-req/', 'issues'], ['main-work/', 'main-work'], [ADOPTION_PREFIX, 'adoption']];
 
 function deliveryMode(root, configRel = '.distillery/config.yaml') {
   const p = path.resolve(root, configRel);
@@ -87,4 +88,4 @@ function removeRecord(root, branch) {
   fs.rmSync(recordPath(root, branch), { force: true });
 }
 
-module.exports = { MODES, DEFAULT_MODE, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord };
+module.exports = { MODES, DEFAULT_MODE, ADOPTION_PREFIX, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord };
