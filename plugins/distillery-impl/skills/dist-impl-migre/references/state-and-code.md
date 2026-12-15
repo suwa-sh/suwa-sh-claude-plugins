@@ -33,9 +33,9 @@ P2/P4の導出内容が同じなら、確認済みconfigやlockの時刻・hash�
 
 | 観点 | ガイド |
 |---|---|
-| 判断 | `uc-map.yaml`の各UCの確認済み`branch_slug`と`features/uc/`、各tierの`features/`を照合する。既にslugで命名されたファイルは適合済み、その段階のテストが未作成なら対象外とする |
-| 修正 | UC ID名のfeatureを同じディレクトリの`{branch_slug}.feature`へ移し、現行の実行コマンド・CI・設定にある旧パスを更新する。Scenarioとタグ、`features/atdd/{spec_id}.feature`、状態ファイルやuc-mapのUC IDを保持する |
-| 確認 | 対象tierの`commands.bdd`と`integration_commands.uc_bdd`で移動後のシナリオが実際に選ばれ、同じ条件で通ることを確認する。入力の鮮度とdoneは上の再開可能性の規則に従って判定する |
+| 判断 | `uc-map.yaml`の各UCの確認済み`branch_slug`と`features/uc/`、各tierの`features/`、それぞれの`steps/`を照合する。既にslugで命名されたファイルは適合済み、その段階のテストが未作成なら対象外とする |
+| 修正 | UC ID名のfeatureを同じディレクトリの`{branch_slug}.feature`へ移し、UC ID名のUC専用step definitionも同じslugの名前へ移す。複数UCで共有するstepと適合済みのファイルは動かさない。現行の実行コマンド・CI・設定にある旧パスを更新する。Scenarioとタグ、`features/atdd/{spec_id}.feature`、状態ファイルやuc-mapのUC IDを保持する |
+| 確認 | 対象tierの`commands.bdd`と`integration_commands.uc_bdd`を移行の前後で実行し、選ばれるシナリオの集合と各シナリオの結果が同じことを確認する。実装済みの段階は成功、実装前の段階（S2完了後など）は移行前と同じ未実装の理由による失敗を適合とする。パスの不整合・stepの読み込み失敗・実行件数0は不適合とする。入力の鮮度とdoneは上の再開可能性の規則に従って判定する |
 
 承認済みslugが無い、旧名と新名が併存するなど対応が確定しない場合は、現物の差分を示して要確認とし、上書きを避ける。
 
