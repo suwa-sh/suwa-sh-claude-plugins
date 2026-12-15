@@ -151,8 +151,8 @@ step 定義の置き場 (`steps` か `scenarios.steps`) が決定の記録に無
 | static | 最初に `commands.generate` (あれば。回した後に作業ツリーに差分が出たら落とす)。続けて、各ティアの `format_check` / `lint` / `build` (無い古い config は `typecheck`) / `security` (落ちても advisory) と `commands.arch_test`、リポ全体の `commands.format`・`commands.quality` (qlty)・`commands.secrets`、distillery2 の生成物の鮮度 (`scripts/check.mjs --only generate --no-codegen`。あるときだけ。落ちても advisory) | ティア並列 |
 | unit | 各ティアの `unit` | ティア並列 |
 | contract | 契約の提供側ティア (`contracts[].provider` / `tiers[].provides`) の `contract` だけ。消費側は skipped (not a provider)。提供側が無ければ pass (検査対象なし)。回した後に、契約の要素と契約テストを照合する (下)。照合するのは機能が使う要素のすべてで、--tiers で絞っても変わらない。試し回し (--trial) で --tiers を付けたときだけ、そのティアが提供する要素に絞る | ティア並列 |
-| uc-bdd | `commands.uc_bdd`。タグに当たるシナリオが 0 本なら落とす | 単発 |
-| acceptance | `commands.acceptance_api`、`capabilities.browser` が true なら続けて `commands.acceptance_browser`。合わせて 0 本なら落とす | 順次 |
+| uc-bdd | `commands.uc_bdd`。レポートで通ったシナリオが 1 本以上必要 | 単発 |
+| acceptance | `commands.acceptance_api`、`capabilities.browser` が true なら続けて `commands.acceptance_browser`。両方のレポートを合わせて通ったシナリオが 1 本以上必要。機能の一覧で `acceptance_ids: []` と空白以外を含む理由 `no_acceptance_reason` を持つ機能は、受入を実行せず理由付きの `not_applicable` とする | 順次 |
 
 無いコマンドは skip として記録する (失敗にはしない)。判定は終了コードと、テストのレポートである。
 

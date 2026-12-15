@@ -268,6 +268,17 @@ test('決定の段の文書は、どの言語のティアでも決定の記録�
   assert.doesNotMatch(inputs, /生成される dependency-cruiser ルールには影響しない/);
 });
 
+test('実行設定とテスト方針が、受入の対象なしの条件と機能のシナリオの要件を示す', () => {
+  const config = read('skills/d2-common/references/config-schema.md');
+  const testing = read('skills/d2-decide/references/decision-candidates/testing-stack.md');
+  for (const doc of [config, testing]) {
+    assert.match(doc, /通ったシナリオが 1 本以上必要/);
+    assert.match(doc, /acceptance_ids: \[\].*no_acceptance_reason.*not_applicable/);
+  }
+  assert.match(config, /\| uc-bdd \|.*通ったシナリオが 1 本以上必要/);
+  assert.match(testing, /not_applicable.*機能のシナリオは実行する/);
+});
+
 test('既知の落とし穴: 契約テストが 0 件で落ちるときの見方が、進行役のトラブルシューティングにある (索引からも辿れる)', () => {
   const t = read('skills/d2-run/references/troubleshooting.md');
   assert.doesNotMatch(t, /計装|トレース|D2_TRACE/, '実行の記録が 0 行になる、という落とし穴は無くなった');
