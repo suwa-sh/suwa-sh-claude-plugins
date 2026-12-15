@@ -204,6 +204,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 1. **始め**: clean な main で、remote `origin` があれば `git fetch origin` して `git merge --ff-only origin/main` (分岐していたら止まって報告する)。`git switch -c upstream/<1 件目の課題の名前> main` (課題が 0 件で既存の持ち越しだけなら `upstream/carry-over`)
 2. **段ごとの commit**: この branch に入れる (段ごとの commit は squash しない。basis が commit の ID を使う)。
    commit のたびに `git status --porcelain --untracked-files=all` を見る。起動シーケンス 5 の clean 判定の対象 (`implPaths.js dirty` の `targets`) が残っていれば、その差分の write-set の中なら追加の commit に入れ (`--amend` はしない)、外なら止まって報告する
+   その差分の最後の commit より前は、次のファイルを残った変更として扱わない。「共通の変更への追随」で最後まで残すファイルと、stage-foundation.md「契約・画面を直した後の手順」で最後まで残す基盤の担当の未確定ファイル (ステージ済みを含む)
 3. **確定**: `git switch main` → `git merge --ff-only upstream/<名前>` → `git branch -d upstream/<名前>` → remote `origin` があれば `git push origin main` と `git push origin 'refs/distillery2/*:refs/distillery2/*'`。ff できなければ (人が main に commit した) 止まって報告する。
    `delivery: pr` のときは、main を手元で早送りせず、この branch を PR で取り込む (pr-delivery.md「上流の直し・基盤・課題だけの取り込み」。CI が通ってから merge commit で取り込み、段ごとの commit の ID は変わらない。取り込む前に main が進んでいたら、同じ文書の「main が進んだとき」)
 4. **途中で止まったとき** (人に返した・落ちた・起動が切れた): 自動選択が `continue-upstream` を返す。その branch に切り替え、同じ差分を最初の手順から回し直す (どの派遣も再実行して安全で、済んだ commit は残る。確認ページの答えが `.distillery/decisions.jsonl` にあれば、その答えで進める)。
@@ -251,7 +252,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
    担当が課題を直す場所をプラグインの側だと返したら「プラグインの不具合」: リポの中で回避した (担当の引き継ぎファイルの課題に `workaround` がある) なら `FB reclassify <issue> --reason-file <ファイル> --workaround-file <ファイル>` で止めない課題にして続け、回避できないなら `--workaround-file` 無しで reclassify して人に返す
 3. 受理は ③ の「受理の検査 (手順 5)」と同じ (基盤の担当を派遣しなかったときも回す。`--base` は手順 2 で担当の変更前に確定した最後の commit。契約・画面の修正後は共通手順で更新する。`--handoff` は、基盤の担当を派遣したときだけ、その引き継ぎファイルを渡す。担当が作りを変えたら、基盤の決めごとの文書 `docs/foundation/conventions.md` の該当の件も直っていること) で、`validateUcIndex.js contracts --json --keep-from <契約の比較元>` が exit 0 も足す (契約の比較元は、この差分の branch を切ったときの main の commit。差し戻し・整形の直し・起動をまたぐ再開でも変えない: 契約の commit の後の HEAD と比べると、消えた機能を見落とす) (骨格を回し直しても既存の UC の契約を消さない・変えない。落ちたときは下の「既存の機能の契約が変わったとき」)。
    レビューの前に、③ の手順 6 と同じく、目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) のうち差分に当てはまる項目を確かめてから、基盤のレビュー (`--diff-base main` を付け、結果の `postponed` の指摘は記憶に置く。「記憶に置く指摘」) を回す。
-   レビュー後に契約や画面部品を直したら、stage-foundation.md「契約・画面を直した後の手順」に従う。`checkFoundation.js --base` は共通手順で更新した比較元を使う。`validateUcIndex.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する。受理と当てはまる目視の項目を確かめ、レビューの残りを終えてから確認ページへ進む。
+   レビュー後に契約や画面部品を直したら、stage-foundation.md「契約・画面を直した後の手順」に従う。`checkFoundation.js --base` は共通手順で更新した比較元を使う。`validateUcIndex.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する (差分の開始から既存 UC の契約を維持できたかを確かめる。担当の 1 回の派遣を受理する検査は review-points.md「反証して直す派遣の引数」)。受理と当てはまる目視の項目を確かめ、レビューの残りを終えてから確認ページへ進む。
    確認ページは `page:foundation:approve` を使う (main マージ済みの UC のやり直しは聞かない: 下の「STALE の UC の扱い」)。
    基盤のレビューは main の側だけを見るので、既に課題にしたことと、止めている機能が直し済みのことを、既知として渡す (渡さないと同じ指摘が出直し、main の側だけを直して、止めている機能の載せ直しで衝突する):
    - `--known`: `docs/feedback/*.md` の課題ファイルをすべて (`README.md` は除く。この差分で直している課題・回避済みのプラグイン宛の課題・機能へ持ち越した課題を含む)
@@ -281,7 +282,7 @@ main を途中の状態にしない。差分は一時の branch で行い、確�
 | 1 | `git diff --output=.distillery/logs/follow-<slug>.diff <この差分の branch を切ったときの main の commit> -- packages/ui contracts docs/rules .distillery/config.yaml` で、この直しで変わった共通のファイルの差分を書く (出力をリダイレクトで保存しない。`<slug>` は、落ちたテストの機能。複数の機能のテストが落ちたら、機能ごとに書く。落ちたテストのファイルを `docs/as-built/_system/traceability-index.json` の `ucs[<slug>].files` から引く。引けなければ、落ちたシナリオのタグか、検査の記録の slug から引く。それでも決まらなければ、追随を派遣せず、下の「受理の検査に落ちた」の行に従う: 根拠なく機能を選ばない) |
 | 2 | 落ちたテストの機能とティアの組ごとに、sub `d2-implement mode=follow` を 1 つずつ順に派遣する (並べて派遣しない。step 定義はティアで分かれない。すべての組を終えてから 3 の検査を回し直す。派遣表「④ follow」。落ちた検査の記録は、ゲートなら `.distillery/runs/<検査の slug>/reports/gates.json`、基盤の受理の検査なら `.distillery/runs/foundation-sample/reports/foundation.json`) |
 | 3 | 受理する: 引き継ぎファイルが `<H> validate` で exit 0、派遣の前と比べて write-set の外 (シナリオ `*.feature`・契約・`packages/ui/**` を含む) が変わっていない、落ちた検査を回し直して通る |
-| 4 | 追随で変えたファイルは、その場では commit しない (差分の手順の commit の順を変えない)。その差分の最後の commit (決定の差分は 5 の 2、基盤の差分は 4) の `git add` の後に、追随で変えたファイルを名指しで `git add` して、同じ commit に入れる (決定の差分の `add-upstream` は、ティアのフォルダと step 定義を入れない)。それより前の commit (決定の差分の 5 の 1) の後の後始末 (「上流の差分の branch」の 2) では、追随で変えたファイルを、残った変更として扱わない。その差分のレビューの対象 (`--target`) に、追随で変えたファイルを足す (ふるまいを変えていないかを見る)。確認ページに「共通の変更に合わせて直した、取り込み済みの機能のファイル」として載せる |
+| 4 | 追随で変えたファイルは、その場では commit しない (途中の commit の後始末は「上流の差分の branch」の 2)。その差分の最後の commit (決定の差分は 5 の 2、基盤の差分は 4) の `git add` の後に、追随で変えたファイルを名指しで `git add` して、同じ commit に入れる (決定の差分の `add-upstream` は、ティアのフォルダと step 定義を入れない)。その差分のレビューの対象 (`--target`) に、追随で変えたファイルを足す (ふるまいを変えていないかを見る)。確認ページに「共通の変更に合わせて直した、取り込み済みの機能のファイル」として載せる |
 
 担当が「追随で解けない」と返したテストが残るとき (引き継ぎファイルの `upstream_issues` がある) は、「人に返すとき」の表の「受理の検査に落ちた」の行に従う (auto は人に返す。確認ページに、落ちたテストと、担当が書いた戻し先を載せる)。
 追随は 1 つの差分につき 1 回である (最初に落ちた組をすべて派遣する一連で 1 回)。回し直した検査がまた落ちたら、同じ行に従う。

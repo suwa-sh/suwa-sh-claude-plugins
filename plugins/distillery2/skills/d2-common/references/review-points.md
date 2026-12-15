@@ -41,7 +41,7 @@
 | 基盤 | 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) | 派遣しない。指摘が正しければ、入力 (決定の記録・契約) の課題にするか、進行役がスクリプトを回し直す |
 | 基盤 | 骨格・テストの土台・qlty の設定・CI の定義・契約テスト・基盤の決めごとの文書 (担当が作るもの) | `d2-foundation` (直す内容を派遣文に添える) |
 | 基盤 | 契約 (UC がまだ無い) | `d2-contract mode=skeleton` |
-| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添え、受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 (派遣の前の commit から、UC のエントリと operation の定義が変わっていない)。直している課題が求めた共通の要素の変更で exit 1 になるときは、routing.md「基盤の差分」の 3 の表で決める |
+| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添える。派遣の直前の HEAD を比較元として、担当の変更を commit する前の受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 であることを確かめる (この 1 回の派遣で、UC のエントリと operation の定義を変えていないかを見る)。直している課題が求めた共通の要素の変更で exit 1 になるときと、変更を確定した後の差分全体の再検査は、routing.md「基盤の差分」の 3 に従う |
 | 基盤 | 画面部品 | `d2-design mode=feedback items=<直すファイルと内容>` |
 | 契約 | — | `d2-contract mode=uc uc=<slug>` |
 | 実装 | — | `d2-implement mode=tier uc=<slug> tier=<tier> attempt=<今の n>` |

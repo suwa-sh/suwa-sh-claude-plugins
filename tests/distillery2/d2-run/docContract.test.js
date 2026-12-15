@@ -1547,6 +1547,15 @@ test('基盤の差分もレビュー後に共通手順を回し、受理と既�
   assert.match(diff, /レビュー後に契約や画面部品を直したら、stage-foundation\.md「契約・画面を直した後の手順」/);
   assert.match(diff, /`checkFoundation\.js --base` は共通手順で更新した比較元を使う/);
   assert.match(diff, /`validateUcIndex\.js contracts --json --keep-from` は、branch を切ったときの main の commit のまま再検査する[^\n]*確認ページ/);
+  assert.match(diff, /差分の開始から既存 UC の契約を維持できたかを確かめる/);
+  const dispatch = section('skills/d2-common/references/review-points.md', '## 反証して直す派遣の引数', '## 観点の定義');
+  assert.match(dispatch, /^\| 基盤 \| 契約[^\n]+派遣の直前の HEAD を比較元として、担当の変更を commit する前の受理で `validateUcIndex\.js contracts --keep-from HEAD`[^\n]+この 1 回の派遣で/m);
+});
+
+test('上流の差分の途中の commit 後に、最後の commit まで残すファイルを追加の commit に入れない', () => {
+  const branch = routingSection('### 上流の差分の branch');
+  assert.match(branch, /commit のたびに[^\n]+その差分の write-set の中なら追加の commit/);
+  assert.match(branch, /最後の commit より前は、次のファイルを残った変更として扱わない。「共通の変更への追随」で最後まで残すファイルと、stage-foundation\.md「契約・画面を直した後の手順」で最後まで残す基盤の担当の未確定ファイル \(ステージ済みを含む\)/);
 });
 
 test('基盤の整形と lint が同時に落ちたら先に整形を直す', () => {
