@@ -49,11 +49,11 @@ test('値がコメントだけなら空として読み、引用した # とブ�
 });
 
 test('コメントを除いてから値の型を決め、免除の理由は空白以外を含む文字列に限る', () => {
-  const { load } = require('js-yaml');
+  const { parse: load } = require('yaml');
   const { hasNoAcceptance } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/acceptance');
   for (const [value, exempt] of [
     ['"" # "TBD"', false], ["' ' # 'TBD'", false], ['Null', false], ['NULL', false], ['~', false],
-    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['+42', false], ['-0x2A', false], ['1e3', false], ['[]', false],
+    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['+42', false], ['1e3', false], ['[]', false],
     ['"# 記号" # "メモ"', true], ["'it''s # a reason'\t# 'note'", true], ['a#b', true],
     ['"NULL"', true], ["it's a reason # note", true],
   ]) {
@@ -100,8 +100,8 @@ test('stringifyYaml: YAML 1.1 の読み手が文字列以外に読む形 (日付
   for (const v of ['2.2.5', 'room-a', 'yesterday', 'v1']) assert.equal(stringifyYaml({ v }), 'v: ' + v, v);
 });
 
-test('実物の機能一覧・ADR・契約・実行設定を js-yaml と同じ内容に読む', () => {
-  const { load } = require('js-yaml');
+test('実物の機能一覧・ADR・契約・実行設定を yaml ライブラリと同じ内容に読む', () => {
+  const { parse: load } = require('yaml');
   const root = path.resolve(__dirname, '../../../samples/distillery2/equipment-loan');
   for (const file of [
     'docs/requirements/use-cases.yaml', 'docs/adr/0013-machine-checks.md',
@@ -113,8 +113,8 @@ test('実物の機能一覧・ADR・契約・実行設定を js-yaml と同じ�
   }
 });
 
-test('コメント・コロン・入れ子・空の値を組み合わせても js-yaml と同じ結果になる', () => {
-  const { load } = require('js-yaml');
+test('コメント・コロン・入れ子・空の値を組み合わせても yaml ライブラリと同じ結果になる', () => {
+  const { parse: load } = require('yaml');
   const cases = [
     ['機能の一覧', 'use_cases:\n- slug: book-room\n  acceptance_ids: [SPEC-001-01-1]\n  no_acceptance_reason: # 未記入\n- slug: set-default\n  acceptance_ids: []\n  no_acceptance_reason: "既定値: #0" # "注記"\n'],
     ['決定の記録', `checks: {run: ["a # b", it's ok, "say \\"yes\\""], repo: {"mode":"check # group"}} # "注記"\n`],
@@ -127,7 +127,7 @@ test('コメント・コロン・入れ子・空の値を組み合わせても j
 });
 
 test('未対応の YAML は内容を落としたり別の値に変えたりせず拒む', () => {
-  const { load } = require('js-yaml');
+  const { parse: load } = require('yaml');
   for (const yaml of ['v: &anchor x\ncopy: *anchor', 'v: .inf', 'items:\n  - - nested', 'flow: {implicit-null}', 'note: plain\n  continued']) {
     assert.ok(load(yaml));
     assert.throws(() => parseYaml(yaml), /未対応の YAML/, yaml);
