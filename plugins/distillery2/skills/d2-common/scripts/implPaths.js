@@ -17,6 +17,7 @@
  *                                                           targets: 追跡済みの変更と、distillery2 が扱う場所 (docs・.distillery・実装のフォルダ) の下の未追跡。1 つでもあれば clean でない
  *                                                           ignored: それ以外の未追跡 (ハーネスの実行スクリプトなど。数えない。報告に載せるだけ)
  *                                                           手順書の「clean」「何も無い」は、どれもこの判定 (targets が空) を指す
+ *   dirty --resume-pending                                  同じ feature の答え待ちからの再開。進行役の決定記録と当該段のレビュー記録を除く
  * 終了コード: 0 = できた (changed は 0 件でも 0。dirty は clean でなくても 0) / 2 = 引数・読み込みの誤り / 1 = git が失敗
  */
 const fs = require('node:fs');
@@ -39,19 +40,46 @@ function watchedDirs(root) { return [...new Set([...implDirs(root), 'docs', '.di
 /** .distillery の下でも数えない置き場 (git 管理外の作業の置き場。基盤の前は .gitignore がまだ無いので、名前で外す) */
 const UNWATCHED = ['.distillery/logs/', '.distillery/worktrees/'];
 
+function pendingFeatureRecords(root) {
+  const pending = require('./decisionLog').readPending(root);
+  const feature = /^\.distillery\/runs\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(pending?.run);
+  if (!feature) return () => false;
+  const branch = `feature/${feature[1]}`;
+  if (pending.branch !== branch || execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim() !== branch) return () => false;
+
+  const run = pending.run;
+  const point = pending.stage === 'verify' ? 'implementation' : pending.stage;
+  const reviewPrefix = `${run}/reviews/`;
+  return (file) => {
+    if (file === `${run}/decisions.jsonl`) return true;
+    if (!['scenario', 'contract', 'implementation', 'asbuilt'].includes(point) || !file.startsWith(reviewPrefix)) return false;
+    const [place, number, name, ...rest] = file.slice(reviewPrefix.length).split('/');
+    const samePoint = place === point || (point === 'implementation' && /^implementation-.+/.test(place));
+    return samePoint && /^\d+$/.test(number) && /^(?:prompt-round[1-9]\d*|round[1-9]\d*(?:\.(?:failed|late))?)\.md$/.test(name)
+      && rest.length === 0;
+  };
+}
+
 /**
  * 作業ツリーの clean 判定。追跡済みの変更は、どこにあっても数える。未追跡は、distillery2 が扱う場所の下だけを数える。
  * 「未追跡を含めて何も無い」と「直下の未追跡は数えない」が手順書の場所ごとに食い違っていたので、判定を 1 か所に置く
  */
-function dirty(root) {
+function dirty(root, { resumePending = false } = {}) {
   const out = execFileSync('git', ['-c', 'core.quotepath=off', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd: root, encoding: 'utf8' });
   const parts = out.split('\0').filter(Boolean);
   const watched = watchedDirs(root);
+  const isPendingRecord = resumePending ? pendingFeatureRecords(root) : () => false;
   const targets = [], ignored = [];
   for (let i = 0; i < parts.length; i++) {
     const code = parts[i].slice(0, 2), file = parts[i].slice(3);
     // 名前の変更とコピーは、次の区切りに元のパスが続く
     if (code[0] === 'R' || code[0] === 'C') i++;
+    // 進行役が作成・追記した通常のファイルだけを許す。削除・名前や型の変更は数える。
+    if ((code === '??' || /^[ AM]{2}$/.test(code)) && isPendingRecord(file)
+      && fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
+      ignored.push(file);
+      continue;
+    }
     if (code !== '??') { targets.push(file); continue; }
     const isWatched = watched.some((d) => file === d || file.startsWith(`${d}/`)) && !UNWATCHED.some((p) => file.startsWith(p));
     (isWatched ? targets : ignored).push(file);
@@ -64,6 +92,7 @@ function parseArgs(argv) {
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--cwd') o.cwd = path.resolve(next());
+    else if (a === '--resume-pending' && o.cmd === 'dirty') o.resumePending = true;
     else if (a === '--slug') o.slug = next();
     else if (a === '--since') o.since = next();
     else throw new Error(`不明な引数: ${a}`);
@@ -77,7 +106,7 @@ function main(argv) {
   const dirs = existing(o.cwd, implDirs(o.cwd));
   try {
     if (o.cmd === 'list') { for (const d of dirs) console.log(d); return 0; }
-    if (o.cmd === 'dirty') { console.log(JSON.stringify(dirty(o.cwd))); return 0; }
+    if (o.cmd === 'dirty') { console.log(JSON.stringify(dirty(o.cwd, o))); return 0; }
     if (o.cmd === 'add') {
       if (!/^[a-z][a-z0-9-]*$/.test(String(o.slug || ''))) { console.error('--slug <slug> が要る'); return 2; }
       const paths = existing(o.cwd, [...dirs, 'docs', '.agents/memory', `.distillery/runs/${o.slug}`]);

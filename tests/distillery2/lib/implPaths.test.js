@@ -108,3 +108,49 @@ test('implPaths: エージェントの記憶 (.agents/memory) を、機能と上
   assert.equal(run(root, 'add-upstream').status, 0);
   assert.deepEqual(staged(), ['.agents/memory/index.md', '.agents/memory/upstream-notes/n1.md']);
 });
+
+test('implPaths dirty --resume-pending: 同じ機能・段の進行役の記録だけを clean 判定から外す', () => {
+  const { root, git, write } = repo(null);
+  const dir = '.distillery/runs/book-room';
+  const decision = `${dir}/decisions.jsonl`;
+  const review = `${dir}/reviews/contract/1/prompt-round1.md`;
+  const pending = '.distillery/logs/reviews/pending.json';
+  const dirty = (...args) => {
+    const r = run(root, 'dirty', ...args);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const opts = ['--resume-pending'];
+  write(decision, '{}\n');
+  git('add', '--', decision);
+  git('commit', '-qm', '記録');
+  git('switch', '-qc', 'feature/book-room');
+  write(decision, '{}\n{}\n');
+  write(review);
+  const targets = [decision, review];
+  assert.deepEqual(dirty(...opts).targets, targets, '控えがなければ除外しない');
+  write('.distillery/logs/reviews/contract.html');
+  const open = spawnSync(process.execPath, [path.join(SCRIPTS, 'decisionLog.js'), 'page-open', '--root', root,
+    '--run', path.join(root, dir), '--stage', 'contract', '--file', path.join(root, '.distillery/logs/reviews/contract.html'),
+    '--ask', 'page:review-unavailable:contract'], { encoding: 'utf8' });
+  assert.equal(open.status, 0, open.stderr);
+  assert.equal(dirty(...opts).clean, true);
+  assert.deepEqual(dirty().targets, targets, '通常の clean 判定には例外を適用しない');
+  write('docs/README.md');
+  write(`${dir}/reviews/scenario/1/round1.md`);
+  write(`${dir}/reviews/contract/1/notes.md`);
+  write('.distillery/runs/cancel-booking/decisions.jsonl');
+  const outside = dirty(...opts);
+  assert.equal(outside.clean, false);
+  assert.deepEqual(outside.targets.sort(), [`${dir}/reviews/contract/1/notes.md`,
+    `${dir}/reviews/scenario/1/round1.md`, '.distillery/runs/cancel-booking/decisions.jsonl', 'docs/README.md']);
+  git('switch', '-qc', 'feature/cancel-booking');
+  assert.deepEqual(dirty(...opts).targets.slice(0, 1), [decision], '開いた branch が違えば除外しない');
+  git('switch', '-q', 'feature/book-room');
+  const page = path.join(root, pending);
+  const entry = JSON.parse(fs.readFileSync(page, 'utf8'));
+  write(pending, JSON.stringify({ ...entry, stage: 'verify', asks: ['page:review-unavailable:implementation'] }));
+  write(`${dir}/reviews/implementation-api/2/round1.failed.md`);
+  assert.ok(!dirty(...opts).targets.includes(`${dir}/reviews/implementation-api/2/round1.failed.md`));
+  assert.ok(dirty(...opts).targets.includes(review), '検証の段では実装レビューだけを除外する');
+});
