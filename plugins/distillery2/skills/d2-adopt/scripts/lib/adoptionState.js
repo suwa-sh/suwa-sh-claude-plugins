@@ -6,6 +6,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
+const { fileURLToPath } = require('node:url');
 const { demand, disk, gitRoot, locate, lstat, relative, rootDir, snapshot, yaml } = require('./io');
 const { IMPL, REQUIREMENTS, openSpecs, openSource } = require('./source');
 const { legacyYamlParser } = require('./legacyYaml');
@@ -15,7 +16,9 @@ const { ADOPTION_PREFIX, readRecord, recordPath } = require('../../../d2-common/
 const BRANCH = `${ADOPTION_PREFIX}legacy`;
 const BRANCH_REF = `refs/heads/${BRANCH}`;
 const MAIN = 'refs/heads/main';
+const ABORT_REF = 'refs/distillery2/adoption-abort';
 const FILE = '.distillery/adoption.json';
+const TEMP_STATE = /^\.distillery\/\.adoption-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
 const CONFIG = `${IMPL}/impl-config.yaml`;
 const USE_CASES = 'docs/requirements/use-cases.yaml';
 const KINDS = ['documents-only', 'prepared', 'implemented'];
@@ -45,7 +48,9 @@ function repo(value) {
 }
 
 const ref = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`], { allow: [1] })?.trim();
-const branch = (root) => command(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allow: [1] })?.trim();
+const rawRef = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', name], { allow: [1] })?.trim();
+const symref = (root, name) => command(root, ['symbolic-ref', '--quiet', name], { allow: [1] }) !== null;
+const branch = (root) => command(root, ['symbolic-ref', '--quiet', '--no-recurse', '--short', 'HEAD'], { allow: [1] })?.trim();
 const gitDir = (root) => command(root, ['rev-parse', '--absolute-git-dir']).replace(/\n$/, '');
 const status = (root) => command(root, ['status', '--porcelain=v1', '-z', '--no-renames',
   '--untracked-files=all', '--ignore-submodules=none']).split('\0').filter(Boolean);
@@ -104,25 +109,72 @@ function requireCompleted(root, head, { required = true } = {}) {
   return record;
 }
 
+function adoptionHistory(root, head, state) {
+  // 完了の記録で省いた復旧情報も、作業ブランチの履歴から読む。
+  const initial = command(root, ['log', '--first-parent', '--format=%H', '--diff-filter=A', '--reverse', head, '--', FILE]).split('\n')[0];
+  const saved = initial && recordAt(root, initial);
+  demand(saved?.status === 'in-progress' && saved.source_tag === state.source_tag
+    && ref(root, `${initial}^1`) === saved.start_commit, '開始時の乗り換えの記録を確認できません');
+  return { initial, saved };
+}
+
+function beginningOfCompletedAdoption(root, head) {
+  return adoptionHistory(root, head, requireCompleted(root, head)).initial;
+}
+
 function activeAdoption(root) {
   const head = ref(root, BRANCH_REF);
   const main = ref(root, MAIN);
   const incorporated = main && requireCompleted(root, main, { required: false });
   const state = head && recordAt(root, head);
   if (!state || incorporated?.source_tag === state.source_tag) return { incorporated };
-  demand(command(root, ['symbolic-ref', '--quiet', BRANCH_REF], { allow: [1] }) === null,
-    `${BRANCH} が別の参照を指しています。作業ブランチを確認してください`);
-
-  // 完了の記録で省いた復旧情報も、作業ブランチの履歴から読む。
-  const initial = command(root, ['log', '--first-parent', '--format=%H', '--diff-filter=A', '--reverse', head, '--', FILE]).split('\n')[0];
-  const saved = initial && recordAt(root, initial);
-  demand(saved?.status === 'in-progress' && saved.source_tag === state.source_tag
-    && ref(root, `${initial}^1`) === saved.start_commit, '開始時の乗り換えの記録を確認できません');
+  demand(!symref(root, BRANCH_REF), `${BRANCH} が別の参照を指しています。作業ブランチを確認してください`);
+  const { saved } = adoptionHistory(root, head, state);
   const tag = sourceTagRef(saved);
-  const tagId = command(root, ['rev-parse', '--verify', '--quiet', tag], { allow: [1] })?.trim();
-  demand(tagId === saved.start_commit && command(root, ['symbolic-ref', '--quiet', tag], { allow: [1] }) === null,
+  demand(rawRef(root, tag) === saved.start_commit && !symref(root, tag),
     `復旧用のタグ ${saved.source_tag} が見つからないか、開始時の commit と違います。タグを ${saved.start_commit} を直接指す状態に戻してください`);
   return { head, state, saved };
+}
+
+function abortStarted(root) {
+  return symref(root, ABORT_REF) || Boolean(rawRef(root, ABORT_REF));
+}
+
+function requireNotAborting(root) {
+  demand(!abortStarted(root), '乗り換えの取りやめが進行中です。abort をもう一度呼んでください');
+}
+
+function readRemoteBranch(root, url, branchRef) {
+  const lines = command(root, ['ls-remote', '--symref', '--refs', '--', url, branchRef]).trim().split('\n');
+  const head = lines.map(line => line.split('\t')[0]).find(id => fullId.test(id));
+  if (lines.some(line => line.startsWith('ref: '))) return { symbolic: true, head };
+  // Git の広告に出ない参照先の無いシンボリック参照も、手元のリポなら直接確認できる。
+  const local = url.startsWith('file://') ? fileURLToPath(url)
+    : !/^[^/]*:/.test(url) ? path.resolve(root, url) : null;
+  return { head, symbolic: local !== null && symref(local, branchRef) };
+}
+
+function remoteAdoptionBranch(root, { tolerateUnreadable = false } = {}) {
+  const remotes = command(root, ['remote']).trim().split('\n').filter(Boolean);
+  for (const remote of remotes) {
+    let urls;
+    try {
+      urls = new Set([[], ['--push']].flatMap(mode =>
+        command(root, ['remote', 'get-url', '--all', ...mode, '--', remote]).trim().split('\n')));
+    } catch {
+      demand(tolerateUnreadable, `リモート ${remote} を読めないため取りやめを止めました。接続を確認してください`);
+      continue;
+    }
+    for (const url of urls) {
+      try {
+        const { head, symbolic } = readRemoteBranch(root, url, BRANCH_REF);
+        if (head || symbolic) return remote;
+      } catch {
+        demand(tolerateUnreadable, `リモート ${remote} を読めないため取りやめを止めました。接続を確認してください`);
+      }
+    }
+  }
+  return null;
 }
 
 function requireWorktree(root, saved) {
@@ -137,6 +189,7 @@ function requireWorktree(root, saved) {
 }
 
 function currentAdoption(root) {
+  if (abortStarted(root)) return { action: 'resume', file: FILE, branch: BRANCH, next: 'abort' };
   const { head, state, saved, incorporated } = activeAdoption(root);
   if (state) {
     requireWorktree(root, saved);
@@ -150,7 +203,12 @@ function currentAdoption(root) {
       const diskState = recordOnDisk(root);
       const changed = status(root).some(entry => entry.slice(3) === FILE);
       if (changed || !isDeepStrictEqual(diskState, state)) {
-        next = diskState?.status === 'completed' ? 'retry-finish' : 'retry-update';
+        const staged = command(root, ['show', `:${FILE}`], { allow: [128] });
+        const retryState = !isDeepStrictEqual(diskState, state) ? diskState : staged && parseRecord(staged);
+        const recovery = retryState?.status === 'completed'
+          ? { next: 'retry-finish', retry: { counts: retryState.counts } }
+          : { next: 'retry-update', ...(retryState && { retry: { step: retryState.step, pending_page: retryState.pending_page } }) };
+        return { action: 'resume', file: FILE, branch: BRANCH, state, ...recovery };
       } else if (state.status === 'completed') next = 'integrate';
       else next = state.pending_page ? 'await-page' : state.step === LAST_STEP ? 'finish' : state.step + 1;
     }
@@ -172,13 +230,14 @@ function detect(opts) {
   const adoption = currentAdoption(root);
   if (adoption) return adoption;
   const tree = disk(root);
-  if (tree.has(USE_CASES) || command(root, ['cat-file', '-e', `main:${USE_CASES}`], { allow: [1, 128] }) !== null) {
+  if (command(root, ['cat-file', '-e', `main:${USE_CASES}`], { allow: [1, 128] }) !== null) {
     return { action: 'normal' };
   }
   const hasConfig = opts.source === undefined && candidate(root, CONFIG);
   if (opts.source === undefined && !hasConfig && !candidate(root, `docs/${REQUIREMENTS}`)) {
     return { action: 'normal' };
   }
+  if (tree.has(USE_CASES)) return { action: 'normal' };
 
   // 候補がなければ依存を解決しない。指定された場所や旧版のファイルが読めなければ起動を止める。
   legacyYamlParser(root);
@@ -191,6 +250,7 @@ function detect(opts) {
 
 function begin(opts) {
   const root = repo(opts.repo);
+  requireNotAborting(root);
   const action = detect(opts);
   const current = branch(root);
   if (action.action === 'resume') {
@@ -202,7 +262,10 @@ function begin(opts) {
   demand(action.action === 'adopt', '乗り換えの対象が見つかりません');
   demand(current === 'main', '乗り換えの開始には main が必要です');
   requireClean(root);
-  demand(!ref(root, BRANCH_REF), `${BRANCH} はすでに存在します。既存のブランチを確認してください`);
+  demand(!symref(root, BRANCH_REF) && !rawRef(root, BRANCH_REF),
+    `${BRANCH} はすでに存在します。既存のブランチを確認してください`);
+  const remote = remoteAdoptionBranch(root, { tolerateUnreadable: true });
+  demand(!remote, `${remote} に ${BRANCH} がすでに存在します。既存のブランチを確認してください`);
   const start = ref(root, MAIN);
   demand(start, 'main に commit がありません');
   const inspected = inspect(openSource(opts));
@@ -215,14 +278,19 @@ function begin(opts) {
     `乗り換えの記録が gitignore の対象です: ${FILE}`);
   locate(root, FILE);
   const commit = initialCommit(root, state);
-  demand(branch(root) === 'main' && ref(root, MAIN) === start, '点検中に main が変わりました');
+  demand(branch(root) === 'main' && !symref(root, MAIN) && rawRef(root, MAIN) === start, '点検中に main が変わりました');
   requireClean(root);
   // タグと進行記録を持つブランチを同時に公開する。切り替え前に止まっても main から見つけられる。
-  command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
-    input: `start\nverify ${MAIN} ${start}\ncreate ${sourceTagRef(state)} ${start}\ncreate ${BRANCH_REF} ${commit}\nprepare\ncommit\n`,
-  });
+  changeRefs(root, [`verify ${ABORT_REF} ${'0'.repeat(start.length)}`, `verify ${MAIN} ${start}`,
+    `create ${sourceTagRef(state)} ${start}`, `create ${BRANCH_REF} ${commit}`]);
   switchTo(root, BRANCH);
   return currentAdoption(root);
+}
+
+function changeRefs(root, changes) {
+  command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
+    input: ['start', ...changes.flatMap(change => ['option no-deref', change]), 'prepare', 'commit', ''].join('\n'),
+  });
 }
 
 function initialCommit(root, state) {
@@ -240,7 +308,6 @@ function initialCommit(root, state) {
 }
 
 function ignoredInAdoption(root, head, paths) {
-  // main に戻っても、乗り換え中の無視規則に当たるファイルはそのまま残す。
   // 作業ツリーの代わりに、作業ブランチの無視規則だけを置いた場所で Git に判定させる。
   const isIgnore = (file) => path.posix.basename(file) === '.gitignore';
   const directory = gitDir(root);
@@ -265,8 +332,19 @@ function ignoredInAdoption(root, head, paths) {
   }
 }
 
+function untrackedStateTemps(root) {
+  if (!lstat(path.join(root, '.distillery'))?.isDirectory()) return [];
+  return command(root, ['ls-files', '--others', '-z', '--', '.distillery/']).split('\0')
+    .filter(file => TEMP_STATE.test(file) && lstat(path.join(root, file))?.isFile());
+}
+
+function removeStateTemps(root, files) {
+  for (const file of files) fs.rmSync(locate(root, file), { force: true });
+}
+
 function requireClean(root, adoptionHead) {
-  let dirty = status(root);
+  const temps = adoptionHead ? new Set(untrackedStateTemps(root)) : new Set();
+  let dirty = status(root).filter(entry => !entry.startsWith('?? ') || !temps.has(entry.slice(3)));
   if (adoptionHead && branch(root) === 'main') {
     const untracked = dirty.filter(entry => entry.startsWith('?? ')).map(entry => entry.slice(3));
     if (untracked.length) {
@@ -302,6 +380,7 @@ function update(opts) {
 }
 
 function workingState(root) {
+  requireNotAborting(root);
   demand(branch(root) === BRANCH, `${BRANCH} で実行してください`);
   const { state, saved } = activeAdoption(root);
   demand(state, `乗り換えの記録がありません: ${FILE}`);
@@ -313,8 +392,11 @@ function workingState(root) {
 }
 
 function commitState(root, previous, next, message, { stagedWork = false } = {}) {
+  const temps = untrackedStateTemps(root);
+  const stale = new Set(temps);
   const dirty = status(root);
   const refused = dirty.filter(entry => entry.slice(3) !== FILE
+    && !(entry.startsWith('?? ') && stale.has(entry.slice(3)))
     && (!stagedWork || entry[1] !== ' ' || !'AMDT'.includes(entry[0])));
   demand(!refused.length, `手順の成果だけを git add してください。commit できない変更: ${dirtyPaths(refused)}`);
   const diskState = recordOnDisk(root);
@@ -324,7 +406,10 @@ function commitState(root, previous, next, message, { stagedWork = false } = {})
   const stagedState = staged && parseRecord(staged);
   demand(isDeepStrictEqual(stagedState, previous) || isDeepStrictEqual(stagedState, next),
     `${FILE} のステージ済みの記録が違います。記録を確認してください`);
-  if (!dirty.length && isDeepStrictEqual(previous, next)) return;
+  requireNotAborting(root);
+  removeStateTemps(root, temps);
+  if (dirty.every(entry => entry.startsWith('?? ') && stale.has(entry.slice(3)))
+    && isDeepStrictEqual(previous, next)) return;
   if (!isDeepStrictEqual(diskState, next)) writeState(root, next);
   command(root, ['add', '--', FILE]);
   const toCommit = parseRecord(command(root, ['show', `:${FILE}`]));
@@ -334,13 +419,14 @@ function commitState(root, previous, next, message, { stagedWork = false } = {})
 
 function writeState(root, state) {
   const file = locate(root, FILE);
-  const temp = fs.mkdtempSync(path.join(gitDir(root), 'd2-adopt-'));
+  const pending = path.join(path.dirname(file), `.adoption-${randomUUID()}.tmp`);
+  const fd = fs.openSync(pending, 'wx');
   try {
-    const pending = path.join(temp, 'record');
-    fs.writeFileSync(pending, json(state), { flag: 'wx' });
+    try { fs.writeFileSync(fd, json(state)); }
+    finally { fs.closeSync(fd); }
     fs.renameSync(pending, file);
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    fs.rmSync(pending, { force: true });
   }
 }
 
@@ -364,6 +450,7 @@ function requireNoPr(root) {
 
 function integrate(opts) {
   const root = repo(opts.repo);
+  requireNotAborting(root);
   const { head, saved, incorporated } = activeAdoption(root);
   if (incorporated && !head) return { action: 'integrated', commit: ref(root, MAIN) };
   demand(head, '取り込む乗り換えの記録がありません');
@@ -373,24 +460,97 @@ function integrate(opts) {
   requireClean(root, head);
   const current = branch(root);
   demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
+  demand(!symref(root, MAIN), 'main が別の参照を指しています');
   const main = ref(root, MAIN);
   demand(command(root, ['merge-base', '--is-ancestor', main, head], { allow: [1] }) !== null,
     '作業ブランチの土台が今の main に追いついていません');
   if (current === BRANCH) switchTo(root, 'main');
+  requireNotAborting(root);
+  demand(ref(root, MAIN) === main, '取り込みの前に main が変わりました');
   command(root, [...NO_HOOKS, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', head]);
   return { action: 'integrated', commit: head };
 }
 
+function requireNoRemoteBranch(root) {
+  const remote = remoteAdoptionBranch(root);
+  demand(!remote, `${remote} に ${BRANCH} があります。PR を閉じ、リモートのブランチを消してから、もう一度 abort を呼んでください`);
+}
+
+function requireNoIgnoredCollision(root, head, start) {
+  const targets = new Set(command(root, ['diff-tree', '-r', '--no-renames', '--name-only', '--diff-filter=AMT',
+    '-z', head, start]).split('\0').filter(Boolean));
+  const parents = (file) => {
+    const dirs = [];
+    for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) dirs.push(dir);
+    return dirs;
+  };
+  const targetDirs = new Set([...targets].flatMap(parents));
+  const files = command(root, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+  const collisions = files.map(file => file.replace(/\/$/, '')).filter(file =>
+    targets.has(file) || targetDirs.has(file) || parents(file).some(dir => targets.has(dir)));
+  demand(!collisions.length, `main への切り替え先に無視対象のファイルがあるため止めました: ${collisions.map(file => JSON.stringify(file)).join('、')}`);
+}
+
+function removeAbortFiles(root, head) {
+  removeStateTemps(root, untrackedStateTemps(root));
+  const stateFiles = command(root, ['ls-files', '--others', '-z', '--', '.distillery/']).split('\0').filter(Boolean);
+  const otherFiles = status(root).filter(entry => entry.startsWith('?? '))
+    .map(entry => entry.slice(3)).filter(file => !file.startsWith('.distillery/'));
+  const untracked = [...stateFiles, ...otherFiles];
+  const ignored = untracked.length ? ignoredInAdoption(root, head, untracked) : new Set();
+  const left = [];
+  for (const file of ignored) {
+    if (file.startsWith('.distillery/') && !file.endsWith('/')) {
+      // 親をたどらない。末端のリンクはリンク自体だけを消す。
+      const parent = locate(root, path.posix.dirname(file));
+      relative(file);
+      fs.unlinkSync(path.join(parent, path.posix.basename(file)));
+    } else left.push(file);
+  }
+  return left.sort();
+}
+
+function writeAbortMarker(root, head, saved) {
+  // 印は開始時の commit を指す。注釈に作業ブランチの先頭を控え、参照や reflog の削除が途中で切れても復元できるようにする。
+  const tagger = command(root, ['var', 'GIT_COMMITTER_IDENT']).trimEnd();
+  const marker = command(root, ['mktag'], {
+    input: `object ${saved.start_commit}\ntype commit\ntag distillery2/adoption-abort\ntagger ${tagger}\n\n${head}\n`,
+  }).trim();
+  changeRefs(root, [`verify ${MAIN} ${saved.start_commit}`, `verify ${BRANCH_REF} ${head}`,
+    `verify ${sourceTagRef(saved)} ${saved.start_commit}`, `create ${ABORT_REF} ${marker}`]);
+  return marker;
+}
+
 function abort(opts) {
   const root = repo(opts.repo);
-  const { head, saved } = activeAdoption(root);
+  demand(!symref(root, ABORT_REF), '取りやめの印が別の参照を指しています');
+  let marker = rawRef(root, ABORT_REF);
+  const started = Boolean(marker);
+  let head, saved;
+  if (started) {
+    const [headers, entry] = command(root, ['cat-file', 'tag', marker]).trimEnd().split('\n\n');
+    head = entry ?? '';
+    demand(headers.split('\n')[2] === 'tag distillery2/adoption-abort' && fullId.test(head),
+      '取りやめを始めた作業ブランチの先頭を確認できません');
+    ({ saved } = adoptionHistory(root, head, recordAt(root, head) ?? {}));
+    demand(ref(root, marker) === saved.start_commit, '取りやめの印が開始時の commit と違います');
+  } else ({ head, saved } = activeAdoption(root));
   if (!saved) return { action: 'unchanged' };
+  const localHead = rawRef(root, BRANCH_REF);
+  const tag = sourceTagRef(saved);
+  const tagId = rawRef(root, tag);
+  demand(!symref(root, BRANCH_REF) && (localHead === head || (started && !localHead)), '取りやめ中に作業ブランチが変わりました');
+  demand(!symref(root, tag) && (tagId === saved.start_commit || (started && !tagId)), '取りやめ中に復旧用のタグが変わりました');
   requireWorktree(root, saved);
   requireClean(root, head);
-  demand(ref(root, MAIN) === saved.start_commit, 'main が開始時から変わっています。復旧先を確認してください');
+  demand(!symref(root, MAIN) && rawRef(root, MAIN) === saved.start_commit,
+    'main が開始時から変わっています。復旧先を確認してください');
+  requireNoRemoteBranch(root);
   requireNoPr(root);
   const current = branch(root);
   demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
+  if (current === BRANCH) requireNoIgnoredCollision(root, head, saved.start_commit);
+  if (!started) marker = writeAbortMarker(root, head, saved);
   if (current === BRANCH) switchTo(root, 'main');
   requireClean(root, head);
   requireWorktree(root, saved);
@@ -398,11 +558,16 @@ function abort(opts) {
     if (localHooks(root).length) command(root, ['config', '--local', '--unset-all', HOOKS]);
     for (const value of saved.hooks_path.values) command(root, ['config', '--local', '--add', HOOKS, value]);
   }
+  const left_untracked = removeAbortFiles(root, head);
   requireWorktree(root, saved);
-  command(root, [...NO_HOOKS, 'update-ref', '--stdin'], {
-    input: `start\nverify ${MAIN} ${saved.start_commit}\noption no-deref\ndelete ${BRANCH_REF} ${head}\noption no-deref\ndelete ${sourceTagRef(saved)} ${saved.start_commit}\nprepare\ncommit\n`,
-  });
-  return { action: 'aborted', commit: saved.start_commit };
+  requireNoRemoteBranch(root);
+  const zero = '0'.repeat(head.length);
+  changeRefs(root, [`verify ${MAIN} ${saved.start_commit}`,
+    tagId ? `delete ${tag} ${tagId}` : `verify ${tag} ${zero}`,
+    localHead ? `delete ${BRANCH_REF} ${localHead}` : `verify ${BRANCH_REF} ${zero}`,
+    `delete ${ABORT_REF} ${marker}`]);
+  return { action: 'aborted', commit: saved.start_commit, left_untracked };
 }
 
-module.exports = { detect, begin, update, finish, abort, integrate, requireCompleted };
+module.exports = { detect, begin, update, finish, abort, integrate, requireCompleted, abortStarted,
+  beginningOfCompletedAdoption, readRemoteBranch };

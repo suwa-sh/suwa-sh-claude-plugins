@@ -325,16 +325,21 @@ test('切り替え先に同じ名前があっても、取りやめで無視対�
   assert.equal(read(repo, 'AGENTS.md'), '# プロジェクトの指示\n');
 });
 
-test('乗り換え中の無視対象は main に戻ってからでも消さずに取りやめを再開できる', (t) => {
+test('取りやめは検査の控えを片付け、利用者の無視対象を残す', (t) => {
   const { repo } = fixture(t);
   adoptionRepo(repo);
-  write(repo, '.gitignore', 'remain-ignored/\n');
+  const stateIgnore = '.distillery/preexisting-ignore/\n';
+  write(repo, '.gitignore', `remain-ignored/\n${stateIgnore}`);
   commit(repo, '開始前の無視設定');
   adoption(repo, 'begin');
-  write(repo, '.gitignore', 'remain-ignored/\nreports/*\n!reports/memo.txt\n');
+  write(repo, '.gitignore', `remain-ignored/\n${stateIgnore}reports/*\n!reports/memo.txt\n.distillery/runs/*/reports/\n`);
   git(repo, ['add', '--', '.gitignore']);
   adoption(repo, 'update', ['--step', '2']);
   write(repo, 'reports/result.json', '控え\n');
+  const report = '.distillery/runs/sample/reports/foundation.json';
+  const alreadyIgnored = '.distillery/preexisting-ignore/report.json';
+  write(repo, report, '{}\n');
+  write(repo, alreadyIgnored, '{}\n');
   write(repo, 'remain-ignored/file.txt', '利用者のファイル\n');
   assert.equal(adoptionSnapshot(repo).status, '');
   git(repo, ['switch', '-q', 'main']);
@@ -346,9 +351,56 @@ test('乗り換え中の無視対象は main に戻ってからでも消さず�
   assert.match(adoption(repo, 'abort', [], 1).errors[0], /reports\/memo\.txt/);
   assert.deepEqual(adoptionSnapshot(repo), before);
   fs.renameSync(path.join(repo, 'reports/memo.txt'), path.join(tmp(t), 'memo.txt'));
-  assert.equal(adoption(repo, 'abort').action, 'aborted');
+  assert.deepEqual(adoption(repo, 'abort').left_untracked, ['reports/result.json']);
+  assert.equal(fs.existsSync(path.join(repo, report)), false);
+  assert.equal(fs.existsSync(path.join(repo, alreadyIgnored)), false);
   assert.equal(read(repo, 'reports/result.json'), '控え\n');
   assert.equal(read(repo, 'remain-ignored/file.txt'), '利用者のファイル\n');
+  fs.renameSync(path.join(repo, 'reports/result.json'), path.join(tmp(t), 'result.json'));
+  assert.equal(adoptionSnapshot(repo).status, '');
+  assert.equal(adoption(repo, 'begin').action, 'resume');
+});
+
+test('参照先の無い同名のシンボリック参照を上書きせずに停止する', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  git(repo, ['symbolic-ref', 'refs/heads/adopt/legacy', 'refs/heads/unborn-target']);
+  const before = adoptionSnapshot(repo);
+  assert.match(adoption(repo, 'begin', [], 1).errors[0], /adopt\/legacy/);
+  assert.deepEqual(adoptionSnapshot(repo), before);
+  assert.equal(git(repo, ['symbolic-ref', 'refs/heads/adopt/legacy']).trim(), 'refs/heads/unborn-target');
+  git(repo, ['symbolic-ref', '--delete', 'refs/heads/adopt/legacy']);
+  assert.equal(adoption(repo, 'begin').action, 'resume');
+});
+
+test('記録は同じフォルダで置き換え、残った一時ファイルは次の書き込みと取りやめで片付ける', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  adoption(repo, 'begin');
+  const preload = path.join(tmp(t), 'rename.js');
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rename = fs.renameSync;
+    fs.renameSync = (src, dst) => {
+      if (path.basename(dst) === 'adoption.json' && path.dirname(src) !== path.dirname(dst)) {
+        throw Object.assign(new Error('EXDEV: 異なるファイルシステム'), { code: 'EXDEV' });
+      }
+      return rename(src, dst);
+    };
+  `);
+  const env = { NODE_OPTIONS: `--require=${preload}` };
+  assert.equal(adoption(repo, 'update', ['--step', '2'], 0, env).next, 3);
+  const stale = '.distillery/.adoption-12345678-abcd-abcd-abcd-123456789abc.tmp';
+  write(repo, stale, '書き込み途中\n');
+  assert.equal(adoption(repo, 'update', ['--step', '10']).next, 'finish');
+  assert.equal(fs.existsSync(path.join(repo, stale)), false);
+  write(repo, stale, '書き込み途中\n');
+  assert.equal(adoption(repo, 'finish', ['--counts', '{"completed":0}'], 0, env).next, 'integrate');
+  write(repo, stale, '書き込み途中\n');
+  assert.equal(adoption(repo, 'abort').action, 'aborted');
+  assert.equal(fs.existsSync(path.join(repo, stale)), false);
+  assert.equal(adoptionSnapshot(repo).status, '');
 });
 
 test('復旧用タグの消失と移動を検出し、元の commit に戻した後だけ再開・取りやめできる', (t) => {
@@ -390,6 +442,9 @@ test('無関係な同名ブランチと docs/impl のリンクがあっても通
   assert.equal(adoption(repo, 'detect').action, 'normal');
   const other = tmp(t);
   fs.mkdirSync(path.join(repo, 'docs'));
+  fs.symlinkSync(other, path.join(repo, 'docs/requirements'));
+  assert.equal(adoption(repo, 'detect').action, 'normal');
+  fs.unlinkSync(path.join(repo, 'docs/requirements'));
   fs.symlinkSync(other, path.join(repo, 'docs/impl'));
   assert.equal(adoption(repo, 'detect').action, 'normal');
   write(other, 'latest/impl-config.yaml', 'specs_root: docs\n');
@@ -520,22 +575,25 @@ test('進行記録と成果を一緒に commit し、記録の書き込み・ス
   assert.match(adoption(repo, 'update', ['--step', '2'], 1).errors[0], /new-work\.txt/);
   assert.deepEqual(adoptionSnapshot(repo), before);
   git(repo, ['add', 'new-work.txt']);
-  writeRecord({ ...begun.state, step: 2 });
+  const page = { number: 2, url: 'https://example.test/confirm' };
+  const args = ['--step', '2', '--pending-page', JSON.stringify(page)];
+  writeRecord({ ...begun.state, step: 2, pending_page: page });
   assert.equal(adoption(repo, 'detect').next, 'retry-update');
   assert.equal(adoption(repo, 'detect').state.step, 1);
+  assert.deepEqual(adoption(repo, 'detect').retry, { step: 2, pending_page: page });
   const afterWrite = adoptionSnapshot(repo);
   assert.match(adoption(repo, 'update', ['--step', '3'], 1).errors[0], /同じ引数/);
   assert.deepEqual(adoptionSnapshot(repo), afterWrite);
-  const updated = adoption(repo, 'update', ['--step', '2']);
-  assert.equal(updated.next, 3);
+  const updated = adoption(repo, 'update', args);
+  assert.equal(updated.next, 'await-page');
   assert.equal(git(repo, ['rev-parse', 'HEAD^']).trim(), old);
   assert.equal(git(repo, ['show', 'HEAD:new-work.txt']), '手順の成果\n');
   assert.equal(adoptionSnapshot(repo).status, '');
   const afterUpdate = adoptionSnapshot(repo);
-  assert.deepEqual(adoption(repo, 'update', ['--step', '2']), updated);
+  assert.deepEqual(adoption(repo, 'update', args), updated);
   assert.deepEqual(adoptionSnapshot(repo), afterUpdate);
 
-  const atEnd = adoption(repo, 'update', ['--step', '10']);
+  const atEnd = adoption(repo, 'update', ['--step', '10', '--pending-page', 'null']);
   const { version, kind, source_tag } = atEnd.state;
   const finished = { version, status: 'completed', kind, source_tag, counts: { completed: 1 } };
   writeRecord(finished);
@@ -545,6 +603,7 @@ test('進行記録と成果を一緒に commit し、記録の書き込み・ス
     const retry = adoption(repo, 'detect');
     assert.equal(retry.next, 'retry-finish');
     assert.equal(retry.state.status, 'in-progress');
+    assert.deepEqual(retry.retry, { counts: { completed: 1 } });
     assert.match(adoption(repo, 'integrate', [], 1).errors[0], /completed/);
     assert.match(adoption(repo, 'abort', [], 1).errors[0], /adoption\.json/);
     assert.deepEqual(adoptionSnapshot(repo), interrupted);
