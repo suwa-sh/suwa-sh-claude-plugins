@@ -373,7 +373,20 @@ test('文書だけの pipeline 見本を点検し、要求・契約・課題の�
   for (const script of ['copyDocuments', 'copyContracts', 'copyIssues']) call(repo, script, ref);
   const check = call(repo, 'verifyCopies', ref);
   assert.ok(check.counts.contracts > 0 && check.counts.issues > 0);
-  call(repo, 'verifyCopies', [...ref, '--phase', 'final']);
+  const final = [...ref, '--phase', 'final'];
+  assert.match(call(repo, 'verifyCopies', final).skipped.join(' '), /機能一覧が無い/);
+  const planned = 'contracts/planned/uc-index.yaml';
+  const original = read(repo, planned);
+  for (const field of ['role', 'tier']) {
+    edit(repo, planned, (text) => text.replace(new RegExp('^ *' + field + ':.*\\n', 'm'), ''));
+    assert.match(call(repo, 'verifyCopies', final, 1).errors.join(' '), /予定の対応の組/);
+    write(repo, planned, original);
+  }
+  const useCases = info.copy.use_cases.map((uc_id) => ({ uc_id }));
+  writeYaml(repo, UC_OUT, { use_cases: useCases });
+  assert.deepEqual(call(repo, 'verifyCopies', final).skipped, []);
+  writeYaml(repo, UC_OUT, { use_cases: useCases.slice(1) });
+  assert.match(call(repo, 'verifyCopies', final, 1).errors.join(' '), /機能一覧の ID/);
   t.diagnostic(JSON.stringify({ ...info.counts, ...check.counts }));
 });
 
@@ -448,6 +461,8 @@ test('控えの外部の親は実体を使い、控え自体とリポ内の親�
   fs.symlinkSync(destination, path.join(outside, 'alias'), 'dir');
   const scope = path.join(outside, 'alias', 'scope.json');
   call(repo, 'inspect', ['--write-scope', scope]);
+  call(repo, 'copyUseCases', ref);
+  call(repo, 'tagScenarios', ref);
   call(repo, 'verifyUnchanged', [...ref, '--scope', scope]);
   fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
   assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
@@ -498,10 +513,31 @@ test('写した直後は予定の対応を、最後は正本と予定の対応�
   const final = [...args, '--phase', 'final'];
   assert.match(call(repo, 'verifyCopies', final, 1).errors[0], /正本に完了済み/);
   const index = 'contracts/uc-index.yaml';
-  writeYaml(repo, index, { schema_version: 'distillery2.uc-index/v1', ucs: [{ slug: 'send-notice', operations: ['send'] }] });
+  writeYaml(repo, index, { schema_version: 'distillery2.uc-index/v1', ucs: [
+    { slug: 'send-notice', operations: ['send'] }, { slug: 'discard-notice', operations: ['discard'] },
+  ] });
   call(repo, 'verifyCopies', final);
   edit(repo, index, (text) => text.replace('- send', '- send\n      - extra'));
   assert.match(call(repo, 'verifyCopies', final, 1).errors[0], /組が一致しません/);
+});
+
+test('旧版に契約対応欄が無いときに担当が作った正本の対応を許す', (t) => {
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    const file = `${IMPL}/uc-map.yaml`;
+    const map = parseLegacyYaml(read(target, file));
+    for (const uc of map.use_cases) delete uc.contract_elements;
+    writeYaml(target, file, map);
+  } });
+  call(repo, 'copyContracts', ref);
+  writeYaml(repo, 'contracts/uc-index.yaml', { schema_version: 'distillery2.uc-index/v1', ucs: [
+    { slug: 'send-notice', operations: ['send'] },
+  ] });
+  const args = [...ref, '--only', 'contracts', '--phase', 'final'];
+  assert.match(call(repo, 'verifyCopies', args).skipped.join(' '), /旧版に対応が無い/);
+  const contract = call(repo, 'copyContracts', ref).mappings;
+  assert.equal(contract.supplied, false);
+  fs.unlinkSync(path.join(repo, 'contracts/planned/docs/specs/latest/_cross-cutting/api/openapi.yaml'));
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /内容が一致しません/);
 });
 
 test('変更された欄・順・タグ行・本文・本番コード・別試行の記録を拒む', (t) => {

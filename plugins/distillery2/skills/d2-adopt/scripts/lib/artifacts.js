@@ -187,6 +187,7 @@ function contractPaths(source) {
 
 function plannedMappings(source) {
   const rows = { planned: [], completed: [] };
+  const explicit = new Set();
   function put(row) {
     const group = source.status.get(row.uc_id)?.state === 'completed' ? 'completed' : 'planned';
     rows[group].push(row);
@@ -194,6 +195,7 @@ function plannedMappings(source) {
   for (const uc of source.useCases) {
     const elements = uc.contract_elements;
     if (elements === undefined) continue;
+    explicit.add(uc.uc_id);
     demand(Array.isArray(elements), `contract_elements は配列が必要です: ${uc.uc_id}`);
     for (const entry of elements) {
       demand(typeof entry.contract === 'string' && entry.contract && typeof entry.element === 'string' && entry.element,
@@ -213,6 +215,7 @@ function plannedMappings(source) {
       if (uc?.contract_elements !== undefined) continue;
       const uc_id = uc?.uc_id || names.get(key);
       demand(uc_id, `契約カタログが未知の機能を参照しています: ${entry.uc}`);
+      explicit.add(uc_id);
       for (const role of ['provides', 'consumes']) for (const operation of entry[role] || []) {
         const { kind, operation_id: element, tier } = operation;
         demand(typeof kind === 'string' && typeof element === 'string', `契約要素が不正です: ${entry.uc}`);
@@ -222,6 +225,7 @@ function plannedMappings(source) {
   }
   return {
     supplied: Array.isArray(entries) || source.useCases.some((uc) => Object.hasOwn(uc, 'contract_elements')),
+    explicit_use_cases: [...explicit].sort(),
     planned: [...new Map(rows.planned.map((row) => [JSON.stringify(row), row])).values()],
     completed: [...new Map(rows.completed.map((row) => [JSON.stringify(row), row])).values()],
   };
