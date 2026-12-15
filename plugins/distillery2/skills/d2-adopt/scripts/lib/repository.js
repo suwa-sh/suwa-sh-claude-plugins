@@ -34,6 +34,7 @@ function scopeLocation(root, file) {
     const next = path.join(current, parts.shift());
     current = lstat(next) ? rootDir(next) : next;
   }
+  if (inside(root, current)) return locate(root, path.relative(root, path.join(current, ...parts)));
   return locate(current, parts.join('/'));
 }
 

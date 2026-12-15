@@ -463,6 +463,8 @@ test('控えの外部の親は実体を使い、控え自体とリポ内の親�
   call(repo, 'inspect', ['--write-scope', scope]);
   fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
   assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
+  fs.symlinkSync(path.join(repo, '.git'), path.join(outside, 'metadata'), 'dir');
+  assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'metadata', 'scope.json')], 1).errors[0], /安全な相対パス/);
   call(repo, 'copyUseCases', ref);
   call(repo, 'tagScenarios', ref);
   call(repo, 'verifyUnchanged', [...ref, '--scope', scope]);
