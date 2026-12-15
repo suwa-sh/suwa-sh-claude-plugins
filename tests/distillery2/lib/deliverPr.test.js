@@ -332,6 +332,21 @@ test('merge: CI が今の先頭で通っていれば merge commit で取り込�
   assert.equal(r.run('merge', r.root, '--branch', 'feature/book-room').code, 2, '控えが無ければ取り込みの操作をしない');
 });
 
+test('乗り換えの作業ブランチは機能の完了 commit を作らなくても PR で取り込める', (t) => {
+  const r = makeRepo();
+  t.after(() => fs.rmSync(path.dirname(r.root), { recursive: true, force: true }));
+  const name = 'adopt/legacy';
+  const head = branch(r.root, name, 'adopted.md', 'chore: 乗り換えを完了する');
+  const opened = r.run('open', r.root, '--branch', name);
+  assert.equal(opened.code, 0, JSON.stringify(opened.json));
+  assert.equal(opened.json.kind, 'adoption');
+  checks(r, head, 'pass');
+  const merged = r.run('merge', r.root, '--branch', name);
+  assert.equal(merged.code, 0, JSON.stringify(merged.json));
+  assert.equal(merged.json.branch_deleted, true);
+  assert.equal(g(r.root, 'rev-parse', 'main^2'), head);
+});
+
 test('merge: 土台が今の origin/main の先頭でなければ、CI が通っていても取り込まずに「載せ直しが要る」を返す', () => {
   const r = makeRepo();
   const head = branch(r.root, 'feature/book-room');

@@ -24,6 +24,28 @@
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
 
+## 起動と進行の記録
+
+`node <skills>/d2-adopt/scripts/adoptionState.js <操作> --repo <リポのルート>` で呼ぶ。進行の記録を手で編集しない。
+
+| 操作 | 追加の引数 | 主な出力と使い方 |
+|---|---|---|
+| `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。読むだけ。 `adopt` に `source: {root, prefix}`、 `stop` に `errors` (exit 1) |
+| `begin` | 同上 | 確認ページ 1 の承認後に呼ぶ。点検をやり直し、変更のない main に復旧用タグを作り、`adopt/legacy` の最初の commit に進行の記録を入れて切り替える。再実行時は続きの記録を返す |
+| `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | 答え待ちは `{"number":2,"url":"https://…"}` (ページ 2 または 3)、答えを処理したら `null`。更新した記録はその手順の commit に入れる |
+| `finish` | `--counts '<件数名と整数の JSON オブジェクト>'` | 手順 10 の完了後、同じファイルを取り込み用の記録に置き換える。取り込み前に commit する |
+| `abort` | — | `action: aborted, commit` または `action: unchanged`。確認ページ 1 の前後で `begin` 前なら何もしない。開始後は main と復旧用タグの一致を確かめ、作業ブランチの変更を捨てて main に戻り、手元の設定を戻して作業ブランチとタグを削除する。PR の控えがある場合は閉じた PR の控えを片付けてから呼ぶ |
+
+`resume` (開始・更新・取り込み用の記録への置き換えを含む) は `file`、`branch`、`state`、`next` を返す。
+`next` は次の手順番号、`switch-branch`、`await-page`、`integrate` のいずれか。
+`switch-branch` では作業ツリーが clean だと確かめてから `branch` に切り替え、もう一度 `detect` を呼ぶ。
+`integrate` では取り込み用の記録の commit と PR の有無を確かめてから、取り込みを続ける。
+
+記録の保存先は Git 管理下の `.distillery/adoption.json`。
+`version: 1`、`status: in-progress`、`kind`、`step` (最後に済んだ手順)、`branch`、`start_commit`、
+`source_tag`、`source: {root, prefix}`、`hooks_path: {present, values}` (ローカル設定)、`pending_page` を持つ。
+取り込み用の記録は `version: 1`、`status: completed`、`kind`、`source_tag`、`counts` を持つ。
+
 Git の読み込み元では、存在確認・読み取り・列挙をコミットにある通常ファイルにそろえる。点検で要求、RDRA の `BUC.tsv` と `システム概要.json`、非機能の表を読めなければ止まる。文書の一致検査は、これらが移行先にあることも写しの一覧とは別に確かめる。
 
 テストのレポート一覧は `[{ "suite": "工程名", "file": "レポートへの相対パス", "format": "tap" }]`。
@@ -101,6 +123,7 @@ adopted/
 | `without_decision` | 承認判断がない判定の `tier` と `id`。点検では `missing.assumption_decisions` に機能 ID を添えて表示する |
 
 `stages/deliver.done.yaml` の `adopted_from` に `kind`、`uc_id`、`review_event`、`attempt`、機能の実行フォルダから索引への相対パス `index: adopted/index.yaml` を書く。
+旧版から起こす印の `adopted_from.kind` は `distillery-impl`。distillery2 で機能を取り込んだ commit を指す `squash` と `base_head` は省く。
 一致検査は旧版からファイルと索引を照合する。移行先のすべての実行フォルダで `attempt-*` の混入を検査し、完了印を持つ機能は旧版の完了済み機能と一致させる。
 承認判断の件数は `counts.legacy_decisions` に出す。
 [旧版の記録の点検範囲](legacy-evidence.md) は `inspect.js` の `unchecked` とあわせて確認ページに示す。

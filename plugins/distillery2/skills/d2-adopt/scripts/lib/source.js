@@ -25,11 +25,6 @@ const legacyPath = (file, prefix = 'docs') => {
   return true;
 };
 
-function specPrefix(tree, preferred) {
-  return [preferred, 'docs', ''].filter((value) => value !== undefined)
-    .find((prefix) => tree.has(path.posix.join(prefix, REQUIREMENTS)));
-}
-
 function sourceLocation(root, absolute) {
   // /var など外側の別名は実体に直し、リポの中へ入った後は locate でリンクを拒む。
   let current = path.parse(absolute).root;
@@ -42,6 +37,37 @@ function sourceLocation(root, absolute) {
   return parts.length ? locate(current, parts.join('/')) : current;
 }
 
+function openSpecs(root, original, input, base) {
+  let specs = original;
+  let candidates = ['docs'];
+  if (input !== undefined) {
+    demand(typeof input === 'string' && input.trim(), '仕様の置き場は空でないパスを指定してください');
+    const absolute = sourceLocation(root, path.resolve(base, input));
+    const relativeRoot = path.relative(root, absolute);
+    if (inside(root, absolute)) {
+      const top = gitRoot(absolute);
+      let relativeSource = relativeRoot;
+      if (top && top !== root) {
+        specs = disk(top, { tracked: true });
+        relativeSource = path.relative(top, absolute);
+      }
+      candidates = [relativeSource, path.posix.join(relativeSource, 'docs')];
+    } else {
+      const sourceRoot = rootDir(absolute);
+      demand(!inside(sourceRoot, root) && !inside(root, sourceRoot), '仕様の置き場と実装リポの実体が重なっています');
+      specs = disk(sourceRoot, { tracked: true });
+      candidates = ['docs', ''];
+    }
+  }
+  const prefix = candidates.find((candidate) => specs.has(path.posix.join(candidate, REQUIREMENTS)));
+  const location = input === undefined ? 'リポ内の docs' : `指定された仕様の置き場 ${input}`;
+  demand(prefix !== undefined, `${location} から必須の要求を読めません (${REQUIREMENTS})。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください`);
+  const specPath = (file) => path.posix.join(prefix, file);
+  specs.yamlCwd = root;
+  const specRepo = gitRoot(path.join(specs.root, prefix)) || specs.root;
+  return { specs, prefix, specPath, specRepo };
+}
+
 function openSource(opts) {
   const root = rootDir(opts.repo);
   legacyYamlParser(root);
@@ -49,37 +75,8 @@ function openSource(opts) {
   const baseline = opts.ref ? snapshot(root, opts.ref) : null;
   const original = baseline || disk(root, { tracked: true });
   const config = optionalYaml(original, `${IMPL}/impl-config.yaml`);
-  let specs = original;
-  let preferred;
-  const input = opts.source ?? config?.specs_root;
-  if (input !== undefined) {
-    const absolute = sourceLocation(root, path.resolve(opts.source === undefined ? root : process.cwd(), input));
-    const relativeRoot = path.relative(root, absolute);
-    if (inside(root, absolute)) {
-      const top = gitRoot(absolute);
-      if (top && top !== root) {
-        specs = disk(top, { tracked: true });
-        preferred = path.relative(top, absolute);
-      } else preferred = relativeRoot;
-    } else {
-      const sourceRoot = rootDir(absolute);
-      demand(!inside(sourceRoot, root) && !inside(root, sourceRoot), '仕様の置き場と実装リポの実体が重なっています');
-      specs = disk(sourceRoot, { tracked: true });
-    }
-    if (preferred !== undefined) {
-      const candidates = [preferred, path.posix.join(preferred, 'docs')];
-      preferred = candidates.find((prefix) => specs.has(path.posix.join(prefix, REQUIREMENTS)));
-      demand(preferred !== undefined, `指定された仕様の置き場の復旧用コミットから必須の要求を読めません: ${input} (${REQUIREMENTS})`);
-    }
-  } else {
-    preferred = 'docs';
-  }
-  const prefix = specPrefix(specs, preferred);
-  demand(prefix !== undefined && (input !== undefined || prefix === 'docs'),
-    `復旧用コミットから必須の要求を読めません (${REQUIREMENTS})。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください`);
-  const specPath = (file) => path.posix.join(prefix, file);
-  specs.yamlCwd = root;
-  const specRepo = gitRoot(path.join(specs.root, prefix)) || specs.root;
+  const { specs, prefix, specPath, specRepo } = openSpecs(root, original,
+    opts.source ?? config?.specs_root, opts.source === undefined ? root : process.cwd());
   if (specRepo !== root && inside(root, specRepo)) target.readOnlyRoot = specRepo;
   const map = optionalYaml(original, `${IMPL}/uc-map.yaml`);
   const useCases = Array.isArray(map?.use_cases) ? map.use_cases : [];
@@ -256,5 +253,5 @@ function removalPaths(source, files) {
   });
 }
 
-module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath,
+module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, openSpecs, shapeErrors, removalPaths, legacyPath,
   contractLockErrors, scenarioNameErrors, resolveContractInput, contractInputCandidates, statusFiles, orphanStatusErrors };

@@ -2,9 +2,20 @@
 
 d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 の細目である。
 
+## 乗り換えの判定
+
+起動して最初に `node <skills>/d2-adopt/scripts/adoptionState.js detect --repo .` を回す (読むだけ。JSON 1 行)。
+起動の引数に `source=<仕様の置き場>` があれば、その値を `--source` に渡す。
+
+| 結果の `action` | すること |
+|---|---|
+| `normal` | 手順 0 を行う |
+| `adopt` / `resume` | [d2-adopt](../../d2-adopt/SKILL.md) に入り、同じ結果を渡す。前提の道具は乗り換えの作業ブランチで展開する |
+| `stop` (exit 1) | `errors` の理由を示して止まる |
+
 ## 手順 0: 前提の確認
 
-起動のたびに、ほかの何よりも先に `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
+`normal` を受けて `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
 
 | 結果の `next` | すること |
 |---|---|

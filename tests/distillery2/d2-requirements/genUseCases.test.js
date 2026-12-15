@@ -37,6 +37,15 @@ test('slug は暫定 uc-<id> で一意', () => {
   assert.ok(doc.use_cases.every(u => u.slug === `uc-${u.uc_id}`));
 });
 
+test('再生成では残る機能の順を保ち、新しい機能は RDRA の順で末尾に足す', () => {
+  const [first, second, third] = generate(reqData, bucText, new Map()).use_cases;
+  const existing = new Map([[third.uc_id, third], ['deleted', { uc_id: 'deleted' }], [first.uc_id, first]]);
+  const rebuilt = generate(reqData, bucText, existing);
+  assert.deepEqual(rebuilt.use_cases.map((uc) => uc.uc_id), [third.uc_id, first.uc_id, second.uc_id]);
+  assert.deepEqual(generate(reqData, bucText, new Map()).use_cases.map((uc) => uc.uc_id),
+    [first.uc_id, second.uc_id, third.uc_id]);
+});
+
 test('spec_ids はフロー単位で推定される', () => {
   const byUc = Object.fromEntries(generate(reqData, bucText, new Map()).use_cases.map(u => [u.uc, u]));
   // 貸出フローの 2 SPEC が当たる (buc target "書籍を貸し出す")

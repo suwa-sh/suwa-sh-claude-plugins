@@ -148,6 +148,23 @@ test('全部の条件を満たす基盤は通る。条件ごとに合否と理�
   assert.equal(r.run().code, 0);
 });
 
+test('基盤の再検査は設定に控えた見本を使い、明示の指定があれば優先する', () => {
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/send-notice.steps.ts' });
+  const config = path.join(r.root, '.distillery/config.yaml');
+  fs.appendFileSync(config, 'foundation_sample: send-notice\n');
+  const stored = r.run(['--only', 'sample_steps']);
+  assert.equal(stored.code, 0, stored.stderr);
+  assert.equal(stored.json.sample, 'send-notice');
+  assert.equal(stored.by.sample_steps.details.expected, 'features/step_definitions/send-notice.steps.ts');
+  const explicit = r.run(['--only', 'sample_steps', '--sample', 'foundation-sample']);
+  assert.equal(explicit.code, 1);
+  assert.equal(explicit.json.sample, 'foundation-sample');
+  fs.appendFileSync(config, 'foundation_sample: ../outside\n');
+  const invalid = r.run(['--only', 'sample_steps']);
+  assert.equal(invalid.code, 2);
+  assert.match(invalid.stderr, /foundation_sample/);
+});
+
 test('範囲: 担当が、distillery2 が作るファイル (決定の記録・契約・開発ルール・実行設定・一括チェックと hook) を変えていたら落とす。入口の文書は進行役が作り直すので数えない', () => {
   const r = makeRepo();
   assert.equal(r.run(['--only', 'scope']).by.scope.status, 'pass');

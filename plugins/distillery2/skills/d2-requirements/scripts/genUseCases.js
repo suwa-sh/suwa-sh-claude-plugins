@@ -214,6 +214,10 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
     return uc;
   });
 
+  // 残った機能は前の一覧の順を保ち、新しい機能は RDRA の順で末尾に足す。
+  const order = new Map([...existingById.keys()].map((id, index) => [id, index]));
+  const rank = (uc) => order.get(uc.uc_id) ?? order.size;
+  useCases.sort((a, b) => rank(a) - rank(b));
   return {
     version: '1.0',
     system_name: (reqData && reqData.system_name) || '',

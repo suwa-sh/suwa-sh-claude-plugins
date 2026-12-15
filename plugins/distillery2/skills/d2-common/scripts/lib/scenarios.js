@@ -30,6 +30,7 @@ const crypto = require('node:crypto');
 const { parseYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
 const G = require('./glob');
+const validScenarioSlug = (value) => typeof value === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
 /** ひな形の置き換え */
 const PH_BUSINESS = '<業務>';
@@ -350,7 +351,7 @@ function ucScenarioFingerprint(feature, slug) {
 
 module.exports = {
   KEYS, TESTING_KEYS, STEP_LANGS, PH_BUSINESS, PH_SLUG, DEFAULT_STEP_EXT,
-  validateTesting, testingForConfig,
+  validateTesting, testingForConfig, validScenarioSlug,
   defaultScenarios, validateScenarios, resolveScenarios, scenariosForConfig, scenariosOf, loadScenarios,
   globToRe, templateGlob, staticRoot, listByGlobs,
   ucFeaturePath, stepFilePath, acceptanceStepFilePath, acceptanceFeatureFiles, findUcFeatures,
