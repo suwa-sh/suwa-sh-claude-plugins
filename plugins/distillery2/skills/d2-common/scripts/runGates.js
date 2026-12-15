@@ -57,7 +57,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
-const { summarize, summarizeJson, passedScenarioCount, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
+const { summarize, summarizeJson, summarizeScenarioReport, toVitestJson, reportExt, isNativeJson } = require('./lib/testReport');
 
 const { GATES, NOT_APPLICABLE, findUseCase, acceptanceExemption, gateRecordReady } = require('./lib/gateResults');
 const ELEMENT_SCOPES = ['uc', 'all'];
@@ -405,10 +405,10 @@ function scenarioCount(results) {
   const ran = results.filter(r => !r.setup && r.status !== 'skipped');
   let total = 0, passed = 0;
   for (const r of ran) {
-    const s = r.report && fs.existsSync(r.report) ? summarizeJson(safeJson(fs.readFileSync(r.report, 'utf8'))) : null;
+    const s = r.report && fs.existsSync(r.report) ? summarizeScenarioReport(fs.readFileSync(r.report, 'utf8')) : null;
     if (!s) return { total: 0, unreadable: `${r.name}: レポートが書かれていないか読めない` };
     total += s.total;
-    passed += passedScenarioCount(s);
+    passed += s.passed;
   }
   return { total, passed };
 }

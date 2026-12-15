@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SCRIPTS = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts');
-const { summarize, summarizeJson, toVitestJson, reportExt } = require(path.join(SCRIPTS, 'lib/testReport'));
+const { summarize, summarizeJson, summarizeScenarioReport, toVitestJson, reportExt } = require(path.join(SCRIPTS, 'lib/testReport'));
 const { runGate, applyExpectRed } = require(path.join(SCRIPTS, 'runGates'));
 
 const TAP = ['TAP version 13', '1..4', 'ok 1 parse a row', 'not ok 2 reject a bad header', '# (in test file test/domain/job_map.bats, line 12)', 'ok 3 skip on old bash # skip needs bash 5', 'not ok 4 later # TODO not yet', ''].join('\n');
@@ -34,6 +34,17 @@ test('0.5.0 testReport: 4 つの形から、数と落ちたテストの名前を
   const cucumber = summarize(JSON.stringify(CUCUMBER), 'cucumber-json');
   assert.deepEqual([cucumber.total, cucumber.failed, cucumber.skipped], [3, 1, 1]);
   assert.deepEqual(cucumber.failedNames, ['予約 > 落ちる']);
+});
+
+test('背景と実行結果が空のシナリオは、機能・受入用の成功数から除く', () => {
+  const report = [{ elements: [
+    { type: 'background', steps: [{ result: { status: 'passed' } }] },
+    { type: 'scenario', steps: [] },
+  ] }];
+  assert.deepEqual(summarizeScenarioReport(JSON.stringify(report)), { total: 1, passed: 0 });
+  assert.deepEqual(summarizeScenarioReport(JSON.stringify(CUCUMBER)), { total: 3, passed: 1 });
+  assert.deepEqual(summarizeScenarioReport(TAP, 'tap'), { total: 4, passed: 1 });
+  assert.deepEqual(summarizeJson(report).tests.map(t => t.status), ['passed', 'passed']);
 });
 
 test('0.5.0 testReport: 形の指定が無ければ中身から見分ける。読めない中身は null', () => {

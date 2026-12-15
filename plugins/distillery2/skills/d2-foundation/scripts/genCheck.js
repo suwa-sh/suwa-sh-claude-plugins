@@ -159,7 +159,7 @@ ${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').t
 ${hasAcceptanceIds.toString()}
 ${hasNoAcceptance.toString()}
 ${uniqueUseCasesBySlug.toString()}
-const { summarize, summarizeJson, isNativeJson, passedScenarioCount } = (() => {
+const { summarizeScenarioReport } = (() => {
   const module = { exports: {} };
 ${plan.scenarios.uc_bdd?.includes('{report}') ? fs.readFileSync(require.resolve('../../d2-common/scripts/lib/testReport'), 'utf8').trimEnd() : ''}
   return module.exports;
@@ -193,13 +193,11 @@ function withReport(aspect, name, cmd) {
 function scenarioReportProblem(file) {
   let summary;
   try {
-    const text = fs.readFileSync(file, 'utf8');
-    const format = PLAN.scenarios.uc_bdd_report;
-    summary = format && !isNativeJson(format) ? summarize(text, format) : summarizeJson(JSON.parse(text));
+    summary = summarizeScenarioReport(fs.readFileSync(file, 'utf8'), PLAN.scenarios.uc_bdd_report);
   } catch {}
   if (!summary) return '機能のシナリオのレポートが書かれていないか読めない';
   if (summary.total === 0) return 'タグに当たる機能のシナリオが 0 本';
-  return passedScenarioCount(summary) > 0 ? null : '通った機能のシナリオが 0 本 (保留とスキップは数えない)';
+  return summary.passed > 0 ? null : '通った機能のシナリオが 0 本 (保留とスキップは数えない)';
 }
 function step(aspect, name, rawCmd, { skip = null, env = null, countScenarios = false } = {}) {
   if (only && aspect !== only) return false;
