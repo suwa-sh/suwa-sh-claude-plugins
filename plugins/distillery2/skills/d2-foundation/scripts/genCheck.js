@@ -207,11 +207,11 @@ function step(aspect, name, rawCmd, { skip = null, env = null, countScenarios = 
   console.log(\`[\${aspect}] \${name}: \${cmd}\`);
   const r = spawnSync(cmd, { shell: true, stdio: 'inherit', env: env ? { ...process.env, ...env } : process.env });
   const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
-  const note = r.status !== 0 ? \`exit \${r.status}\` : countScenarios && report ? scenarioReportProblem(report) : null;
-  const ok = note === null;
+  const note = r.status === 0 && countScenarios && report ? scenarioReportProblem(report) : null;
+  const ok = r.status === 0 && note === null;
   results.push({ aspect, name, status: ok ? 'pass' : 'fail', ...(note ? { note } : {}) });
   if (!ok) {
-    console.log(\`[\${aspect}] \${name}: FAIL (\${note})\`);
+    console.log(\`[\${aspect}] \${name}: FAIL (\${note || "exit " + r.status})\`);
     // レポートをファイルに書くコマンドは、画面に何も出さないことがある。落ちたときは、レポートの末尾を画面に出す
     if (report && fs.existsSync(report) && fs.statSync(report).isFile()) console.log(\`[\${aspect}] \${name}: レポートの末尾 (\${report})\\n\${fs.readFileSync(report, 'utf8').slice(-4000)}\`);
   }
