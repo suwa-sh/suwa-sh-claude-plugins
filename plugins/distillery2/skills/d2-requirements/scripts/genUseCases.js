@@ -29,7 +29,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml, stringifyYaml } = require('../../d2-common/scripts/lib/yaml');
-const { hasNoAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { hasNoAcceptance, hasAcceptanceIds } = require('../../d2-common/scripts/lib/acceptance');
 
 /** state-schema.md の uc_id 生成式を JS で再現 (NFC 正規化 + Python json.dumps(ensure_ascii=False) 相当)。 */
 function ucId(parts, digits = 8) {
@@ -184,7 +184,9 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
     // blocked (no_spec_reason あり) の UC は、新しい候補を spec_ids に入れない (理由と SPEC が両立せず validate が落ちる。Codex 0.1.16 指摘 2)。
     // 候補は spec_ids_added にだけ出し、採用するなら LLM が spec_ids へ移して no_spec_reason を消す
     const blockedWithReason = typeof prev.no_spec_reason === 'string' && prev.no_spec_reason !== '';
-    const specIds = Array.from(new Set(blockedWithReason ? prevSpecs : [...prevSpecs, ...candidates])).sort();
+    // 受入の割り当てが明示された UC では、どの仕様を実現するかも確定値として引き継ぐ。
+    const specIds = hasAcceptanceIds(prev) ? prevSpecs.slice()
+      : Array.from(new Set(blockedWithReason ? prevSpecs : [...prevSpecs, ...candidates])).sort();
     const uc = {
       uc_id: id,
       business: g.business,
@@ -201,7 +203,6 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
     // blocked の理由 (LLM が書いた値) を引き継ぐ (無いと再生成で validateUseCases が落ちる。0.1.13 実走 ①)
     if (typeof prev.no_spec_reason === 'string' && prev.no_spec_reason) uc.no_spec_reason = prev.no_spec_reason;
     // 受入基準の単位の割り当て (acceptance_ids。人か LLM が書いた値) を引き継ぐ。空の配列も「欄がある」ので残す
-    // (新しい候補が spec_ids に増えると、その仕様の ID が無いので validateUseCases が食い違いとして止める。採否を決めて直す)
     if (Array.isArray(prev.acceptance_ids)) uc.acceptance_ids = prev.acceptance_ids.slice();
     // 受入基準が 0 件の UC の理由 (acceptance_ids: [] とセット) も引き継ぐ
     if (typeof prev.no_acceptance_reason === 'string' && prev.no_acceptance_reason) uc.no_acceptance_reason = prev.no_acceptance_reason;

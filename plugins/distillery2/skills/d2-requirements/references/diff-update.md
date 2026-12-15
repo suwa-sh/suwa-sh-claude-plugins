@@ -56,7 +56,7 @@ node <skills>/d2-requirements/scripts/makeZeroOneData.js docs/requirements/rdra
 ### 手順 4: UC 一覧の再生成で引き継がれるもの
 
 既存の `slug`・`status`・`tiers`・`spec_ids_rejected`・`acceptance_ids` は、uc_id で引き継がれる。`tiers_hint` は引き継がず、毎回 RDRA から決め直す。
-`spec_ids` は、却下済みを除いた推定候補との和集合になる。
+`spec_ids` は、却下済みを除いた推定候補との和集合になる。`acceptance_ids` がある UC は既存の `spec_ids` を引き継ぎ、候補は `spec_ids_added` に出す。
 編集の決まりは [use-cases.md](use-cases.md) にある。
 
 ### 手順 7: 残った作業

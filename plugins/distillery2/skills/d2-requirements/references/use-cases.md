@@ -51,7 +51,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | 欄が無い UC | 受入基準は、`spec_ids` の仕様が持つ全部（仕様単位）|
 | 欄がある UC | 受入基準は、欄に書いた ID だけ。シナリオの網羅の検査と、完了済みの UC のやり直しを決める指紋が、この ID だけを見る |
 | 複数の UC | 同じ ID を複数の UC に書ける。1 つの仕様の受入基準を複数の UC に分けられる |
-| `spec_ids` との関係 | ID の仕様は、すべてその UC の `spec_ids` に入れる。`spec_ids` の各仕様に、ID を 1 件以上書く |
+| `spec_ids` との関係 | ID の仕様は、すべてその UC の `spec_ids` に入れる。`spec_ids` には受入基準を割り当てない仕様も書ける。どの UC にも割り当てていない受入基準は一覧の検査ではエラーにしない |
 | 受入基準が 0 件の UC | `acceptance_ids: []` と `no_acceptance_reason`（理由）の両方を書く（受入基準を持たない機能。例: 設定の割り当てだけの機能）。`spec_ids` は空でもよく、`status: blocked` にしない。シナリオに `@acceptance:` タグは付けない |
 
 ### 再生成で引き継がれるもの
@@ -61,12 +61,13 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 
 `spec_ids` は、**既存値（LLM が絞った SPEC）と今回はじめて出た推定候補の和集合**になる。
 SPEC を取りこぼさないためである。
+`acceptance_ids` がある UC は、手で確定した `spec_ids` を引き継ぎ、推定候補は `spec_ids_added` にだけ出す。
 **外した SPEC は削除せず `spec_ids_rejected` へ移す**と、再生成で候補へ戻らない。
 
 ### 新しく増えた候補の扱い
 
 今回新規に増えた候補だけが、各 UC の `spec_ids_added` に記録される (無ければキーごと出ない)。
-**LLM は `spec_ids_added` を見て採否を判断し、採用は `spec_ids` に残し、不採用は `spec_ids_rejected` へ移して `spec_ids_added` を削除する**。
+**LLM は `spec_ids_added` を見て採否を判断し、採用は `spec_ids` に残すか追加し、不採用は `spec_ids_rejected` へ移して `spec_ids_added` を削除する**。
 
 `no_spec_reason` を持つ (blocked の) UC に新しい候補が付いたときは、候補は `spec_ids_added` にだけ出る。
 `spec_ids` は空のままである。
@@ -95,5 +96,4 @@ node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-
 - `spec_ids_rejected` が requirements.yaml に実在し、`spec_ids` と重複しない
 - `acceptance_ids` (欄がある UC だけ) の各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、重複しない
 - `acceptance_ids` の ID の仕様が、すべてその UC の `spec_ids` に入っている
-- `spec_ids` の各仕様に、`acceptance_ids` の ID が 1 件以上ある
 - `acceptance_ids: []` と `no_acceptance_reason` が、両方あるか両方無い (両方ある UC は `spec_ids` が空でもよい)

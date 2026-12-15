@@ -173,10 +173,10 @@ test('acceptance_ids: 重複する ID はエラー (exit 1)', () => {
   assert.match(r.stdout, /SPEC-001-01-1 が重複している/);
 });
 
-test('acceptance_ids: spec_ids にあるのに ID が 1 件も無い仕様はエラー (exit 1)', () => {
+test('acceptance_ids: 受入基準の割り当てが無い仕様も spec_ids に書ける (exit 0)', () => {
   const r = runWithAcceptanceIds((uc) => { uc.acceptance_ids = ['SPEC-001-01-1']; });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stdout, /spec_ids の SPEC-001-02 の受入基準が acceptance_ids に 1 件も無い/);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /PASS/);
 });
 
 test('受入基準 0 件の UC: acceptance_ids: [] と no_acceptance_reason の両方があれば PASS (spec_ids に仕様があっても、空でも。blocked にしなくてよい)', () => {

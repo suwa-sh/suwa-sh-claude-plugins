@@ -7,7 +7,7 @@
  *   - 意味: uc_id 一意 / slug 一意 / slug パターン / spec_ids が requirements.yaml に実在 /
  *     spec_ids は原則 1 件以上 (空は no_spec_reason + status: blocked の UC だけ許す) /
  *     acceptance_ids (受入基準の単位の割り当て。任意の欄) は、各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、
- *     ID の仕様がその UC の spec_ids に入り、重複が無く、spec_ids のどの仕様にも 1 件以上の ID がある /
+ *     ID の仕様がその UC の spec_ids に入り、重複が無い /
  *     acceptance_ids: [] は no_acceptance_reason (理由) とセットのときだけ許す (受入基準が 0 件の UC。spec_ids は空でも、仕様があってもよい)
  *
  * Usage:
@@ -55,23 +55,17 @@ function validateAcceptanceIds(uc, p, criteriaIdx) {
   const specIds = Array.isArray(uc.spec_ids) ? uc.spec_ids : [];
   const specSet = new Set(specIds);
   const seen = new Set();
-  const assignedSpecs = new Set();
   for (const raw of uc.acceptance_ids) {
     const a = parseAcceptanceId(raw);
     if (!a) { errors.push({ path: at, message: `acceptance_id ${JSON.stringify(raw)} の形が <SPEC-ID>-<連番> でない` }); continue; }
     if (seen.has(a.id)) { errors.push({ path: at, message: `acceptance_id ${a.id} が重複している` }); continue; }
     seen.add(a.id);
-    assignedSpecs.add(a.spec);
     if (!specSet.has(a.spec)) errors.push({ path: at, message: `acceptance_id ${a.id} の仕様 ${a.spec} がこの UC の spec_ids に無い` });
     if (criteriaIdx) {
       const list = criteriaIdx[a.spec];
       if (!list) errors.push({ path: at, message: `acceptance_id ${a.id} の仕様 ${a.spec} は requirements.yaml に存在しない` });
       else if (a.n < 1 || a.n > list.length) errors.push({ path: at, message: `acceptance_id ${a.id} の連番が範囲外 (${a.spec} の受入基準は ${list.length} 件)` });
     }
-  }
-  // 割り当ての食い違い: spec_ids に置いた仕様の受入基準を 1 件も割り当てていない
-  for (const sid of specIds) {
-    if (!assignedSpecs.has(sid)) errors.push({ path: at, message: `spec_ids の ${sid} の受入基準が acceptance_ids に 1 件も無い (受入基準の ID を足すか、${sid} を spec_ids から外す)` });
   }
   return errors;
 }
