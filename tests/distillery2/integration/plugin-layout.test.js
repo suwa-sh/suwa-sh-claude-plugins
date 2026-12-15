@@ -142,6 +142,7 @@ test('0.1.29: skills/* を平置きした配置 (プラグインのルート無�
 test('0.1.31 2-5: 参照の向き: d2-run と d2-common 以外のスキルは、他スキルの手順書 (SKILL.md・references/・templates/) を参照しない (scripts/ はよい。裸の d2-<他>/references/ も検出)', () => {
   const skills = fs.readdirSync(path.join(plugin, 'skills')).filter(d => fs.statSync(path.join(plugin, 'skills', d)).isDirectory());
   const offenders = [];
+  const adoptionRoles = new Set(['d2-asbuilt', 'd2-contract', 'd2-decide', 'd2-design', 'd2-foundation', 'd2-requirements']);
   for (const skill of skills) {
     if (skill === 'd2-run' || skill === 'd2-common') continue;
     const files = [];
@@ -152,6 +153,10 @@ test('0.1.31 2-5: 参照の向き: d2-run と d2-common 以外のスキルは、
       for (const m of text.matchAll(/(?:\.\.\/)+(d2-[a-z]+)\/(SKILL\.md|references\/|templates\/)|<skills>\/(d2-[a-z]+)\/(SKILL\.md|references\/|templates\/)|(?<![A-Za-z0-9_./-])(d2-[a-z]+)\/(SKILL\.md|references\/|templates\/)/g)) {
         const other = m[1] || m[3] || m[5];
         if (other === skill || other === 'd2-common') continue;
+        // 乗り換えで同じ担当が読む手順だけを d2-adopt に集める。
+        const adoptionLink = `../d2-adopt/references/adopt-${skill.slice(3)}.md`;
+        if (adoptionRoles.has(skill) && f === path.join(plugin, 'skills', skill, 'SKILL.md')
+          && text.slice(m.index).startsWith(adoptionLink) && /^[)#]/.test(text[m.index + adoptionLink.length])) continue;
         offenders.push(`${path.relative(plugin, f)}: ${m[0]}`);
       }
     }

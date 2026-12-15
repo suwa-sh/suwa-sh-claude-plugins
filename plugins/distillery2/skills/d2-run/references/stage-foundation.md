@@ -37,6 +37,7 @@
 2. sub `d2-contract mode=skeleton`。担当が契約のまとめの道具を入れたとき (依存の一覧と lockfile が作業ツリーに増えたとき) は、受理の後すぐに、その 2 つだけを commit する: `git add package.json package-lock.json` → `git commit -m "foundation: contract bundle tools" -m "<attribution 行>"`
    (次の担当の受理で、前の担当の変更が範囲の外の変更に見えないようにする。`delivery: pr` のときは、pr-delivery.md のとおり、この commit の前に `git switch -c foundation/bootstrap`)
 3. (画面のティアがあれば) sub `d2-design`。design が部品を生成したときだけ `ui=true` とする。
+   派遣の前に、`docs/design/screens.yaml` に元の名前と経路を記録した画面があり、`docs/design/storybook-app` と合わせて `validateScreens.js` が通る場合は、既に移した画面部品を再生成せず `ui=true` として手順 4 へ進む。
    画面のティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
    (前の実行の `docs/design/` が残っていても取り込まない)。design の完了報告が届くまで先へ進まない (subagent-template.md の例外)
 4. 契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`

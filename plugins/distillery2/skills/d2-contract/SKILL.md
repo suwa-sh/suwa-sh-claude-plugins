@@ -23,6 +23,8 @@ bundle と UC ごとの slice は、スクリプトが決定論的に生成す�
 
 ## 呼び出し
 
+旧版からの乗り換えでは [担当の手順](../d2-adopt/references/adopt-contract.md) を読む。
+
 進行役 (d2-run) が、mode を 1 つ指定して派遣する。
 
 | mode | 段階 | すること |
@@ -70,6 +72,8 @@ contracts/
 | `db/rdb-schema.yaml` | `schema_version: distillery2.rdb-split/v1`、`datastore: rdb`、`version`、`domains` (1 つ以上)。RDRA の情報モデルのサブドメインごとに `db/domains/<id>.yaml` を起こし、情報モデルの表を書く (全体で表が 1 つ以上。0 だと `compileRdbSchema.js` が落ちる)。表の書き方は [references/contract-registry.md](references/contract-registry.md) の「表の書き方」 |
 | `cli/cli-commands.yaml` | `schema_version: distillery2.cli-command/v1`、全コマンドに共通の規約 (オプションの書き方、終了コードの意味、出力の形)、空の `commands: []`。コマンドを提供するティアがあるときだけ書く |
 
+`contracts/planned/` に該当する表があれば、手順 2 で表と外部キーの参照先を写し、[移管の表](../d2-adopt/references/adopt-contract.md#予定から正本へ移す) の該当行に `moved` を記録する。
+
 回し直すときの決まり:
 `contracts/uc-index.yaml` に UC が既にある (基盤の差分や基盤のレビューの反証で回し直す) ときは、既存の UC の operation と、その分割ファイル (`paths`・`components` の UC 固有の部分・`db/domains/*.yaml` の UC が使う表) を変えない・消さない。
 変える必要があれば、その UC の契約の課題として引き継ぎファイルに書く (戻し先 `contract`、`uc` 付き)。
@@ -95,6 +99,8 @@ contracts/
 | RDB | 該当する `db/domains/<id>.yaml` に、テーブル、列、FK を足す |
 | コマンド | `cli/` の分割ファイルの `commands` に、コマンドの名前、提供するティア (`tier`)、終了コード、引数とオプション、標準入力・標準出力・標準エラーの決まりを足す |
 
+`contracts/planned/` にこの機能が使う要素があれば、手順 2 で既に正本にあるものを再利用し、ほかは写して [移管の表](../d2-adopt/references/adopt-contract.md#予定から正本へ移す) の該当行に `moved` を記録する。中身を変えるときは通常の契約の変更として扱う。
+
 やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい。
 
 契約に書く値は、決定の記録の `rules` と突き合わせて書く (誤りの種類と範囲・終了コードや状態コード・文言の決まり・項目や引数の読み方)。
@@ -110,25 +116,11 @@ contracts/
 本文だけで応答が決まらないときは、次の拡張で入力を表す。
 書き方は [../d2-common/references/contract-tests.md](../d2-common/references/contract-tests.md) の「HTTP の operation のテスト用の例」にある。
 
-| 応答の決まり方 | 例 | 入力の表し方 |
-|---|---|---|
-| 認証や冪等キーで決まる | 401 / 403 / 409 | 文書直下の `x-test-headers` (既定値) と、request example の `x-headers` (上書き。`null` で送らない) |
-| 本文だけでは区別できない | 無い ID の 404、query の条件で決まる 422、本文の無い GET の 401 / 403、前提のデータで決まる 409 / 5xx | operation の `x-test-requests` で、例ごとに URL の値 (`path` と `query`)、ヘッダ、テスト用データ (`fixture`) を指定する。テスト用データの意味を、その operation の `x-test-fixtures` に書く |
-| 現在時刻で決まる | 開始時刻ちょうどの境界の 409 | テスト用データで時計を固定する。`x-test-fixtures` の説明に、固定する現在時刻を書く |
-| 同じ status で中身が違う | (status では区別できない例) | `expect` で、確かめる項目を書く |
-
 期待する結果が違う例が同じ要求になると、validate が止める。
 期待する結果が違うとは、status が違うか、同じ status で中身が違うことを指す。
 
 コマンドの例は、コマンドの `x-test-command` (契約テストが起動するコマンド) と `x-test-examples` (例の名前 → 入力と期待する結果) に書く。
 書き方は [../d2-common/references/contract-tests.md](../d2-common/references/contract-tests.md) の「コマンドのテスト用の例」にある。
-
-| 決まり | 内容 |
-|---|---|
-| 入力 | 引数 (`args`)、環境変数 (`env`)、標準入力 (`stdin`)、事前に置くファイル (`files`) |
-| 期待する結果 | 終了コード (`expect.exit_code`) と、標準出力・標準エラー (`expect.stdout`・`expect.stderr`。完全一致、含む行、正規表現のどれか) |
-| 例の数 | 宣言した整数の終了コードごとに 1 つ以上。契約テストで起こせない終了コードには、`exit_codes` の側に `x-test-required: false` を書く |
-| 区別 | 同じ入力で期待する結果が違う例は、validate が止める |
 
 **シナリオから example を作れないときは、契約を推測で埋めず**、引き継ぎファイルの `upstream_issues` に書いて停止する。
 戻し先は、シナリオか要求が決めていない振る舞いなら `scenario` か `requirements` にする。

@@ -149,3 +149,29 @@ adopted/
 | P1 事前点検、P2 設定、P3 骨格、P4 契約 | 省略不可 |
 | P5 UI | 実装設定で `has_design_system: false` かつ取り込み元の Storybook が無い場合 |
 | P6 CI、P7 受入 | 省略不可 |
+
+## 担当の成果の受け取り
+
+`node <skills>/d2-adopt/scripts/checkHandoff.js <検査> --repo <Git リポのルート> --ref <復旧用参照>` を回す。仕様の置き場が別なら、点検と同じ `--source <仕様の置き場>` を付ける。標準出力に `{ok, counts, errors}` を 1 件出す。失敗は `ok: false` と最初の誤りを `errors` に出し、終了コード 1。ファイルは書き換えない。
+
+| 検査 | 担当の手順 | 入力と成功時の `counts` |
+|---|---|---|
+| `decisions` | [決定](adopt-decide.md) | `docs/adr/adoption-map.json` と ADR。元の `decisions` と `rules` の件数 |
+| `contracts` | [契約](adopt-contract.md) | 予定の元ファイル、移管の表、機能の対応、正本の生成物。 `moved`、`pending`、`db_items`、`unmapped_db_items`。先に通常の compile・検査を通す |
+| `cross-cutting` | [全体横断文書](adopt-contract.md#全体横断文書) | 点検と同じ一覧、行き先の表、コピー先、決定の対応表、登録済みの課題。全体の `files` と `copies` |
+| `screens` | [画面](adopt-design.md) | 旧版の画面一覧と Storybook、写した Storybook、`screens.yaml` と機能一覧。元の `screens` と `files` |
+| `instructions` | [基盤](adopt-foundation.md) | 旧版のスキル名と復旧用参照から求めた削除予定パス。検査した指示ファイルの `files` |
+| `issues` | [要求](adopt-requirements.md) | 下書きの一覧と登録済みの課題。 `issues` |
+
+[実装の記録](adopt-asbuilt.md) は、証拠の `verifyCopies.js --phase final --only records` と通常の `checkAsBuilt.js` で受け取る。
+
+通常の検査は次を回す。パスは対象リポのルートを基準にする。
+
+| 成果 | コマンド | 結果 |
+|---|---|---|
+| 決定・非機能 | `node <skills>/d2-decide/scripts/validateAdr.js docs/adr --json` と `node <skills>/d2-decide/scripts/validateNfrGrade.js docs/nfr/nfr-grade.yaml --json` | `status: pass` |
+| 契約・DB・機能対応 | `node <skills>/d2-contract/scripts/compileContracts.js contracts --check`、`node <skills>/d2-contract/scripts/compileRdbSchema.js contracts --check`、`node <skills>/d2-contract/scripts/validateUcIndex.js contracts --json` | compile は終了コード 0、対応は `status: pass` と `errors: []` |
+| 画面 | `node <skills>/d2-design/scripts/validateScreens.js docs/design/screens.yaml --app docs/design/storybook-app/src --use-cases docs/requirements/use-cases.yaml --json` | `status: pass` と `errors: []` |
+| 基盤 | `node <skills>/d2-foundation/scripts/checkFoundation.js --base <派遣直前のcommit> --handoff <引き継ぎ> --cwd .`、`verifyUnchanged.js --repo . --ref <復旧用参照> --scope <範囲の控え>` | 基盤の検査ごとの結果と終了コード 0、保護の検査は `ok: true` |
+| 実装の記録 | `node <skills>/d2-asbuilt/scripts/checkAsBuilt.js 'docs/as-built/<業務>/<機能>/index.md'` | 節・要約ブロック・課題の行の件数と終了コード 0 |
+| 機能の一覧 | `node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-cases.yaml docs/requirements/requirements.yaml --json` | `status: pass` |

@@ -19,6 +19,8 @@ UC 単位のシナリオは、ここでは書かない。
 
 ## 呼び出し
 
+旧版からの乗り換えでは [担当の手順](../d2-adopt/references/adopt-requirements.md) を読む。
+
 進行役 (d2-run) が派遣する。
 `docs/requirements/` の状態で、することが分かれる。
 
