@@ -26,7 +26,7 @@ function gateSucceeded(gate, uc) {
 
 function gateRecordReady(record, uc, slug) {
   const list = record && record.gates;
-  return record?.uc === slug && record.all_recorded === true && Array.isArray(list)
+  return Boolean(record) && typeof slug === 'string' && record.uc === slug && record.all_recorded === true && Array.isArray(list)
     && list.length === GATES.length
     && GATES.every(name => list.filter(g => g?.name === name && gateSucceeded(g, uc)).length === 1);
 }

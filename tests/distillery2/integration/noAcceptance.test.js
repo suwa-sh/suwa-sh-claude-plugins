@@ -103,6 +103,28 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   const entry = () => JSON.parse(fs.readFileSync(path.join(cwd, 'docs/as-built/_system/traceability-index.json'), 'utf8')).ucs[slug];
   assert.equal(entry().gates, 'pass');
   assert.equal(entry().gates_complete, true);
+  const regular = { ...uc, spec_ids: ['SPEC-001-01'], acceptance_ids: ['SPEC-001-01-1'], no_acceptance_reason: undefined };
+  // 同じ記録を取り込み、検証、実装の記録、ゲート記録の確認へ渡す。
+  for (const [row, evidence, status] of [
+    [uc, record, 0],
+    [uc, { ...record, all_recorded: false }, 1],
+    [uc, { ...record, gates: [] }, 1],
+    [regular, { ...passRecord, uc: 'another-uc' }, 1],
+    [regular, passRecord, 0],
+  ]) {
+    write(ucPath, { use_cases: [row] });
+    write(gatePath, evidence);
+    write(findings, row === uc ? verified : reportedPass);
+    const trailers = strict(status);
+    if (status) assert.match(trailers, /gates.json: ゲート記録の不一致/);
+    gates(['--check-record'], status);
+    verdicts(status);
+    extract();
+    assert.equal(entry().gates, status === 0 ? 'pass' : 'inconsistent');
+    assert.equal(entry().gates_complete, status === 0);
+  }
+  write(ucPath, { use_cases: [uc] });
+  write(findings, verified);
   for (const invalid of [
     { ...record, uc: 'another-uc' },
     { ...record, gates: record.gates.map(g => g === acceptance ? { ...g, status: 'skipped' } : g) },

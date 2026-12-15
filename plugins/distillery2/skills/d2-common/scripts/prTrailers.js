@@ -22,7 +22,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const basis = require('./lib/basis');
 const { readEvents } = require('./lib/runState');
-const { GATES, findUseCase, gateSucceeded } = require('./lib/gateResults');
+const { GATES, findUseCase, gateSucceeded, gateRecordReady } = require('./lib/gateResults');
 
 function parseArgs(argv) {
   const o = { cwd: process.cwd() };
@@ -49,6 +49,11 @@ function parseArgs(argv) {
 
 function gitOut(cwd, args) {
   try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+}
+
+function readGateRecord(runDir) {
+  const file = runDir && path.join(runDir, 'reports', 'gates.json');
+  return file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 }
 
 /**
@@ -89,10 +94,9 @@ function buildTrailers({ cwd, runDir, docsRoot = 'docs', base = null, coAuthors 
     const changed = Object.entries(dirs).filter(([, dir]) => (gitOut(cwd, ['diff', '--name-only', '--cached', baseRef, '--', dir]) || '') !== '').map(([n]) => n);
     if (changed.length) trailers.push(['Basis-Changed', changed.join(' ')]);
   }
-  const gatesFile = path.join(runDir, 'reports', 'gates.json');
-  if (fs.existsSync(gatesFile)) {
-    const g = JSON.parse(fs.readFileSync(gatesFile, 'utf8'));
-    trailers.push(['Gates', g.gates.map(x => `${x.name}=${x.status}`).join(' ')]);
+  const record = readGateRecord(runDir);
+  if (Array.isArray(record?.gates)) {
+    trailers.push(['Gates', record.gates.map(x => `${x?.name}=${x?.status}`).join(' ')]);
   }
   const approval = [...events].reverse().find(e => e.type === 'review_approved');
   if (approval && approval.assumption_decisions) {
@@ -120,14 +124,16 @@ function strictProblems(trailers, cwd = process.cwd(), { docsRoot = 'docs', runD
   // main マージでは Basis-* が base 側の sha であること (base が解決できたこと) を要求する
   if (!map.has('Basis-Base')) problems.push('missing Basis-Base (base branch を解決できない。--base <ref> を渡す)');
   const gates = map.get('Gates');
-  if (gates) {
-    const entries = gates.split(' ').map(p => p.split('='));
+  if (map.has('Gates')) {
+    const entries = gates.trim().split(/\s+/).filter(Boolean).map(p => p.split('='));
     const slug = map.get('UC-Slug');
     const uc = findUseCase(cwd, docsRoot, slug);
-    const gatesFile = runDir && path.join(runDir, 'reports', 'gates.json');
-    const evidence = gatesFile && fs.existsSync(gatesFile) ? JSON.parse(fs.readFileSync(gatesFile, 'utf8')) : null;
+    const evidence = readGateRecord(runDir);
+    if (!gateRecordReady(evidence, uc, slug)) problems.push('gates.json: ゲート記録の不一致');
+    if (entries.some(entry => entry.length !== 2 || entry.some(part => !part))) problems.push('Gates must use name=status entries');
     const notPass = entries.filter(([name, status]) => {
-      const note = evidence?.uc === slug && evidence?.gates?.find(g => g.name === name && g.status === status)?.note;
+      const note = evidence?.uc === slug && Array.isArray(evidence?.gates)
+        && evidence.gates.find(g => g?.name === name && g?.status === status)?.note;
       return !gateSucceeded({ name, status, note }, uc);
     }).map(([name, status]) => `${name}=${status}`);
     if (notPass.length) problems.push(`Gates not all pass: ${notPass.join(' ')}`);
