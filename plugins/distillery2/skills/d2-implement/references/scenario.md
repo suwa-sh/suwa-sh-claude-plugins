@@ -22,8 +22,9 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 - 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ。1 つのシナリオに複数の `@uc:` を付けてよい (複数の機能に属する)
 - 受入のシナリオ = `@acceptance` と `@acceptance:<受入基準の ID>` を持つシナリオ
-- `acceptance_ids` の欄がある UC のシナリオは、その UC に割り当てた ID のタグだけを持つ。複数の `@uc:` を持つシナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
-  残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たないシナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)
+- `acceptance_ids` の欄がある UC の受入シナリオには、その UC に割り当てた ID のタグを付ける。複数の `@uc:` を持つ受入シナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
+  残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たない受入シナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)
+- 機能のシナリオには、受入基準のタグが無くても `@uc:<slug>` を付ける
 
 `checkScenario.js` と `runState.js scenario-approve` は、置き場を実行設定から引く (引数で渡さない)。
 `checkScenario.js` の結果の `files` にこの UC のシナリオがあるファイル、`layout` にこの UC の step 定義のファイル (`steps`・`acceptance_steps`) と `acceptance_first` が出る。

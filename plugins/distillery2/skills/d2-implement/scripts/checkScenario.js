@@ -18,7 +18,7 @@
  * - 使われている `@acceptance:` タグが実在する受入基準を指している
  * - `acceptance_ids` の欄がある UC では、その UC のシナリオの `@acceptance:` タグが割り当てた ID だけを指している。
  *   複数の `@uc:` を持つシナリオでは、この UC に割り当てた ID を 1 つ以上持っていれば、残りの ID は同じシナリオに付いたほかの UC に
- *   割り当てたものでもよい。この UC に割り当てた ID を 1 つも持たないシナリオに、この UC の `@uc:` が付いていたら誤り
+ *   割り当てたものでもよい。この UC に割り当てた ID を 1 つも持たない受入シナリオに、この UC の `@uc:` が付いていたら誤り
  * - `acceptance_ids: []` と `no_acceptance_reason` の両方がある UC (受入基準が 0 件の UC) は、網羅の対象が 0 件として通す
  *   (Scenario が 1 つ以上あることは同じく求める。`@acceptance:` タグが付いていれば割り当て外の誤り)
  * 出力: JSON 1 行 {ok, slug, scenarios, covered, missing: [...], unknown_tags: [...], unassigned_tags: [...], browser, files, layout}。ok=false なら exit 1

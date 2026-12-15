@@ -51,6 +51,13 @@ test('シナリオ執筆・結合・検証・テスト規則で受入の網羅�
   }
 });
 
+test('受入基準タグの制約は受入のシナリオに限り、機能のシナリオには機能のタグを付けられる', () => {
+  const doc = read('skills/d2-implement/references/scenario.md');
+  assert.match(doc, /割り当てた ID を 1 つも持たない受入シナリオに `@uc:<slug>` を付けない/);
+  assert.doesNotMatch(doc, /割り当てた ID を 1 つも持たないシナリオに `@uc:<slug>` を付けない/);
+  assert.match(doc, /機能のシナリオには、受入基準のタグが無くても `@uc:<slug>` を付ける/);
+});
+
 /** 派遣表の「派遣ごとの write-set」(正本から生成した管理ブロック。0.1.31) の行を返す */
 function wsRow(name) {
   const t = read(TEMPLATE);

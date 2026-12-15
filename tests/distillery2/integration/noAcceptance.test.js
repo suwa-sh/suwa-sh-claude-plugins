@@ -182,6 +182,13 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   gates(['--only', 'acceptance']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(cwd, gatePath), 'utf8')).gates.find(g => g.name === 'acceptance').note, '# 記号を割り当てるだけ');
   assert.match(check(), /対象なし: # 記号を割り当てるだけ/);
+  const checkScenario = (code = 0) => JSON.parse(node('d2-implement/scripts/checkScenario.js', [
+    featurePath, '--use-cases', ucPath, '--requirements', 'docs/requirements/requirements.yaml', '--uc', slug,
+  ], code));
+  assert.equal(checkScenario().ok, true);
+  write(featurePath, feature.replace('  Scenario:', '  @acceptance\n  Scenario:'));
+  assert.match(checkScenario(1).errors.join('\n'), /対応する @acceptance:.*がありません/);
+  write(featurePath, feature);
 
   write(ucPath, { use_cases: [uc, { ...uc, no_acceptance_reason: undefined }] });
   write(gatePath, record);
