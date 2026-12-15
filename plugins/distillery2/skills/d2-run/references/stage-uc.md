@@ -9,7 +9,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 
 ## 始めるとき
 
-新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
+新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ git-delivery.md「UC branch の開始と再開」の 2 に従って `startFeature.js` で branch と run を作り、その後に `models_resolved` を記録する。
 自動選択の結果に `postponed` があり `due: true` なら (人が途中で直すと頼んだときだけ)、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。`due: false` なら、記憶に置いた指摘では待たずに始める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。

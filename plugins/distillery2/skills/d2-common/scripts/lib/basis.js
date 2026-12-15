@@ -7,8 +7,8 @@
  * YAML front matter では `basis: requirements@... adr@...` の文字列スカラーになる。
  *
  * CLI:
- *   node basis.js stamp requirements=docs/requirements adr=docs/adr      # 1 行を stdout に出す
- *   node basis.js check <file>... requirements=docs/requirements ...     # 古い basis を報告。--strict で exit 1
+ *   node basis.js stamp requirements=docs/requirements adr=docs/adr [--cwd <repo>]  # 1 行を stdout に出す
+ *   node basis.js check <file>... requirements=docs/requirements ... [--cwd <repo>]  # 古い basis を報告。--strict で exit 1
  *
  * 現版は stamp / check のみ。差分 (diff) は未対応。
  */
@@ -91,25 +91,41 @@ function check(filePath, dirs, cwd = process.cwd()) {
   return { file: filePath, missing: false, entries };
 }
 
+/** basis を明示して生成するコマンドでは、空の控えを成功として返さない。 */
+function stampLine(dirs, cwd) {
+  const basis = stamp(dirs, cwd);
+  const missing = Object.keys(dirs).filter((name) => !basis[name]);
+  if (missing.length) throw new Error(`basis の履歴が見つからない: ${missing.map((name) => dirs[name]).join(', ')} (作業場所: ${cwd})。対象リポのルートで回すか --cwd <リポのルート> を指定し、入力が commit 済みかを確かめてください`);
+  return headerLine(basis);
+}
+
 function parseDirArgs(args) {
+  let cwd = process.cwd();
   const dirs = {};
   const rest = [];
-  for (const a of args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--cwd') {
+      const dir = args[++i];
+      if (!dir || dir.startsWith('--')) throw new Error('--cwd <リポのルート> が要る');
+      cwd = path.resolve(dir);
+      continue;
+    }
     const m = a.match(/^([A-Za-z0-9_-]+)=(.+)$/);
     if (m) dirs[m[1]] = m[2]; else rest.push(a);
   }
-  return { dirs, rest };
+  return { cwd, dirs, rest };
 }
 
 function main(argv) {
   const [cmd, ...args] = argv;
   const strict = args.includes('--strict');
-  const { dirs, rest } = parseDirArgs(args.filter(a => a !== '--strict'));
-  if (cmd === 'stamp') { console.log(headerLine(stamp(dirs))); return 0; }
+  const { cwd, dirs, rest } = parseDirArgs(args.filter(a => a !== '--strict'));
+  if (cmd === 'stamp' && !rest.length && Object.keys(dirs).length) { console.log(stampLine(dirs, cwd)); return 0; }
   if (cmd === 'check') {
     let stale = 0;
     for (const file of rest) {
-      const r = check(path.resolve(file), dirs);
+      const r = check(path.resolve(cwd, file), dirs, cwd);
       if (r.missing) { console.log(`MISSING ${file}`); stale++; continue; }
       for (const e of r.entries) {
         console.log(`${e.stale ? 'STALE ' : 'OK    '} ${file} ${e.name}@${e.recorded.slice(0, 12)}${e.stale ? ` -> ${e.current.slice(0, 12)}` : ''}`);
@@ -118,10 +134,13 @@ function main(argv) {
     }
     return strict && stale ? 1 : 0;
   }
-  console.error('Usage: basis.js stamp <name>=<dir>... | check <file>... <name>=<dir>... [--strict]');
+  console.error('Usage: basis.js stamp <name>=<dir>... | check <file>... <name>=<dir>... [--strict] [--cwd <repo>]');
   return 2;
 }
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
+if (require.main === module) {
+  try { process.exit(main(process.argv.slice(2))); }
+  catch (e) { console.error(e.message); process.exit(2); }
+}
 
-module.exports = { EXCLUDE, excludeSpecs, isShallow, SHALLOW_NOTE, lastCommit, stamp, headerLine, parseHeader, check, HEADER_RE };
+module.exports = { EXCLUDE, excludeSpecs, isShallow, SHALLOW_NOTE, lastCommit, stamp, stampLine, headerLine, parseHeader, parseDirArgs, check, HEADER_RE };

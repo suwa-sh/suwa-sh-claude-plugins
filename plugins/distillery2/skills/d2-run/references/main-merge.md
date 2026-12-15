@@ -2,6 +2,7 @@
 
 UC の変更を 1 commit に squash して、main へ取り込む段階である。
 手順の git の約束は [git-delivery.md](git-delivery.md)。
+一括チェック (`node scripts/check.mjs --mode ci`) の作業フォルダは対象リポのルートである。手元では対象リポのルートで、PR の CI ではそのリポを取り出したルートで回す。
 
 取り込み方は、実行設定の `delivery` で決まる (`node <skills>/d2-common/scripts/deliverPr.js mode <リポのルート>` の `delivery`。remote の有無では決めない)。
 手順 1〜4 は同じで、手順 5〜8 が分かれる。
@@ -102,6 +103,10 @@ main マージ後の起動の自動選択 3 の 4 が `carry_over_pending` で�
 
 再開 (main マージの done が無いとき): feature が `base_head` から 1 commit で、その commit が main に含まれていなければ 4 から (squash 済み)。含まれていれば 6 から。
 `delivery: pr` の再開は pr-delivery.md「機能の取り込み」の表のとおり。
+
+## 取り込み後の片付け
+
+`local` の手順 8 または `pr` の手順 8 (取り込み待ちの PR の再開を含む) が終わったら、完了報告の前に、取り込んだ機能の `.distillery/logs/precheck-<slug>/` だけを対象リポのルートから消す。無ければ片付け済みとする。点検から機能の作業へ進んだときのログを消す場所はここである。
 
 ## 旧形式の run
 

@@ -48,6 +48,28 @@ function repo() {
 const log = (root) => (fs.existsSync(path.join(root, 'check.log')) ? fs.readFileSync(path.join(root, 'check.log'), 'utf8').trim().split('\n') : []);
 const check = (root, args, env = {}) => spawnSync(process.execPath, ['scripts/check.mjs', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, D2_SKILLS: '/nonexistent', HOME: root, ...env } });
 
+test('一括チェックは生成元のリポのルートでだけ回り、別の場所では検査もログの生成もしない', (t) => {
+  const root = repo();
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-check-other-'));
+  t.after(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true }); });
+  const invoke = (cwd) => spawnSync(process.execPath, [path.join(root, 'scripts/check.mjs'), '--only', 'format'], { cwd, encoding: 'utf8' });
+  const reject = (cwd) => {
+    const result = invoke(cwd);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /一括チェックは対象リポのルートで実行してください/);
+    assert.equal(result.stdout, '');
+  };
+  reject(other);
+  g(other, 'init', '-q');
+  reject(other);
+  reject(path.join(root, 'docs'));
+  assert.deepEqual(log(root), []);
+  assert.ok(!fs.existsSync(path.join(other, '.distillery')));
+  const ok = invoke(root);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(log(root).includes('format-repo'));
+});
+
 test('生成物: check.mjs は構文が正しく、依存なしで動く。hook が入り (core.hooksPath)、--check は最新なら 0、config が変われば 1', () => {
   const root = repo();
   assert.equal(spawnSync(process.execPath, ['--check', path.join(root, 'scripts/check.mjs')]).status, 0);

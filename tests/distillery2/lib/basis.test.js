@@ -4,10 +4,46 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const basis = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/basis');
 
 function git(cwd, ...args) { return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } }).trim(); }
+
+test('basis の CLI は --cwd から履歴を読む。別の場所では空の basis を書かない', (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-basis-cwd-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const root = path.join(top, 'product');
+  fs.mkdirSync(path.join(root, 'docs/requirements'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'docs/adr'));
+  fs.writeFileSync(path.join(root, 'docs/requirements/room.md'), '# 部屋\n');
+  git(root, 'init', '-q');
+  git(root, 'add', 'docs/requirements/room.md');
+  git(root, 'commit', '-qm', '要求を作る');
+  const expected = `basis: requirements@${git(root, 'rev-parse', 'HEAD')}`;
+  const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
+  const call = (script, args, cwd = top) => spawnSync(process.execPath, [path.join(skills, script), ...args], { cwd, encoding: 'utf8' });
+  const stampScript = 'd2-common/scripts/lib/basis.js';
+  const indexScript = 'd2-decide/scripts/genAdrIndex.js';
+  const input = 'requirements=docs/requirements';
+  const stamp = call(stampScript, ['stamp', input, '--cwd', root]);
+  assert.equal(stamp.status, 0, stamp.stderr);
+  assert.equal(stamp.stdout.trim(), expected);
+  assert.equal(call(stampScript, ['stamp', input], root).stdout.trim(), expected);
+  const noStamp = call(stampScript, ['stamp', input]);
+  assert.equal(noStamp.status, 2);
+  assert.equal(noStamp.stdout, '');
+  assert.match(noStamp.stderr, /basis の履歴が見つからない/);
+
+  const indexFile = path.join(root, 'docs/adr/index.md');
+  const noIndex = call(indexScript, [path.dirname(indexFile), indexFile, input]);
+  assert.equal(noIndex.status, 2);
+  assert.match(noIndex.stderr, /--cwd <リポのルート>/);
+  assert.ok(!fs.existsSync(indexFile));
+  const index = call(indexScript, ['docs/adr', 'docs/adr/index.md', input, '--cwd', root]);
+  assert.equal(index.status, 0, index.stderr);
+  assert.equal(fs.readFileSync(indexFile, 'utf8').split('\n')[1], expected);
+  assert.equal(call(indexScript, ['docs/adr', input, '--check', '--cwd', root]).status, 0);
+});
 
 test('stamp / headerLine / parseHeader / check', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-basis-'));

@@ -807,12 +807,12 @@ test('0.1.34 Q1/Q2/Q6/Q7: main マージ 1 の 2 は作り直す前に gates.pre
 
 test('0.1.34 Q4/Q11/Q12/Q14: ④ 冒頭の順序 (switch → open → branch_started → models_resolved)。scenario 行は受入 dir が無ければ feature だけで判定。コマンド列は下書きをすべて課題ファイルにし <issue> は 1 件目。派遣文は置換部分の値を 1 行で添える', () => {
   const t = read(SKILL);
-  assert.match(t, /上流の課題が無ければ `git switch -c feature\/<slug>` \(git-delivery\.md「UC branch の開始と再開」2\) → `node runState\.js open \. <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う \(run のイベントは open の後に書く/);
+  assert.match(t, /上流の課題が無ければ[^\n]*`startFeature\.js` で branch と run を作り、その後に `models_resolved` を記録する/);
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
   assert.match(sc, /\(④ 冒頭で切った branch の上で\) sub `d2-implement mode=scenario`/);
   assert.doesNotMatch(sc, /branch `feature\/<slug>` を切る/);
   assert.match(sc, /`features\/acceptance\/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない/);
-  assert.match(section(DELIVERY, '## UC branch の開始と再開', '## 段階ごとの commit'), /`git switch -c feature\/<slug>`。作成直後に `runState\.js open` で run を開き、その直後に `events\.jsonl` へ\n\s+`branch_started \{base_branch, base_head, feature_branch\}` を追記する \(`models_resolved` はその後/);
+  assert.match(section(DELIVERY, '## UC branch の開始と再開', '## 段階ごとの commit'), /startFeature\.js \. <slug>` を回す。スクリプトが分岐前の HEAD を読み、その commit から `feature\/<slug>` を作り、run を開いて `branch_started \{base_branch, base_head, feature_branch\}` を記録する/);
   const fb = routingSection('### 上流で止めるとき');
   assert.match(fb, /`<issue>` = 課題ファイルにしていない下書きの 1 件目の名前/);
   assert.match(fb, /下書きはすべて課題ファイルになり、`feedback_filed` は feature の run に記録される/);
@@ -1066,7 +1066,7 @@ test('0.3.0: 機能の最初の点検 (precheck) を branch を切る前に main
   const p = routingSection('## 機能の最初の点検');
   assert.match(p, /sub `d2-implement mode=precheck` を\*\*同じメッセージで並列派遣\*\*する \(派遣表「④ precheck」。`\{handoff\}` は `\.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json`\)/);
   assert.match(p, /`git status --porcelain` が派遣の前と同じ \(追跡ファイルを書いていない\)/);
-  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、回避できないプラグインの課題 \(`issues\.plugin`\) も 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録してから/);
+  assert.match(p, /止める上流の課題 \(`route` の `issues\.upstream`。担当が `blocking: true` と書いたもの\) が 0 件で、回避できないプラグインの課題 \(`issues\.plugin`\) も 0 件で、ここで直す記憶に置いた指摘も無い \(自動選択の結果に `postponed` が無いか、`due: false`\) なら ④ の branch を切って run を開き、2 の問いを記録する/);
   assert.match(p, /`upstream\/<1 件目の課題の id>` を切り[^\n]*`<H> file-drafts <写し> --root \.`[\s\S]*`precheck\(<slug>\): issues` で commit/);
   assert.match(read(SKILL), /新しい UC は branch を切る前に機能の最初の点検 \(routing\.md「機能の最初の点検」\) を行い/);
   const pre = read('skills/d2-implement/references/precheck.md');
@@ -1103,7 +1103,7 @@ test('0.3.0: recommend で人に返すのは戻り道の上限とプラグイン
   const pre = routingSection('## 機能の最初の点検');
   assert.match(pre, /回避していないプラグインの課題 \(`FB scan` の `plugin_blocking`\)/);
   assert.match(pre, /4 の `file-drafts` に `--skip-noted` を付け、機能の中でする回避 \(`workaround`\) の課題は課題ファイルにしない/);
-  // 回避した課題だけの点検: 点検の記録を消す前に run の下書きにする (消してから写すと入力が無い)
+  // 回避した課題だけの点検: run の下書きにしてから機能の段へ進む
   // 点検は読むだけなので、回避は機能の中の段がする。回避できなければその段が workaround 無しで返して止まる
   assert.match(pre, /回避は機能の中でする: 下書きの絶対パスを、回避の仕方に合う段の派遣文に添える[^\n]*「回避できない: 」で始まる題名の課題を `workaround` 無しで返す/);
   // 回避できない課題だけ: upstream の branch を切らず main の上で課題ファイルにする (4 を参照しない)
@@ -1111,7 +1111,7 @@ test('0.3.0: recommend で人に返すのは戻り道の上限とプラグイン
   const doc = (p) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../plugins/distillery2/skills', p), 'utf8');
   assert.match(doc('d2-implement/references/precheck.md'), /点検は読むだけなので回避はしない。機能の中で、その下書きを渡された段の担当が回避する/);
   assert.match(doc('d2-common/references/handoff.md'), /読むだけの点検 \(mode=precheck\) では回避をまだしないので、機能の中ですることになる回避の仕方を `workaround` に書く/);
-  assert.match(pre, /\*\*`\.distillery\/logs\/precheck-<slug>\/` を消す前に\*\*各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で下書きにしてから消して続ける/);
+  assert.match(pre, /各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で下書きにする。作業ログの片付けは 3 と同じ/);
   const h = routingSection('## 引き継ぎファイルの処理');
   assert.match(h, /`<H> validate <handoff> --report <そのファイル>` が exit 0/);
   assert.match(h, /`make_recommendation\[\]` \(recommend だけ\)[^\n]*--by recommended --provisional/);
@@ -1317,7 +1317,7 @@ test('記憶に置く指摘: 上流の直しのレビューは、その直しの
   // 記憶に置いたままの指摘は、due に関わらず、点検の担当へ既知の課題として渡す (実地確認 T1 問題 7)
   assert.match(pre, /自動選択の結果に `postponed` があれば、`due` に関わらず、派遣文に既知の課題 \(`postponed\.issues` の指摘のファイル \(`\.agents\/memory\/upstream-notes\/<id>\.md`。古い形は `docs\/feedback\/<id>\.md`\) の絶対パスを 1 行ずつ\) を添える/);
   // 点検が出した止めない課題は、機能の branch の上で記憶に置く
-  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) か、担当がリポの中で回避できると書いたプラグインの課題 \(`issues\.plugin_noted`\) があれば、消す前に、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で書く \(止めない課題は記憶に置く/);
+  assert.match(pre, /点検が出した止めない課題 \(`issues\.upstream_noted`。`blocking: false`\) か、担当がリポの中で回避できると書いたプラグインの課題 \(`issues\.plugin_noted`\) があれば、各ティアの引き継ぎファイルを `<H> file-drafts \.distillery\/logs\/precheck-<slug>\/<tier>\.handoff\.json --run <run>` で書く \(止めない課題は記憶に置く/);
   assert.match(pre, /`due: true` なら `既知の課題 \(記憶に置いた指摘。この機能の前にまとめて直す。同じことを課題にしない\): <パス>`、`due: false` なら `既知の課題 \(記憶に置いた指摘。この機能の入口では直さず、予定の機能をすべて作り終えた後にまとめて直す。/);
   // 記憶に置いた指摘の「直すか」は、確認ページの問いにしない (take-postponed が規則で記録する)
   assert.match(pre, /記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する/);
@@ -1462,4 +1462,12 @@ test('基盤の lint の戻し先・解消後の問い・レビュー後の comm
 test('決定を確定するために必須の基盤の作業は止める課題として引き継ぐ', () => {
   assert.match(read('skills/d2-decide/references/feedback.md'), /戻し先 `foundation`、`blocking: true` の課題/);
   assert.match(routingSection('### 決定の差分'), /`foundation_work` に載る課題は[^。]*`blocking: false` なら受理で差し戻す/);
+});
+
+test('取り込み後に対象の機能の点検ログだけを片付け、一括チェックは対象リポのルートで回す', () => {
+  const mergeDoc = read('skills/d2-run/references/main-merge.md');
+  assert.match(mergeDoc, /完了報告の前に、取り込んだ機能の `\.distillery\/logs\/precheck-<slug>\/` だけを対象リポのルートから消す/);
+  assert.match(routingSection('## 機能の最初の点検'), /点検の作業ログは main-merge\.md「取り込み後の片付け」で消す/);
+  assert.match(mergeDoc, /一括チェック \(`node scripts\/check\.mjs --mode ci`\) の作業フォルダは対象リポのルート/);
+  assert.match(read(TEMPLATE), /一括チェック \(`node scripts\/check\.mjs --mode ci`\) を含め、コマンドは 1 つずつ、対象リポのルートで回し/);
 });
