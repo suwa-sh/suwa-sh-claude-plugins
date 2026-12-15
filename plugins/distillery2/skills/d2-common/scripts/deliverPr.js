@@ -327,14 +327,14 @@ function titleAndBody(root, o, branch, kind) {
     if (!r.ok) throw new Fail(`題名と本文にする commit が無い: ${from}`, explicit ? 2 : 1);
     const msg = r.out;
     const [title, ...rest] = msg.split('\n');
-    const file = D.recordPath(root, branch).replace(/\.json$/, '.body.md');
     const body = rest.join('\n').replace(/^\n+/, '').replace(/\s*$/, '\n');
-    return { title: title.trim(), bodyFile: file, body, explicit };
+    return { title: title.trim(), body, explicit };
   }
   if (!o.title || !o.bodyFile) throw new Fail('--title <題名> と --body-file <本文> は両方要る (--from-commit <rev> を使うか、どれも付けない)', 2);
   const bodyFile = path.resolve(root, o.bodyFile);
   if (!fs.existsSync(bodyFile)) throw new Fail(`本文のファイルが無い: ${bodyFile}`, 2);
-  return { title: o.title, bodyFile, explicit };
+  if (!fs.statSync(bodyFile).isFile()) throw new Fail(`PR の本文は通常ファイルを指定してください: ${bodyFile}`, 2);
+  return { title: o.title, body: fs.readFileSync(bodyFile), explicit };
 }
 
 function pushBranch(root, branch, kind, head, rec) {
@@ -429,20 +429,23 @@ function cmdOpen(root, o) {
   requireAdoptionCommit(root, head, kind);
   if (kind === 'adoption' && symbolic(root, ref)) throw new Fail(`手元の ${branch} が別の参照を指しています`);
   const plan = kind === 'adoption' ? adoptionPushPlan(root, branch, head) : null;
-  const { title, bodyFile, body, explicit } = titleAndBody(root, o, branch, kind);
+  const { title, body, explicit } = titleAndBody(root, o, branch, kind);
   const pre = preflight(root);
   if (!isAncestor(root, ORIGIN_MAIN, head)) throw new Fail(`${branch} の土台が今の origin/${BASE} (${pre.origin_main}) の先頭でない。載せ直してから開く`, 5, { reason: 'rebase_needed', branch, kind, main: pre.origin_main });
   if (kind === 'feature') requireDeliverable(root, branch);
   const rec = D.readRecord(root, branch);
+  const temporary = D.prepareBody(root, branch, body);
+  try {
+    return publishPr(root, { branch, kind, head, plan, rec, ref, title, bodyFile: temporary.file, explicit });
+  } finally { temporary.remove(); }
+}
+
+function publishPr(root, { branch, kind, head, plan, rec, ref, title, bodyFile, explicit }) {
   const pushed = plan ? pushAdoption(root, branch, head, plan) : pushBranch(root, branch, kind, head, rec);
   requireNotAborting(root);
   if (plan && revParse(root, ref) !== head) throw new Fail(`手元の ${branch} が変わりました`);
   let pr = findOpenPr(root, branch);
   const created = !pr;
-  if (body !== undefined && (created || explicit)) {
-    fs.mkdirSync(path.dirname(bodyFile), { recursive: true });
-    fs.writeFileSync(bodyFile, body);
-  }
   // 開いている PR を使うとき、題名と本文は、引数で渡されたときだけ合わせる (push し直すだけの呼び出しで題名を変えない)
   if (pr) { if (explicit) gh(root, ['pr', 'edit', String(pr.number), '--title', title, '--body-file', bodyFile]); }
   else {
@@ -454,7 +457,7 @@ function cmdOpen(root, o) {
   const now = new Date().toISOString();
   const same = rec && rec.number === Number(pr.number);
   const next = { branch, kind, slug: kind === 'feature' ? branch.replace(/^feature\//, '') : null, number: Number(pr.number), url: pr.url || null, base: BASE, head, title: created || explicit || !same ? title : rec.title, opened_at: rec && rec.number === Number(pr.number) ? rec.opened_at : now, updated_at: now };
-  D.writeRecord(root, next);
+  D.writeRecord(root, next, rec);
   return { ok: true, action: 'open', created, pushed, ...next };
 }
 
@@ -591,7 +594,6 @@ function finishMerged(root, rec, v, { already }) {
   result.branch_deleted = initial ? deleteLocalAdoptionBranch(root, branch, merged)
     : !revParse(root, `refs/heads/${branch}`) || git(root, ['branch', '-q', '-d', branch], { allowFail: true }).ok;
   D.removeRecord(root, branch);
-  fs.rmSync(D.recordPath(root, branch).replace(/\.json$/, '.body.md'), { force: true });
   return result;
 }
 
@@ -643,7 +645,6 @@ function cmdForget(root, o) {
   requireBranch(o);
   const had = Boolean(D.readRecord(root, o.branch));
   D.removeRecord(root, o.branch);
-  fs.rmSync(D.recordPath(root, o.branch).replace(/\.json$/, '.body.md'), { force: true });
   return { ok: true, action: 'forget', branch: o.branch, removed: had };
 }
 

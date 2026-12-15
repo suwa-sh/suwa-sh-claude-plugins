@@ -12,6 +12,8 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { parseYaml } = require('./yaml');
 
 const MODES = ['pr', 'local'];
@@ -40,6 +42,49 @@ const recordsDir = (root) => path.join(root, '.distillery', 'logs', 'pr');
 const recordPath = (root, branch) => path.join(recordsDir(root), `${String(branch).replace(/\//g, '__')}.json`);
 const statusPath = (root) => path.join(root, '.distillery', 'logs', 'pr-status.json');
 
+function info(file) {
+  try { return fs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+
+function safeFile(root, file, { mkdir = false } = {}) {
+  const parts = path.relative(root, file).split(path.sep);
+  if (parts.some(part => !part || part === '..')) throw new Error(`リポ内のファイルが必要です: ${file}`);
+  let dir = root;
+  for (const part of parts.slice(0, -1)) {
+    dir = path.join(dir, part);
+    const entry = info(dir);
+    if (entry && !entry.isDirectory()) throw new Error(`置き場の親が実体のフォルダではありません: ${dir}`);
+    if (!entry && mkdir) {
+      try { fs.mkdirSync(dir); }
+      catch (error) { if (error.code !== 'EEXIST' || !info(dir)?.isDirectory()) throw error; }
+    }
+  }
+  const entry = info(file);
+  if (entry && !entry.isFile()) throw new Error(`置き場が通常ファイルではありません: ${file}`);
+  return entry;
+}
+
+function newTempFile(file, content) {
+  const temporary = `${file}.d2-tmp-${randomUUID()}`;
+  const fd = fs.openSync(temporary, 'wx', 0o600);
+  const created = fs.fstatSync(fd);
+  const remove = () => {
+    const current = info(temporary);
+    if (current?.dev === created.dev && current.ino === created.ino) fs.unlinkSync(temporary);
+  };
+  try { fs.writeFileSync(fd, content); }
+  catch (error) { remove(); throw error; }
+  finally { fs.closeSync(fd); }
+  return { file: temporary, remove };
+}
+
+function prepareBody(root, branch, content) {
+  const record = recordPath(root, branch);
+  safeFile(root, record, { mkdir: true });
+  return newTempFile(`${record}.body`, content);
+}
+
 /** 控えのファイルが、別のブランチのものなら誤りにする (ファイル名が重なる 2 つのブランチ) */
 function requireSameBranch(rec, branch, p) {
   if (rec && rec.branch !== undefined && rec.branch !== branch) {
@@ -49,11 +94,12 @@ function requireSameBranch(rec, branch, p) {
 
 function readRecord(root, branch) {
   const p = recordPath(root, branch);
-  if (!fs.existsSync(p)) return null;
+  if (!safeFile(root, p)) return null;
   let rec;
-  try { rec = JSON.parse(fs.readFileSync(p, 'utf8')); }
+  try { rec = JSON.parse(fs.readFileSync(p, { encoding: 'utf8', flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW })); }
   catch (e) { throw new Error(`PR の控えが読めない (${e.message})。人が PR の状態と照らして直すか消す: ${p}`); }
   requireSameBranch(rec, branch, p);
+  if (rec?.branch !== branch) throw new Error(`PR の控えの作業ブランチを確認できません: ${p}`);
   return rec;
 }
 
@@ -71,21 +117,22 @@ function readRecords(root) {
 }
 
 /** 控えを書く。一時ファイルに書いてから rename する (書く途中で止まっても、前の控えか新しい控えのどちらかが残る) */
-function writeRecord(root, rec) {
+function writeRecord(root, rec, previous = readRecord(root, rec.branch)) {
   const p = recordPath(root, rec.branch);
-  // 同じファイルに別のブランチの控えがあれば、上書きしない (readRecord が誤りにする)
-  readRecord(root, rec.branch);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n');
-  fs.renameSync(tmp, p);
+  safeFile(root, p, { mkdir: true });
+  const tmp = newTempFile(p, JSON.stringify(rec, null, 2) + '\n');
+  try {
+    if (!isDeepStrictEqual(readRecord(root, rec.branch), previous)) throw new Error(`PR の控えが変わりました: ${p}`);
+    if (previous) fs.renameSync(tmp.file, p);
+    else fs.linkSync(tmp.file, p);
+  } finally { tmp.remove(); }
   return p;
 }
 
 /** 控えを消す。同じファイルが別のブランチの控えなら、消さずに誤りにする */
-function removeRecord(root, branch) {
-  readRecord(root, branch);
-  fs.rmSync(recordPath(root, branch), { force: true });
+function removeRecord(root, branch, previous = readRecord(root, branch)) {
+  if (!isDeepStrictEqual(readRecord(root, branch), previous)) throw new Error(`PR の控えが変わりました: ${branch}`);
+  if (previous) fs.unlinkSync(recordPath(root, branch));
 }
 
-module.exports = { MODES, DEFAULT_MODE, ADOPTION_PREFIX, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord };
+module.exports = { MODES, DEFAULT_MODE, ADOPTION_PREFIX, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord, prepareBody, newTempFile };
