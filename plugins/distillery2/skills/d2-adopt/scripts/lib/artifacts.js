@@ -1,6 +1,9 @@
 'use strict';
 
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
+const { acceptanceIndex, ucAcceptance } = require('../../../d2-common/scripts/lib/acceptance');
+const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { createHash } = require('node:crypto');
 const { demand, relative, yaml, asYaml } = require('./io');
 const { IMPL, REQUIREMENTS, SPEC_EVENT, API } = require('./source');
@@ -104,6 +107,52 @@ function useCaseData(source) {
   demand(new Set(useCases.map((uc) => uc.uc_id)).size === useCases.length, '機能 ID が重複しています');
   demand(new Set(useCases.map((uc) => uc.slug)).size === useCases.length, '機能の slug が重複しています');
   return { doc: { version: '1.0', system_name: requirements.system_name, use_cases: useCases }, missing };
+}
+
+function targetUseCases(source, { allowIncomplete = false } = {}) {
+  const { doc, missing } = useCaseData(source);
+  const actual = parseYaml(source.target.read(UC_OUT).toString('utf8')).use_cases;
+  demand(Array.isArray(actual) && actual.length === doc.use_cases.length, '機能の一覧の件数が一致しません');
+  const requirements = acceptanceIndex(yaml(source.specs, source.specPath(REQUIREMENTS)));
+  const english = new Set(missing.english_names.map(({ uc_id }) => uc_id));
+  const acceptance = new Set(missing.unconfirmed_acceptance.map(({ uc_id }) => uc_id));
+  const asSet = (values) => [...new Set(values)].sort();
+  const nonempty = (value) => typeof value === 'string' && Boolean(value.trim());
+  for (const [i, expected] of doc.use_cases.entries()) {
+    const uc = actual[i];
+    const old = source.useCases[i];
+    const fixed = ['uc_id', 'business', 'buc', 'uc', 'status', 'tiers', 'no_spec_reason'];
+    if (!english.has(expected.uc_id) || old.branch_slug) fixed.push('slug');
+    if (!english.has(expected.uc_id) || old.uc_english_name) fixed.push('uc_english_name');
+    if (!acceptance.has(expected.uc_id)) fixed.push('no_acceptance_reason');
+    for (const key of fixed) {
+      demand(isDeepStrictEqual(uc?.[key], expected[key]), `機能の ${key} が一致しません: ${expected.uc_id}`);
+    }
+    for (const key of ['spec_ids', 'actors', 'acceptance_ids']) {
+      demand(Array.isArray(uc[key]), `機能の ${key} がありません: ${expected.uc_id}`);
+      if (key === 'acceptance_ids' && acceptance.has(expected.uc_id)) continue;
+      demand(isDeepStrictEqual(asSet(uc[key]), asSet(expected[key])), `機能の ${key} が一致しません: ${expected.uc_id}`);
+    }
+    demand(typeof uc.slug === 'string' && slugPattern.test(uc.slug), `機能の slug が不正です: ${expected.uc_id}`);
+    if (english.has(expected.uc_id)) {
+      demand(nonempty(uc.uc_english_name) || (allowIncomplete && uc.uc_english_name === expected.uc_english_name),
+        `未確定の機能の英語名を補ってください: ${expected.uc_id}`);
+      if (!old.branch_slug && !allowIncomplete) demand(uc.slug !== expected.slug, `仮の slug を確定してください: ${expected.uc_id}`);
+    }
+    if (acceptance.has(expected.uc_id)) {
+      if (uc.acceptance_ids.length) {
+        const { items } = ucAcceptance(uc, requirements);
+        demand(!uc.no_acceptance_reason && items.length === uc.acceptance_ids.length
+          && items.every(({ id, text }, index) => text !== null && id === uc.acceptance_ids[index]),
+        `補った受入基準が不正です: ${expected.uc_id}`);
+      } else {
+        demand(nonempty(uc.no_acceptance_reason) || (allowIncomplete && uc.no_acceptance_reason === undefined),
+          `受入基準が 0 件の理由を補ってください: ${expected.uc_id}`);
+      }
+    }
+  }
+  demand(new Set(actual.map(({ slug }) => slug)).size === actual.length, '機能の slug が重複しています');
+  return actual;
 }
 
 function contractPaths(source) {
@@ -280,4 +329,4 @@ function issueData(source) {
 }
 
 module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths, specCaseIds, specCases,
-  nfrMetrics, useCaseData, contractPaths, plannedMappings, plannedFiles, issueData, unique };
+  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique };

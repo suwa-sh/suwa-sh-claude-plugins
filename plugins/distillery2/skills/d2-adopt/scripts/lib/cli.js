@@ -12,7 +12,8 @@ const commands = {
   inspect: (source, opts) => {
     const result = C.inspect(source);
     if (result.ok && opts['write-scope']) {
-      result.scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || []);
+      const scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || []);
+      result.scope = { file: opts['write-scope'], commit: scope.commit };
     }
     return result;
   },
@@ -31,7 +32,8 @@ const commands = {
   'verify-copies': (source, opts) => {
     const selected = (opts.only || groups.join(',')).split(',');
     demand(selected.every((group) => groups.includes(group)), '--only に指定した成果物の種類が不明です');
-    return C.verifyCopies(source, new Set(selected));
+    demand(['copied', 'final'].includes(opts.phase), '--phase copied または --phase final を指定してください');
+    return C.verifyCopies(source, new Set(selected), opts.phase);
   },
   'verify-unchanged': (source, opts) => verifyUnchanged(source, opts.scope),
   'remove-legacy': (source, opts) => removeLegacy(source, opts.scope, opts['dry-run'] || false),
@@ -48,7 +50,7 @@ function run(command) {
     }
     if (['remove-legacy', 'verify-unchanged'].includes(command)) options.scope = { type: 'string' };
     if (command === 'remove-legacy') options['dry-run'] = { type: 'boolean' };
-    if (command === 'verify-copies') options.only = { type: 'string' };
+    if (command === 'verify-copies') Object.assign(options, { only: { type: 'string' }, phase: { type: 'string' } });
     if (command === 'test-results') Object.assign(options, {
       mode: { type: 'string' }, reports: { type: 'string' }, before: { type: 'string' },
     });

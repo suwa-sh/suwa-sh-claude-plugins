@@ -58,8 +58,9 @@ function start(repo) {
 }
 
 function call(repo, script, flags = [], expected = 0) {
-  const args = [path.join(SCRIPTS, `${script}.js`), '--repo', repo, ...flags];
-  const run = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const phase = script === 'verifyCopies' && !flags.includes('--phase') ? ['--phase', 'copied'] : [];
+  const args = [path.join(SCRIPTS, `${script}.js`), '--repo', repo, ...phase, ...flags];
+  const run = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const out = JSON.parse(run.stdout);
   assert.equal(run.status, expected, JSON.stringify({ errors: out.errors, shape: out.old_shape, stderr: run.stderr }));
   assert.equal(out.ok, expected === 0);
@@ -352,6 +353,54 @@ test('別の仕様の置き場を設定から見つけ、削除は実装リポ�
   for (const file of info.retain) assert.ok(fs.existsSync(path.join(repo, file)));
 });
 
+test('点検が挙げた補完だけを許し、補完後の英語名と受入基準でタグを足す', (t) => {
+  const { repo } = fixture(t, { change(target) {
+    edit(target, `${IMPL}/uc-map.yaml`, (text) => text.replace('atdd_scenarios: []\n  atdd_confirmed: true',
+      'atdd_scenarios: []\n  atdd_confirmed: false'));
+  } });
+  const info = call(repo, 'inspect');
+  assert.deepEqual(info.missing.unconfirmed_acceptance.map(({ uc_id }) => uc_id), ['abcdef03']);
+  call(repo, 'copyUseCases', ref);
+  const args = [...ref, '--only', 'use-cases', '--phase', 'final'];
+  call(repo, 'verifyCopies', args, 1);
+  const doc = parseYaml(read(repo, UC_OUT));
+  const row = doc.use_cases[2];
+  Object.assign(row, { slug: 'discard-notice', uc_english_name: 'Discard notice', acceptance_ids: ['SPEC-001-02-1'] });
+  writeYaml(repo, UC_OUT, doc);
+  call(repo, 'verifyCopies', args);
+  call(repo, 'tagScenarios', ref);
+  assert.match(read(repo, ACCEPTANCE), /@uc:discard-notice/);
+  const previous = doc.use_cases[0].uc_english_name;
+  doc.use_cases[0].uc_english_name = 'Changed';
+  writeYaml(repo, UC_OUT, doc);
+  assert.match(call(repo, 'verifyCopies', args, 1).errors[0], /uc_english_name/);
+  doc.use_cases[0].uc_english_name = previous;
+  row.acceptance_ids = ['SPEC-001-02-9'];
+  writeYaml(repo, UC_OUT, doc);
+  assert.match(call(repo, 'verifyCopies', args, 1).errors[0], /補った受入基準/);
+  row.acceptance_ids = [];
+  row.no_acceptance_reason = '操作が存在しないため';
+  writeYaml(repo, UC_OUT, doc);
+  call(repo, 'verifyCopies', args);
+});
+
+test('写した直後は予定の対応を、最後は正本と予定の対応を照合する', (t) => {
+  const { repo } = fixture(t);
+  for (const script of ['copyUseCases', 'copyContracts']) call(repo, script, ref);
+  const doc = parseYaml(read(repo, UC_OUT));
+  Object.assign(doc.use_cases[2], { slug: 'discard-notice', uc_english_name: 'Discard notice' });
+  writeYaml(repo, UC_OUT, doc);
+  const args = [...ref, '--only', 'contracts'];
+  call(repo, 'verifyCopies', args);
+  const final = [...args, '--phase', 'final'];
+  assert.match(call(repo, 'verifyCopies', final, 1).errors[0], /正本に完了済み/);
+  const index = 'contracts/uc-index.yaml';
+  writeYaml(repo, index, { schema_version: 'distillery2.uc-index/v1', ucs: [{ slug: 'send-notice', operations: ['send'] }] });
+  call(repo, 'verifyCopies', final);
+  edit(repo, index, (text) => text.replace('- send', '- send\n      - extra'));
+  assert.match(call(repo, 'verifyCopies', final, 1).errors[0], /組が一致しません/);
+});
+
 test('変更された欄・順・タグ行・本文・本番コード・別試行の記録を拒む', (t) => {
   const { repo } = fixture(t);
   const { scoped } = inspectScope(t, repo);
@@ -428,11 +477,12 @@ test('実行設定は保護を緩めず、控えの設定一覧と新規ファ�
     write(target, 'package.json', '{}');
   } });
   const { scoped } = inspectScope(t, repo, ['--allow-setting', 'service/settings/*.def']);
+  call(repo, 'copyUseCases', ref);
   call(repo, 'tagScenarios', ref);
   writeYaml(repo, '.distillery/config.yaml', { commands: { lint: 'runner --config service/src/main.txt' } });
   write(repo, 'service/settings/custom.def', 'after');
   assert.deepEqual(call(repo, 'verifyUnchanged', scoped).changed_settings, ['service/settings/custom.def']);
-  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).new_files, ['.distillery/config.yaml']);
+  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).new_files, ['.distillery/config.yaml', UC_OUT]);
   write(repo, 'service/src/main.txt', 'changed');
   write(repo, 'package.json', '{"changed":true}');
   assert.match(call(repo, 'verifyUnchanged', scoped, 1).errors.join(' '), /保護対象.*package\.json.*保護対象.*service\/src/);

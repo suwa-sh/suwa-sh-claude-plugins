@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { demand, git, nulList, optionalYaml } = require('./io');
 const { removalPaths } = require('./source');
-const { useCaseData, unique } = require('./artifacts');
+const { targetUseCases, unique } = require('./artifacts');
 const { parseFeature } = require('../../../d2-common/scripts/lib/gherkin');
 const { scenariosOf, ucFeaturePath } = require('../../../d2-common/scripts/lib/scenarios');
 
@@ -44,7 +44,7 @@ function scenarioContext(source) {
   const done = new Set();
   const configured = new Map();
   const layout = scenariosOf(optionalYaml(source.target, '.distillery/config.yaml') || {});
-  if (source.useCases.length) for (const uc of useCaseData(source).doc.use_cases) {
+  if (source.useCases.length) for (const uc of targetUseCases(source, { allowIncomplete: true })) {
     if (uc.status === 'done') {
       done.add(uc.slug);
       configured.set(ucFeaturePath(layout, uc), uc.slug);
