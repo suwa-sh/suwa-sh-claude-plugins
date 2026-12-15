@@ -49,6 +49,8 @@
 | `retry-update` / `retry-finish` | 作業ツリーかステージの記録が先頭の commit と違う。中断した操作を同じ引数で再試行する |
 | `integrate` | 完了記録が commit 済み。手元なら `integrate`、PR なら `deliverPr.js open\|merge` で取り込む。PR の作成・取り込み・取り込み済み PR の片付けで対象 commit の完了記録を確認する |
 
+main に切り替えた後も、乗り換えの作業ブランチの無視規則に当たる未追跡ファイルは残して再試行できる。どちらのブランチでも、切り替え先と衝突する無視対象のファイルは Git が保護する。
+
 記録の保存先は Git 管理下の `.distillery/adoption.json`。
 `version: 1`、`status: in-progress`、`kind`、`step` (最後に済んだ手順)、`branch`、`start_commit`、
 `source_tag`、`source: {root, prefix}`、`hooks_path: {present, values}` (ローカル設定)、`pending_page`、`worktree` (開始場所の絶対パス) を持つ。

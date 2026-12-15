@@ -325,6 +325,32 @@ test('切り替え先に同じ名前があっても、取りやめで無視対�
   assert.equal(read(repo, 'AGENTS.md'), '# プロジェクトの指示\n');
 });
 
+test('乗り換え中の無視対象は main に戻ってからでも消さずに取りやめを再開できる', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  write(repo, '.gitignore', 'remain-ignored/\n');
+  commit(repo, '開始前の無視設定');
+  adoption(repo, 'begin');
+  write(repo, '.gitignore', 'remain-ignored/\nreports/*\n!reports/memo.txt\n');
+  git(repo, ['add', '--', '.gitignore']);
+  adoption(repo, 'update', ['--step', '2']);
+  write(repo, 'reports/result.json', '控え\n');
+  write(repo, 'remain-ignored/file.txt', '利用者のファイル\n');
+  assert.equal(adoptionSnapshot(repo).status, '');
+  git(repo, ['switch', '-q', 'main']);
+  assert.equal(adoption(repo, 'detect').next, 'switch-branch');
+  assert.equal(adoption(repo, 'begin').next, 3);
+  git(repo, ['switch', '-q', 'main']);
+  write(repo, 'reports/memo.txt', '新しいメモ\n');
+  const before = adoptionSnapshot(repo);
+  assert.match(adoption(repo, 'abort', [], 1).errors[0], /reports\/memo\.txt/);
+  assert.deepEqual(adoptionSnapshot(repo), before);
+  fs.renameSync(path.join(repo, 'reports/memo.txt'), path.join(tmp(t), 'memo.txt'));
+  assert.equal(adoption(repo, 'abort').action, 'aborted');
+  assert.equal(read(repo, 'reports/result.json'), '控え\n');
+  assert.equal(read(repo, 'remain-ignored/file.txt'), '利用者のファイル\n');
+});
+
 test('復旧用タグの消失と移動を検出し、元の commit に戻した後だけ再開・取りやめできる', (t) => {
   const { repo } = fixture(t);
   adoptionRepo(repo);

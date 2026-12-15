@@ -1,11 +1,12 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, disk, gitRoot, locate, lstat, relative, rootDir, yaml } = require('./io');
+const { demand, disk, gitRoot, locate, lstat, relative, rootDir, snapshot, yaml } = require('./io');
 const { IMPL, REQUIREMENTS, openSpecs, openSource } = require('./source');
 const { legacyYamlParser } = require('./legacyYaml');
 const { inspect } = require('./checks');
@@ -45,13 +46,10 @@ function repo(value) {
 
 const ref = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`], { allow: [1] })?.trim();
 const branch = (root) => command(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allow: [1] })?.trim();
+const gitDir = (root) => command(root, ['rev-parse', '--absolute-git-dir']).replace(/\n$/, '');
 const status = (root) => command(root, ['status', '--porcelain=v1', '-z', '--no-renames',
   '--untracked-files=all', '--ignore-submodules=none']).split('\0').filter(Boolean);
 const dirtyPaths = (entries) => [...new Set(entries.map((entry) => entry.slice(3)))].map((file) => JSON.stringify(file)).join('、');
-const requireClean = (root) => {
-  const dirty = status(root);
-  demand(!dirty.length, `未 commit の変更または未追跡のファイルがあります: ${dirtyPaths(dirty)}`);
-};
 const localHooks = (root) => command(root, ['config', '--local', '--null', '--get-all', HOOKS], { allow: [1] })?.split('\0').slice(0, -1) ?? [];
 const sourceTagRef = (record) => `refs/tags/${record.source_tag}`;
 const validCounts = (counts) => object(counts) && Object.keys(counts).length > 0
@@ -137,14 +135,14 @@ function requireWorktree(root, saved) {
 }
 
 function currentAdoption(root) {
-  const { state, saved, incorporated } = activeAdoption(root);
+  const { head, state, saved, incorporated } = activeAdoption(root);
   if (state) {
     requireWorktree(root, saved);
     const current = branch(root);
     demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
     let next;
     if (current !== BRANCH) {
-      requireClean(root);
+      requireClean(root, head);
       next = 'switch-branch';
     } else {
       const diskState = recordOnDisk(root);
@@ -195,7 +193,6 @@ function begin(opts) {
   const current = branch(root);
   if (action.action === 'resume') {
     if (current === 'main' && action.next === 'switch-branch') {
-      requireClean(root);
       switchTo(root, BRANCH);
     } else demand(current === BRANCH, `${BRANCH} に切り替えてください`);
     return currentAdoption(root);
@@ -227,8 +224,7 @@ function begin(opts) {
 }
 
 function initialCommit(root, state) {
-  const gitDir = command(root, ['rev-parse', '--absolute-git-dir']).trimEnd();
-  const dir = fs.mkdtempSync(path.join(gitDir, 'd2-adopt-'));
+  const dir = fs.mkdtempSync(path.join(gitDir(root), 'd2-adopt-'));
   const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
   try {
     command(root, ['read-tree', state.start_commit], { env });
@@ -239,6 +235,44 @@ function initialCommit(root, state) {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function ignoredInAdoption(root, head, paths) {
+  // main に戻っても、乗り換え中の無視規則に当たるファイルはそのまま残す。
+  // 作業ツリーの代わりに、作業ブランチの無視規則だけを置いた場所で Git に判定させる。
+  const isIgnore = (file) => path.posix.basename(file) === '.gitignore';
+  const directory = gitDir(root);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-adopt-ignore-'));
+  try {
+    const tree = snapshot(root, head);
+    for (const file of tree.list('').filter(isIgnore)) {
+      const output = locate(temp, file);
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      fs.writeFileSync(output, tree.read(file), { flag: 'wx' });
+    }
+    const matches = command(temp, [`--git-dir=${directory}`, `--work-tree=${temp}`, 'check-ignore',
+      '--no-index', '--stdin', '-z', '--verbose'], { allow: [1], input: `${paths.join('\0')}\0` });
+    const records = matches?.split('\0') ?? [];
+    const ignored = new Set();
+    for (let i = 0; i + 3 < records.length; i += 4) {
+      if (records[i + 2] && !records[i + 2].startsWith('!')) ignored.add(records[i + 3]);
+    }
+    return ignored;
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function requireClean(root, adoptionHead) {
+  let dirty = status(root);
+  if (adoptionHead && branch(root) === 'main') {
+    const untracked = dirty.filter(entry => entry.startsWith('?? ')).map(entry => entry.slice(3));
+    if (untracked.length) {
+      const ignored = ignoredInAdoption(root, adoptionHead, untracked);
+      dirty = dirty.filter(entry => !entry.startsWith('?? ') || !ignored.has(entry.slice(3)));
+    }
+  }
+  demand(!dirty.length, `未 commit の変更または未追跡のファイルがあります: ${dirtyPaths(dirty)}`);
 }
 
 function switchTo(root, name) {
@@ -298,8 +332,7 @@ function commitState(root, previous, next, message, { stagedWork = false } = {})
 
 function writeState(root, state) {
   const file = locate(root, FILE);
-  const gitDir = command(root, ['rev-parse', '--absolute-git-dir']).trimEnd();
-  const temp = fs.mkdtempSync(path.join(gitDir, 'd2-adopt-'));
+  const temp = fs.mkdtempSync(path.join(gitDir(root), 'd2-adopt-'));
   try {
     const pending = path.join(temp, 'record');
     fs.writeFileSync(pending, json(state), { flag: 'wx' });
@@ -335,7 +368,7 @@ function integrate(opts) {
   requireCompleted(root, head);
   requireWorktree(root, saved);
   requireNoPr(root);
-  requireClean(root);
+  requireClean(root, head);
   const current = branch(root);
   demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
   const main = ref(root, MAIN);
@@ -351,13 +384,13 @@ function abort(opts) {
   const { head, saved } = activeAdoption(root);
   if (!saved) return { action: 'unchanged' };
   requireWorktree(root, saved);
-  requireClean(root);
+  requireClean(root, head);
   demand(ref(root, MAIN) === saved.start_commit, 'main が開始時から変わっています。復旧先を確認してください');
   requireNoPr(root);
   const current = branch(root);
   demand(current === BRANCH || current === 'main', `main か ${BRANCH} で実行してください`);
   if (current === BRANCH) switchTo(root, 'main');
-  requireClean(root);
+  requireClean(root, head);
   requireWorktree(root, saved);
   if (!isDeepStrictEqual(localHooks(root), saved.hooks_path.values)) {
     if (localHooks(root).length) command(root, ['config', '--local', '--unset-all', HOOKS]);
