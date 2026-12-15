@@ -90,7 +90,7 @@ const UC_BDD = [
 const UNIT = { numTotalTests: 5, numPassedTests: 5, numFailedTests: 0, numPendingTests: 0, numTodoTests: 0, testResults: [] };
 const CONTRACT = { numTotalTests: 2, numPassedTests: 2, numFailedTests: 0, numPendingTests: 0, numTodoTests: 0, testResults: [] };
 
-const GATES = { uc: 'register-loan', started_at: 'x', finished_at: 'y', result: 'pass', gates: [{ name: 'static', status: 'pass' }, { name: 'unit', status: 'pass' }, { name: 'contract', status: 'pass' }, { name: 'uc-bdd', status: 'pass' }, { name: 'acceptance', status: 'skipped' }] };
+const GATES = { uc: 'register-loan', started_at: 'x', finished_at: 'y', result: 'pass', all_recorded: true, gates: [{ name: 'static', status: 'pass' }, { name: 'unit', status: 'pass' }, { name: 'contract', status: 'pass' }, { name: 'uc-bdd', status: 'pass' }, { name: 'acceptance', status: 'pass' }] };
 
 const ASSUMPTIONS = `schema_version: "2.0"
 uc: "register-loan"
@@ -373,6 +373,7 @@ test('部分実行 (missing ゲート) は総合を pass とせず部分実行�
   assert.doesNotMatch(md, /\| ゲート \| 5 段すべて pass \|/, '未完了なのに総合 pass と書かない');
   assert.match(md, /ゲート: static pass \/ unit pass \/ contract pass \/ uc-bdd pass \/ acceptance missing/);
   const idx = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
+  assert.equal(idx.ucs['register-loan'].gates, 'partial');
   assert.equal(idx.ucs['register-loan'].gates_complete, false);
 });
 
@@ -708,7 +709,7 @@ test('警告扱い (advisory) で通った検査を、結果のゲートの行�
   // 落ちた段や部分実行にも警告を添える
   const failed = JSON.parse(JSON.stringify(withAdvisory));
   failed.gates[1].status = 'fail'; failed.result = 'fail';
-  assert.equal(gatesSummary(failed), '**fail** (落ちた段: unit) (警告 3: generate exit 1、backend-api:security exit 2、quality 依存の脆弱性 3 件)');
+  assert.equal(gatesSummary(failed, null, null, 'register-loan'), '**fail** (落ちた段: unit) (警告 3: generate exit 1、backend-api:security exit 2、quality 依存の脆弱性 3 件)');
   // 要約ブロックの書式の検査は、抽出節の警告の行を違反にしない
   const { check } = require(path.join(SCRIPTS, 'checkAsBuilt'));
   assert.deepEqual(check(md).violations.filter((v) => !/R1/.test(v.rule)), []);

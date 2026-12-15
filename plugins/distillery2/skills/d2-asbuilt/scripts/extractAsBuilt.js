@@ -42,7 +42,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
-const { NOT_APPLICABLE, acceptanceExemption, gateSucceeded } = require('../../d2-common/scripts/lib/gateResults');
+const { GATES, NOT_APPLICABLE, acceptanceExemption, gateSucceeded, gateRecordReady } = require('../../d2-common/scripts/lib/gateResults');
 const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
@@ -91,16 +91,6 @@ function parseFrontMatter(text) {
 
 function mdEscape(s) { return String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' '); }
 function short(sha) { return sha ? String(sha).slice(0, 7) : ''; }
-
-/** gates.json の all_recorded (全段が記録済みか)。旧形式 (all_recorded 無し) は missing 段の有無で判定する。 */
-function gatesAllRecorded(gates) {
-  if (!gates) return false;
-  if (typeof gates.all_recorded === 'boolean') return gates.all_recorded;
-  return ((gates.gates) || []).every((g) => g.status !== 'missing');
-}
-function gatesMissing(gates) {
-  return (((gates && gates.gates) || []).filter((g) => g.status === 'missing')).map((g) => g.name);
-}
 
 // 内部 ID → 読める言葉
 const CATEGORY_JA = { persistence: '永続化', error_handling: 'エラー処理', data_format: 'データ形式', input_validation: '入力検証', security: 'セキュリティ', concurrency: '並行性' };
@@ -504,18 +494,33 @@ function invalidExemption(gate, uc) {
     && !gateSucceeded(gate, uc);
 }
 
-function gatesSummary(gates, uc, tiers) {
-  if (!gates || !gates.gates) return 'ゲート結果なし';
+function gateState(gates, uc, slug) {
+  if (!gates) return { status: 'unknown' };
+  if (gateRecordReady(gates, uc, slug)) return { status: 'pass' };
   const list = gates.gates;
+  if (gates.uc !== slug || !Array.isArray(list) || list.length !== GATES.length
+    || GATES.some(name => list.filter(g => g?.name === name).length !== 1)) return { status: 'inconsistent' };
+  const missing = list.filter(g => g.status === 'missing').map(g => g.name);
+  if (gates.all_recorded !== (missing.length === 0)) return { status: 'inconsistent' };
   const failed = list.filter((g) => g.status === 'fail' || invalidExemption(g, uc)).map((g) => g.name);
+  if (failed.length) return { status: 'fail', failed };
+  if (missing.length) return { status: 'partial', missing };
+  return { status: 'inconsistent' };
+}
+
+function gatesSummary(gates, uc, tiers, slug) {
+  const state = gateState(gates, uc, slug);
+  if (state.status === 'unknown') return 'ゲート結果なし';
+  if (state.status === 'inconsistent') return 'ゲート記録の不一致';
+  const list = gates.gates;
   // 警告扱いで通った検査は、段が pass でも落ちている。「すべて pass」と書かない
   const adv = gateAdvisories(gates, tiers);
   const warn = adv.length ? ` (警告 ${adv.length}: ${adv.map((a) => a.text).join('、')})` : '';
-  if (failed.length) return `**fail** (落ちた段: ${failed.join(', ')})${warn}`;
-  if (!gatesAllRecorded(gates)) return `部分実行 (未実行: ${gatesMissing(gates).join(', ') || '不明'})${warn}`;
+  if (state.status === 'fail') return `**fail** (落ちた段: ${state.failed.join(', ')})${warn}`;
+  if (state.status === 'partial') return `部分実行 (未実行: ${state.missing.join(', ')})${warn}`;
   const exempt = list.find((g) => g.status === NOT_APPLICABLE);
   if (exempt) return `${list.filter((g) => g.status === 'pass').length} 段 pass / 受入は対象なし (${mdEscape(exempt.note)})${warn}`;
-  return adv.length ? `${list.length} 段 ${gates.result || 'pass'}${warn}` : `${list.length} 段すべて ${gates.result || 'pass'}`;
+  return adv.length ? `${list.length} 段 pass${warn}` : `${list.length} 段すべて pass`;
 }
 
 function specById(reqDoc) {
@@ -596,7 +601,7 @@ function buildIndexMd(ctx, preserved) {
   L.push('');
   L.push('| 項目 | 結果 |');
   L.push('|---|---|');
-  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.uc, ctx.tiers)} |`);
+  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.uc, ctx.tiers, ctx.slug)} |`);
   L.push(`| 受入基準 | ${cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
   const scParts = [];
   if (scenarioAcc) scParts.push(`受入 ${scenarioAcc}`);
@@ -934,14 +939,15 @@ function extractPreserved(text) {
 
 /** 追跡表の機能ごとの欄 (シナリオ・変更ファイル・ゲート)。契約の要素との対応は持たない (正本は contracts/uc-index.yaml) */
 function ucEntry(ctx) {
+  const { status } = gateState(ctx.gates, ctx.uc, ctx.slug);
   return {
     business: ctx.uc.business,
     uc: ctx.uc.uc,
     spec_ids: (ctx.uc.spec_ids || []).slice().sort(cmpStr),
     scenarios: ctx.scenarios.map((s) => ({ name: s.name, tags: s.tags, status: s.status })),
     files: ctx.files.all,
-    gates: ctx.gates?.gates?.some(g => invalidExemption(g, ctx.uc)) ? 'fail' : ctx.gates?.result || 'unknown',
-    gates_complete: gatesAllRecorded(ctx.gates),
+    gates: status,
+    gates_complete: status === 'pass' || (status === 'fail' && ctx.gates.all_recorded),
     generated_at: ctx.generatedAt,
     as_built: `${ctx.docsRoot}/as-built/${ctx.uc.business}/${ctx.uc.uc}/`,
   };

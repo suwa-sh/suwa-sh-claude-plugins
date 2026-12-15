@@ -99,6 +99,23 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
   assert.match(md, /4 段 pass \/ 受入は対象なし \(既定値の割り当てだけ\)/);
   assert.doesNotMatch(md, /古い証跡/);
   assert.match(strict(), /acceptance=not_applicable/);
+  const entry = () => JSON.parse(fs.readFileSync(path.join(cwd, 'docs/as-built/_system/traceability-index.json'), 'utf8')).ucs[slug];
+  assert.equal(entry().gates, 'pass');
+  assert.equal(entry().gates_complete, true);
+  for (const invalid of [
+    { ...record, uc: 'another-uc' },
+    { ...record, gates: record.gates.map(g => g === acceptance ? { ...g, status: 'skipped' } : g) },
+  ]) {
+    write(gatePath, invalid);
+    gates(['--check-record'], 1);
+    strict(1);
+    extract();
+    const summary = fs.readFileSync(path.join(cwd, asBuilt), 'utf8').split('\n').find(l => l.startsWith('| ゲート |'));
+    assert.match(summary, /ゲート記録の不一致/);
+    assert.equal(entry().gates, 'inconsistent');
+    assert.equal(entry().gates_complete, false);
+  }
+  write(gatePath, record);
   write(`${prefix}/stages/deliver.done.yaml`, '{}');
   node('d2-foundation/scripts/genCheck.js');
   const check = (code = 0) => run(process.execPath, ['scripts/check.mjs', '--mode', 'ci', '--only', 'test'], code);

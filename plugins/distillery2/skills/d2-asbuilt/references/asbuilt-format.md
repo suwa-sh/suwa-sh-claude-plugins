@@ -138,7 +138,7 @@ decision (`auto_confirmed` → 自動承認 …)、issue kind (`rule` → ルー
   job の `advisory` は、落ちたが段を止めない検査の印である (下の「警告扱いで通った検査」)。
   未実行の段は `status: missing` として残り、`all_recorded` は全段が記録済みなら true。
   部分実行 (`--from`/`--upto`/`--only`) では `result: pass` でも `all_recorded: false` になり得る。
-  traceability-index の UC エントリは `gates_complete` にこの値を持つ。
+  実装の記録と追跡表では、取り込み検査と同じ条件を満たす記録を `pass` にする。部分実行は `partial` と未実行の段、記録の不一致は `inconsistent` と表示し、追跡表の `gates_complete` はいずれも false にする。
 
 ## どう動くかの案内
 
