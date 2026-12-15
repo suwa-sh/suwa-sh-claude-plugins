@@ -279,6 +279,12 @@ test('実行設定とテスト方針が、受入の対象なしの条件と機�
   assert.match(testing, /not_applicable.*機能のシナリオは実行する/);
 });
 
+test('一括チェックの手引きは、機能のシナリオのレポートを保持して読むことを示す', () => {
+  const doc = read('skills/d2-foundation/references/scripts.md');
+  assert.match(doc, /uc_bdd.*>\{report\}.*保持する.*レポートを読み.*通ったシナリオが 1 本以上/);
+  assert.match(doc, /他のコマンドは `>\{report\}` を外して結果を画面に出す/);
+});
+
 test('既知の落とし穴: 契約テストが 0 件で落ちるときの見方が、進行役のトラブルシューティングにある (索引からも辿れる)', () => {
   const t = read('skills/d2-run/references/troubleshooting.md');
   assert.doesNotMatch(t, /計装|トレース|D2_TRACE/, '実行の記録が 0 行になる、という落とし穴は無くなった');
