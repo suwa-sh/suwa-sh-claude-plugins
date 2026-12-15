@@ -76,6 +76,20 @@ test('genConfig: 生成済み config は再実行で上書きされる', () => {
   assert.equal(r2.code, 0, r2.out); // basis ヘッダを持つ生成物なので上書き可
 });
 
+test('基盤の見本を指定して生成し、再生成でも名前を引き継ぐ', (t) => {
+  const cwd = tmp();
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const config = path.join(cwd, '.distillery/config.yaml');
+  const args = ['--adr', adrDir, '--contracts', contractsFixture];
+  assert.equal(run(cwd, [...args, '--sample', 'send-notice']).code, 0);
+  assert.equal(parseYaml(fs.readFileSync(config, 'utf8')).foundation_sample, 'send-notice');
+  assert.equal(run(cwd, args).code, 0);
+  assert.equal(parseYaml(fs.readFileSync(config, 'utf8')).foundation_sample, 'send-notice');
+  const previous = fs.readFileSync(config, 'utf8');
+  assert.equal(run(cwd, [...args, '--sample', '../invalid']).code, 2);
+  assert.equal(fs.readFileSync(config, 'utf8'), previous);
+});
+
 test('genConfig: missing contracts file → contracts [] and warn', () => {
   const c = tmp();
   const r = run(c, ['--adr', adrDir, '--contracts', 'contracts/nope.json', '--out', '.distillery/config.yaml']);

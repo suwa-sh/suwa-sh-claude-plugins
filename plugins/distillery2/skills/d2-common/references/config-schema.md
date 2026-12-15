@@ -106,6 +106,12 @@ models:
 
 `pre_merge` (取り込む前のコマンド) は 0.5.0 で外した。PR の CI が同じ役割を果たす。
 
+## 基盤の見本 `foundation_sample`
+
+基盤の受理と再検査で使うタグ `@uc:<slug>` の slug を kebab-case で控える。
+`genConfig.js --sample <slug>` で設定し、再生成でも引き継ぐ。
+`checkFoundation.js` は `--sample`、この欄、`foundation-sample` の順で使う。
+
 ## step 定義の言語とシナリオの置き場 `testing`
 
 欄は `steps` (step の言語) と `scenarios` (シナリオの置き場) の 2 つである。
