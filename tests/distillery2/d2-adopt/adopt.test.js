@@ -461,11 +461,11 @@ test('控えの外部の親は実体を使い、控え自体とリポ内の親�
   fs.symlinkSync(destination, path.join(outside, 'alias'), 'dir');
   const scope = path.join(outside, 'alias', 'scope.json');
   call(repo, 'inspect', ['--write-scope', scope]);
+  fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
+  assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
   call(repo, 'copyUseCases', ref);
   call(repo, 'tagScenarios', ref);
   call(repo, 'verifyUnchanged', [...ref, '--scope', scope]);
-  fs.symlinkSync(scope, path.join(outside, 'scope-link.json'));
-  assert.match(call(repo, 'inspect', ['--write-scope', path.join(outside, 'scope-link.json')], 1).errors[0], /シンボリックリンク/);
   const insideLink = path.join(repo, 'scope-target');
   fs.symlinkSync(destination, insideLink, 'dir');
   assert.match(call(repo, 'verifyUnchanged', [...ref, '--scope', path.join(insideLink, 'scope.json')], 1).errors[0], /シンボリックリンク/);
@@ -658,7 +658,12 @@ test('分割契約の入口・各領域・所有索引・まとめと HTTP/非�
   assert.match(shapeErrors({ ...source, specs }, 'spec')[0], /所有索引が領域の正本と一致しません/);
   const variants = [
     ['openapi', 'operations', () => 'openapi: 3.1.0\n'],
-    ['openapi', 'operations', (text) => text.replace(/operationId: \S+/, 'operationId: unknown')],
+    ['openapi', 'operations', (text) => {
+      const doc = parseLegacyYaml(text);
+      const operation = Object.values(doc.paths).flatMap(Object.values).find((value) => value?.operationId);
+      operation.operationId = 'unknown';
+      return stringifyYaml(doc);
+    }],
     ['asyncapi', 'operations', () => 'asyncapi: 3.0.0\n'],
     ['asyncapi', 'messages', (text) => {
       const doc = parseLegacyYaml(text);
@@ -797,6 +802,8 @@ test('空・途中で切れた TAP と JUnit を控えず、正しい入れ子�
   assert.equal(call(repo, 'testResults', list).total, 5);
   manifest('report.xml', 'junit-xml');
   write(repo, 'report.xml', '<testsuites tests="2"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
+  assert.match(call(repo, 'testResults', list, 1).errors[0], /JUnit/);
+  write(repo, 'report.xml', '<testcase name="A"/><testcase name="B"');
   assert.match(call(repo, 'testResults', list, 1).errors[0], /JUnit/);
   write(repo, 'report.xml', '<testsuites tests="1"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
   assert.equal(call(repo, 'testResults', list).total, 1);

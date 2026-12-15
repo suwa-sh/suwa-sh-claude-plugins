@@ -77,18 +77,29 @@ function xmlAttributes(text) {
 function junitTests(text, suite) {
   const fail = () => new Error('JUnit の宣言と結果の件数が一致しないか、途中で切れています: ' + suite);
   const groups = [];
+  const elements = [];
   const tests = [];
-  const source = text.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '');
-  const tags = /<(\/?)(testsuites|testsuite|testcase|failure|error|skipped)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
-  for (const [, closing, tag, attrs] of source.matchAll(tags)) {
+  const source = text.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, '');
+  const tags = /<(\/?)([a-zA-Z_:][\w.:-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
+  let end = 0;
+  for (const match of source.matchAll(tags)) {
+    const [markup, closing, tag, attrs] = match;
+    if (source.slice(end, match.index).includes('<')) throw fail();
+    end = match.index + markup.length;
+    const selfClosing = attrs.endsWith('/');
+    const parentTag = elements.at(-1);
+    if (closing) {
+      if (attrs.trim() || elements.pop() !== tag) throw fail();
+    } else if (!selfClosing) elements.push(tag);
     const parent = groups.at(-1);
     if (['failure', 'error', 'skipped'].includes(tag)) {
-      if (!closing && parent?.tag === 'testcase') {
+      if (!closing && parentTag === 'testcase' && parent?.test) {
         if (tag !== 'skipped') parent.test.status = 'failed';
         else if (parent.test.status === 'passed') parent.test.status = 'skipped';
       }
       continue;
     }
+    if (!['testsuites', 'testsuite', 'testcase'].includes(tag)) continue;
     if (closing) {
       if (parent?.tag !== tag) throw fail();
       groups.pop();
@@ -106,11 +117,11 @@ function junitTests(text, suite) {
       tests.push(group.test);
       if (parent) parent.results++;
     }
-    if (attrs.endsWith('/')) {
+    if (selfClosing) {
       if (group.count) throw fail();
     } else groups.push(group);
   }
-  if (groups.length) throw fail();
+  if (groups.length || elements.length || source.slice(end).includes('<')) throw fail();
   return tests;
 }
 

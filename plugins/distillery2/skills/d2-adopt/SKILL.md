@@ -17,3 +17,4 @@ description: 旧版の distillery と distillery-impl から distillery2 へ乗�
 | 文書 | 読むとき | 内容 |
 |---|---|---|
 | [スクリプトの入出力](references/scripts.md) | 呼び出し側を実装するとき | 引数と出力の形式 |
+| [旧版の記録の点検範囲](references/legacy-evidence.md) | 点検結果を確認するとき | 点検で確かめる項目と旧版の検査に委ねる項目 |
