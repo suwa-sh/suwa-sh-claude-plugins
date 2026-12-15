@@ -1,0 +1,19 @@
+---
+name: d2-adopt
+description: 旧版の distillery と distillery-impl から distillery2 へ乗り換える際の点検、成果物の転記、一致検査を扱う。
+---
+
+# d2-adopt
+
+旧版から distillery2 への乗り換えに使うスキルです。
+
+乗り換えの手順は未記載です。
+
+パスの定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にあります。
+各段の入出力の正本は [dataflow.yaml](../d2-common/references/dataflow.yaml) です。
+
+## 細目の文書
+
+| 文書 | 読むとき | 内容 |
+|---|---|---|
+| [スクリプトの入出力](references/scripts.md) | 呼び出し側を実装するとき | 引数と出力の形式 |

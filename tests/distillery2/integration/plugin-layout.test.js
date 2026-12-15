@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../../..');
 const plugin = path.join(root, 'plugins/distillery2');
-const EXPECTED_SKILLS = ['d2-common', 'd2-run', 'd2-requirements', 'd2-decide', 'd2-foundation', 'd2-design', 'd2-contract', 'd2-implement', 'd2-verify', 'd2-asbuilt'];
+const EXPECTED_SKILLS = ['d2-common', 'd2-run', 'd2-requirements', 'd2-decide', 'd2-foundation', 'd2-design', 'd2-contract', 'd2-implement', 'd2-verify', 'd2-asbuilt', 'd2-adopt'];
 
 // name は Agent Skills 仕様どおりディレクトリ名と同じ。Claude Code はプラグイン名を自動で前置する (/distillery2:<dir>)
 test('every skill exists and is named <dir> (Agent Skills spec)', () => {

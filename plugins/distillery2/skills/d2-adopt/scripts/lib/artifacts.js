@@ -1,0 +1,283 @@
+'use strict';
+
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { demand, relative, yaml, asYaml } = require('./io');
+const { IMPL, REQUIREMENTS, SPEC_EVENT, API } = require('./source');
+const { parseLegacyYaml } = require('./legacyYaml');
+const { parseBucTsv, ucId } = require('../../../d2-requirements/scripts/genUseCases');
+
+const REQUIREMENTS_OUT = 'docs/requirements/requirements.yaml';
+const NFR_OUT = 'docs/nfr/nfr-grade.yaml';
+const UC_OUT = 'docs/requirements/use-cases.yaml';
+const PLANNED = 'contracts/planned';
+const PLANNED_INDEX = `${PLANNED}/uc-index.yaml`;
+const NFR = 'nfr/latest/nfr-grade.yaml';
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const unique = (values) => [...new Set(values)];
+const identity = ({ business, buc, uc }) => JSON.stringify([business, buc, uc].map((s) => s?.normalize('NFC')));
+
+function specCases(source) {
+  return yaml(source.specs, source.specPath(SPEC_EVENT)).use_cases;
+}
+
+function specCaseIds(entries) {
+  const keys = entries.map(identity);
+  const id = (key, length) => ucId(JSON.parse(key), length);
+  const length = new Set(keys.map((key) => id(key, 8))).size === keys.length ? 8 : 12;
+  return new Map(keys.map((key) => [key, id(key, length)]));
+}
+
+function implementedSpecIds(source, detail) {
+  if (Array.isArray(detail.usdm)) return unique(detail.usdm.map((item) => item.spec_id));
+  const dir = [detail.business, detail.buc, detail.uc].map(relative).join('/');
+  const file = source.specPath(`specs/latest/${dir}/spec.md`);
+  const text = source.specs.read(file).toString('utf8');
+  const section = text.split(/^##\s+関連\s*USDM\s*$/m)[1]?.split(/^##\s/m)[0];
+  demand(section, `機能が実現する仕様の対応表がありません: ${file}`);
+  return unique([...section.matchAll(/^\|\s*`?REQ-\d{3}`?\s*\|\s*`?(SPEC-\d{3}-\d{2})`?\s*\|/gm)].map((m) => m[1]));
+}
+
+function localReferences(data) {
+  if (!data || typeof data !== 'object') return [];
+  return Object.entries(data).flatMap(([key, value]) => {
+    if (key !== '$ref' || typeof value !== 'string') return localReferences(value);
+    const [file] = value.split('#');
+    return file && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file) ? [decodeURIComponent(file)] : [];
+  });
+}
+
+function documentPaths(source) {
+  const { specs, specPath } = source;
+  const rdra = specPath('rdra/latest');
+  return new Map([
+    [REQUIREMENTS_OUT, specPath(REQUIREMENTS)],
+    ...specs.list(rdra).filter((file) => {
+      const rel = file.slice(rdra.length + 1);
+      return !rel.includes('/') && (/\.tsv$/.test(rel) || ['システム概要.json', '関連データ.txt', 'ZeroOne.txt'].includes(rel));
+    }).map((file) => [`docs/requirements/rdra/${path.posix.basename(file)}`, file]),
+    [NFR_OUT, specPath(NFR)],
+  ]);
+}
+
+function nfrMetrics(data) {
+  const metrics = new Map();
+  for (const cat of data.categories) for (const sub of cat.subcategories || []) {
+    for (const item of sub.items || []) for (const metric of item.metrics || []) {
+      demand(!metrics.has(metric.id), `非機能の項目が重複しています: ${metric.id}`);
+      metrics.set(metric.id, { grade: metric.grade, reason: metric.reason });
+    }
+  }
+  return metrics;
+}
+
+function useCaseData(source) {
+  const requirements = yaml(source.specs, source.specPath(REQUIREMENTS));
+  const entries = specCases(source);
+  const byName = new Map(entries.map((uc) => [identity(uc), uc]));
+  const rdra = parseBucTsv(source.specs.read(source.specPath('rdra/latest/BUC.tsv')).toString('utf8'));
+  const actorByName = new Map(rdra.map((uc) => [identity(uc), [...uc.actors]]));
+  const missing = { english_names: [], unconfirmed_acceptance: [], specifications: [] };
+  const useCases = source.useCases.map((old) => {
+    const { uc_id, business, buc, uc, tiers } = old;
+    const key = identity(old);
+    const detail = byName.get(key);
+    demand(detail, `仕様との対応を読めません: ${uc_id}`);
+    const spec_ids = implementedSpecIds(source, detail);
+    const acceptance_ids = old.atdd_scenarios;
+    const done = source.status.get(uc_id)?.state === 'completed';
+    const slug = old.branch_slug || `uc-${uc_id}`;
+    demand(slugPattern.test(slug), `機能の英語 slug が不正です: ${uc_id}`);
+    if (!old.branch_slug || !old.uc_english_name) missing.english_names.push({ uc_id, uc, slug });
+    if (!acceptance_ids.length && !old.atdd_confirmed) missing.unconfirmed_acceptance.push({ uc_id, uc });
+    const zero = !acceptance_ids.length && old.atdd_confirmed;
+    if (!spec_ids.length) missing.specifications.push({ uc_id, uc });
+    return {
+      uc_id, business, buc, uc, slug, uc_english_name: old.uc_english_name,
+      tiers, spec_ids, acceptance_ids,
+      no_acceptance_reason: zero ? old.no_acceptance_reason || '旧版の機能一覧で受入基準が 0 件と確定済み。' : undefined,
+      no_spec_reason: !spec_ids.length && !zero && !done ? '旧版の仕様に対応する仕様 ID が未記載。' : undefined,
+      actors: actorByName.get(key) || [],
+      status: done ? 'done' : !spec_ids.length && !zero ? 'blocked' : 'planned',
+    };
+  });
+  demand(new Set(useCases.map((uc) => uc.uc_id)).size === useCases.length, '機能 ID が重複しています');
+  demand(new Set(useCases.map((uc) => uc.slug)).size === useCases.length, '機能の slug が重複しています');
+  return { doc: { version: '1.0', system_name: requirements.system_name, use_cases: useCases }, missing };
+}
+
+function contractPaths(source) {
+  const { specs, specPath, original, config } = source;
+  const api = specPath(API);
+  const datastore = specPath('specs/latest/_cross-cutting/datastore');
+  const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
+  const files = new Map();
+  for (const file of specs.list(api)) {
+    const name = file.slice(api.length + 1);
+    if (splitApi.test(name) || /^(?:openapi|asyncapi|cli-command(?:-contract)?)\.ya?ml$/.test(name)) files.set(file, specs);
+  }
+  for (const file of specs.list(datastore)) {
+    const name = file.slice(datastore.length + 1);
+    if (/^(?:domains\/|generated\/|(?:rdb|kvs|object-storage)-schema\.ya?ml$)/.test(name)) files.set(file, specs);
+  }
+  for (const { source: declaration, id } of config?.contracts || []) {
+    const input = typeof declaration === 'string' ? declaration : declaration?.path;
+    demand(typeof input === 'string', `契約の入力パスがありません: ${id}`);
+    const file = relative(input.replace(/^\.\//, ''));
+    const fromSpec = [file, specPath(file), file.replace(/^docs\//, '')].find((p) => specs.has(p));
+    if (fromSpec) files.set(fromSpec, specs);
+    else {
+      demand(original.has(file), `契約の入力を読めません: ${file}`);
+      files.set(file, original);
+    }
+  }
+  // 分割契約から相対参照される共有ファイルも、元の相対配置のまま保存する。
+  for (const [file, tree] of files) {
+    if (!/\.(?:ya?ml|json)$/i.test(file)) continue;
+    for (const ref of localReferences(yaml(tree, file))) {
+      demand(!path.posix.isAbsolute(ref), `契約の絶対パス参照は移せません: ${file} → ${ref}`);
+      const next = relative(path.posix.normalize(path.posix.join(path.posix.dirname(file), ref)));
+      demand(tree.has(next), `契約の参照先がありません: ${file} → ${next}`);
+      if (!files.has(next)) files.set(next, tree);
+    }
+  }
+  return files;
+}
+
+function plannedMappings(source) {
+  const rows = { planned: [], completed: [] };
+  function put(row) {
+    const group = source.status.get(row.uc_id)?.state === 'completed' ? 'completed' : 'planned';
+    rows[group].push(row);
+  }
+  for (const uc of source.useCases) {
+    const elements = uc.contract_elements;
+    if (elements === undefined) continue;
+    demand(Array.isArray(elements), `contract_elements は配列が必要です: ${uc.uc_id}`);
+    for (const entry of elements) {
+      demand(typeof entry.contract === 'string' && entry.contract && typeof entry.element === 'string' && entry.element,
+        `契約 ID と要素 ID が必要です: ${uc.uc_id}`);
+      put({ uc_id: uc.uc_id, contract: entry.contract, element: entry.element });
+    }
+  }
+  const catalog = source.specPath(`${API}/contracts.json`);
+  const entries = source.specs.has(catalog) ? yaml(source.specs, catalog).use_cases : null;
+  if (Array.isArray(entries)) {
+    const useCasesByName = new Map(source.useCases.map((uc) => [identity(uc), uc]));
+    const names = specCaseIds(specCases(source));
+    const declarations = new Map((source.config?.contracts || []).map(({ id, type }) => [type, id]));
+    for (const entry of entries) {
+      const key = identity(entry);
+      const uc = useCasesByName.get(key);
+      if (uc?.contract_elements !== undefined) continue;
+      const uc_id = uc?.uc_id || names.get(key);
+      demand(uc_id, `契約カタログが未知の機能を参照しています: ${entry.uc}`);
+      for (const role of ['provides', 'consumes']) for (const operation of entry[role] || []) {
+        const { kind, operation_id: element, tier } = operation;
+        demand(typeof kind === 'string' && typeof element === 'string', `契約要素が不正です: ${entry.uc}`);
+        put({ uc_id, contract: declarations.get(kind) || kind, element, role, tier });
+      }
+    }
+  }
+  return {
+    supplied: Array.isArray(entries) || source.useCases.some((uc) => Object.hasOwn(uc, 'contract_elements')),
+    planned: [...new Map(rows.planned.map((row) => [JSON.stringify(row), row])).values()],
+    completed: [...new Map(rows.completed.map((row) => [JSON.stringify(row), row])).values()],
+  };
+}
+
+function plannedFiles(source) {
+  const mappings = plannedMappings(source);
+  const entries = [...contractPaths(source)].map(([file, tree]) => [`${PLANNED}/${file}`, tree.read(file)]);
+  if (mappings.supplied) entries.push([PLANNED_INDEX, asYaml({ version: '1.0', mappings: mappings.planned })]);
+  return { files: new Map(entries), mappings };
+}
+
+const closed = /^(?:closed|resolved|adopted|rejected|done|superseded|withdrawn|applied|反映済み|解決済み|却下|採用済み)$/i;
+function issueState(text) {
+  return /^(?:[-*]\s+)?(?:\*\*)?(?:status|ステータス)(?:\*\*)?\s*[:：](?:\*\*)?\s*([^\s]+)/im.exec(text)?.[1];
+}
+
+function closedFeedback(source) {
+  const closedRequests = new Set();
+  const runs = source.specPath('pipeline/feedback-runs');
+  const files = source.specs.list(runs).filter((file) => file.endsWith('/result.json'));
+  for (const file of files) {
+    const result = JSON.parse(source.specs.read(file).toString('utf8'));
+    if (result.schema_version !== 'distillery.feedback-result/v1' || result.status !== 'completed') continue;
+    const byRequest = new Map();
+    for (const unit of result.work_units || []) {
+      const id = unit.work_unit_id?.split('#')[0];
+      if (!id) continue;
+      byRequest.set(id, [...(byRequest.get(id) || []), unit.disposition]);
+    }
+    for (const [id, dispositions] of byRequest) {
+      if (dispositions.every((value) => ['applied', 'merged', 'rejected'].includes(value))) {
+        closedRequests.add(`${result.feedback_request_id}#${id}`);
+      }
+    }
+  }
+  return closedRequests;
+}
+
+function issueData(source) {
+  const result = [];
+  const add = (file, { title, text, id = '', step = 'requirements', uc, created }) => {
+    if (closed.test(issueState(text) || '')) return;
+    const hash = createHash('sha256').update(`${file}#${id}`).digest('hex').slice(0, 16);
+    const header = { kind: 'upstream', target_step: step, title, from_uc: uc?.branch_slug || 'adoption',
+      status: 'open', created: created || '1970-01-01', legacy_source: `${file}${id ? `#${id}` : ''}` };
+    result.push([`docs/feedback/adopt-${hash}.md`, `---\n${asYaml(header)}---\n\n${text.trim()}\n`]);
+  };
+  const todo = source.specPath('todo.md');
+  if (source.specs.has(todo)) {
+    const text = source.specs.read(todo).toString('utf8');
+    const headings = [...text.matchAll(/^###\s+([A-Z][A-Z0-9]+-[\w-]+)\s*[:：]\s*(.+)\r?$/gm)];
+    headings.forEach((heading, i) => add(todo, {
+      id: heading[1], title: heading[2], text: text.slice(heading.index, headings[i + 1]?.index).split(/^##\s/m)[0],
+      step: /NFR|Arch|設計/.test(text.slice(heading.index, headings[i + 1]?.index).match(/\*\*種別\*\*:\s*(.*)/)?.[1] || '') ? 'decide' : 'requirements',
+      created: [...text.slice(0, heading.index).matchAll(/^## (\d{4}-\d{2}-\d{2})/gm)].at(-1)?.[1],
+    }));
+  }
+  const implFiles = source.original.list(IMPL).filter((file) =>
+    /^docs\/impl\/latest\/[^/]+\/(?:issues\/[^/]+|feedback-requests\/[^/]+|feedback\/draft)\.md$/.test(file));
+  const pipelineFiles = source.specs.list(source.specPath('pipeline/feedback-requests')).filter((file) => file.endsWith('.md'));
+  const requests = [];
+  const byFeedbackId = new Set();
+  for (const [file, tree] of [
+    ...implFiles.map((file) => [file, source.original]), ...pipelineFiles.map((file) => [file, source.specs]),
+  ]) {
+    const raw = tree.read(file).toString('utf8');
+    const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(raw);
+    const meta = front ? parseLegacyYaml(front[1]) : {};
+    const text = front ? raw.slice(front[0].length) : raw;
+    const uc = source.useCases.find((uc) => uc.uc_id === meta.uc_id || file.startsWith(`${IMPL}/${uc.uc_id}/`));
+    if (closed.test(meta.status || '')) continue;
+    const timestamp = /\/(\d{4})(\d\d)(\d\d)_/.exec(file);
+    const created = meta.created_at || (timestamp && timestamp.slice(1).join('-'));
+    if (file.includes('/issues/')) add(file, {
+      title: /^#\s+(.+)/m.exec(text)?.[1] || path.basename(file), text, uc, created,
+      step: meta.target_step || 'requirements',
+    });
+    else if (!meta.feedback_id || !byFeedbackId.has(meta.feedback_id)) {
+      if (meta.feedback_id) byFeedbackId.add(meta.feedback_id);
+      requests.push({ file, text, meta, uc, created });
+    }
+  }
+  const superseded = new Set(requests.flatMap(({ meta }) => meta.supersedes || []));
+  const executed = closedFeedback(source);
+  for (const { file, text, meta, uc, created } of requests) {
+    if (superseded.has(meta.feedback_id)) continue;
+    const headings = [...text.matchAll(/^##\s+(CR-[\w-]+)(?:\s*[:：]\s*|\s+)?(.*)\r?$/gm)];
+    if (!headings.length) add(file, { title: /^#\s+(.+)/m.exec(text)?.[1] || path.basename(file), text, uc, created });
+    headings.forEach((heading, i) => {
+      if (!executed.has(`${meta.feedback_id}#${heading[1]}`)) add(file, {
+        id: heading[1], title: heading[2] || heading[1], text: text.slice(heading.index, headings[i + 1]?.index), uc, created,
+      });
+    });
+  }
+  return new Map(result);
+}
+
+module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths, specCaseIds, specCases,
+  nfrMetrics, useCaseData, contractPaths, plannedMappings, plannedFiles, issueData, unique };
