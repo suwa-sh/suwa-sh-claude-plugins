@@ -16,12 +16,18 @@ const BLOCK_SCALAR_RE = /^[|>](?:[1-9][-+]?|[-+][1-9]?)?$/;
 function parseYaml(text) {
   if (/^[\s]*[\[{]/.test(text)) return JSON.parse(text);
   const lines = text.split(/\r\n?|\n/);
-  const first = findNextNonEmpty(lines, 0);
-  if (first < lines.length && isArrayItem(lines[first].trim())) return parseArray(lines, first, -1).value;
-  return parseNode(lines, 0, -1).value;
+  let first = findNextNonEmpty(lines, 0);
+  if (/^---(?:\s+#.*)?\s*$/.test(lines[first] || '')) first = findNextNonEmpty(lines, first + 1);
+  const result = isArrayItem(lines[first]?.trim() || '') ? parseArray(lines, first, -1) : parseNode(lines, first, -1);
+  let end = findNextNonEmpty(lines, result.nextIdx);
+  if (lines[end]?.trim() === '...') end = findNextNonEmpty(lines, end + 1);
+  if (end < lines.length) {
+    throw new Error(`未対応の YAML の続き: ${lines[end].trim()}`);
+  }
+  return result.value;
 }
 
-function isArrayItem(content) { return content === '-' || content.startsWith('- '); }
+function isArrayItem(content) { return /^-(?:[ \t]|$)/.test(content); }
 
 const QUOTED_TOKEN = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')/;
 
@@ -73,15 +79,26 @@ function mappingColon(text, flow = false) {
 
 function isFlow(value) { return value.startsWith('[') || value.startsWith('{'); }
 
+function addMapping(target, key, value) {
+  if (Object.hasOwn(target, key)) throw new Error(`YAML のキーが重複している: ${key}`);
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function addMappings(target, source) {
+  for (const [key, value] of Object.entries(source)) addMapping(target, key, value);
+}
+
 function parseFlowLines(lines, start, parentIndent, firstValue) {
   let text = firstValue;
   let i = start;
+  const closing = firstValue.startsWith('[') ? ']' : '}';
   while (true) {
     for (const { ch, flowDepth } of unquotedCharacters(text)) {
       if (flowDepth === 1 && (ch === ']' || ch === '}')) return { value: parseValue(text), nextIdx: i };
     }
     const next = findNextNonEmpty(lines, i);
-    if (next >= lines.length || lines[next].search(/\S/) <= parentIndent) {
+    const nextLine = lines[next]?.trimStart();
+    if (!nextLine || (lines[next].search(/\S/) <= parentIndent && !nextLine.startsWith(closing))) {
       throw new Error(`閉じていない YAML の配列またはマップ: ${firstValue}`);
     }
     text += ' ' + stripComment(lines[next].trim());
@@ -99,18 +116,18 @@ function parseNode(lines, startIdx, parentIndent) {
     const indent = line.search(/\S/);
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
-    if (isArrayItem(content)) break;
+    if (isArrayItem(content) || (indent === 0 && content === '...')) break;
     const colonIdx = mappingColon(content);
     if (colonIdx !== -1) {
       const key = unquoteKey(content.slice(0, colonIdx).trim());
       const rawValue = stripComment(content.slice(colonIdx + 1).trim());
       if (isFlow(rawValue)) {
         const flow = parseFlowLines(lines, i + 1, indent, rawValue);
-        result[key] = flow.value; i = flow.nextIdx; continue;
+        addMapping(result, key, flow.value); i = flow.nextIdx; continue;
       }
       if (BLOCK_SCALAR_RE.test(rawValue)) {
         const scalar = parseBlockScalar(lines, i + 1, indent, rawValue);
-        result[key] = scalar.value; i = scalar.nextIdx; continue;
+        addMapping(result, key, scalar.value); i = scalar.nextIdx; continue;
       }
       if (rawValue === '') {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
@@ -118,25 +135,25 @@ function parseNode(lines, startIdx, parentIndent) {
           const nextIndent = lines[nextLineIdx].search(/\S/);
           if (nextIndent >= indent && isArrayItem(lines[nextLineIdx].trim())) {
             const arr = parseArray(lines, nextLineIdx, nextIndent - 1);
-            result[key] = arr.value; i = arr.nextIdx; continue;
+            addMapping(result, key, arr.value); i = arr.nextIdx; continue;
           }
           if (nextIndent > indent) {
             const nextContent = stripComment(lines[nextLineIdx].trim());
             if (isFlow(nextContent)) {
               const flow = parseFlowLines(lines, nextLineIdx + 1, indent, nextContent);
-              result[key] = flow.value; i = flow.nextIdx; continue;
+              addMapping(result, key, flow.value); i = flow.nextIdx; continue;
             }
             const child = parseNode(lines, i + 1, indent);
-            result[key] = child.value; i = child.nextIdx; continue;
+            addMapping(result, key, child.value); i = child.nextIdx; continue;
           }
         }
-        result[key] = null;
+        addMapping(result, key, null);
         i++; continue;
       }
-      result[key] = parseValue(rawValue);
+      addMapping(result, key, parseValue(rawValue));
       i++; continue;
     }
-    i++;
+    throw new Error(`未対応の YAML の行: ${content}`);
   }
   return { value: result, nextIdx: i };
 }
@@ -152,10 +169,10 @@ function parseArray(lines, startIdx, parentIndent) {
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
     if (!isArrayItem(content)) break;
-    const rawItem = content.slice(2).trim();
-    const itemContent = rawItem.startsWith('#') ? '' : rawItem;
+    const rawItem = content.slice(1);
+    const itemContent = rawItem.trim().startsWith('#') ? '' : rawItem.trim();
     const itemIndent = indent;
-    const keyCol = itemIndent + 2;
+    const keyCol = itemIndent + 1 + rawItem.search(/\S/);
 
     const colonIdx = isFlow(itemContent) ? -1 : mappingColon(itemContent);
     if (colonIdx !== -1) {
@@ -164,11 +181,11 @@ function parseArray(lines, startIdx, parentIndent) {
       const v = stripComment(itemContent.slice(colonIdx + 1).trim());
       if (BLOCK_SCALAR_RE.test(v)) {
         const scalar = parseBlockScalar(lines, i + 1, keyCol, v);
-        obj[k] = scalar.value;
+        addMapping(obj, k, scalar.value);
         i = scalar.nextIdx - 1;
       } else if (isFlow(v)) {
         const flow = parseFlowLines(lines, i + 1, keyCol, v);
-        obj[k] = flow.value;
+        addMapping(obj, k, flow.value);
         i = flow.nextIdx - 1;
       } else if (v === '') {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
@@ -177,37 +194,37 @@ function parseArray(lines, startIdx, parentIndent) {
           const nextContent = lines[nextLineIdx].trim();
           if (isArrayItem(nextContent) && nextIndent >= keyCol) {
             const sub = parseArray(lines, nextLineIdx, itemIndent);
-            obj[k] = sub.value;
+            addMapping(obj, k, sub.value);
             const rest = parseNode(lines, sub.nextIdx, itemIndent);
-            Object.assign(obj, rest.value);
+            addMappings(obj, rest.value);
             arr.push(obj); i = rest.nextIdx; continue;
           }
           if (nextIndent > keyCol) {
             if (isFlow(nextContent)) {
               const flow = parseFlowLines(lines, nextLineIdx + 1, keyCol, stripComment(nextContent));
               const rest = parseNode(lines, flow.nextIdx, itemIndent);
-              obj[k] = flow.value;
-              Object.assign(obj, rest.value);
+              addMapping(obj, k, flow.value);
+              addMappings(obj, rest.value);
               arr.push(obj); i = rest.nextIdx; continue;
             }
             // `- key:` の入れ子オブジェクト。キー列より深い行が本体、キー列の行は兄弟キー
             const nested = parseNode(lines, i + 1, keyCol);
-            obj[k] = nested.value;
+            addMapping(obj, k, nested.value);
             const rest = parseNode(lines, nested.nextIdx, itemIndent);
-            Object.assign(obj, rest.value);
+            addMappings(obj, rest.value);
             arr.push(obj); i = rest.nextIdx; continue;
           }
-          obj[k] = null;
+          addMapping(obj, k, null);
           const rest = parseNode(lines, i + 1, itemIndent);
-          Object.assign(obj, rest.value);
+          addMappings(obj, rest.value);
           arr.push(obj); i = rest.nextIdx; continue;
         }
-        obj[k] = null;
+        addMapping(obj, k, null);
       } else {
-        obj[k] = parseValue(v);
+        addMapping(obj, k, parseValue(v));
       }
       const rest = parseNode(lines, i + 1, itemIndent);
-      Object.assign(obj, rest.value);
+      addMappings(obj, rest.value);
       arr.push(obj); i = rest.nextIdx; continue;
     }
     const scalar = stripComment(itemContent);
@@ -256,7 +273,6 @@ function parseBlockScalar(lines, startIdx, parentIndent, indicator) {
     i++;
   }
   const last = raw.findLastIndex(line => line !== '');
-  const hasBreak = startIdx + last < lines.length - 1;
   const fold = indicator.startsWith('>');
   let value = '';
   for (let j = 0; j <= last; j++) {
@@ -268,7 +284,7 @@ function parseBlockScalar(lines, startIdx, parentIndent, indicator) {
     if (/^\s/.test(raw[next])) value += '\n';
     else if (next === j + 1) value += ' ';
   }
-  if (!indicator.includes('-') && last >= 0 && hasBreak) value += '\n';
+  if (!indicator.includes('-') && last >= 0) value += '\n';
   if (indicator.includes('+')) {
     const blankCount = raw.length - last - 1;
     value += '\n'.repeat(blankCount);
@@ -283,8 +299,12 @@ function parseValue(str) {
   if (str === '{}') return {};
   if (/^(true|True|TRUE)$/.test(str)) return true;
   if (/^(false|False|FALSE)$/.test(str)) return false;
-  if (/^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/.test(str) ||
-      /^0(?:x[0-9a-fA-F]+|o[0-7]+|b[01]+)$/.test(str)) return Number(str);
+  if (/^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/.test(str)) {
+    const n = Number(str);
+    if (Number.isFinite(n)) return n;
+  }
+  const baseInteger = /^([-+]?)(0(?:x[0-9a-fA-F]+|o[0-7]+|b[01]+))$/.exec(str);
+  if (baseInteger) return (baseInteger[1] === '-' ? -1 : 1) * Number(baseInteger[2]);
   if (isQuotedString(str)) return unquote(str);
   if (str.startsWith('[') && str.endsWith(']')) {
     const inner = str.slice(1, -1).trim();
@@ -299,7 +319,7 @@ function parseValue(str) {
       const entry = part.trimStart();
       const idx = mappingColon(entry, true);
       if (idx < 0) throw new Error(`未対応の YAML の flow マップの要素: ${entry}`);
-      obj[unquoteKey(entry.slice(0, idx).trim())] = parseValue(entry.slice(idx + 1).trim());
+      addMapping(obj, unquoteKey(entry.slice(0, idx).trim()), parseValue(entry.slice(idx + 1).trim()));
     }
     return obj;
   }

@@ -83,8 +83,8 @@ test('決定の記録が CI の準備とコマンドを変えたら、変わっ�
   const more = drift(c, '--file-issue');
   assert.deepEqual([more.json.changed, more.json.issue, more.json.duplicate], [true, r.json.issue, true]);
   assert.equal(fs.readdirSync(path.join(c, 'docs/feedback')).length, 2);
-  // 後から増えた差 (テスト用の DB) は、既にある課題の題名と「変わる欄」に入る。ほかの欄 (連鎖・推奨の直し方) は残る
-  editAdr(c, '"cmd":"npm run build:every -w {dir}"', '"cmd":"npm run build:every -w {dir}"},"lint":{"cmd":"npm run lint:strict -w {dir}"');
+  // 後から増えた差 (lint) は、既にある課題の題名と「変わる欄」に入る。ほかの欄 (連鎖・推奨の直し方) は残る
+  editAdr(c, '"lint":{"cmd":"npm run lint -w {dir}"}', '"lint":{"cmd":"npm run lint:strict -w {dir}"}');
   const grown = drift(c, '--file-issue');
   assert.equal(grown.code, 0, grown.err);
   assert.deepEqual([grown.json.issue, grown.json.duplicate, grown.json.updated], [r.json.issue, true, true]);

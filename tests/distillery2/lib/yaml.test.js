@@ -43,7 +43,7 @@ test('値がコメントだけなら空として読み、引用した # とブ�
   assert.deepEqual(parseYaml(yaml), {
     empty: null, nested: { key: 'value' },
     items: [null, { id: 'item' }, { reason: null, quoted: '# 記号' }],
-    single: '# 記号', literal: '# 本文\n続き',
+    single: '# 記号', literal: '# 本文\n続き\n',
   });
   assert.equal(parseValue('# コメント'), null);
 });
@@ -53,7 +53,7 @@ test('コメントを除いてから値の型を決め、免除の理由は空�
   const { hasNoAcceptance } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/acceptance');
   for (const [value, exempt] of [
     ['"" # "TBD"', false], ["' ' # 'TBD'", false], ['Null', false], ['NULL', false], ['~', false],
-    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['+42', false], ['0x2A', false], ['1e3', false], ['[]', false],
+    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['+42', false], ['-0x2A', false], ['1e3', false], ['[]', false],
     ['"# 記号" # "メモ"', true], ["'it''s # a reason'\t# 'note'", true], ['a#b', true],
     ['"NULL"', true], ["it's a reason # note", true],
   ]) {
@@ -121,15 +121,20 @@ test('コメント・コロン・入れ子・空の値を組み合わせても j
     ['契約の補足', "metadata:\n  grants:\n    role:reader: select\n    'role:writer': insert\n  items:\n    - role:owner: update\n    - role:guest\n  required:\n  - name\n  flow: {role:reader: select, role:writer: insert}\n"],
     ['実行設定', 'commands:\n  uc_bdd: node run.cjs --name api:read\t# "注記"\n  acceptance_browser: Null\nreports:\n  uc_bdd: tap # 注記\n  acceptance_browser:\n'],
     ['ブロック文字列', 'clip: | # 注記\n  # 本文\nkeep: |+\n  a\n\nfold: >-\n  a\n  b\n\n  c\n    code\n  d\narray:\n  - |2-\n    先頭\n      字下げ\n'],
+    ['契約の複数行配列と末尾改行なしの補足', '--- # 契約\nmetadata:\n  fields: [a,\n    b\n  ]\n  note: |\n    内容'],
   ];
   for (const [label, yaml] of cases) assert.deepEqual(parseYaml(yaml), load(yaml), label);
 });
 
 test('未対応の YAML は内容を落としたり別の値に変えたりせず拒む', () => {
   const { load } = require('js-yaml');
-  for (const yaml of ['v: &anchor x\ncopy: *anchor', 'v: .inf', 'items:\n  - - nested', 'flow: {implicit-null}']) {
+  for (const yaml of ['v: &anchor x\ncopy: *anchor', 'v: .inf', 'items:\n  - - nested', 'flow: {implicit-null}', 'note: plain\n  continued']) {
     assert.ok(load(yaml));
     assert.throws(() => parseYaml(yaml), /未対応の YAML/, yaml);
   }
   assert.throws(() => parseYaml('items:\n  [one, two\nafter: 1'), /閉じていない YAML/);
+  for (const yaml of ['grants:\n  role:reader: one\n  role:reader: two', 'items:\n  - key: one\n    key: two', 'flow: {field: one, field: two}']) {
+    assert.throws(() => load(yaml));
+    assert.throws(() => parseYaml(yaml), /キーが重複/);
+  }
 });
