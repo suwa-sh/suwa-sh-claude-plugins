@@ -109,6 +109,39 @@ test('機能で絞れない受入は、すべての機能が対象外のとき�
   assert.equal(log(root).filter(l => l === 'acceptance').length, 1);
 });
 
+test('{slug} 付きの受入は対象外の機能だけを飛ばし、通常の機能の失敗は一括チェックを落とす', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, 'scenarios.cjs', `const fs = require('node:fs');
+const [kind, slug] = process.argv.slice(2);
+const name = kind + ' ' + slug;
+fs.appendFileSync('check.log', name + '\\n');
+if (fs.existsSync('fail-' + kind + '-' + slug)) process.exit(1);
+`);
+  reconfigure(root, (cfg) => {
+    cfg.commands.uc_bdd = 'node scenarios.cjs bdd {slug}';
+    cfg.commands.acceptance_api = 'node scenarios.cjs acceptance {slug}';
+  });
+  w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: [
+    { slug: 'book-room', acceptance_ids: ['SPEC-001-01-1'] },
+    { slug: 'set-default', acceptance_ids: [], no_acceptance_reason: '既定値の割り当てだけ' },
+  ] }));
+  w(root, 'features/rooms/set-default.feature', '@uc:set-default\nFeature: 初期化\n  Scenario: 既定値を割り当てる\n');
+  w(root, 'features/acceptance/book-room.feature', '@uc:book-room @acceptance @acceptance:SPEC-001-01-1\nFeature: 受入\n  Scenario: 部屋を予約する\n');
+  for (const slug of ['book-room', 'set-default']) w(root, `.distillery/runs/${slug}/stages/deliver.done.yaml`, 'stage: deliver\n');
+  const expected = ['bdd book-room', 'bdd set-default', 'acceptance book-room'];
+  const scenarios = () => log(root).filter(line => /^(bdd|acceptance) /.test(line));
+  const run = () => check(root, ['--mode', 'ci', '--only', 'test']);
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.deepEqual(scenarios(), expected);
+  w(root, 'fail-acceptance-book-room', '');
+  const failed = run();
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  assert.match(failed.stdout, /FAIL \[test\] acceptance book-room/);
+  assert.deepEqual(scenarios(), [...expected, ...expected]);
+});
+
 test('同じ slug の行が重複すると、片方だけの理由で受入を飛ばさない', () => {
   const root = repo();
   const uc = { slug: 'book-room', acceptance_ids: [], no_acceptance_reason: '初期設定の割り当て' };
