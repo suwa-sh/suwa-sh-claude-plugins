@@ -193,7 +193,7 @@ integration_commands:
       assumption_verdicts_sha256: canonicalHash(verdicts, VERDICT_HASH_KEYS),
     }]);
     writeYaml(repo, `docs/impl/events/${REVIEW}/event.yaml`, { type: 'review_approved', event_id: REVIEW, uc_id: '01234567',
-      created_at: '2026-11-01T00:00:00Z', payload: {
+      created_at: '2026-11-01T00:00:00Z', attempt: 2, payload: {
         user_answer: '実装を承認',
         implementation_review_evidence: { assumption_evidence_sha256: digest },
         assumption_decisions: [{ tier: 'service', id: 'A-001', decision: 'confirmed' }],
@@ -272,6 +272,7 @@ test('現在の試行・ティア・段の完了・人の承認が欠けた機�
     [status, (text) => text.replace(/S5_verify:[\s\S]*?  S9_review:/, 'S5_verify: {}\n  S9_review:'), /ティア/],
     [done, (text) => text.replace('attempt: 2', 'attempt: 1'), /完了の記録/],
     [event, (text) => text.replace(/^.*user_answer:.*\n/m, ''), /人の回答/],
+    [event, (text) => text.replace(/^attempt: 2$/m, 'attempt: 1'), /S9 が別の試行/],
     [event, (text) => text.replace('id: A-001', 'id: A-999'), /承認判断/],
   ];
   for (const [file, mutate, reason] of mutations) {
@@ -671,6 +672,14 @@ test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行�
   assert.deepEqual(info.missing.nfr, ['A.1.2.1']);
   for (const script of STEPS) call(repo, script, ref);
   const result = call(repo, 'verifyCopies', ref);
+  assert.equal(result.counts.legacy_decisions, 53);
+  assert.equal(result.counts.records.decisions, 53);
+  const byFeature = info.copy.records.map((slug) => JSON.parse(read(repo, `.distillery/runs/${slug}/events.jsonl`)));
+  assert.deepEqual(byFeature.map(({ assumption_decisions }) => assumption_decisions.length).sort((a, b) => a - b), [4, 24, 25]);
+  const originalDecision = byFeature.find((event) => event.assumption_decisions.length === 24).assumption_decisions;
+  assert.deepEqual(originalDecision.filter(({ by }) => by === 'human').map(({ id }) => id).sort(), ['A-053', 'A-058']);
+  const final = call(repo, 'verifyCopies', [...ref, '--phase', 'final'], 1);
+  assert.match(final.errors.join(' '), /英語名を補ってください/);
   call(repo, 'verifyUnchanged', scoped);
   t.diagnostic(JSON.stringify({ counts: { ...info.counts, ...result.counts }, missing: info.missing }));
 });
