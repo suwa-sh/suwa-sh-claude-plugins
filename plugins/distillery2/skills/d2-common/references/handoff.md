@@ -33,7 +33,7 @@ upstream_issues:                 # 前のステップの問題 (自分の書き�
     recommended_fix: 自分の申請一覧の UC を足す
     blocking: false             # 戻し先が requirements / decide / foundation なら必須。判定は下の「止める課題と、記憶に置く指摘」
     assumption: 差し戻しの申請は、通知のリンクから開く前提で作った   # blocking: false なら必須。直さずに進めるために置いた前提
-    # blocking_reason: <直さないと、今の段の何が作れないか>          # blocking: true なら必須
+    # blocking_reason: <直さないと満たせない完了条件と、その理由>     # blocking: true なら必須
     # uc: submit-expense        # 上流の段 (要求・決定・基盤) の担当が、機能の中 (scenario / contract / implementation) を戻し先にするときだけ。対象の UC の slug
 refutations: []                  # レビューの指摘への反証 (反証して直す派遣のときだけ。下記)
 decisions:                       # 自分で決めたこと (報告の「決めたこと」と同じ D<n>。無ければ [])
