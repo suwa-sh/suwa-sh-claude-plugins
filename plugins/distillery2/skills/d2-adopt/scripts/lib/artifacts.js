@@ -328,7 +328,7 @@ function issueData(source) {
   ]) {
     const raw = tree.read(file).toString('utf8');
     const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(raw);
-    const meta = front ? parseLegacyYaml(front[1]) : {};
+    const meta = front ? parseLegacyYaml(front[1], source.target.root) : {};
     const text = front ? raw.slice(front[0].length) : raw;
     const uc = source.useCases.find((uc) => uc.uc_id === meta.uc_id || file.startsWith(`${IMPL}/${uc.uc_id}/`));
     if (closed.test(meta.status || '')) continue;

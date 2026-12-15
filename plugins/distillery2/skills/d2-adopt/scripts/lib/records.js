@@ -100,10 +100,8 @@ function legacyRecord(source, uc, tier, attempt) {
       && done.attempt === attempt && done.result === 'pass',
     `完了の記録が一致しません: ${uc.uc_id}/${tier}/${stage}`);
     const bytes = source.original.read(`${dir}/${recordName}`);
-    const record = parseApprovalYaml(bytes.toString('utf8'));
-    // 機能 ID の型は移行用の読み方、判定の指紋は旧版の引用符とブロックの読み方を使う。
-    const identity = yaml(source.original, `${dir}/${recordName}`);
-    demand(identity.uc_id === uc.uc_id && identity.tier === tier && identity.attempt === attempt,
+    const record = yaml(source.original, `${dir}/${recordName}`);
+    demand(record.uc_id === uc.uc_id && record.tier === tier && record.attempt === attempt,
       `別の試行の記録です: ${uc.uc_id}/${tier}/${attempt}`);
     if (stage === 'S4') {
       demand(Object.hasOwn(done, 'assumptions') && done.assumptions !== null,
@@ -111,7 +109,11 @@ function legacyRecord(source, uc, tier, attempt) {
       data.push(record.assumptions);
     } else {
       const verdicts = record.assumption_verdicts;
-      demand(done.assumption_verdicts_sha256 === canonicalHash(verdicts, VERDICT_HASH_KEYS),
+      // 記録済みの指紋だけは、指紋を作った旧版と同じ引用符・ブロックの解釈で再計算する。
+      const hashedVerdicts = parseApprovalYaml(bytes.toString('utf8')).assumption_verdicts;
+      demand(Array.isArray(hashedVerdicts)
+        && isDeepStrictEqual(hashedVerdicts.map(({ id }) => id), verdicts.map(({ id }) => id))
+        && done.assumption_verdicts_sha256 === canonicalHash(hashedVerdicts, VERDICT_HASH_KEYS),
         `検証の完了の記録と判定の指紋が一致しません: ${uc.uc_id}/${tier}`);
       data.push(verdicts);
     }
@@ -183,7 +185,7 @@ function recordSummary() {
 }
 
 function deliverMarker(source, { uc, status, approval, index }) {
-  const requirements = acceptanceIndex(parseYaml(source.specs.read(source.specPath(REQUIREMENTS)).toString('utf8')));
+  const requirements = acceptanceIndex(yaml(source.specs, source.specPath(REQUIREMENTS)));
   const ts = approval.created_at;
   demand(typeof ts === 'string' && Number.isFinite(Date.parse(ts)), `承認時刻がありません: ${approval.event_id}`);
   return {

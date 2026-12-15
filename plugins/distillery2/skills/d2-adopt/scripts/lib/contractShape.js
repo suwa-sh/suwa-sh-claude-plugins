@@ -16,10 +16,11 @@ function referencePath(file, ref, root) {
   return next;
 }
 
-function referenceValues(data) {
-  if (!data || typeof data !== 'object') return [];
+function referenceValues(data, seen = new WeakSet()) {
+  if (!data || typeof data !== 'object' || seen.has(data)) return [];
+  seen.add(data);
   return Object.entries(data).flatMap(([key, value]) =>
-    key === '$ref' && typeof value === 'string' ? [value] : referenceValues(value));
+    key === '$ref' && typeof value === 'string' ? [value] : referenceValues(value, seen));
 }
 
 const remote = (ref) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(ref);

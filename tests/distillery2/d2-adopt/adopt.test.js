@@ -563,6 +563,82 @@ use_cases: # 順番
     use_cases: [{ id: 'example', literal: 'a # b', block: '# 本文' }] });
 });
 
+test('旧版 YAML の依存が無いと止まり、片方ずつ導入しても結果が一致する', (t) => {
+  const { repo } = fixture(t, { change: (target) => {
+    edit(target, REQ, (text) => text + `extra: &details
+  double: "一行目
+    二行目"
+  single: '三行目
+    四行目'
+  uc_id: 000012345678
+  exponent_id: {uc_id: 0123e004}
+  other_number: 000012345678
+  date: 2026-01-02
+  timestamp: 2026-01-02T03:04:05Z
+  yes_value: yes
+  no_value: no
+  octal: 0o17
+  hex: 0x10
+alias: *details
+`);
+    edit(target, `${IMPL}/bootstrap.done.yaml`, (text) =>
+      text.replace(/usdm: .*/, `usdm: ${createHash('sha256').update(read(target, REQ)).digest('hex')}`));
+    edit(target, '.gitignore', (text) => text + '\nnode_modules/\n');
+    edit(target, 'docs/nfr/latest/nfr-grade.yaml', (text) =>
+      text.replace('毎日確認する', '"毎日\n                  確認する"'));
+  } });
+  const isolated = path.join(tmp(t), 'distillery2');
+  fs.cpSync(path.join(PLUGIN, '..'), isolated, { recursive: true });
+  const env = { ...process.env };
+  delete env.NODE_PATH;
+  delete env.D2_YAML_MODULE;
+  delete env.NODE_OPTIONS;
+  function run(script, args = [], status = 0) {
+    const file = path.join(isolated, 'skills/d2-adopt/scripts', script + '.js');
+    const result = spawnSync(process.execPath, ['--no-global-search-paths', file, '--repo', repo, ...args],
+      { encoding: 'utf8', env });
+    assert.equal(result.status, status, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
+  }
+
+  for (const script of ['inspect', 'copyUseCases']) {
+    const failed = run(script, [], 1);
+    assert.equal(failed.ok, false);
+    assert.match(failed.errors[0], /ライブラリ .* が見つかりません.*npm install --no-save yaml/);
+  }
+
+  const results = [];
+  for (const name of ['yaml', 'js-yaml']) {
+    const module = path.join(repo, 'node_modules', name);
+    fs.cpSync(path.dirname(require.resolve(name + '/package.json')), module, { recursive: true });
+    results.push(run('inspect'));
+    fs.rmSync(module, { recursive: true, force: true });
+  }
+  assert.deepEqual(results[0], results[1]);
+
+  for (const name of ['yaml', 'js-yaml']) {
+    const module = path.join(repo, 'node_modules', name);
+    fs.cpSync(path.dirname(require.resolve(name + '/package.json')), module, { recursive: true });
+    run('copyDocuments', ref);
+    run('copyUseCases', ref);
+    run('copyRecords', ref);
+    run('verifyCopies', [...ref, '--phase', 'copied', '--only', 'documents,use-cases,records']);
+
+    const requirements = parseYaml(read(repo, REQ_OUT));
+    assert.deepEqual(requirements.extra, {
+      double: '一行目 二行目', single: '三行目 四行目',
+      uc_id: '000012345678', exponent_id: { uc_id: '0123e004' }, other_number: 12345678,
+      date: '2026-01-02', timestamp: '2026-01-02T03:04:05Z',
+      yes_value: 'yes', no_value: 'no', octal: 15, hex: 16,
+    });
+    assert.deepEqual(requirements.alias, requirements.extra);
+    assert.equal(parseYaml(read(repo, UC_OUT)).use_cases[0].uc_id, '01234567');
+    assert.equal(parseYaml(read(repo, `${ADOPTED}/index.yaml`)).decisions.length, 1);
+    assert.match(read(repo, 'docs/nfr/nfr-grade.yaml'), /毎日 確認する/);
+    fs.rmSync(module, { recursive: true, force: true });
+  }
+});
+
 test('前提と承認イベントをそのまま写し、索引の判断種別と試行を照合する', (t) => {
   const { repo } = fixture(t);
   assert.equal(call(repo, 'copyRecords', ref).counts.decisions, 1);

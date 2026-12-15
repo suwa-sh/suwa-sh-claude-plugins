@@ -236,9 +236,25 @@ function inspect(source) {
   };
 }
 
+function documentCopy(source, out, input) {
+  const bytes = source.specs.read(input);
+  if (out !== REQUIREMENTS_OUT && out !== NFR_OUT) return bytes;
+  const text = bytes.toString('utf8');
+  const value = yaml(source.specs, input);
+  try {
+    if (isDeepStrictEqual(parseYaml(text), value)) return bytes;
+  } catch {
+    // 旧版だけが使う構文があれば、移行先で読める YAML を書き出す。
+  }
+  const converted = asYaml(value);
+  demand(isDeepStrictEqual(parseYaml(converted), value),
+    `distillery2 の YAML に変換できません: ${input}`);
+  return converted;
+}
+
 function copyDocuments(source) {
   const documents = documentPaths(source);
-  return { files: writeAll(source.target, [...documents].map(([out, input]) => [out, source.specs.read(input)])),
+  return { files: writeAll(source.target, [...documents].map(([out, input]) => [out, documentCopy(source, out, input)])),
     count: documents.size,
     regenerate: [
       ['d2-requirements/scripts/generateRequirementsMd.js', REQUIREMENTS_OUT],
@@ -341,7 +357,7 @@ function verifyCopies(source, groups, phase) {
     const missing = missingDocuments(source, target);
     demand(!missing.length, missing.join('、'));
     const pairs = documentPaths(source);
-    for (const [out, file] of pairs) if (out !== NFR_OUT) bytes(out, source.specs.read(file));
+    for (const [out, file] of pairs) if (out !== NFR_OUT) bytes(out, documentCopy(source, out, file));
     const before = nfrMetrics(yaml(source.specs, pairs.get(NFR_OUT)));
     const after = nfrMetrics(targetYaml(NFR_OUT));
     for (const [id, grade] of before) if (!isDeepStrictEqual(after.get(id), grade)) errors.push(`非機能の等級または理由が一致しません: ${id}`);

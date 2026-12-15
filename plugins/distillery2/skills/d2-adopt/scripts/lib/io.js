@@ -92,7 +92,7 @@ function disk(root, { tracked = false } = {}) {
   };
 }
 
-const yaml = (tree, file) => parseLegacyYaml(tree.read(file).toString('utf8'));
+const yaml = (tree, file) => parseLegacyYaml(tree.read(file).toString('utf8'), tree.yamlCwd || tree.root);
 const optionalYaml = (tree, file) => tree.has(file) ? yaml(tree, file) : null;
 const asYaml = (value) => `${stringifyYaml(value)}\n`;
 

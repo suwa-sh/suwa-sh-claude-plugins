@@ -1,71 +1,91 @@
 'use strict';
 
-const { parseYaml, BLOCK_SCALAR_RE } = require('../../../d2-common/scripts/lib/yaml');
+const { resolveDep } = require('../../../d2-common/scripts/lib/resolveDep');
 
-function stripInlineComment(value) {
-  let quote = null;
-  for (let i = 0; i < value.length; i++) {
-    const token = value[i];
-    const previous = value[i - 1];
-    if (quote) {
-      if ((quote === '"' && token === '\\') || (quote === "'" && token === "'" && value[i + 1] === "'")) i++;
-      else if (token === quote) quote = null;
-    } else if (token === '#' && (i === 0 || /\s/.test(previous))) {
-      return value.slice(0, i).trimEnd();
-    } else if ((token === '"' || token === "'") && (i === 0 || /[\s[{:,-]/.test(previous))) {
-      quote = token;
-    }
+const options = { env: 'D2_YAML_MODULE' };
+const idSpelling = /^(?:[0-9a-f]{8}|[0-9a-f]{12})$/;
+const parsers = new Map();
+
+class NumericIdCandidate {
+  constructor(source, value) {
+    this.source = source;
+    this.value = value;
   }
+
+  toString() { return String(this.value); }
+}
+
+// 数字だけの ID に加え、e を含むハッシュが指数表記として解決される場合も元の綴りを残す。
+const keepIdSpelling = (source, value) => idSpelling.test(source) && typeof value === 'number'
+  ? new NumericIdCandidate(source, value) : value;
+
+function restoreIds(value, key, seen = new WeakSet()) {
+  if (value instanceof NumericIdCandidate) return key === 'uc_id' ? value.source : value.value;
+  if (!value || typeof value !== 'object' || seen.has(value)) return value;
+  seen.add(value);
+  for (const name of Object.keys(value)) value[name] = restoreIds(value[name], name, seen);
   return value;
 }
 
-// 同じ列から始まるシーケンスだけを字下げする。ブロックスカラーの本文は構文として見ない。
-function parseLegacyYaml(text) {
-  // 共通の読み取りは本文の先頭にあるコメント形の行を飛ばす。本文内の印だけ一時的に置き換える。
-  let marker = '\uE000';
-  while (text.includes(marker)) marker += '\uE000';
-  const sequences = [];
-  let key = null;
-  let scalar = null;
-  const normalized = text.split('\n').map((line) => {
-    if (!line.trim()) return line;
-    const indent = line.search(/\S/);
-    if (scalar && indent > scalar.column) {
-      return scalar.pad + (line[indent] === '#' ? line.slice(0, indent) + marker + line.slice(indent) : line);
-    }
-    scalar = null;
-    const content = line.trim();
-    if (content.startsWith('#')) return line;
-    const item = /^-(?:\s|$)/.test(content);
-    while (sequences.length) {
-      const column = sequences.at(-1);
-      if (indent > column || (indent === column && item)) break;
-      sequences.pop();
-    }
-    if (item && key === indent) sequences.push(indent);
-    const pad = '  '.repeat(sequences.length);
-    const entry = /^(?:(- +))?(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^:[\]{}]+?):(?:\s+(.*)|$)/.exec(content);
-    const column = indent + (entry?.[1]?.length || 0);
-    const value = stripInlineComment(entry?.[2]?.trim() || '');
-    key = entry && !value ? column : null;
-    if (entry && BLOCK_SCALAR_RE.test(value)) scalar = { column, pad };
-    // 旧版には数字だけのハッシュ ID も引用せず書かれている。先頭の 0 を含めて文字列で読む。
-    const id = /^(\s*(?:- +)?uc_id:\s*)([0-9]{8}|[0-9]{12})(\s*(?:#.*)?)$/.exec(line);
-    if (!id && entry?.[2] && value !== entry[2].trim()) {
-      const heading = line.slice(0, indent + entry[0].length - entry[2].length);
-      return pad + (heading + value).trimEnd();
-    }
-    return pad + (id ? `${id[1]}"${id[2]}"${id[3]}` : line);
-  }).join('\n');
-  const restore = (value) => {
-    if (typeof value === 'string') return value.replaceAll(marker, '');
-    if (value && typeof value === 'object') {
-      for (const key of Object.keys(value)) value[key] = restore(value[key]);
-    }
-    return value;
+function yamlParser(yaml) {
+  return (text) => {
+    const doc = yaml.parseDocument(text, { version: '1.2', schema: 'core', merge: true });
+    if (doc.errors.length) throw doc.errors[0];
+    yaml.visit(doc, {
+      Scalar(_, node) {
+        node.value = keepIdSpelling(node.source, node.value);
+      },
+    });
+    return doc.toJS();
   };
-  const parsed = parseYaml(normalized);
-  return normalized.includes(marker) ? restore(parsed) : parsed;
 }
 
-module.exports = { parseLegacyYaml };
+function jsYamlParser(yaml) {
+  // 数値を解決する時点で元の表記を控え、構築された木の uc_id にだけ残す。
+  if (yaml.intCoreTag) {
+    const { intCoreTag, floatCoreTag, mergeTag, CORE_SCHEMA } = yaml;
+    const preserve = (tag) => ({
+      ...tag,
+      resolve: (source, explicit) => keepIdSpelling(source, tag.resolve(source, explicit)),
+    });
+    const schema = CORE_SCHEMA.withTags(mergeTag, preserve(intCoreTag), preserve(floatCoreTag));
+    return (text) => {
+      const docs = yaml.loadAll(text, { schema });
+      if (docs.length > 1) throw new Error('旧版の YAML は 1 文書ずつ指定してください。');
+      return docs[0];
+    };
+  }
+  const { int, float, merge, timestamp } = yaml.types;
+  const preserve = (tag) => new yaml.Type(tag.tag, {
+    kind: 'scalar',
+    resolve: tag.resolve,
+    construct: (source) => keepIdSpelling(source, tag.construct(source)),
+  });
+  const schema = yaml.CORE_SCHEMA.extend({
+    implicit: [preserve(int), preserve(float), merge],
+    explicit: [timestamp, ...yaml.DEFAULT_SCHEMA.explicit],
+  });
+  return (text) => yaml.load(text, { schema });
+}
+
+function legacyYamlParser(cwd) {
+  const key = JSON.stringify([cwd || process.cwd(), process.env[options.env] || '']);
+  if (parsers.has(key)) return parsers.get(key);
+  const resolved = resolveDep('yaml', { ...options, cwd }) || resolveDep('js-yaml', { cwd });
+  const remedy = '対象リポで npm install --no-save yaml を実行するか、D2_YAML_MODULE にモジュールの絶対パスを指定してください。';
+  if (!resolved) throw new Error(`旧版の YAML を読むライブラリ (yaml または js-yaml) が見つかりません。 ${remedy}`);
+  try {
+    const yaml = require(resolved);
+    const parse = yaml.parseDocument && yaml.visit ? yamlParser(yaml) : jsYamlParser(yaml);
+    parsers.set(key, parse);
+    return parse;
+  } catch (error) {
+    throw new Error(`旧版の YAML を読むライブラリを読み込めません (${resolved}): ${error.message}。 ${remedy}`);
+  }
+}
+
+function parseLegacyYaml(text, cwd) {
+  return restoreIds(legacyYamlParser(cwd)(text)) ?? {};
+}
+
+module.exports = { legacyYamlParser, parseLegacyYaml };

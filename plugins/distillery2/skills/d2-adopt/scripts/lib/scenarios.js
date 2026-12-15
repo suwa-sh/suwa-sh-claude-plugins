@@ -1,7 +1,8 @@
 'use strict';
 
 const path = require('node:path');
-const { demand, git, nulList, optionalYaml } = require('./io');
+const { demand, git, nulList } = require('./io');
+const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { removalPaths } = require('./source');
 const { targetUseCases, unique } = require('./artifacts');
 const { parseFeature } = require('../../../d2-common/scripts/lib/gherkin');
@@ -43,7 +44,8 @@ function scenarioContext(source) {
   const index = new Map();
   const done = new Set();
   const configured = new Map();
-  const layout = scenariosOf(optionalYaml(source.target, '.distillery/config.yaml') || {});
+  const config = '.distillery/config.yaml';
+  const layout = scenariosOf(source.target.has(config) ? parseYaml(source.target.read(config).toString('utf8')) : {});
   if (source.useCases.length) for (const uc of targetUseCases(source, { allowIncomplete: true })) {
     if (uc.status === 'done') {
       done.add(uc.slug);

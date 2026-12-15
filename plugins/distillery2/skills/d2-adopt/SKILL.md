@@ -9,6 +9,8 @@ description: 旧版の distillery と distillery-impl から distillery2 へ乗�
 
 乗り換えの手順は未記載です。
 
+旧版の YAML を読むには `yaml` または `js-yaml` が必要です。導入方法は[スクリプトの入出力](references/scripts.md)にあります。
+
 パスの定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にあります。
 各段の入出力の正本は [dataflow.yaml](../d2-common/references/dataflow.yaml) です。
 

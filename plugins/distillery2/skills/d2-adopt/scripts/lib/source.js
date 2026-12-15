@@ -1,5 +1,7 @@
 'use strict';
 
+const { legacyYamlParser } = require('./legacyYaml');
+
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
@@ -42,6 +44,7 @@ function sourceLocation(root, absolute) {
 
 function openSource(opts) {
   const root = rootDir(opts.repo);
+  legacyYamlParser(root);
   const target = disk(root);
   const baseline = opts.ref ? snapshot(root, opts.ref) : null;
   const original = baseline || disk(root, { tracked: true });
@@ -75,6 +78,7 @@ function openSource(opts) {
   demand(prefix !== undefined && (input !== undefined || prefix === 'docs'),
     `復旧用コミットから必須の要求を読めません (${REQUIREMENTS})。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください`);
   const specPath = (file) => path.posix.join(prefix, file);
+  specs.yamlCwd = root;
   const specRepo = gitRoot(path.join(specs.root, prefix)) || specs.root;
   if (specRepo !== root && inside(root, specRepo)) target.readOnlyRoot = specRepo;
   const map = optionalYaml(original, `${IMPL}/uc-map.yaml`);
