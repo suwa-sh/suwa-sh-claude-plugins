@@ -40,7 +40,7 @@ d2-run が作る**すべての commit** (簿記の commit `impl(<slug>): <stage>
 3. 再開時 (main マージの done が無い) は `branch_started` の `feature_branch` と現在 branch が一致することを確認する。違う branch なら
    clean のときだけ switch。`base_head` (`runState.js status` の `base_head`。写し直した後は写し直した先の main) が HEAD の祖先でなければ停止する。
    main マージ 1 の 2 で止まった後に人が feature に足した commit (UC と無関係な static の落ちの修正。main-merge.md「手順 1: 3 つの作業」) も件名は `impl(<slug>): ` なので件名の検査を通り、squash で UC の 1 commit に入る (0.1.32 実走 P1)
-4. main マージの done がある UC は終わっている (feature は main マージの最後に消す。残っていれば起動時の自動選択の `cleanup` が片付ける)。完了時の点検ログは main-merge.md「取り込み後の片付け」に従う。remote `origin` があり `origin/main..main` に commit があれば、
+4. main マージの done がある UC は終わっている (feature は main マージの最後に消す。残っていれば起動時の自動選択の `cleanup` が片付ける)。push 失敗から再開するときと、完了時の点検ログは main-merge.md「取り込み後の片付け」に従う。remote `origin` があり `origin/main..main` に commit があれば、
    自動選択の `push` が `git push origin main` をやり直す (main マージ・上流の差分のどれの後でも同じ。`delivery: local` のときだけ。`pr` のときは main へ push せず、自動選択は取り込み待ちの PR を `pr` で返す)
 
 ## 段階ごとの commit
@@ -93,7 +93,7 @@ main マージの done は main の上で commit する (`impl(<slug>): delivere
 4. `git branch -d feature/<slug>`
 5. 次の UC は main から新しい run で始める (自動では続けない)
 
-main マージの done の commit と 4 の間で止まると、feature が残る。次の起動の自動選択 (`cleanup`) が「main の run に main マージの done がある feature」を main マージ済みとみなして片付ける。
+main マージの done の commit と 4 の間で止まると、feature が残る。次の起動の自動選択 (`cleanup`) が「main の run に main マージの done がある feature」を main マージ済みとみなす。main-merge.md「取り込み後の片付け」に従う。
 
 ## 旧形式の片付け (0.1.25 までに PR で main マージした run)
 

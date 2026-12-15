@@ -1499,3 +1499,11 @@ test('取り込み後に対象の機能の点検ログだけを片付け、一�
   assert.match(mergeDoc, /一括チェック \(`node scripts\/check\.mjs --mode ci`\) の作業フォルダは対象リポのルート/);
   assert.match(read(TEMPLATE), /一括チェック \(`node scripts\/check\.mjs --mode ci`\) を含め、コマンドは 1 つずつ、対象リポのルートで回し/);
 });
+
+test('手元の取り込みで push に失敗した後は cleanup で push と点検ログの片付けまで終える', () => {
+  const mergeDoc = read('skills/d2-run/references/main-merge.md');
+  assert.match(mergeDoc, /拒否されたら止まって報告する \(force push はしない。再開は下の「取り込み後の片付け」\)/);
+  assert.match(mergeDoc, /`cleanup` を返したら、対象の feature を消す前に手順 7 の 2 つの push をやり直す/);
+  assert.match(mergeDoc, /両方が通ったら feature を消し、その機能の点検ログの片付けまで行ってから自動選択に戻る/);
+  assert.match(raw(SKILL), /\[references\/main-merge\.md\]\(references\/main-merge\.md\) \| deliver 段階の前、取り込み済み機能の `cleanup` の前/);
+});
