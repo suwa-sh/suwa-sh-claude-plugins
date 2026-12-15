@@ -15,7 +15,7 @@
 | `copyIssues.js` | 同上 | `files`、`count` |
 | `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
 | `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
-| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 3`、`suites: [{suite, tests}]`、`total`。比較は `before`、`after`、`errors` |
+| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` |
 | `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
@@ -29,13 +29,14 @@ Git の読み込み元では、存在確認・読み取り・列挙をコミッ�
 
 各結果には `name` と `status` がある。
 TAP は親を `kind: group` で区別し、親からの名前の配列を `path` に入れる。
-JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。
-Cucumber は機能名とシナリオ名を `path` に入れる。step の結果を確定できないときは工程名とシナリオを表示し、控えの作成と比較を止める。
+JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。Vitest/Jest に親グループ名とテスト名が分けて記録されていれば、階層を維持する。
+Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名、シナリオ名、step の名前を記録する。ファイルや step の名前がない控えでは該当箇所は空にする。step の結果を確定できないときは工程名とシナリオを表示し、控えの作成と比較を止める。
 
 ## 点検で作る範囲の控え
 
 控えの保存先には仕様の置き場の外にあるファイルを指定する。
 仕様のディレクトリから Git のルートを求める。実装リポ内に入れ子になった別のリポも含め、別の Git リポにある場合はその実体ルートの外を指定する。
+写しや削除の対象が別の仕様リポに入る場合も処理を止める。
 削除と保護対象の検査では、点検した commit を指す `--ref` と同じ控えを渡す。
 
 | 欄 | 内容 |
@@ -47,7 +48,7 @@ Cucumber は機能名とシナリオ名を `path` に入れる。step の結果�
 | `settings`・`settings_files` | 点検で許可した設定ファイルのパス一覧 |
 
 設定には、点検時の commit にある通常ファイルを 1 件ずつ指定する。
-シナリオ、削除対象、旧版の実装設定にあるティアのディレクトリ配下の実行可能ファイルを指定すると点検が止まる。
+シナリオ、削除対象、[旧版の配置で保護するファイル](../scripts/lib/protected-layout.json)を指定すると点検が止まる。旧版の実装設定にあるティアのフォルダに本番コード・単体テスト・step 定義・データ移行の配置を当てはめる。
 確認ページでは `settings_files` を 1 件ずつ表示する。
 削除候補、シナリオ、指定した設定のいずれにも当たらない既存ファイルは、内容と実行属性を保護する。
 
@@ -71,6 +72,7 @@ Cucumber は機能名とシナリオ名を `path` に入れる。step の結果�
 文書だけの乗り換えで機能一覧が無い場合も、最後の検査に比較を省略した理由を出す。
 
 `contracts/planned/` 以下には、旧版の契約を読み込み元のルートからの相対パスで置く。旧版の機能一覧にある明示の対応 `contract_elements: [{contract, element}]` と、契約カタログ `contracts.json` の `provides` / `consumes` を拾う。未完了分を `uc-index.yaml` の `version: "1.0"` と `mappings: [{uc_id, contract, element, role?, tier?}]` に書く。完了済み分も同じ欄で標準出力の `completed` に返す。
+カタログがある場合は、各機能の `provides` と `consumes` が配列であることを確かめる。
 
 ## 完了済み機能の証拠
 

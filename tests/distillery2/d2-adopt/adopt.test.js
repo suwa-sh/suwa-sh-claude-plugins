@@ -217,6 +217,82 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('Cucumber の同名シナリオもファイルと例のステップで識別する', (t) => {
+  const repo = tmp(t);
+  const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));
+  const report = (uri, example) => JSON.stringify([{ name: '通知', uri, elements: [
+    { name: '送信', steps: [{ name: example, result: { status: 'passed' } }] },
+  ] }]);
+  write(repo, 'reports.json', JSON.stringify([{ suite: '受入', file: 'result', format: 'cucumber-json' }]));
+  write(repo, 'result', report('features/auth.feature', '受信先 A'));
+  write(repo, 'before.json', JSON.stringify(capture(repo, 'reports.json')));
+  write(repo, 'result', report(path.join(repo, 'features/auth.feature'), '受信先 A'));
+  assert.equal(compare(repo, 'before.json', 'reports.json').ok, true);
+  for (const [uri, example] of [['features/payments.feature', '受信先 A'], ['features/auth.feature', '受信先 B']]) {
+    write(repo, 'result', report(uri, example));
+    assert.match(compare(repo, 'before.json', 'reports.json').errors[0], /結果が変わったか消えました/);
+  }
+});
+
+test('機能一覧にない旧版の状態記録と、追跡外の状態記録を点検で拒む', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  call(repo, 'inspect');
+  const orphan = IMPL + '/abcdef04/status.yaml';
+  writeYaml(repo, orphan, { state: 'completed' });
+  commit(repo, '機能一覧にない状態');
+  assert.match(call(repo, 'inspect', [], 1).errors.join(' '), /機能一覧にない/);
+  assert.match(call(repo, 'verifyCopies', ['--ref', 'HEAD', '--only', 'records', '--phase', 'final'], 1).errors.join(' '), /機能一覧にない/);
+  const known = IMPL + '/abcdef02/status.yaml';
+  write(repo, '.gitignore', '/' + known + '\n');
+  commit(repo, '状態を追跡外にする');
+  writeYaml(repo, known, { state: 'running' });
+  assert.match(call(repo, 'inspect', [], 1).errors.join(' '), /復旧用コミットから機能の状態記録/);
+});
+
+test('API カタログの対応欄が欠けたら空の対応として扱わない', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  const catalog = 'docs/specs/latest/_cross-cutting/api/contracts.json';
+  const marker = IMPL + '/bootstrap.done.yaml';
+  const done = parseLegacyYaml(read(repo, marker));
+  const row = { business: '連絡', buc: '通知', uc: '送信する', provides: [], consumes: [] };
+  for (const useCases of [[row], [{ ...row, consumes: undefined }], undefined]) {
+    const contents = JSON.stringify({ use_cases: useCases });
+    write(repo, catalog, contents);
+    done.inputs_sha256.conditional_inputs.contracts_json = { path: catalog, exists: true,
+      sha256: createHash('sha256').update(contents).digest('hex') };
+    writeYaml(repo, marker, done);
+    commit(repo, 'カタログの対応欄');
+    if (useCases?.[0].consumes) call(repo, 'inspect');
+    else assert.match(call(repo, 'inspect', [], 1).errors[0], /API カタログの (consumes|use_cases)/);
+  }
+});
+
+test('仕様リポが写し先と重なる場合は別リポへの書き込みを拒む', (t) => {
+  const repo = tmp(t);
+  const legacy = tmp(t);
+  oldFiles(legacy);
+  const specs = path.join(repo, 'docs');
+  fs.renameSync(path.join(legacy, 'docs'), specs);
+  start(specs);
+  write(repo, '.gitignore', '/docs/\n');
+  start(repo);
+  const args = ['--source', specs];
+  call(repo, 'inspect', args);
+  assert.match(call(repo, 'copyDocuments', [...args, ...ref], 1).errors[0], /別の仕様リポ/);
+  assert.equal(fs.existsSync(path.join(specs, 'requirements')), false);
+});
+
+test('旧版に機能一覧がなくても既存シナリオの本文を照合する', (t) => {
+  const repo = tmp(t);
+  oldFiles(repo);
+  write(repo, ACCEPTANCE, 'Feature: 受入\n  Scenario: 確認\n    Given 元の条件\n');
+  start(repo);
+  const args = [...ref, '--only', 'scenarios', '--phase', 'final'];
+  call(repo, 'verifyCopies', args);
+  edit(repo, ACCEPTANCE, (text) => text.replace('元の条件', '別の条件'));
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /criteria\.feature/);
+});
+
 test('第3回・指摘10: 分割契約の型・チャネルの消失と同一ファイルの参照切れを拒む', () => {
   const { openSource, shapeErrors } = require(path.join(SCRIPTS, 'lib/source'));
   const { verifyCopies } = require(path.join(SCRIPTS, 'lib/checks'));
@@ -240,12 +316,13 @@ test('第3回・指摘10: 分割契約の型・チャネルの消失と同一フ
 });
 
 test('第3回・指摘9: 条件付きの単一ファイルは現物と存在・ハッシュを照合する', (t) => {
-  for (const mode of ['same', 'different', 'no-hash', 'no-row', 'false', 'gone', 'absent']) {
+  for (const mode of ['same', 'different', 'no-hash', 'no-row', 'false', 'gone', 'absent', 'directory']) {
     const { repo } = fixture(t, { implemented: false, change(target) {
       const doneFile = IMPL + '/bootstrap.done.yaml';
       const done = parseLegacyYaml(read(target, doneFile));
       const file = 'docs/specs/latest/_cross-cutting/api/cli-command-contract.yaml';
-      if (!['gone', 'absent'].includes(mode)) write(target, file, 'commands: []\n');
+      if (mode === 'directory') write(target, file + '/.gitkeep', '');
+      else if (!['gone', 'absent'].includes(mode)) write(target, file, 'commands: []\n');
       const input = { path: file, exists: !['false', 'absent'].includes(mode) };
       if (['same', 'different', 'gone'].includes(mode)) input.sha256 = createHash('sha256')
         .update(mode === 'different' ? 'commands: [other]\n' : 'commands: []\n').digest('hex');
@@ -259,7 +336,7 @@ test('第3回・指摘9: 条件付きの単一ファイルは現物と存在・�
 });
 
 test('第3回・指摘8: S9 の確認資料と完了印のティア試行をそれぞれ照合する', (t) => {
-  for (const mismatch of [null, 'event', 'marker', 'missing-tier-attempt']) {
+  for (const mismatch of [null, 'event', 'marker', 'missing-tier-attempt', 'missing-marker']) {
     const { repo } = fixture(t, { change(target) {
       const id = '20261101_000000_review_generated';
       const approved = `docs/impl/events/${REVIEW}/event.yaml`;
@@ -270,12 +347,14 @@ test('第3回・指摘8: S9 の確認資料と完了印のティア試行をそ�
         tiers: [{ tier: 'service', attempt: mismatch === 'missing-tier-attempt' ? undefined : mismatch === kind ? 1 : 2 }] });
       writeYaml(target, `docs/impl/events/${id}/event.yaml`, { event_id: id, uc_id: '01234567',
         stage: 'S9', type: 'stage_completed', payload: { implementation_review_evidence: evidence('event') } });
-      writeYaml(target, IMPL + '/01234567/stages/S9_review_generated.done.yaml', {
-        stage: 'S9', uc_id: '01234567', implementation_review_evidence: evidence('marker'),
-      });
+      if (mismatch !== 'missing-marker') {
+        writeYaml(target, IMPL + '/01234567/stages/S9_review_generated.done.yaml', {
+          stage: 'S9', uc_id: '01234567', implementation_review_evidence: evidence('marker'),
+        });
+      }
     } });
     const out = call(repo, 'inspect', [], mismatch ? 1 : 0);
-    if (mismatch) assert.match(out.errors.join(' '), /S9.*別の試行/);
+    if (mismatch) assert.match(out.errors.join(' '), /S9.*(?:別の試行|完了の記録がありません)/);
     else {
       call(repo, 'copyRecords', ref);
       call(repo, 'verifyCopies', [...ref, '--only', 'records']);
@@ -320,6 +399,13 @@ function nestedSpecs(t, { untrackedBuc = false } = {}) {
 test('第3回・指摘6: 入れ子の別仕様リポ全体へ控えを書かない', (t) => {
   const { repo, specs, args } = nestedSpecs(t);
   assert.equal(call(repo, 'inspect', args).kind, 'documents-only');
+  const alias = path.join(tmp(t), 'repo-link');
+  fs.symlinkSync(fs.realpathSync(repo), alias);
+  assert.equal(call(fs.realpathSync(repo), 'inspect', ['--source', path.join(alias, 'spec-repo/docs')]).kind, 'documents-only');
+  const sourceLink = path.join(repo, 'spec-link');
+  fs.symlinkSync(specs, sourceLink);
+  assert.match(call(repo, 'inspect', ['--source', sourceLink], 1).errors[0], /シンボリックリンク/);
+  fs.unlinkSync(sourceLink);
   const forbidden = path.join(specs, 'scope.json');
   assert.match(call(repo, 'inspect', [...args, '--write-scope', forbidden], 1).errors[0], /仕様を読み込む場所の外/);
   assert.equal(fs.existsSync(forbidden), false);
@@ -370,6 +456,7 @@ test('第3回・指摘3: 未着手の機能にも試行と完了印の混入を�
   call(repo, 'copyUseCases', ref);
   call(repo, 'copyRecords', ref);
   const args = [...ref, '--only', 'records', '--phase', 'final'];
+  write(repo, '.distillery/runs/.gitkeep', '');
   call(repo, 'verifyCopies', args);
   for (const file of ['attempt-7/attempt.json', 'stages/deliver.done.yaml']) {
     const run = '.distillery/runs/check-notice';
@@ -377,6 +464,8 @@ test('第3回・指摘3: 未着手の機能にも試行と完了印の混入を�
     assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /check-notice/);
     fs.rmSync(path.join(repo, run), { recursive: true });
   }
+  fs.mkdirSync(path.join(repo, '.distillery/runs/check-notice/stages/deliver.done.yaml'), { recursive: true });
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /check-notice/);
 });
 
 test('第3回・指摘2: API カタログの空欄は同じ機能の DB・コマンドに及ばない', (t) => {

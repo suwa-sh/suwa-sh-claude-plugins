@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, git, locate, lstat, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
 const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPaths, legacyPath,
-  resolveContractInput, contractInputCandidates } = require('./source');
+  resolveContractInput, contractInputCandidates, statusFiles, orphanStatusErrors } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
@@ -69,7 +69,9 @@ function conditionalErrors(source, entries, verifyHash) {
         `実装準備の条件付き入力のパスが一致しません: ${label}`);
       demand(input.exists === Boolean(stat), `実装準備の条件付き入力の存在が一致しません: ${label} (${input.path})`);
       if (!stat) continue;
-      demand(stat.isFile() || stat.isDirectory(), `実装準備の条件付き入力がファイルでもディレクトリでもありません: ${label}`);
+      const validType = label === 'storybook_app' ? stat.isDirectory()
+        : stat.isFile() || (!Object.hasOwn(conditionalPaths, label) && stat.isDirectory());
+      demand(validType, `実装準備の条件付き入力のファイル種別が一致しません: ${label}`);
       if (stat.isFile()) verifyHash(label, found.tree, found.file, input.sha256);
     } catch (error) { errors.push(error.message); }
   }
@@ -179,7 +181,16 @@ function inspect(source) {
   }
   errors.push(...prepareErrors(source));
   if (source.original.has(`${IMPL}/run-lease.yaml`)) errors.push('旧版の実行リースが残っています');
-  for (const file of source.original.list(IMPL).filter((f) => /^docs\/impl\/latest\/[^/]+\/status\.yaml$/.test(f))) {
+  const oldStatuses = statusFiles(source);
+  errors.push(...orphanStatusErrors(source, oldStatuses));
+  const trackedStatuses = new Set(oldStatuses);
+  for (const id of source.target.children(IMPL).filter((name) => /^[a-f0-9]{8}(?:[a-f0-9]{4})?$/.test(name))) {
+    const file = `${IMPL}/${id}/status.yaml`;
+    if (!trackedStatuses.has(file) && source.target.has(file)) {
+      errors.push(`復旧用コミットから機能の状態記録を読めません: ${file}`);
+    }
+  }
+  for (const file of oldStatuses) {
     const { state } = yaml(source.original, file);
     if (state !== 'completed') errors.push(`進行中の機能があります: ${file} (${state})`);
   }
@@ -379,10 +390,10 @@ function verifyCopies(source, groups, phase) {
     Object.assign(counts, { contracts: original.size, planned_mappings: planned.length, completed_mappings: completed.length });
   });
   check('scenarios', () => {
-    if (!source.useCases.length) return;
+    const files = scenarioFiles(source);
+    if (!files.length) return;
     demand(source.baseline, 'シナリオの一致検査には --ref が必要です');
     const context = scenarioContext(source);
-    const files = scenarioFiles(source);
     for (const file of files) bytes(file, scenarioContent(source, context, file));
     counts.scenarios = files.length;
   });

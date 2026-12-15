@@ -28,6 +28,18 @@ function specPrefix(tree, preferred) {
     .find((prefix) => tree.has(path.posix.join(prefix, REQUIREMENTS)));
 }
 
+function sourceLocation(root, absolute) {
+  // /var など外側の別名は実体に直し、リポの中へ入った後は locate でリンクを拒む。
+  let current = path.parse(absolute).root;
+  const parts = absolute.slice(current.length).split(path.sep).filter(Boolean);
+  while (parts.length && !inside(root, current)) {
+    const next = path.join(current, parts.shift());
+    current = lstat(next) ? rootDir(next) : next;
+    demand(!inside(root, current) || current === root, '仕様の置き場と実装リポの実体が重なっています');
+  }
+  return parts.length ? locate(current, parts.join('/')) : current;
+}
+
 function openSource(opts) {
   const root = rootDir(opts.repo);
   const target = disk(root);
@@ -38,10 +50,9 @@ function openSource(opts) {
   let preferred;
   const input = opts.source ?? config?.specs_root;
   if (input !== undefined) {
-    const absolute = path.resolve(opts.source === undefined ? root : process.cwd(), input);
+    const absolute = sourceLocation(root, path.resolve(opts.source === undefined ? root : process.cwd(), input));
     const relativeRoot = path.relative(root, absolute);
     if (inside(root, absolute)) {
-      if (relativeRoot) locate(root, relativeRoot);
       const top = gitRoot(absolute);
       if (top && top !== root) {
         specs = disk(top, { tracked: true });
@@ -64,6 +75,8 @@ function openSource(opts) {
   demand(prefix !== undefined && (input !== undefined || prefix === 'docs'),
     `復旧用コミットから必須の要求を読めません (${REQUIREMENTS})。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください`);
   const specPath = (file) => path.posix.join(prefix, file);
+  const specRepo = gitRoot(path.join(specs.root, prefix)) || specs.root;
+  if (specRepo !== root && inside(root, specRepo)) target.readOnlyRoot = specRepo;
   const map = optionalYaml(original, `${IMPL}/uc-map.yaml`);
   const useCases = Array.isArray(map?.use_cases) ? map.use_cases : [];
   const status = new Map(useCases.map((uc) => {
@@ -71,7 +84,7 @@ function openSource(opts) {
     demand(!id.includes('/'), `機能 ID が不正です: ${id}`);
     return [id, optionalYaml(original, `${IMPL}/${id}/status.yaml`)];
   }));
-  return { target, original, baseline, specs, prefix, specPath, config, map, useCases, status,
+  return { target, original, baseline, specs, specRepo, prefix, specPath, config, map, useCases, status,
     kind: [...status.values()].some((s) => s?.state === 'completed') ? 'implemented'
       : config || map ? 'prepared' : 'documents-only' };
 }
@@ -194,6 +207,15 @@ function scenarioNameErrors(source) {
   return errors;
 }
 
+function statusFiles(source) {
+  return source.original.list(IMPL).filter((file) => /^docs\/impl\/latest\/[^/]+\/status\.yaml$/.test(file));
+}
+
+function orphanStatusErrors(source, files) {
+  return files.filter((file) => !source.status.has(path.posix.basename(path.posix.dirname(file))))
+    .map((file) => `旧版の機能一覧にない機能の状態記録があります: ${file}`);
+}
+
 // 旧版 bootstrap が配った原本の指紋。改訂済みのローカルルールは保存する。
 const devRules = {
   'coding-rules.md': '0b59d4488e5d85ab223210291cc8b697c7071f26200fb0e2b2c56219f0833391',
@@ -231,4 +253,4 @@ function removalPaths(source, files) {
 }
 
 module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath,
-  contractLockErrors, scenarioNameErrors, resolveContractInput, contractInputCandidates };
+  contractLockErrors, scenarioNameErrors, resolveContractInput, contractInputCandidates, statusFiles, orphanStatusErrors };

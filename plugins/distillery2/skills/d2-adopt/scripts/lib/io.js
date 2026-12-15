@@ -96,9 +96,16 @@ const yaml = (tree, file) => parseLegacyYaml(tree.read(file).toString('utf8'));
 const optionalYaml = (tree, file) => tree.has(file) ? yaml(tree, file) : null;
 const asYaml = (value) => `${stringifyYaml(value)}\n`;
 
+function locateWritable(target, file) {
+  const absolute = locate(target.root, file);
+  demand(!target.readOnlyRoot || !inside(target.readOnlyRoot, absolute),
+    `別の仕様リポ内のファイルは変更できません: ${file}`);
+  return absolute;
+}
+
 function writeAll(target, files, { replace = false } = {}) {
   const pending = [...files].map(([file, content]) => {
-    const absolute = locate(target.root, file);
+    const absolute = locateWritable(target, file);
     const stat = lstat(absolute);
     if (stat && stat.isFile() && fs.readFileSync(absolute).equals(Buffer.from(content))) return null;
     demand(!stat || (replace && stat.isFile() && stat.nlink === 1), `出力先に別のファイルがあります: ${file}`);
@@ -140,4 +147,4 @@ function inside(parent, child) {
 }
 
 module.exports = { demand, lstat, relative, locate, git, nulList, snapshot, disk, yaml,
-  optionalYaml, asYaml, writeAll, rootDir, gitRoot, inside };
+  optionalYaml, asYaml, writeAll, locateWritable, rootDir, gitRoot, inside };

@@ -4,7 +4,7 @@ const { parseYaml: parseApprovalYaml } = require('./approvalYaml');
 const { isDeepStrictEqual } = require('node:util');
 const { createHash } = require('node:crypto');
 const { asYaml, demand, optionalYaml, relative, yaml } = require('./io');
-const { IMPL, REQUIREMENTS, shapeErrors } = require('./source');
+const { IMPL, REQUIREMENTS, shapeErrors, statusFiles, orphanStatusErrors } = require('./source');
 const { useCaseData } = require('./artifacts');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { acceptanceIndex, ucAcceptance } = require('../../../d2-common/scripts/lib/acceptance');
@@ -52,6 +52,7 @@ function approvalFor(source, uc) {
     recorded.push(generated.attempt, generated.payload?.attempt, ...tierAttempts(generated.payload));
   }
   const marker = optionalYaml(source.original, `${IMPL}/${ucId}/stages/S9_review_generated.done.yaml`);
+  demand(!generatedId || marker, `S9 の確認資料に対応する完了の記録がありません: ${ucId}`);
   if (marker) {
     demand(marker.stage === 'S9' && marker.uc_id === ucId, `S9 の完了の記録が承認と一致しません: ${ucId}`);
     recorded.push(marker.tier_impl_attempt, marker.attempt, ...tierAttempts(marker));
@@ -194,6 +195,8 @@ function deliverMarker(source, { uc, status, approval, index }) {
 }
 
 function completedRecords(source) {
+  const errors = orphanStatusErrors(source, statusFiles(source));
+  demand(!errors.length, errors.join('、'));
   const files = new Map();
   const { counts, notes, add } = recordSummary();
   if (!source.useCases.length) return { files, counts, notes };
@@ -209,17 +212,18 @@ function completedRecords(source) {
 
 function verifyRecords(source) {
   const { counts, notes, add } = recordSummary();
-  const errors = [];
+  const errors = orphanStatusErrors(source, statusFiles(source));
   const { target } = source;
   const runs = '.distillery/runs';
   const completed = new Set();
   const delivered = new Set();
   for (const slug of target.children(runs)) {
     const run = `${runs}/${segment(slug)}`;
+    if (target.has(run)) continue;
     if (target.children(run).some((name) => name.startsWith('attempt-'))) {
       errors.push(`別の試行の記録が混ざっています: ${run}`);
     }
-    if (target.has(`${run}/stages/deliver.done.yaml`)) delivered.add(run);
+    if (target.children(`${run}/stages`).includes('deliver.done.yaml')) delivered.add(run);
   }
   // 写しの出力を利用せず、旧版のファイルと承認イベントから索引を集計する。
   for (const evidence of source.useCases.length ? evidenceRecords(source) : []) {

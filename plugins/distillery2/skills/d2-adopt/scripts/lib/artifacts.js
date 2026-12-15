@@ -228,28 +228,37 @@ function plannedMappings(source) {
     }
   }
   const catalog = source.specPath(`${API}/contracts.json`);
-  const entries = source.specs.has(catalog) ? yaml(source.specs, catalog).use_cases : null;
-  if (Array.isArray(entries)) {
+  const suppliedCatalog = source.specs.has(catalog);
+  const entries = suppliedCatalog ? yaml(source.specs, catalog)?.use_cases : [];
+  demand(Array.isArray(entries), `API カタログの use_cases を読めません: ${catalog}`);
+  if (suppliedCatalog) {
     const useCasesByName = new Map(source.useCases.map((uc) => [identity(uc), uc]));
     const names = specCaseIds(specCases(source));
     const declarations = new Map([...types].map(([id, type]) => [type, id]));
+    const seen = new Set();
     for (const entry of entries) {
       const key = identity(entry);
       const uc = useCasesByName.get(key);
       const uc_id = uc?.uc_id || names.get(key);
       demand(uc_id, `契約カタログが未知の機能を参照しています: ${entry.uc}`);
+      demand(!seen.has(uc_id), `API カタログで機能が重複しています: ${entry.uc}`);
+      seen.add(uc_id);
       const catalogKinds = apiKinds.filter((type) => !explicit.has(contractPair(uc_id, type)));
       for (const type of catalogKinds) explicit.add(contractPair(uc_id, type));
-      for (const role of ['provides', 'consumes']) for (const operation of entry[role] || []) {
-        const { kind, operation_id: element, tier } = operation;
-        demand(apiKinds.includes(kind) && typeof element === 'string' && element, `契約要素が不正です: ${entry.uc}`);
-        if (!catalogKinds.includes(kind)) continue;
-        put({ uc_id, contract: declarations.get(kind) || kind, element, role, tier });
+      for (const role of ['provides', 'consumes']) {
+        demand(Array.isArray(entry[role]), `API カタログの ${role} を読めません: ${entry.uc}`);
+        for (const operation of entry[role]) {
+          const { kind, operation_id: element, tier } = operation;
+          demand(apiKinds.includes(kind) && typeof element === 'string' && element && typeof tier === 'string' && tier,
+            `契約要素が不正です: ${entry.uc}`);
+          if (!catalogKinds.includes(kind)) continue;
+          put({ uc_id, contract: declarations.get(kind) || kind, element, role, tier });
+        }
       }
     }
   }
   return {
-    supplied: Array.isArray(entries) || source.useCases.some((uc) => Object.hasOwn(uc, 'contract_elements')),
+    supplied: suppliedCatalog || source.useCases.some((uc) => Object.hasOwn(uc, 'contract_elements')),
     explicit_pairs: [...explicit].sort().map((key) => JSON.parse(key)),
     planned: [...new Map(rows.planned.map((row) => [JSON.stringify(row), row])).values()],
     completed: [...new Map(rows.completed.map((row) => [JSON.stringify(row), row])).values()],

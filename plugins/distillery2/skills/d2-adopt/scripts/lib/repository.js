@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, git, gitRoot, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
+const { demand, git, locate, locateWritable, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
 const protectedLayout = require('./protected-layout.json');
@@ -57,7 +57,7 @@ function saveScope(source, inspection, file, settings, commit) {
     copy: inspection.copy, remove, settings: allowed, settings_files: allowed };
   const absolute = scopeLocation(source.target.root, file);
   const specRoot = path.join(source.specs.root, source.prefix);
-  const specRepo = gitRoot(specRoot) || source.specs.root;
+  const specRepo = source.specRepo;
   demand(!inside(specRoot, absolute) && (specRepo === source.target.root || !inside(specRepo, absolute)),
     '範囲の控えは仕様を読み込む場所の外に書いてください');
   writeAll(disk(path.dirname(absolute)), [[path.basename(absolute), `${JSON.stringify(scope, null, 2)}\n`]]);
@@ -123,7 +123,8 @@ function removeLegacy(source, scopeFile, dryRun) {
     demand(source.baseline.has(file), `復旧用の参照に無いので削除できません: ${file}`);
     demand(equalBytes(source.target, file, source.baseline.read(file)), `復旧用の参照から変更されているため削除できません: ${file}`);
   }
-  if (!dryRun) for (const file of pending) fs.unlinkSync(locate(source.target.root, file));
+  const paths = pending.map((file) => locateWritable(source.target, file));
+  if (!dryRun) for (const file of paths) fs.unlinkSync(file);
   return { ref: source.baseline.sha, dry_run: dryRun, files: pending, skipped: files.filter((file) => !pending.includes(file)) };
 }
 

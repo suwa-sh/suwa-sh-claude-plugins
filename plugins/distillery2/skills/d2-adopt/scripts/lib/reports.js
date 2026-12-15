@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 const { demand, disk, inside, lstat, relative, rootDir } = require('./io');
 const { summarize } = require('../../../d2-common/scripts/lib/testReport');
 
@@ -127,12 +128,13 @@ function junitTests(text, suite) {
   return tests;
 }
 
-function cucumberTests(text, suite) {
+function cucumberTests(text, suite, root) {
   const features = JSON.parse(text);
   demand(Array.isArray(features), 'Cucumber の機能を読めません: ' + suite);
   return features.flatMap((feature) => {
     demand(Array.isArray(feature?.elements) && (!feature.elements.length || hasName(feature.name)),
       'Cucumber の機能名またはシナリオを読めません: ' + suite);
+    const uri = hasName(feature.uri) ? reportPath(root, feature.uri) : null;
     return feature.elements.map((scenario) => {
       demand(hasName(scenario?.name), 'Cucumber のシナリオ名を読めません: ' + suite + ' / ' + feature.name);
       const name = feature.name + ' > ' + scenario.name;
@@ -142,13 +144,14 @@ function cucumberTests(text, suite) {
       'Cucumber の step の結果を確定できません: ' + suite + ' / ' + name);
       const status = results.some((value) => ['failed', 'ambiguous'].includes(value)) ? 'failed'
         : results.every((value) => value === 'passed') ? 'passed' : 'skipped';
-      return { name, status, path: [feature.name, scenario.name] };
+      const steps = scenario.steps.map((step) => step.name ?? null);
+      return { name, status, path: [uri, feature.name, scenario.name, steps] };
     });
   });
 }
 
 function reportPath(root, file) {
-  let absolute = path.resolve(root, file);
+  let absolute = path.resolve(root, file.startsWith('file:') ? fileURLToPath(file) : file);
   if (!inside(root, absolute)) {
     let ancestor = absolute;
     while (!lstat(ancestor)) ancestor = path.dirname(ancestor);
@@ -157,25 +160,33 @@ function reportPath(root, file) {
   return relative(path.relative(root, absolute));
 }
 
-function checkedTests(text, format, suite, root) {
-  if (format === 'cucumber-json' || (!format && text.trimStart().startsWith('['))) return cucumberTests(text, suite);
-  const report = summarize(text, format);
+function checkedTests(text, inputFormat, suite, root) {
+  if (inputFormat === 'cucumber-json' || (!inputFormat && text.trimStart().startsWith('['))) {
+    return { format: 'cucumber-json', tests: cucumberTests(text, suite, root) };
+  }
+  const report = summarize(text, inputFormat);
   demand(report, 'テストレポートを読めません: ' + suite);
-  if (report.format === 'tap') return tapTests(text, suite);
-  if (report.format === 'junit-xml') return junitTests(text, suite);
+  const { format } = report;
+  if (format === 'tap') return { format, tests: tapTests(text, suite) };
+  if (format === 'junit-xml') return { format, tests: junitTests(text, suite) };
   const files = JSON.parse(text).testResults;
   const reason = 'Vitest/Jest の結果またはテストのファイル名を読めません: ' + suite;
   demand(Array.isArray(files), reason);
-  const paths = files.flatMap((file) => {
+  const identities = files.flatMap((file) => {
     demand(hasName(file?.name) && Array.isArray(file.assertionResults)
       && file.assertionResults.every((test) => ['passed', 'failed', 'skipped', 'pending', 'todo'].includes(test?.status)), reason);
     const filename = reportPath(root, file.name);
-    return file.assertionResults.map(() => filename);
+    return file.assertionResults.map(({ ancestorTitles, title }) => ({
+      filename, hierarchy: Array.isArray(ancestorTitles) && ancestorTitles.every(hasName) && hasName(title)
+        ? [...ancestorTitles, title] : null,
+    }));
   });
   demand(report.tests.length === report.total && report.tests.filter((test) => test.status === 'failed').length === report.failed
     && report.tests.filter((test) => test.status === 'skipped').length === report.skipped,
   '件数と個別のテスト結果が一致しません: ' + suite);
-  return report.tests.map((test, i) => ({ ...test, path: [paths[i], test.name] }));
+  return { format, tests: report.tests.map((test, i) => ({
+    ...test, path: [identities[i].filename, identities[i].hierarchy ?? [test.name]],
+  })) };
 }
 
 function capture(root, manifestFile) {
@@ -187,10 +198,11 @@ function capture(root, manifestFile) {
     demand(hasName(suite) && !seen.has(suite), 'レポートの識別名が空か重複しています: ' + suite);
     seen.add(suite);
     const text = tree.read(path.posix.join(path.posix.dirname(manifestFile), relative(file))).toString('utf8');
-    const tests = checkedTests(text, format, suite, root);
+    const checked = checkedTests(text, format, suite, root);
+    const { tests } = checked;
     demand(tests.length && tests.every(({ name }) => hasName(name)),
       '名前付きのテスト結果をすべて読めません: ' + suite);
-    return { suite, tests };
+    return { suite, ...checked };
   });
   return { version: 3, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
 }
@@ -207,11 +219,13 @@ function compare(root, beforeFile, manifestFile) {
   '前の結果の件数または識別名が不正です');
   const after = capture(root, manifestFile);
   const errors = [];
-  const index = new Map(after.suites.map(({ suite, tests }) => [suite, tests]));
-  for (const { suite, tests } of before.suites) {
+  const index = new Map(after.suites.map((report) => [report.suite, report]));
+  for (const { suite, tests, format } of before.suites) {
     if (!index.has(suite)) { errors.push(`${suite}: 後のレポートにありません`); continue; }
+    const current = index.get(suite);
+    if (current.format !== format) { errors.push(`${suite}: レポートの形式が変わりました`); continue; }
     const remaining = new Map();
-    for (const test of index.get(suite)) {
+    for (const test of current.tests) {
       const key = resultKey(test);
       remaining.set(key, (remaining.get(key) || 0) + 1);
     }
