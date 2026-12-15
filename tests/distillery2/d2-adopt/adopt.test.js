@@ -235,6 +235,14 @@ contracts:
 });
 
 test('公式の親コメント 3 例を読み、引用とブロック内の # を保つ', () => {
+  const guide = read(ROOT, 'plugins/distillery-impl/skills/dist-impl-run/references/state-schema.md');
+  const examples = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gm)].map((match) => match[1]);
+  const config = examples.find((example) => example.includes('specs_root: "docs"'));
+  const lock = examples.find((example) => example.includes('id: mart-tables'));
+  const done = examples.find((example) => example.includes('P1_preflight: {status: done'));
+  assert.equal(parseLegacyYaml(config).tiers[0].id, 'tier-frontend');
+  assert.equal(parseLegacyYaml(lock).contracts[1].id, 'mart-tables');
+  assert.equal(parseLegacyYaml(done).phases.P6_ci.status, 'done');
   assert.deepEqual(parseLegacyYaml(`tiers: # impl-config のティア
 - id: service
 contracts: # impl-config と同じ id
@@ -243,7 +251,7 @@ phases: # 準備の段
   P1_preflight: {status: done}
 use_cases: # 順番
 - id: example
-  literal: "a # b"
+  literal: "a # b" # 行末コメント
   block: |-
     # 本文
 `), { tiers: [{ id: 'service' }], contracts: [{ id: 'source-api' }],
