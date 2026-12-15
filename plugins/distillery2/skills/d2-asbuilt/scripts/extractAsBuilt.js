@@ -103,7 +103,7 @@ function gatesMissing(gates) {
 const CATEGORY_JA = { persistence: '永続化', error_handling: 'エラー処理', data_format: 'データ形式', input_validation: '入力検証', security: 'セキュリティ', concurrency: '並行性' };
 const VERDICT_JA = { consistent: '仕様と一致', spec_absent: '仕様に無い', contradicts: '仕様と矛盾', unlisted: '未申告' };
 const DECISION_JA = { confirmed: '人が承認', auto_confirmed: '自動承認', rejected: '却下' };
-const KIND_JA = { rule: 'ルール', contract: '契約', requirement: '要求' };
+const KIND_JA = { rule: 'ルール', contract: '契約', requirement: '要求', foundation: '基盤', scenario: 'シナリオ', implementation: '実装' };
 const ja = (map, v, fallback) => (v == null || v === '' ? fallback : (map[v] || String(v)));
 
 // ---------------------------------------------------------------------------

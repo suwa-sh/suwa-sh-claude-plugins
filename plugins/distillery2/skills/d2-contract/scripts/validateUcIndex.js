@@ -19,6 +19,9 @@
  *  6. --keep-from <ref> (0.3.0): <ref> の uc-index にあった UC がすべて残り、エントリが同じで、UC が使う OpenAPI の operation とコマンドの定義と、
  *     参照先まで展開した UC の slice (contract-slice.json・rdb-slice.yaml) も同じこと
  *     (骨格の回し直し (基盤の差分・基盤のレビューの反証) で既存の UC の契約を黙って消さない・変えない)
+ *     --json では、落ちた行を keep_from: {removed, changed} に分けて出す。removed は、UC・要素・切り出しが消えたものと、対応表の UC の行が変わったもの。
+ *     changed は、UC が使う要素の定義か、参照先まで展開した切り出しが変わったもの (直している課題が共通の要素の変更を求めたときは、changed だけが出る。
+ *     受け入れるかは進行役が決める: d2-run の routing.md「基盤の差分」)
  * bundle が未生成なら compileContracts/compileRdbSchema を先に実行するよう促す。
  * 終了コード: 0 = PASS / 1 = 違反あり / 2 = 読み込み失敗。
  */
@@ -59,8 +62,17 @@ function validate(contractsDir) {
   return { errors, ucs: ucIndex.ucs.length };
 }
 
-/** <ref> の契約から、既存の UC のエントリと operation の定義が変わっていないかを見る (git のリポの中で回す) */
+/** <ref> の契約から、既存の UC のエントリと operation の定義が変わっていないかを見る (git のリポの中で回す)。落ちた行を 1 本の配列で返す */
 function keepFrom(contractsDir, ref) {
+  const d = keepFromDetail(contractsDir, ref);
+  return d.order;
+}
+
+/**
+ * keepFrom の中身。落ちた行を、消えたもの (removed: UC・要素・切り出しが消えた、対応表の UC の行が変わった) と、
+ * 変わったもの (changed: UC が使う要素の定義か、参照先まで展開した切り出しが変わった) に分けて返す。order は、見つけた順の全件
+ */
+function keepFromDetail(contractsDir, ref) {
   const { spawnSync } = require('node:child_process');
   // キーの順に左右されない比較 (bundle の並びは生成で変わりうる)
   const canonicalJson = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
@@ -69,9 +81,11 @@ function keepFrom(contractsDir, ref) {
   if (top.status !== 0) throw new Error(`git のリポでない: ${abs}`);
   const rel = path.relative(fs.realpathSync(top.stdout.trim()), abs).split(path.sep).join('/');
   const show = (p) => { const r = spawnSync('git', ['show', `${ref}:${rel}/${p}`], { cwd: abs, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); return r.status === 0 ? parseYaml(r.stdout) : null; };
-  const errors = [];
+  const out = { removed: [], changed: [], order: [] };
+  const removed = (m) => { out.removed.push(m); out.order.push(m); };
+  const changed = (m) => { out.changed.push(m); out.order.push(m); };
   const old = show('uc-index.yaml');
-  if (!old || !Array.isArray(old.ucs) || !old.ucs.length) return errors;
+  if (!old || !Array.isArray(old.ucs) || !old.ucs.length) return out;
   const cur = C.readUcIndex(contractsDir);
   const curBy = new Map((cur.ucs || []).map((u) => [u.slug, u]));
   // 要素の定義を比べられる種類 (表の definition) の、<ref> のまとめと今のまとめ
@@ -80,15 +94,15 @@ function keepFrom(contractsDir, ref) {
   const filled = (entry) => ({ ...Object.fromEntries(K.UC_INDEX_KEYS.map((key) => [key, []])), ...entry });
   for (const u of old.ucs) {
     const now = curBy.get(u.slug);
-    if (!now) { errors.push(`${u.slug}: ${ref} の uc-index にあった UC が消えた`); continue; }
-    if (canonicalJson(filled(now)) !== canonicalJson(filled(u))) errors.push(`${u.slug}: uc-index のエントリが ${ref} から変わった`);
+    if (!now) { removed(`${u.slug}: ${ref} の uc-index にあった UC が消えた`); continue; }
+    if (canonicalJson(filled(now)) !== canonicalJson(filled(u))) removed(`${u.slug}: uc-index のエントリが ${ref} から変わった`);
     for (const { kind, before, after } of defined) {
       for (const id of u[kind.ucIndexKey] || []) {
         const was = before ? kind.definition(before, id) : undefined;
         if (was === undefined) continue;
         const is = after ? kind.definition(after, id) : undefined;
-        if (is === undefined) errors.push(`${u.slug}: ${kind.elementLabel} ${id} が消えた`);
-        else if (canonicalJson(is) !== canonicalJson(was)) errors.push(`${u.slug}: ${kind.elementLabel} ${id} の定義が ${ref} から変わった`);
+        if (is === undefined) removed(`${u.slug}: ${kind.elementLabel} ${id} が消えた`);
+        else if (canonicalJson(is) !== canonicalJson(was)) changed(`${u.slug}: ${kind.elementLabel} ${id} の定義が ${ref} から変わった`);
       }
     }
     // 参照先 (共通の schema・message・表) まで展開した UC の slice も比べる (operation の本体が同じでも、参照先の変更は UC の契約の変更)
@@ -97,14 +111,14 @@ function keepFrom(contractsDir, ref) {
       if (before == null) continue;
       const file = path.join(C.generatedDir(contractsDir), 'slices', u.slug, f);
       const after = fs.existsSync(file) ? parseYaml(fs.readFileSync(file, 'utf8')) : null;
-      if (after == null) errors.push(`${u.slug}: generated/slices/${u.slug}/${f} が消えた (compileContracts・compileRdbSchema で作り直してから回す)`);
-      else if (canonicalJson(after) !== canonicalJson(before)) errors.push(`${u.slug}: ${f} (参照先まで展開した UC の契約) が ${ref} から変わった`);
+      if (after == null) removed(`${u.slug}: generated/slices/${u.slug}/${f} が消えた (compileContracts・compileRdbSchema で作り直してから回す)`);
+      else if (canonicalJson(after) !== canonicalJson(before)) changed(`${u.slug}: ${f} (参照先まで展開した UC の契約) が ${ref} から変わった`);
     }
   }
-  return errors;
+  return out;
 }
 
-module.exports = { validate, keepFrom };
+module.exports = { validate, keepFrom, keepFromDetail };
 
 if (require.main === module) {
   try {
@@ -113,8 +127,11 @@ if (require.main === module) {
     if (!contractsDir) { console.error('Usage: validateUcIndex.js <contracts-dir> [--json] [--keep-from <git-ref>]'); process.exit(2); }
     const { errors, ucs } = validate(contractsDir);
     const k = args.indexOf('--keep-from');
-    if (k >= 0) errors.push(...keepFrom(contractsDir, args[k + 1]));
-    if (args.includes('--json')) console.log(JSON.stringify({ status: errors.length ? 'fail' : 'pass', errors }, null, 2));
+    const kept = k >= 0 ? keepFromDetail(contractsDir, args[k + 1]) : null;
+    // --keep-from のほかの検査の落ち (進行役が、変わっただけの契約を受け入れる前に、これが空であることを確かめる)
+    const validationErrors = [...errors];
+    if (kept) errors.push(...kept.order);
+    if (args.includes('--json')) console.log(JSON.stringify({ status: errors.length ? 'fail' : 'pass', errors, ...(kept ? { validation_errors: validationErrors, keep_from: { removed: kept.removed, changed: kept.changed } } : {}) }, null, 2));
     else if (!errors.length) console.log(`PASS: uc-index (${ucs} UC)`);
     else { console.log(`FAIL: uc-index (${errors.length} error)`); for (const e of errors) console.log(`  - ${e}`); }
     process.exit(errors.length ? 1 : 0);

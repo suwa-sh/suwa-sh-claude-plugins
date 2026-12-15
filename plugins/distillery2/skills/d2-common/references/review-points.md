@@ -26,7 +26,7 @@
 2. 結果の JSON の `status`:
    - `reviewed`: 指摘が 1 件以上なら、その場所の担当を「反証して直す」で派遣し直す (write-set はその場所と同じ。引き継ぎファイルの `refutations` に全件)。0 件なら次へ。
      `--diff-base` を付けたときは、記憶に置いた指摘を除いた件数 (`in_scope`) で見る (`refutations` も、記憶に置いた指摘を除く全件)
-   - `unavailable` / `timed_out` / `failed`: **未レビュー**。自律モードは人に返し、「同じモデルで代わりにレビューする / このまま進む / 止める」を聞く。推奨案で進めるモードは、同じ依頼文 (`prompt` のファイル) を新しいサブエージェント (Agent ツール、同じモデル) に渡して `round1.md` を書かせ、`fallback: same-model` を決めたことの記録に残す
+   - `unavailable` / `timed_out` / `failed`: **未レビュー**。`timed_out` と `failed` は、先に同じコマンドを 1 回だけ回し直す (routing.md「縦・横レビュー」の 4)。それでも未レビューのときと `unavailable` は、自律モードは人に返し、「同じモデルで代わりにレビューする / このまま進む / 止める」を聞く。推奨案で進めるモードは、同じ依頼文 (`prompt` のファイル) を新しいサブエージェント (Agent ツール、同じモデル) に渡して、そのラウンドの結果 (`round<k>.md`) を書かせ、`fallback: same-model` を決めたことの記録に残す
 3. **2 ラウンド目**は 1 回だけ、1 ラウンド目に `FAIL` の観点があるか、反証で `accepted` になった指摘に high / critical があるときに回す (`--round 2 --previous <round1.md>`)。それ以外は直したまま進め、「外部の再レビューなし」を決めたことの記録に残す
 4. 反証で `needs_info` が残ったら、自律モードは人に返し、推奨案で進めるモードは進行役が推奨を作って仮置きする (d2-run の routing.md「人に返すとき」)
 
@@ -41,7 +41,7 @@
 | 基盤 | 開発ルール・実行設定・一括チェック (distillery2 のスクリプトが作るもの) | 派遣しない。指摘が正しければ、入力 (決定の記録・契約) の課題にするか、進行役がスクリプトを回し直す |
 | 基盤 | 骨格・テストの土台・qlty の設定・CI の定義・契約テスト・基盤の決めごとの文書 (担当が作るもの) | `d2-foundation` (直す内容を派遣文に添える) |
 | 基盤 | 契約 (UC がまだ無い) | `d2-contract mode=skeleton` |
-| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添え、受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 (派遣の前の commit から、UC のエントリと operation の定義が変わっていない) |
+| 基盤 | 契約 (`contracts/uc-index.yaml` に UC がある) | **`d2-contract mode=uc uc=<その operation を持つ UC>`** (skeleton は使わない)。UC に属さない共通の部分 (共通コンポーネント・エラー型) だけなら `mode=skeleton` に「既存の UC の operation と分割ファイルは変えない・消さない」を添え、受理で `validateUcIndex.js contracts --keep-from HEAD` が exit 0 (派遣の前の commit から、UC のエントリと operation の定義が変わっていない)。直している課題が求めた共通の要素の変更で exit 1 になるときは、routing.md「基盤の差分」の 3 の表で決める |
 | 基盤 | 画面部品 | `d2-design mode=feedback items=<直すファイルと内容>` |
 | 契約 | — | `d2-contract mode=uc uc=<slug>` |
 | 実装 | — | `d2-implement mode=tier uc=<slug> tier=<tier> attempt=<今の n>` |
@@ -69,7 +69,7 @@ scenario:
   - {id: P2, name: RDRA の状態と条件, look: 状態の移り変わりと条件 (正常・境界・異常) が、RDRA の状態モデル・条件と合っているか}
   - {id: P3, name: シナリオの横の整合, look: シナリオどうし、main マージ済みの UC のシナリオと食い違っていないか。前提のデータの作り方が成り立つか}
 contract:
-  - {id: P1, name: シナリオ・決定との縦の整合, look: シナリオの操作・結果が、契約の操作・応答・エラーで表せているか。契約が、決定の記録 (docs/adr の rules)・開発ルール (docs/rules)・基盤の決めごと (docs/foundation/conventions.md) と食い違っていないか (誤りの種類と範囲・終了コードや状態コード・文言の決まり・項目や引数の読み方について、rules が決めたことを契約が別の値で書いている組・rules が決めた場合分けを契約が落としている組が無いか)}
+  - {id: P1, name: シナリオ・決定との縦の整合, look: シナリオの操作・結果が、契約の操作・応答・エラーで表せているか。契約が、決定の記録 (docs/adr の rules)・開発ルール (docs/rules)・基盤の決めごと (docs/foundation/conventions.md) と食い違っていないか (誤りの種類と範囲・終了コードや状態コード・文言の決まり・項目や引数の読み方について、rules が決めたことを契約が別の値で書いている組・rules が決めた場合分けを契約が落としている組が無いか)。シナリオの境界と異常の値 (日付・数値・長さの上限と下限、あり得ない値) を、契約の項目の制約 (型・形式・範囲) とエラーの応答が受け止めているか (実装の後で見つかると、契約から作り直しになる)}
   - {id: P2, name: 例どうしの横の整合, look: 応答ごとの例が、URL の値・ヘッダ・テスト用データ (x-test-requests) で区別でき、同じ要求で別の結果を期待していないか (同じ status の例どうしも)}
   - {id: P3, name: 他の UC の契約, look: 共有する操作・型・エラーの変更が、main マージ済みの UC の契約と食い違っていないか}
   - {id: P4, name: RDRA の情報との整合, look: 契約の項目と DB の表が、RDRA の情報の名前と中身に合っているか}

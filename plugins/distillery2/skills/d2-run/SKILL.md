@@ -11,7 +11,7 @@ description: >-
 
 distillery2 の進行役である。
 要求から main マージまでを、段階ごとの担当 (サブエージェント) に派遣して進める。
-自分は、派遣、受理の検査、ゲートの実行、git の操作、人への確認だけを行う。
+自分は、派遣、受理の検査、ゲート、git の操作、人への確認だけを行う。
 
 main へは PR で取り込む (実行設定の `delivery: pr`。既定。GitHub flow)。
 GitHub に置かないリポは `delivery: local` にして、手元で取り込む。
@@ -26,6 +26,7 @@ issue は使わない (課題はファイルにする)。
 /d2-run uc=<slug | UC 名>                 # 指定 UC の縦切り (中断からの再開も同じ)
 /d2-run uc=<slug | UC 名> merge=hold      # main へ取り込む手前で止める (headless 用。引数なしで再開すると取り込みから続く)
 /d2-run ... mode=auto | mode=recommend    # どの起動にも付けられる。既定 auto
+/d2-run ... notes=fix                     # 記憶に置いた指摘を途中で直す
 ```
 
 | mode | 進み方 |
@@ -35,7 +36,7 @@ issue は使わない (課題はファイルにする)。
 
 mode の細目は [references/routing.md](references/routing.md) にある。
 
-`merge=hold` は config に置かない (config は ③ と決定の差分で再生成され、値が戻る)。
+`merge=hold` は config に置かない (再生成で戻る)。
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
 定義は [../d2-common/SKILL.md](../d2-common/SKILL.md) の「パスの書き方」にある。
@@ -57,7 +58,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 ## 自動選択
 
-自動選択 (起動時に作業 branch と段階を決める): `node <skills>/d2-common/scripts/nextAction.js <リポのルート> [--uc <slug>] [--stage <段>]` を呼ぶ (読むだけ。JSON 1 行の `action`)。
+自動選択 (起動時に作業 branch と段階を決める): `node <skills>/d2-common/scripts/nextAction.js <リポのルート> [--uc <slug>] [--stage <段>] [--fix-notes]` を呼ぶ (読むだけ。JSON 1 行の `action`)。
 下の表の手順を行ったら、**起動を終えずにもう一度呼ぶ** (上流の差分・写し直しの後も同じ起動で続ける)。
 名指し (`uc=` / `stage=`) は片付けの後に、進行中・途中・写し直し待ちのものが別にあれば `refuse` になる。
 名指しで起動したときは、もう一度呼ぶときも**同じ名指しを付けて**呼ぶ。
@@ -114,7 +115,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 | 上流を再生成しない | 上流 (要求・ADR・契約) の再生成はしない。ズレは `<skills>/d2-common/scripts/lib/basis.js check` で見つけ、戻し先付きの課題にして routing.md の振り分けで直す |
 
 `genDocsReadme.js` が書き換えるのは、管理ブロックの中だけである。
-人が書いた部分と distillery2 以外の文書は触らず、名前だけ列挙する。
+人が書いた部分とほかの文書は触らず、名前だけ列挙する。
 
 確認ページの決まり:
 
@@ -123,13 +124,13 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 - 人に返すかどうかはモードで決める ([references/routing.md](references/routing.md)「人に返すとき」)
 - どの確認ページの問いにも推奨 (初期選択) を書き、推奨で決めたものも人が答えたものも `decisionLog.js` で記録する
 
-詰まったら各スキルの `references/troubleshooting.md` (環境依存の症状と回避策) を見る: 索引は [../d2-common/references/troubleshooting.md](../d2-common/references/troubleshooting.md) (d2-run / d2-foundation / d2-contract)。
+詰まったら各スキルの `references/troubleshooting.md` (症状と回避策) を見る: 索引は [../d2-common/references/troubleshooting.md](../d2-common/references/troubleshooting.md) (d2-run / d2-foundation / d2-contract)。
 手順に無い回避策を使ったら、決めたことの記録に残して報告に書く (routing.md「プラグインの不具合」の 4)。
 手順書に書いていない場面で迷ったら、d2-run の troubleshooting の「手順書に書いていない扱い」を見る。
 
 ## d2-run が直接読み書きするもの
 
-サブエージェントに任せず、d2-run 自身と d2-run が回すスクリプトが読み書きするものは [references/direct-io.md](references/direct-io.md) (処理ごとに 1 行)。
+サブエージェントに任せず、d2-run と、d2-run が回すスクリプトが読み書きするものは [references/direct-io.md](references/direct-io.md) (処理ごとに 1 行)。
 入出力の正本は [../d2-common/references/dataflow.yaml](../d2-common/references/dataflow.yaml) (図は [dataflow.md](../d2-common/references/dataflow.md))。
 
 ## 起動シーケンス

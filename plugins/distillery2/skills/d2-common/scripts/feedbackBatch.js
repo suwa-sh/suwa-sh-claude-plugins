@@ -559,7 +559,7 @@ function cmdTakePostponed(root, opts) {
   }
   // 記憶に置いた時点で、直すことは決まっている。課題ごとの「直すか」を人に聞かないように、規則で決めたこととして記録する
   // (確認ページに載せるのは、その直しの承認の問いだけ。記録は、同じ branch の commit に入る)
-  const decided = targets.map((x) => decisionLog.add({ root, page: `page:upstream:${x.id}`, question: '記憶に置いた指摘を直すか (記憶に置いた時点で、機能を取り込んだ後にまとめて直すと決まっている)', answer: '直す', by: 'rule' }).added);
+  const decided = targets.map((x) => decisionLog.add({ root, page: `page:upstream:${x.id}`, question: '記憶に置いた指摘を直すか (記憶に置いた時点で、後でまとめて直すと決まっている)', answer: '直す', by: 'rule' }).added);
   for (const x of targets) {
     const src = path.join(root, x.rel);
     // 記憶に置いた指摘は、課題の置き場 (docs/feedback/) へ移す (上流の差分は、そこにある課題を直す)

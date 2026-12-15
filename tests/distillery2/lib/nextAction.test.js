@@ -526,7 +526,7 @@ test('答え待ち: 上流で止めた機能が出した確認ページは、片
 });
 
 // ---- 後回しの課題: 上流の差分のきっかけにせず、次に機能へ入るときにまとめて扱う ----
-test('記憶に置いた指摘だけでは上流の差分を始めない。最初の機能は待たせず (due: false)、機能を 1 つ取り込んだ後の入口でまとめて直す (due: true)', () => {
+test('記憶に置いた指摘だけでは上流の差分を始めない。機能の入口では待たせず (due: false)、人が途中で直すと頼んだとき (fixNotes) だけ、入口でまとめて直す (due: true)', () => {
   const root = repo();
   // 記憶の置き場 (.agents/memory/upstream-notes/) の指摘は、印が無くても後回しとして読む。課題の置き場の印付き (古い形) も同じに扱う
   w(root, '.agents/memory/upstream-notes/p1.md', '---\ntype: Upstream Note\nkind: rule\ntarget_step: decide\ntitle: p1\n---\n\n本文\n');
@@ -535,38 +535,43 @@ test('記憶に置いた指摘だけでは上流の差分を始めない。最�
   const a = NA.decide(root);
   assert.equal(a.action, 'uc');
   assert.equal(a.slug, 'view-rooms');
-  // まだ機能を 1 つも取り込んでいない: 待たせない (点検の担当へ、既知の指摘として渡すだけ)
+  // 機能の入口では待たせない (点検の担当へ、既知の指摘として渡すだけ)
   assert.deepEqual(a.postponed, { due: false, issues: ['p2', 'p1'], handled: [] });
   // 名指しでも同じ
   assert.deepEqual(NA.decide(root, { uc: 'book-room' }).postponed, { due: false, issues: ['p2', 'p1'], handled: [] });
-  // 機能を 1 つ取り込んだ後は、次の機能の入口でまとめて直す
+  // 機能を 1 つ取り込んだ後の、次の機能の入口でも待たせない (予定の機能をすべて作り終えた後に 1 回で直す)
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
   commitAll(root, 'delivered');
   const n = NA.decide(root);
-  assert.deepEqual([n.action, n.slug, n.postponed], ['uc', 'book-room', { due: true, issues: ['p2', 'p1'], handled: [] }]);
+  assert.deepEqual([n.action, n.slug, n.postponed], ['uc', 'book-room', { due: false, issues: ['p2', 'p1'], handled: [] }]);
+  // 人が途中で直すと頼んだときだけ、その入口でまとめて直す (機能を 1 つも取り込んでいなくても同じ)
+  const f = NA.decide(root, { fixNotes: true });
+  assert.deepEqual([f.action, f.slug, f.postponed], ['uc', 'book-room', { due: true, issues: ['p2', 'p1'], handled: [] }]);
+  assert.equal(NA.decide(root, { uc: 'book-room', fixNotes: true }).postponed.due, true);
   // 印の無い上流の課題があれば、今までどおり上流の差分が先
   issue(root, 'i1', 'target_step: foundation');
   commitAll(root, 'issue');
   assert.equal(NA.decide(root).action, 'foundation-diff');
 });
 
-test('機能の入口で後回しの課題をまとめて直した後は、その直しのレビューでまた後回しが出ても、その機能は待たずに始める (due: false)。次の機能の入口で扱う', () => {
+test('人に頼まれて機能の入口で後回しの課題をまとめて直した後は、その直しのレビューでまた後回しが出ても、同じ頼みのままその機能は待たずに始める (due: false)', () => {
   const root = repo();
   issue(root, 'p-new', 'target_step: foundation\npostponed: true');
   w(root, '.distillery/postponed/view-rooms.json', '{"uc":"view-rooms","issues":["p1"]}\n');
   commitAll(root, 'foundation: feedback');
-  const a = NA.decide(root);
+  const a = NA.decide(root, { fixNotes: true });
   // 開いたままの新しい後回し (issues) と、この入口で扱い済みのもの (handled) を分けて返す (点検の担当へ、開いたままのものを既知の課題として渡す。実地確認 T1 問題 7)
   assert.deepEqual([a.action, a.slug, a.postponed], ['uc', 'view-rooms', { due: false, issues: ['p-new'], handled: ['p1'] }]);
-  // 次の機能の入口では扱う
+  // 次の機能の入口は、頼まれていれば扱い、頼まれていなければ扱わない
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
   commitAll(root, 'delivered');
-  const b = NA.decide(root);
+  const b = NA.decide(root, { fixNotes: true });
   assert.deepEqual([b.action, b.slug, b.postponed], ['uc', 'book-room', { due: true, issues: ['p-new'], handled: [] }]);
-  // 取り込み済みの機能がある状態でも、この機能の入口で扱った控えがあれば、また出た指摘で待たせない (同じ入口で直しを繰り返さない)
+  assert.equal(NA.decide(root).postponed.due, false);
+  // この機能の入口で扱った控えがあれば、また出た指摘で待たせない (同じ入口で直しを繰り返さない)
   w(root, '.distillery/postponed/book-room.json', '{"uc":"book-room","issues":["p0"]}\n');
   commitAll(root, 'handled at book-room');
-  assert.deepEqual(NA.decide(root).postponed, { due: false, issues: ['p-new'], handled: ['p0'] });
+  assert.deepEqual(NA.decide(root, { fixNotes: true }).postponed, { due: false, issues: ['p-new'], handled: ['p0'] });
   fs.rmSync(path.join(root, '.distillery/postponed/book-room.json'));
   commitAll(root, 'marker removed');
   // 名指しでも、この機能の入口でまとめて直すと決めた課題が課題の置き場に残っていれば、先に直す (要求だけ直した時点で機能を始めない)
@@ -590,12 +595,12 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   assert.deepEqual([blocked.action, blocked.for_uc, blocked.issues], ['plugin-blocked', 'book-room', ['20261124_000000_precheck_precheck-book-room-api_U1']]);
   fs.rmSync(path.join(root, 'docs/feedback/20261124_000000_precheck_precheck-book-room-api_U1.md'));
   commitAll(root, 'precheck issue done');
-  // 唯一の取り込み済みの機能を開き直しても (一覧の done が消えても)、取り込んだ事実は退避した run に残る: まとめて直す時期は来たまま
+  // 取り込み済みの機能を開き直した入口でも、頼まれなければ直さない (作り直しの入口で、たまった指摘をまとめて直す 2 回目に入らない)
   w(root, 'docs/requirements/use-cases.yaml', UCS({}));
   w(root, '.distillery/archive/runs/view-rooms-1/events.jsonl', '{}\n');
   commitAll(root, 'reopened');
   const c = NA.decide(root);
-  assert.deepEqual([c.action, c.postponed.due], ['uc', true]);
+  assert.deepEqual([c.action, c.postponed.due], ['uc', false]);
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done' }));
   fs.rmSync(path.join(root, '.distillery/archive'), { recursive: true });
   commitAll(root, 'back');
@@ -605,7 +610,7 @@ test('機能の入口で後回しの課題をまとめて直した後は、そ�
   assert.equal('postponed' in NA.decide(root), false);
 });
 
-test('機能がもう無いとき: 残った後回しの課題があれば、none に postponed (ask: true) を添える (人に 1 回だけ聞く)。「載せて終える」印 (kept) が付いた後は聞かない', () => {
+test('機能がもう無いとき: 残った後回しの課題があれば、none に postponed (ask: true) を添える (人に 1 回だけ聞く)。「載せて終える」印 (kept) が付いた後は聞かない。人が直すと頼んだとき (fixNotes) は聞かずに直す (requested)', () => {
   const root = repo();
   w(root, 'docs/requirements/use-cases.yaml', UCS({ 'view-rooms': 'done', 'book-room': 'done', 'cancel-booking': 'done' }));
   issue(root, 'p1', 'target_step: decide\npostponed: true');
@@ -613,9 +618,12 @@ test('機能がもう無いとき: 残った後回しの課題があれば、non
   const a = NA.decide(root);
   assert.equal(a.action, 'none');
   assert.deepEqual(a.postponed, { ask: true, issues: ['p1'] });
+  assert.deepEqual(NA.decide(root, { fixNotes: true }).postponed, { ask: false, requested: true, issues: ['p1'] });
   issue(root, 'p1', 'target_step: decide\npostponed: kept');
   commitAll(root, 'feedback: keep postponed');
   const b = NA.decide(root);
   assert.equal(b.action, 'none');
   assert.deepEqual(b.postponed, { ask: false, issues: ['p1'] });
+  // 載せて終えると決めた後でも、人が直すと頼めば直す
+  assert.deepEqual(NA.decide(root, { fixNotes: true }).postponed, { ask: false, requested: true, issues: ['p1'] });
 });

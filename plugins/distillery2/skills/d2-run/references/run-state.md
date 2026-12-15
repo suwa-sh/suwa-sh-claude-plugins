@@ -13,7 +13,7 @@ v1 の実行状態ディレクトリ (events ディレクトリ + latest + statu
       attempt.json                  # attempt を開いた印 (rewind が書く。中身の無い attempt-<n> は数えない)
       assumptions.<tier>.yaml       # 実装者が補った前提 (AssumptionRecord)
       findings.<tier>.yaml          # Verifier の指摘 (ティアごと)
-    reports/                        # gates.json と各ゲートの JSON レポート。gates.prev.json (main マージ 1 の 2 で作り直す前の控え)・gates.failed-1.json (回し直す前の控え)
+    reports/                        # gates.json と各ゲートの JSON レポート。gates.prev.json (main マージ 1 の 2 で作り直す前の控え)・gates.failed-<n>.json (回し直す前の控え。回し直した回ごと)
     issues/<ts>_<slug>.md           # 仕様起因の課題 (front matter target_step と互換の kind)。scenario 段と handoff.js file-drafts が書く
     issues/consumed/<file>.md       # 機能の中で巻き戻して直した課題の下書き (runState.js rewind が移す。課題ファイルにしない。0.2.0)
     handoff/<段>[-<tier>]-<ts>.yaml # 担当の引き継ぎファイル (人に聞くこと・前のステップの課題・反証。0.2.0)

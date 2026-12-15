@@ -49,3 +49,39 @@ test('--keep-from: operation の本体が同じでも、参照先まで展開し
   assert.match(V.keepFrom(dir, 'HEAD').join('\n'), /contract-slice\.json \(参照先まで展開した UC の契約\) が HEAD から変わった/);
 });
 
+
+test('--keep-from の結果は、消えたもの (removed) と変わったもの (changed) に分かれる。--json は keep_from に両方を出す (共通の要素の変更だけなら changed だけ)', () => {
+  const root = repo();
+  w(root, 'contracts/generated/slices/view-rooms/contract-slice.json', JSON.stringify({ uc: 'view-rooms', openapi: { components: { schemas: { Problem: { type: 'object' } } } } }));
+  g(root, 'add', '-A');
+  g(root, 'commit', '-q', '-m', 'slice');
+  const dir = path.join(root, 'contracts');
+  assert.deepEqual(V.keepFromDetail(dir, 'HEAD'), { removed: [], changed: [], order: [] });
+  // 共通の型 (参照先) だけが変わった: changed だけ
+  w(root, 'contracts/generated/slices/view-rooms/contract-slice.json', JSON.stringify({ uc: 'view-rooms', openapi: { components: { schemas: { Problem: { type: 'object', required: ['code'] } } } } }));
+  const d = V.keepFromDetail(dir, 'HEAD');
+  assert.deepEqual([d.removed.length, d.changed.length], [0, 1]);
+  assert.deepEqual(d.order, V.keepFrom(dir, 'HEAD'));
+  // 切り出しが消えた・対応表の行が変わった: removed
+  fs.rmSync(path.join(root, 'contracts/generated/slices/view-rooms/contract-slice.json'));
+  w(root, 'contracts/uc-index.yaml', UC_INDEX(['view-rooms']).replace('operations: [listviewrooms]', 'operations: []'));
+  const r = V.keepFromDetail(dir, 'HEAD');
+  assert.deepEqual([r.removed.length, r.changed.length], [2, 0]);
+  assert.match(r.removed.join('\n'), /uc-index のエントリが HEAD から変わった[\s\S]*contract-slice\.json が消えた/);
+});
+
+test('--json --keep-from は、--keep-from のほかの検査の落ち (validation_errors) を分けて出す (変わっただけの契約を受け入れる前に、空であることを確かめる)', () => {
+  const root = repo();
+  w(root, 'contracts/generated/slices/view-rooms/contract-slice.json', JSON.stringify({ uc: 'view-rooms', openapi: { components: { schemas: { Problem: { type: 'object' } } } } }));
+  g(root, 'add', '-A');
+  g(root, 'commit', '-q', '-m', 'slice');
+  w(root, 'contracts/generated/slices/view-rooms/contract-slice.json', JSON.stringify({ uc: 'view-rooms', openapi: { components: { schemas: { Problem: { type: 'object', required: ['code'] } } } } }));
+  const { spawnSync } = require('node:child_process');
+  const script = require.resolve('../../../plugins/distillery2/skills/d2-contract/scripts/validateUcIndex.js');
+  const r = spawnSync(process.execPath, [script, path.join(root, 'contracts'), '--json', '--keep-from', 'HEAD'], { encoding: 'utf8' });
+  const out = JSON.parse(r.stdout);
+  assert.equal(r.status, 1);
+  assert.deepEqual([out.keep_from.removed.length, out.keep_from.changed.length], [0, 1]);
+  assert.ok(Array.isArray(out.validation_errors));
+  assert.equal(out.errors.length, out.validation_errors.length + 1);
+});

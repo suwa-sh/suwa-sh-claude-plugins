@@ -10,7 +10,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 ## 始めるとき
 
 新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
-自動選択の結果に `postponed` があり `due: true` なら、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。
+自動選択の結果に `postponed` があり `due: true` なら (人が途中で直すと頼んだときだけ)、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。`due: false` なら、記憶に置いた指摘では待たずに始める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
 
@@ -180,7 +180,7 @@ sub が「結線の変更は不要」と判断し、integrate.md の完了条件
    一覧にそのティアのフォルダで始まる行が 1 つも無いティア (契約の生成物だけが変わったティアなど) は、レビューを回さない (`reviewStep.js` は対象が無いと exit 2 で拒む)。`decisionLog.js add --run <run> --page page:review-skip:implementation-<tier> --question "実装のレビューを回すか" --answer "回さない (変更ファイルが無い)" --by rule` で残し、検証役は派遣する
 3. 指摘があれば routing.md「縦・横レビュー」のとおり、そのティアの担当を「反証して直す」で派遣する。
    引き継ぎファイルの `refutations` に `accepted` が 1 件でもあれば (コードか前提が変わった)、全ティアで `validateAssumptions.js record` を回し直し、`runGates.js --uc <slug> --tiers <関与ティア>` で全段を回し直して pass を確かめ、`impl(<slug>): review fixes` で commit し、1 の `verify-list` を回し直す
-4. ティアごとに sub `d2-verify` を**同じメッセージで並列派遣** (agent_type `distillery2:d2-verifier`、model = verifier)。派遣文に、変更ファイルの一覧のパス、変更前との差分のパス、実装者の固定指示のパス (`<skills>/d2-implement/references/tier-impl.md` の絶対パス。前提の照合先) を渡す
+4. ティアごとに sub `d2-verify` を**同じメッセージで並列派遣** (agent_type `distillery2:d2-verifier`、model = verifier)。派遣文に、変更ファイルの一覧のパス、変更前との差分のパス、実装者の固定指示のパス (`<skills>/d2-implement/references/tier-impl.md` の絶対パス。前提の照合先) を渡す。この attempt で、回し直しで通ったゲートがあれば (`<run>/reports/gates.failed-1.json` がある。下の「ゲートの回し直し」)、`回し直しで通ったゲート: <写しの絶対パス>` も渡す
 5. 受理時の作業 (下)
 
 一覧の中身:
@@ -238,10 +238,10 @@ UC はここで終わる (課題は次の起動の自動選択が戻し先で振
 
 | 順 | すること |
 |---|---|
-| 1 | 回し直す前に 1 回目の `<run>/reports/gates.json` を `<run>/reports/gates.failed-1.json` に写す (runGates は回し直した段を上書きするので、1 回目の `failed_tests` が消える) |
+| 1 | 回し直す前に 1 回目の `<run>/reports/gates.json` を `<run>/reports/gates.failed-<n>.json` に写す (`<n>` は、この run で回し直した回の通し番号。既にある写しの次の番号で、前の写しを上書きしない。runGates は回し直した段を上書きするので、1 回目の `failed_tests` が消える) |
 | 2 | 同じコマンドを 1 回だけ回し直す |
-| 3 | 回し直して通ったら、完了報告に 1 回目に落ちたゲートとテスト名 (写しの `failed_tests`) を書く |
-| 4 | 2 回目も落ちたら落ちた扱い (推測で直さない・課題を外さない)。3 回目は回さない |
+| 3 | 回し直して通ったら、先へ進む。ただし、不安定として流さない (同時実行や順序に左右される本体の不具合でも、回し直しで通る): 写しを消さず、verify の手順 4 の検証役の派遣文に `回し直しで通ったゲート: <写しの絶対パス>` を添える (回し直しで通った写しが複数あれば、すべてを 1 行ずつ) (検証役が、落ちたテストの経路をコードで読んで、原因を指摘に書く)。verify の後のゲートで起きたときは、verify へ戻さず、人レビューの確認ページに載せる。人レビューの承認の後 (main マージの前の作り直し) で起きたときは、取り込まずに、`node runState.js invalidate <run> verify "承認の後のゲートが回し直しで通った" --from` で verify 以降を退避して、verify からやり直す (承認も検証も、この落ちを見ていない。検証役に写しを渡し、人レビューをやり直す)。このやり直しは 1 つの機能につき 1 回である: やり直した後の承認の後にまた起きたら、取り込まずに止まって、落ちたゲートとテスト名を報告する。人レビューの確認ページと完了報告に、1 回目に落ちたゲートとテスト名 (写しの `failed_tests`) を書く |
+| 4 | 2 回目も落ちたら落ちた扱い (推測で直さない・課題を外さない)。3 回目は回さない。1 で作った写しは消す (残る写しを、回し直しで通ったものだけにする) |
 
 落ちた内容は出力をファイルに保存せず (headless では保存が拒まれる) gates.json の job の `output_tail` と `failed_tests` で読む。
 

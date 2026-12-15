@@ -295,3 +295,19 @@ test('summarize: 重さの欄が無い (読めない) 指摘は、差分に関�
   assert.deepEqual(s.postponed, ['指摘 2']);
   assert.equal(s.in_scope, 2);
 });
+
+test('run: 2 ラウンド目が形の崩れた結果で failed になっても、同じコマンドで回し直せる (崩れた結果は round2.failed.md に退ける)', () => {
+  const cwd = repo();
+  const args = ['run', '--point', 'requirements', '--target', 'docs/', '--out', 'r', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'];
+  const first = run(args, { FAKE_LOG: path.join(cwd, 'a.log') });
+  assert.equal(first.out.status, 'reviewed', JSON.stringify(first.out));
+  const second = [...args, '--round', '2', '--previous', first.out.result];
+  const bad = run(second, { FAKE_MODE: 'emptyresult', FAKE_LOG: path.join(cwd, 'b.log') });
+  assert.equal(bad.code, 4);
+  assert.equal(bad.out.status, 'failed');
+  assert.equal(bad.out.result, path.join(path.dirname(first.out.result), 'round2.failed.md'));
+  assert.ok(!fs.existsSync(path.join(cwd, path.dirname(first.out.result), 'round2.md')));
+  const again = run(second, { FAKE_LOG: path.join(cwd, 'c.log') });
+  assert.equal(again.out.status, 'reviewed', JSON.stringify(again.out));
+  assert.equal(again.out.result, path.join(path.dirname(first.out.result), 'round2.md'));
+});

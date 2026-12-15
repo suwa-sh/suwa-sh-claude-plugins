@@ -134,7 +134,7 @@ CI の定義              .github/workflows/ (PR で一括チェックを回す)
 | toolbox プラグインの `review-refute-loop` (別系統のモデルのレビュー) | 止まらない。同じモデルで代わりにレビューする |
 | リポの中ハーネス (`AGENTS.md`・`docs/README.md`・エージェントの記憶 `.agents/memory/`・`.agents/harness.yaml`) | 進行役が `mid-harness` の init を回して展開し、commit してから進む。python3 3.11 以上と PyYAML が要る |
 
-どの段の担当も、`docs/` と `.agents/memory/` を読める前提で動く。直さなくても進める前の段への指摘は `.agents/memory/upstream-notes/` に置き、機能を 1 つ取り込んだ後にまとめて直す。
+どの段の担当も、`docs/` と `.agents/memory/` を読める前提で動く。直さなくても進める前の段への指摘は `.agents/memory/upstream-notes/` に置き、予定の機能をすべて作り終えた後に、まとめて 1 回で直す (途中で直したいときは `notes=fix` を付けて起動する)。
 
 ## 状態
 

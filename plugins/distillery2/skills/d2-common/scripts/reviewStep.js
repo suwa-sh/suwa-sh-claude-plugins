@@ -349,8 +349,9 @@ function writePrompt(o) {
   const out = roundDir(o);
   fs.mkdirSync(out, { recursive: true });
   const prompt = path.join(out, `prompt-round${o.round}.md`);
-  // 既にある依頼文は上書きしない (同じラウンドを 2 度書かない)
-  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives), { flag: 'wx' }); }
+  // 既にある依頼文は上書きしない (同じラウンドを 2 度書かない)。
+  // ただし 2 ラウンド目からは、結果が無いときだけ来る (結果があれば roundDir が拒む) = 失敗したラウンドの回し直しなので、書き直す
+  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives), { flag: o.round > 1 ? 'w' : 'wx' }); }
   catch (e) { if (e.code === 'EEXIST') throw new Fail(`依頼文が既にある (上書きしない): ${path.relative(o.cwd, prompt)}`); throw e; }
   return { out, prompt };
 }
@@ -394,14 +395,16 @@ function run(o) {
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
   if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
   const md = fs.readFileSync(resultFile, 'utf8');
+  // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
+  const setAside = () => { const f = path.join(out, `round${o.round}.failed.md`); fs.renameSync(resultFile, f); return path.relative(o.cwd, f); };
   const sum = summarize(md, { changed: o.changed || null, hunks: o.hunks || null });
   const want = (loadPoints()[o.point] || []).map((p) => p.id);
   const missing = want.filter((id) => !sum.perspectives[id]);
   // 指摘ごとに perspective・severity・claim が要る (途中で切れた結果を、読めない指摘のまま受理しない)
   const broken = md.split(/^### 指摘 /m).slice(1).filter((b) => !/\*\*perspective\*\*:/.test(b) || !/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/.test(b) || !/\*\*claim\*\*:\s*\S/.test(b)).map((b) => `指摘 ${(b.match(/^(\d+)/) || [, '?'])[1]}`);
-  if (broken.length) return { ...base, status: 'failed', job, result: path.relative(o.cwd, resultFile), reason: `指摘の欄が足りない: ${broken.join(', ')}` };
+  if (broken.length) return { ...base, status: 'failed', job, result: setAside(), reason: `指摘の欄が足りない: ${broken.join(', ')}` };
   if (missing.length || !(/^### 指摘 \d+/m.test(md) || /No findings\./.test(md))) {
-    return { ...base, status: 'failed', job, result: path.relative(o.cwd, resultFile), reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${/^### 指摘 \d+/m.test(md) || /No findings\./.test(md) ? 'あり' : 'なし'})` };
+    return { ...base, status: 'failed', job, result: setAside(), reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${/^### 指摘 \d+/m.test(md) || /No findings\./.test(md) ? 'あり' : 'なし'})` };
   }
   return { ...base, status: 'reviewed', job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
 }

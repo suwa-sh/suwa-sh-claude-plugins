@@ -23,7 +23,7 @@
 - 症状: `runGates.js ... > /tmp/gates.txt` が「作業ディレクトリの外への書き込み」で拒否され、`; echo $?` も拒否される (0.1.29 の試し運転では `| tail -30` で代えた)
 - 原因: allowedTools の照合がリダイレクトと複合コマンドを通さない
 - 回避: 出力を保存しない。runGates は `<run>/reports/gates.json` に job ごとの `output_tail` (末尾 4000 文字) と `failed_tests` (落ちたテスト名。0.1.30) を書くので、落ちた内容はそこを読む。
-  落ちたゲートを報告するときも、その gates.json の該当の job を読む (0.1.x の還流でゲートの記録に gates.json を渡していたのと同じ。0.2.0 で還流は廃止)。回し直す前の写しは `cp` で `<run>/reports/gates.failed-1.json` に (作業ディレクトリの中なので通る)
+  落ちたゲートを報告するときも、その gates.json の該当の job を読む (0.1.x の還流でゲートの記録に gates.json を渡していたのと同じ。0.2.0 で還流は廃止)。回し直す前の写しは `cp` で `<run>/reports/gates.failed-<n>.json` に (作業ディレクトリの中なので通る)
 
 ## `"type": "module"` のリポで補助スクリプトを `.js` で書くと ESM として読まれて失敗する
 

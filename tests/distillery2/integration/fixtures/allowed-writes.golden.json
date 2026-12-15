@@ -281,6 +281,32 @@
       }
     ]
   },
+  "implement.follow": {
+    "template_row": "④ follow",
+    "write_set": [
+      "`<tier-dir>/**` (落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ)",
+      "`features/step_definitions/**`",
+      "`features/support/**`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+    ],
+    "notes": [
+      "落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ",
+      "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+    ],
+    "allowed_writes": [
+      {
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
+      },
+      {
+        "id": "steps",
+        "path": "features/step_definitions/**"
+      },
+      {
+        "id": "features-support",
+        "path": "features/support/**"
+      }
+    ]
+  },
   "verify": {
     "template_row": "④ verify",
     "write_set": [

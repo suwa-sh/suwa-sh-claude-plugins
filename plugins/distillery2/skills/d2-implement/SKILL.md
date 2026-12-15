@@ -3,12 +3,13 @@ name: d2-implement
 description: >-
   段階④の実装者。mode=scenario (UC のシナリオを書き、人が承認) / mode=scaffold (step 骨格、最初の red 単体テスト、機能が足した要素の契約テスト) /
   mode=tier (ティアごとの単体 TDD。契約テストの保留を外して通し、静的・単体ゲートを通し、仕様に無くて自分で決めた前提を AssumptionRecord に書く) /
-  mode=integrate (UC BDD と受入の step 実装)。言語ごとの書き方は、対象リポの決定の記録と開発ルールに従う。d2-run のサブエージェントとして呼ばれる。
+  mode=integrate (UC BDD と受入の step 実装) / mode=follow (上流の直しで変わった共通のものに、取り込み済みの機能のテストとコードを合わせる)。言語ごとの書き方は、対象リポの決定の記録と開発ルールに従う。d2-run のサブエージェントとして呼ばれる。
 ---
 
 # d2-implement
 
 1 つの UC を、シナリオから結合までの 5 つの mode に分けて実装する。
+6 つ目の mode (follow) は、取り込み済みの UC を、上流の直しで変わった共通のものに合わせる。
 mode ごとに、読むものと書くものを固定指示が決める。
 個別仕様書やティア仕様書は無い。
 読むのは、シナリオ、要求の該当行、契約 slice、ルール、画面部品だけである。
@@ -18,7 +19,7 @@ mode ごとに、読むものと書くものを固定指示が決める。
 進行役 (d2-run) が、mode を 1 つ指定して派遣する。
 
 ```
-mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attempt=<n>] [findings=<path>]
+mode=precheck|scenario|scaffold|tier|integrate|follow uc=<slug> [tier=<tier_id>] [attempt=<n>] [findings=<path>]
 ```
 
 パスの `<skills>` は、スキル群のディレクトリを指す。
@@ -33,6 +34,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | scaffold | [references/scaffold.md](references/scaffold.md) | feature と slice から、step 骨格 (pending)、ティアごとの red 単体テスト、機能が足した・変えた契約の要素の契約テスト (保留) を書く |
 | tier | [references/tier-impl.md](references/tier-impl.md) | ルール、契約の切り出し、feature から、ティアのフォルダ (`<tier-dir>`) に実装し、契約テストの保留を外して通し、AssumptionRecord を書く |
 | integrate | [references/integrate.md](references/integrate.md) | step 骨格と、基盤が置いた部品 (シナリオの support) から step を実装し、UC BDD と受入のゲートを通す |
+| follow | [references/follow.md](references/follow.md) | 上流の直しが共通のもの (共通の画面部品・契約の共通の要素・開発ルール・実行設定) を変えて、取り込み済みの UC のテストが落ちたときに、テストとコードを共通の変更に合わせる。ふるまいは変えない |
 
 完了条件は固定指示にある。
 要点は次のとおりである。
@@ -42,6 +44,7 @@ mode=precheck|scenario|scaffold|tier|integrate uc=<slug> [tier=<tier_id>] [attem
 | scaffold | dry-run で undefined が 0。`--expect-red unit` が通る |
 | tier | 自ティアの static と unit が check-only で通る。機能が使う要素の契約テストの保留を外してある |
 | integrate | `runGates.js --from uc-bdd` が通る |
+| follow | 落ちていたテストが、自ティアの検査で通る。変えたのは、共通の変更に合わせる所だけ |
 
 ## 手順 (全 mode 共通)
 

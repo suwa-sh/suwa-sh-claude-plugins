@@ -81,7 +81,7 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 
 | 種類 | パス |
 |---|---|
-| ゲート結果 | `<run>/reports/gates.json` と各ゲートの JSON レポート (`unit.<tier>.json`、`contract.<tier>.json`、`uc-bdd.json`、`acceptance-api.json`) |
+| ゲート結果 | `<run>/reports/gates.json` と各ゲートの JSON レポート (`unit.<tier>.json`、`contract.<tier>.json`、`uc-bdd.json`、`acceptance-api.json`)。派遣文に `回し直しで通ったゲート` があれば、その写し (`<run>/reports/gates.failed-<n>.json`。1 回目に落ちたテストの名前と出力の末尾) |
 | 前提 | 引数の assumptions ファイル `<run>/attempt-<n>/assumptions.<tier>.yaml` (**観点 1 を終えてから開く**) |
 | シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く) |
 | 要求 | `docs/requirements/requirements.yaml` の該当 spec_ids、`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |

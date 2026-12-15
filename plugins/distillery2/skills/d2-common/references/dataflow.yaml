@@ -450,7 +450,7 @@ stores:
       - "docs/feedback/<issue>.md"
       - "docs/feedback/*.md"
   - id: upstream-notes
-    name: 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。機能を 1 つ取り込んだ後に、まとめて課題の置き場へ移して直す) と、記憶の入口
+    name: 記憶に置いた前の段への指摘 (直さなくても今の段を終えられる課題。予定の機能をすべて作り終えた後に、まとめて課題の置き場へ移して直す) と、記憶の入口
     group: docs
     path: ".agents/memory/**"
     origin: produced
@@ -722,6 +722,24 @@ processes:
     scripts: [runGates.js]
     notes:
       - "完了条件の runGates が書く。integrate は単独の段なので競合しない"
+  # 共通の変更への追随 (0.5.0): 上流の差分 (決定・基盤の直し) が共通のものを変えて、取り込み済みの機能のテストが落ちたときに、進行役が派遣する
+  - id: implement.follow
+    name: 共通の変更への追随 (上流の差分で落ちた、取り込み済みの機能のテストとコードを、変わった共通のものに合わせる)
+    skill: d2-implement
+    mode: follow
+    stage: records
+    kind: subagent
+    template_row: "④ follow"
+    write_set:
+      - "`<tier-dir>/**` (落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ)"
+      - "`features/step_definitions/**`"
+      - "`features/support/**`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
+    reads: [feature, acceptance, use-cases, req-usdm, config, rules, conventions, contract-slice, ui, tier-src, steps, features-support]
+    writes: [tier-src, steps, features-support]
+    allowed_writes: [tier-src, steps, features-support]
+    notes:
+      - "落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ"
+      - "例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない)"
   - id: verify
     name: 独立検証
     skill: d2-verify

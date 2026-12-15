@@ -3,7 +3,7 @@
  * nextAction.js — d2-run の起動時の自動選択 (次に何をするか) を決める (0.3.0)。読むだけで、git も作業ツリーも変えない
  *
  * Usage:
- *   node nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--pr-status <deliverPr.js status の出力のファイル>]
+ *   node nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--fix-notes] [--pr-status <deliverPr.js status の出力のファイル>]
  *   出力: JSON 1 行 {action, ...}。進行役は action ごとの手順 (d2-run SKILL.md の「自動選択」の表) を行い、終わったらもう一度呼ぶ
  *
  * 順 (上から最初に当たるもの):
@@ -31,8 +31,11 @@
  * 後回しの課題 (課題ファイルの postponed。上流の直しのレビューで出た、その直しの差分に関わらない指摘) は、9 の上流の課題に数えない (それだけを理由に上流の差分を始めない)。
  *   uc には postponed: {due, issues, handled} を添える。issues は、開いたままの後回しの課題 (due に関わらず、機能の最初の点検の担当へ既知の課題として渡す)。
  *   handled は、その機能の入口で既に扱った課題 (控えに載っているもの。無ければ空)。due: true なら、進行役が機能の最初の点検の課題と一緒に、1 つの上流の branch でまとめて直す。
- *   その機能の入口で扱った控え (.distillery/postponed/<slug>.json。feedbackBatch.js take-postponed が書く) があれば due: false (直しのレビューでまた出た後回しで、その機能を待たせない)。
- *   none には postponed: {ask, issues} を添える。ask: true なら、人に 1 回だけ聞く (1 回の上流の差分で直すか、最後のまとめに載せて終えるか)。「載せて終える」印 (postponed: kept) だけなら ask: false
+ *   due は、人が途中で直すと頼んだとき (--fix-notes) だけ true になる。頼まれなければ、機能の入口では直さない (予定の機能をすべて作り終えた後に 1 回で直す。2026-12-15 に時期を変えた:
+ *   機能の入口ごとに直すと、直しのレビューが次の後回しを生み、機能の本体に入る前に何度もまとめて直しを通った)。
+ *   頼まれたときも、その機能の入口で扱った控え (.distillery/postponed/<slug>.json。feedbackBatch.js take-postponed が書く) があれば due: false (直しのレビューでまた出た後回しで、その機能を待たせない)。
+ *   none には postponed: {ask, issues} を添える。ask: true なら、人に 1 回だけ聞く (1 回の上流の差分で直すか、最後のまとめに載せて終えるか)。「載せて終える」印 (postponed: kept) だけなら ask: false。
+ *   --fix-notes のときは {ask: false, requested: true, issues} (人がもう直すと頼んでいるので、聞かずに直す)
  * 名指し (--uc / --stage) は 1・2 の後に、3・4・6 に当たるもの (進行中・途中・写し直し待ち) が名指しと別にあれば refuse を返す。
  * --uc では、途中の上流の直しは拒まず continue-upstream (for_uc 付き) を返す。名指しした UC が上流の課題の反映待ちなら 5〜9 へ進み、
  * 選べる上流の差分があればそれを返し、無ければ refuse を返す (進行役は同じ名指しのまま呼び直せる)
@@ -67,17 +70,6 @@ const ls = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } }
 /** 決定の記録のファイル名 (決定の段の受理の検査 validateAdr.js と同じ形で見る。形が食い違うと、受理された決定を「まだ無い」と読む) */
 const { ADR_FILE_RE } = require('../../d2-decide/scripts/validateAdr');
 const adrFiles = (names) => names.filter((f) => ADR_FILE_RE.test(f));
-
-/**
- * 機能を 1 つでも取り込んだことがあるか。UC 一覧の done だけでなく、取り込みの記録 (run の deliver.done.yaml) と、
- * 開き直しで退避した run (.distillery/archive/runs/) も数える (唯一の取り込み済みの機能を開き直しても、取り込んだ事実は消えない)
- */
-function everDelivered(root) {
-  if (useCases(root).some((u) => u && String(u.status) === 'done')) return true;
-  const runs = path.join(root, '.distillery', 'runs');
-  if (ls(runs).some((slug) => fs.existsSync(path.join(runs, slug, 'stages', 'deliver.done.yaml')))) return true;
-  return ls(path.join(root, '.distillery', 'archive', 'runs')).length > 0;
-}
 
 function eventsAt(root, rev, slug) {
   const t = showAt(root, rev, `.distillery/runs/${slug}/events.jsonl`);
@@ -178,20 +170,21 @@ function handledIssues(root, marker) {
 
 /**
  * uc に添える後回しの課題 ({due, issues, handled})。開いたままの後回しが無ければ何も添えない。
- * due は、この機能の入口でまだ扱っていないこと。issues は開いたままの課題 (due: false でも、点検の担当へ既知の課題として渡す)
+ * due は、人が途中で直すと頼み (fixNotes)、この機能の入口でまだ扱っていないこと。issues は開いたままの課題 (due: false でも、点検の担当へ既知の課題として渡す)
  */
-function withPostponed(root, action) {
+function withPostponed(root, action, fixNotes) {
   const list = postponedIssues(root);
   if (!list.length) return action;
   const marker = postponedMarker(action.slug);
   const handled = existsAt(root, 'main', marker) || fs.existsSync(path.join(root, marker));
-  // まとめて直すのは、機能を 1 つ取り込んだ後から。最初の機能は、記憶に置いた指摘で待たせない
-  // (機能に入る前の直しのレビューが出した指摘で、最初の機能に入れなくなるのを防ぐ)
-  return { ...action, postponed: { due: everDelivered(root) && !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
+  // 機能の入口では、人が頼んだときだけまとめて直す。頼まれなければ、記憶に置いた指摘で機能を待たせない
+  // (直しのレビューが次の指摘を生むので、入口ごとに直すと、機能の本体に入る前に何度も通る。予定の機能をすべて作り終えた後に 1 回で直す)
+  return { ...action, postponed: { due: Boolean(fixNotes) && !handled, issues: list.map((x) => x.id), handled: handledIssues(root, marker) } };
 }
 
-function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null } = {}) {
+function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pending = null, fixNotes = false } = {}) {
   const root = path.resolve(rootArg);
+  const withNotes = (action) => withPostponed(root, action, fixNotes);
   // 0 取り込み待ちの PR (ほかのどの判定より先)
   const mode = delivery.deliveryMode(root);
   if (mode === 'pr') {
@@ -264,7 +257,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
         // この機能の入口の課題 = 控えに載っているものと、この機能の点検が出したもの (課題の名前に、点検の引き継ぎファイルの名前 precheck-<slug>-<tier> が入る)
         const mine = new Set(handledIssues(root, postponedMarker(uc)));
         const left = listFeedback(root).filter((x) => !x.postponed && (mine.has(x.id) || x.id.includes(`_precheck-${uc}-`)));
-        if (!left.length) return withPostponed(root, { action: 'uc', slug: uc });
+        if (!left.length) return withNotes({ action: 'uc', slug: uc });
         namedNew = uc;
         namedOwn = left.map((x) => x.id);
       }
@@ -307,7 +300,7 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
     // この機能の入口の課題が、回避していないプラグイン宛の課題に変わって残っている: 名指しでも始めない (待っている本人を通さない)
     const own = scan.plugin_blocking.filter((id) => namedOwn.includes(id));
     if (own.length) return { action: 'plugin-blocked', issues: own, for_uc: namedNew, notes };
-    return withPostponed(root, { action: 'uc', slug: namedNew, notes });
+    return withNotes({ action: 'uc', slug: namedNew, notes });
   }
   // 10 回避していないプラグインの課題: 新しい機能 (開き直しも) を始める前に人に返す。
   // 進行中の機能・上流の直しは上で先に選ぶ (止めない)。名指し (--uc) は人の指示なので、ここまで来ない (上で uc を返す)
@@ -315,12 +308,13 @@ function decideAction(rootArg, { uc = null, stage = null, prStatus = null, pendi
   // 11 開き直し
   if (scan.reopen_targets.length) return { action: 'reopen', target: scan.reopen_targets[0], notes };
   // 12 次の機能
-  if (scan.reopened.length) return withPostponed(root, { action: 'uc', slug: scan.reopened[0], reopened: true, notes });
+  if (scan.reopened.length) return withNotes({ action: 'uc', slug: scan.reopened[0], reopened: true, notes });
   const paused = new Set(fs_.filter((f) => f.state === 'paused').map((f) => f.slug));
   const next = useCases(root).find((u) => u && u.slug && String(u.status) !== 'done' && !paused.has(u.slug));
-  if (next) return withPostponed(root, { action: 'uc', slug: next.slug, notes });
+  if (next) return withNotes({ action: 'uc', slug: next.slug, notes });
   // 機能がもう無い: 残った後回しの課題は、人に 1 回だけ聞く (載せて終えると決めた印が全件に付いていれば聞かない)
-  if (scan.postponed.length) return { action: 'none', notes, postponed: { ask: scan.postponed.some((x) => !x.kept), issues: scan.postponed.map((x) => x.id) } };
+  // 人が直すと頼んでいれば (--fix-notes)、聞かずに直す (requested)
+  if (scan.postponed.length) return { action: 'none', notes, postponed: { ask: !fixNotes && scan.postponed.some((x) => !x.kept), ...(fixNotes ? { requested: true } : {}), issues: scan.postponed.map((x) => x.id) } };
   return { action: 'none', notes };
 }
 
@@ -330,6 +324,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--uc') o.uc = argv[++i];
     else if (argv[i] === '--stage') o.stage = argv[++i];
+    else if (argv[i] === '--fix-notes') o.fixNotes = true;
     else if (argv[i] === '--pr-status') {
       const f = argv[++i];
       if (!f || !fs.existsSync(f)) throw new Error(`--pr-status のファイルが無い (deliverPr.js status の出力): ${f}`);
@@ -338,7 +333,7 @@ function main(argv) {
     else if (argv[i].startsWith('--')) throw new Error(`不明な引数: ${argv[i]}`);
     else pos.push(argv[i]);
   }
-  if (pos.length !== 1) throw new Error('nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--pr-status <ファイル>]');
+  if (pos.length !== 1) throw new Error('nextAction.js <root> [--uc <slug>] [--stage requirements|decide|foundation] [--fix-notes] [--pr-status <ファイル>]');
   if (o.stage && !['requirements', 'decide', 'foundation'].includes(o.stage)) throw new Error(`--stage は requirements|decide|foundation: ${o.stage}`);
   return decide(pos[0], o);
 }

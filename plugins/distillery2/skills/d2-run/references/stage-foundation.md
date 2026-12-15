@@ -52,11 +52,12 @@
    2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` → `git add -A` → `git commit -m "foundation: rules and config" -m "<attribution 行>"`。
       この commit の ID を控える (`git rev-parse HEAD`)。担当の変更の範囲を、この commit からの差で確かめる
    3. sub `d2-foundation`。派遣文に `受理の検査の --base: <2 の commit の ID>` を添える。担当は commit しない
-   4. 受理の検査をする (下の「受理の検査 (手順 5)」)。満たさなければ、結果を添えて担当に差し戻す。3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない
+   4. 受理の検査をする (下の「受理の検査 (手順 5)」)。満たさなければ、結果を添えて担当に差し戻す。3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない。
+      前の段の担当のファイルの整形だけで落ちたときは、差し戻さずに、下の「前の段の担当のファイルが整形で落ちたとき」で直す
 6. 3 つの派遣 (契約の骨格・画面部品・基盤) の引き継ぎファイルを処理する。目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) を確かめ、基盤のレビュー (`--point foundation`) を回す。
    `.distillery/config.yaml` の tiers / contracts / commands / capabilities と、受理の検査の結果を確認ページに載せ (モードの規則で人に返す問いがあるときだけ止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに、受理の検査の結果の確認から続ける)、
    承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A` → `git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`
-   (差し戻しで契約の骨格や design をやり直したら、4 から繰り返す)
+   (差し戻しで契約の骨格や design をやり直したら、4 から繰り返す。整形だけの直しは繰り返さない: 下の「前の段の担当のファイルが整形で落ちたとき」)
 
 上流への課題 (基盤の担当・契約の骨格の担当・基盤のレビューが返した、戻し先が決定か要求の課題) が残っているときの順:
 
@@ -105,6 +106,22 @@
 | 検査の後で、作業ツリーに新しい変更が出ていない (無視の規則が足りている) | 基盤の担当 |
 
 本番のコードにテスト用の分岐が無いことなど、機械で確かめにくい条件は、手順 6 の「目で確かめる項目」で確かめる。
+
+### 前の段の担当のファイルが整形で落ちたとき
+
+整形の設定は、基盤の担当が作る。契約の骨格と画面部品は、その前に書かれるので、受理の検査で初めて整形の検査を受ける。
+受理の検査の `gates` か `full_check` が整形の検査だけで落ち、落ちた対象が、契約の骨格 (`contracts/**`)・画面の見本の部品 (`docs/design/storybook-app/src/**`)・そこから取り込んだ画面部品 (`packages/ui/**`) だけのときに当てはまる (画面の担当が直しで書けるのは、見本の `src/` の下である)。
+基盤の担当には差し戻さない (担当は、そのファイルを書けない)。手順 4 からも繰り返さない (基盤の担当を派遣し直さない。担当の変更は、未 commit のまま作業ツリーに残す)。
+
+| 順 | すること |
+|---|---|
+| 1 | そのファイルを書いた担当を、整形だけを直す派遣で回す。契約の骨格は sub `d2-contract mode=skeleton`、画面は sub `d2-design mode=feedback items=<落ちた見本のファイルと「整形の検査が通るように整形する」を 1 行ずつ>` (`packages/ui/<相対パス>` で落ちたファイルは、見本 `docs/design/storybook-app/src/<相対パス>` に読み替える。見本に元のファイルが無いもの (取り込みのスクリプトが作る `packages/ui/package.json`・`entry.css`) は、この節で扱わない: routing.md「プラグインの不具合」)。派遣文に `整形の検査のコマンド: <実行設定の commands.format>。落ちたファイル: <一覧>。整形器が書き換える所だけを直す (中身を変えない)` を添える |
+| 2 | 担当が直したファイルだけを名指しで `git add` (`contracts/**`・`docs/design/**` のうち、変わったもの) → `git commit -m "foundation: format contracts and design" -m "<attribution 行>"` (名指しで add する。`git add -A` は、基盤の担当の未 commit の変更を巻き込む) |
+| 3 | 画面の見本を直したら、`node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --cwd .` を回し直し、`git add packages/ui` → 2 と同じ件名で commit する |
+| 4 | 受理の検査を、`--base` を最後の commit (3。無ければ 2) にして回し直す (基盤の担当の変更は未 commit のままなので、範囲の項目は同じ変更を見る) |
+| 5 | 4 が生成物の鮮度で落ちたら、手順 5 の 1 のスクリプトを回し直し、作り直された生成物だけを名指しで `git add` して 2 と同じ件名で commit し、`--base` をその commit にして受理の検査を回し直す |
+
+整形は中身を変えないので、基盤の担当の成果物 (契約テスト・最初の移行ファイル) は作り直さない。
 基盤の担当が決定の記録に無い細部を決めたことは、決定への課題にしない (担当が基盤の決めごとの文書に記録する)。決定への課題になるのは、決定の記録と食い違うものと、判断が分かれるものだけである (`<skills>/d2-common/references/handoff.md`「基盤の担当が決定へ返す線」)。
 壊して確かめる項目は、対象リポではなく写しで行う。
 
