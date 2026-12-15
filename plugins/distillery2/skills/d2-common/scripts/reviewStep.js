@@ -30,7 +30,7 @@
  * runner は toolbox プラグインの review-refute-loop の codex-review-job.sh (既定は ~/.claude/plugins/cache/ の最新版。--runner か D2_REVIEW_RUNNER で上書き)。
  * 進行役は Bash の timeout を 600000 ms にして呼ぶ。このスクリプトは --deadline (既定 540 秒) で切り上げて cancel する。
  *
- * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result_path, result?, perspectives{P1: PASS|CONCERN|FAIL|UNCHECKED}, findings, in_scope, postponed[], high_or_critical[], has_fail, diff_base?, waited_for_lock?, reason?}
+ * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result_path, result?, perspectives{P1: PASS|CONCERN|FAIL}, findings, in_scope, postponed[], high_or_critical[], has_fail, unchecked?, diff_base?, waited_for_lock?, reason?}
  * result_path は正規の結果の置き場。result は実際に回収したファイル (形が崩れた場合は退避先)。
  *   in_scope: この中で扱う指摘の数 (findings - postponed)。postponed: 後回しにする指摘 (「指摘 N」。--diff-base が無ければ空)
  * 終了コード: 0 = reviewed / 4 = 未レビュー (unavailable・timed_out・failed) / 2 = 引数の誤り
@@ -279,25 +279,42 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
  * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
  * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
  */
+function findingBlocks(md) {
+  return md.split(/^(?:#{1,2}[ \t]+(?:\(3\)[ \t]*)?below-threshold\b|\(3\)[ \t]+below-threshold\b)/mi, 1)[0]
+    .split(/^### 指摘 /m).slice(1);
+}
+
+/** 欄の見出しから次の欄・指摘・節の手前までを値として読む。 */
+function findingFields(block) {
+  const body = block.split(/^#{1,6}[ \t]+/m, 1)[0];
+  const labels = [...body.matchAll(/^-[ \t]+\*\*([^*\r\n]+)\*\*:[ \t]*/gm)];
+  return Object.fromEntries(labels.map((m, i) => [
+    m[1], body.slice(m.index + m[0].length, labels[i + 1]?.index).trim(),
+  ]));
+}
+
+const SEVERITY = /^(critical|high|medium|low|nit)$/;
+
 function summarize(md, { changed = null, hunks = null } = {}) {
   const perspectives = {};
   for (const m of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) perspectives[m[1]] = m[2];
-  const blocks = md.split(/^### 指摘 /m).slice(1);
+  const blocks = findingBlocks(md);
   const highOrCritical = [];
   const postponed = [];
   const byPerspective = {};
   for (const b of blocks) {
     const n = b.match(/^(\d+)/);
-    const sev = b.match(/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/);
-    const heavy = Boolean(sev && (sev[1] === 'high' || sev[1] === 'critical'));
+    const fields = findingFields(b);
+    const sev = fields.severity;
+    const heavy = sev === 'high' || sev === 'critical';
     if (n && heavy) highOrCritical.push(`指摘 ${n[1]}`);
-    const related = (b.match(/\*\*diff_related\*\*:\s*(yes|no)\b/) || [])[1];
-    const target = (b.match(/\*\*対象\*\*:\s*([^\n]*)/) || [, ''])[1];
+    const related = (fields.diff_related?.match(/^(yes|no)\b/) || [])[1];
+    const target = fields['対象'] || '';
     const touches = Boolean(changed) && touchesDiff(target, changed, hunks);
     // 重さが読めない指摘は、後回しにしない (handoff.js の --postponed が拒むのと同じ線。集計が後回しと言った番号は、そのまま起票できる)
-    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && Boolean(sev) && !heavy;
+    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && SEVERITY.test(sev) && !heavy;
     if (later) postponed.push(`指摘 ${n[1]}`);
-    const p = (b.match(/\*\*perspective\*\*:\s*(P\d+)/) || [])[1];
+    const p = (fields.perspective?.match(/^(P\d+)/) || [])[1];
     if (p) (byPerspective[p] = byPerspective[p] || []).push(later);
   }
   // FAIL の観点のうち、その観点の指摘がすべて後回しのものは数えない (指摘の無い FAIL は数える)
@@ -308,11 +325,15 @@ function summarize(md, { changed = null, hunks = null } = {}) {
 function validateResult(md, perspectives, diff) {
   const sum = summarize(md, diff);
   const missing = perspectives.map((p) => p.id).filter((id) => !sum.perspectives[id]);
+  const unchecked = perspectives.map((p) => p.id).filter((id) => sum.perspectives[id] === 'UNCHECKED');
+  if (unchecked.length) return { status: 'failed', unchecked, reason: `確かめていない観点: ${unchecked.join(', ')}` };
   // 欄が途中で切れたり、値が空だったりする指摘を受理しない。
-  const required = ['perspective', '対象', 'claim', 'evidence', 'why_raised'].map((name) => new RegExp(`^-[ \\t]+\\*\\*${name}\\*\\*:[ \\t]*\\S`, 'm'));
-  required.push(/^-[ \t]+\*\*severity\*\*:[ \t]*(critical|high|medium|low|nit)[ \t]*\r?$/m);
-  const broken = md.split(/^### 指摘 /m).slice(1)
-    .filter((block) => !/^\d+\b/.test(block) || required.some((field) => !field.test(block)))
+  const required = ['perspective', '対象', 'claim', 'evidence', 'why_raised'];
+  const broken = findingBlocks(md)
+    .filter((block) => {
+      const fields = findingFields(block);
+      return !/^\d+\b/.test(block) || !SEVERITY.test(fields.severity) || required.some((name) => !fields[name]);
+    })
     .map((block) => `指摘 ${(block.match(/^(\d+)/) || [, '?'])[1]}`);
   if (broken.length) return { status: 'failed', reason: `指摘の欄が足りない: ${broken.join(', ')}` };
   const hasFindingsSection = sum.findings > 0 || /^[ \t]*No findings\.[ \t]*\r?$/m.test(md);
@@ -413,6 +434,31 @@ function writePrompt(o, fallback = false) {
   return { out, prompt, resultFile };
 }
 
+/** 集計に任意のファイルを渡せるが、退避は正規の置き場にある通常の結果ファイルに限る。 */
+function isReviewResult(o, file) {
+  const relative = path.relative(o.cwd, file);
+  const match = /^\.distillery\/(?:(runs\/[a-z0-9]+(?:-[a-z0-9]+)*)\/)?reviews\/([^/]+)\/(\d+)\/round[1-9]\d*\.md$/.exec(relative);
+  if (!match) return false;
+  const [, run, place] = match;
+  const tier = o.point === 'implementation' && place.startsWith('implementation-') ? place.slice('implementation-'.length) : null;
+  if (place !== o.point && !tier) return false;
+  try {
+    const base = reviewBase({ ...o, runDir: run && `.distillery/${run}`, tier });
+    const dir = path.dirname(file);
+    return path.dirname(dir) === base && fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
+      && fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
+  } catch (e) {
+    if (e instanceof Fail) return false;
+    throw e;
+  }
+}
+
+function setAside(cwd, file) {
+  const failed = file.replace(/\.md$/, '.failed.md');
+  fs.renameSync(file, failed);
+  return path.relative(cwd, failed);
+}
+
 function run(o) {
   const { out, prompt, resultFile } = writePrompt(o);
   const base = { point: o.point, round: o.round, dir: path.relative(o.cwd, out), prompt: path.relative(o.cwd, prompt), result_path: path.relative(o.cwd, resultFile) };
@@ -458,19 +504,18 @@ function run(o) {
   }
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
   // 回収が途中で失敗した場合にも、回し直しを妨げる未完成の結果を退ける。
-  const setAside = () => { const f = path.join(out, `round${o.round}.failed.md`); fs.renameSync(resultFile, f); return path.relative(o.cwd, f); };
-  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, ...(fs.existsSync(resultFile) ? { result: setAside() } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
+  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, ...(fs.existsSync(resultFile) ? { result: setAside(o.cwd, resultFile) } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
   const md = fs.readFileSync(resultFile, 'utf8');
   // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
   const sum = validateResult(md, perspectivesFor(o.point), { changed: o.changed, hunks: o.hunks });
-  if (sum.status === 'failed') return { ...base, job, result: setAside(), ...sum };
+  if (sum.status === 'failed') return { ...base, job, result: setAside(o.cwd, resultFile), ...sum };
   return { ...base, job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
 }
 
 function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd === 'summarize') {
-    // 結果の md を集計するだけ (同じモデルで代わりにレビューした round<k>.md にも、run と同じ分け方を使う)
+    // 代わりのレビューにも run と同じ検査・集計を使い、不完全な正規の結果は退ける。
     const s = { cwd: process.cwd() };
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i];
@@ -494,7 +539,10 @@ function main(argv) {
     const changed = s.diffBase ? changedFiles(s.cwd, s.diffBase) : null;
     const hunks = s.diffBase ? changedHunks(s.cwd, s.diffBase, changed) : null;
     const sum = validateResult(md, perspectives, { changed, hunks });
-    if (sum.status === 'failed') return { out: { ...sum, result_path }, code: 4 };
+    if (sum.status === 'failed') {
+      const result = isReviewResult(s, file) ? setAside(s.cwd, file) : undefined;
+      return { out: { ...sum, result_path, ...(result ? { result } : {}) }, code: 4 };
+    }
     return { out: { ...sum, result_path, result: result_path, ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
   }
   const o = parseArgs(rest);

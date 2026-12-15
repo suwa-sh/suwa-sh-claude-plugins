@@ -432,3 +432,82 @@ test('run: 2 ラウンド目の回収が書きかけで失敗したら退避し�
   assert.equal(again.out.result, path.join(first.out.dir, 'round2.md'));
   assert.ok(fs.existsSync(path.join(cwd, again.out.result)));
 });
+
+test('通常・代替の集計は全部または一部が UNCHECKED なら観点を返し、全観点に判定があれば受理する', () => {
+  const cwd = repo();
+  const opts = ['--point', 'foundation', '--target', 'docs/', '--cwd', cwd];
+  const table = R.loadPoints().foundation.map(({ id }) => `| ${id} | 観点 | PASS | | 確認済み |`);
+  const file = path.join(cwd, 'result.md');
+  const fake = path.join(cwd, 'unchecked-runner.js');
+  fs.writeFileSync(fake, fs.readFileSync(FAKE, 'utf8').replace(
+    "mode === 'emptyresult' ? 'レビューできませんでした\\n' : RESULT", 'fs.readFileSync(process.env.FAKE_REVIEW_FILE, "utf8")',
+  ), { mode: 0o755 });
+  for (const unchecked of [['P1', 'P2', 'P3', 'P4'], ['P2'], []]) {
+    fs.writeFileSync(file, [...table.map((line, i) => unchecked.includes(`P${i + 1}`)
+      ? line.replace('PASS', 'UNCHECKED').replace('確認済み', '時間切れ') : line), 'No findings.', ''].join('\n'));
+    const normal = run(['run', ...opts, '--runner', fake, '--poll', '0.01'], { FAKE_REVIEW_FILE: file, FAKE_LOG: path.join(cwd, 'calls.log') });
+    const fallback = run(['summarize', file, '--point', 'foundation', '--cwd', cwd]);
+    for (const res of [normal, fallback]) {
+      assert.equal(res.code, unchecked.length ? 4 : 0, JSON.stringify(res.out));
+      if (unchecked.length) assert.deepEqual(res.out.unchecked, unchecked);
+      else assert.equal(res.out.status, 'reviewed');
+    }
+  }
+});
+
+test('summarize: 未完成の正規の結果だけを退避し、代替の 2 ラウンド目を同じ引数で回し直せる', () => {
+  const cwd = repo();
+  const opts = ['--point', 'decide', '--target', 'docs/', '--cwd', cwd];
+  const first = run(['prompt', ...opts]).out;
+  const report = DIFF_RESULT([[1, 'P1', 'docs/adr/x.md:1', 'medium', null]]);
+  fs.writeFileSync(path.join(cwd, first.result_path), report);
+  const prompt = ['prompt', ...opts, '--round', '2', '--previous', first.result_path];
+  const { result_path: file } = run(prompt).out;
+  const args = ['summarize', file, '--point', 'decide', '--cwd', cwd];
+  fs.writeFileSync(path.join(cwd, file), '書きかけ\n');
+  const bad = run(args);
+  assert.equal(bad.code, 4);
+  assert.equal(bad.out.result, '.distillery/reviews/decide/1/round2.failed.md');
+  assert.equal(fs.readFileSync(path.join(cwd, bad.out.result), 'utf8'), '書きかけ\n');
+  assert.ok(!fs.existsSync(path.join(cwd, file)));
+  assert.equal(run(prompt).out.result_path, file);
+  fs.writeFileSync(path.join(cwd, file), report);
+  assert.equal(run(args).code, 0);
+
+  for (const noncanonical of ['round2.md', '.distillery/reviews/foundation/1/round2.md', '.distillery/reviews/decide/1/notes.md']) {
+    const other = path.join(cwd, noncanonical);
+    fs.mkdirSync(path.dirname(other), { recursive: true });
+    fs.writeFileSync(other, '書きかけ\n');
+    const output = run(['summarize', noncanonical, '--point', 'decide', '--cwd', cwd]);
+    assert.equal(output.code, 4);
+    assert.equal(output.out.result, undefined);
+    assert.equal(fs.readFileSync(other, 'utf8'), '書きかけ\n');
+  }
+  const source = path.join(cwd, 'round2.md');
+  const link = path.join(cwd, '.distillery/reviews/decide/1/round3.md');
+  fs.symlinkSync(source, link);
+  const linked = run(['summarize', link, '--point', 'decide', '--cwd', cwd]);
+  assert.equal(linked.code, 4);
+  assert.equal(linked.out.result, undefined);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+});
+
+test('summarize: 必須欄は次の欄・指摘・節までを読み、複数行の箇条書きと空欄を区別する', () => {
+  const cwd = repo();
+  const file = path.join(cwd, 'result.md');
+  const args = ['summarize', file, '--point', 'decide', '--cwd', cwd];
+  const report = DIFF_RESULT([[1, 'P1', 'docs/adr/x.md:1', 'medium', null]]);
+  for (const evidence of ['', ' \t', '\n\n  \t']) {
+    fs.writeFileSync(file, report.replace('**evidence**: 事実', `**evidence**:${evidence}`));
+    assert.match(run(args).out.reason, /指摘の欄が足りない: 指摘 1/);
+  }
+  for (const boundary of ['(3) below-threshold\n対象外の指摘', '## below-threshold\n対象外の指摘', '### 指摘 2\n別の指摘']) {
+    fs.writeFileSync(file, report.split('- **evidence**:')[0] + '- **why_raised**: 理由\n- **evidence**:\n' + boundary);
+    assert.match(run(args).out.reason, /指摘の欄が足りない: 指摘 1/);
+  }
+  fs.writeFileSync(file, report.replace('**evidence**: 事実', '**evidence**:\n  - 事実 A\n\n  - 事実 B')
+    .replace('**why_raised**: 理由', '**why_raised**:\n  影響の説明'));
+  const good = run(args);
+  assert.equal(good.code, 0, JSON.stringify(good.out));
+  assert.equal(good.out.findings, 1);
+});

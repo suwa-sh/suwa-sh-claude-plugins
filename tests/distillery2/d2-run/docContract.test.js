@@ -1028,7 +1028,16 @@ test('代替レビューは答えの範囲・依頼文・出力先・承認の�
   assert.match(rev, /反証と直しが終わってから、その段の承認に進む/);
   assert.match(rev, /`result_path` に結果の全文を書き出し、そのパスを報告する/);
   assert.match(rev, /`reviewStep\.js summarize <result_path> --point <元の場所>` で、通常のレビューと同じ検査/);
-  assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。失敗の理由を報告して止まり、承認へ進まない/);
+  assert.match(rev, /結果が読めないか不完全なら exit 4 \(未レビュー\)。不完全な正規の結果はスクリプトが `round<k>\.failed\.md` に退避する/);
+  assert.match(rev, /同じ引数で `prompt` から同じラウンドを 1 回やり直し、まだ失敗するなら理由を報告して止まる/);
+  assert.match(rev, /集計が成功したら `result` と指摘を元の手順の 2〜3 に渡す/);
+});
+
+test('未確認の観点が 1 つでもあれば、通常と代替のどちらも同じ手順でやり直し、残れば人に返す', () => {
+  const rev = routingSection('## 縦・横レビュー');
+  assert.match(rev, /通常・代替ともに、確かめていない観点 \(`UNCHECKED`\) が 1 つでもあれば未レビュー/);
+  assert.match(rev, /`unchecked` にある観点を名指しし、同じ方法で同じラウンドを 1 回やり直す/);
+  assert.match(rev, /やり直しても未確認の観点が残れば、残った観点を示して人に返す。確認が済むまで承認へ進まない/);
 });
 
 test('代替レビューはモードと同意の再利用を順に判定してから人に聞き、起動時も同じ節を参照する', () => {
