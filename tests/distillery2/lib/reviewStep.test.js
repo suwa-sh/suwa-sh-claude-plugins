@@ -334,3 +334,22 @@ test('run: 2 ラウンド目が形の崩れた結果で failed になっても�
   assert.equal(again.out.status, 'reviewed', JSON.stringify(again.out));
   assert.equal(again.out.result, path.join(path.dirname(first.out.result), 'round2.md'));
 });
+
+test('run: 2 ラウンド目の回収が書きかけで失敗したら退避し、同じ引数で回し直せる', () => {
+  const cwd = repo();
+  const args = ['run', '--point', 'requirements', '--target', 'docs/', '--out', '.distillery/reviews/requirements', '--cwd', cwd, '--runner', FAKE, '--poll', '0.01'];
+  const first = run(args, { FAKE_LOG: path.join(cwd, 'a.log') });
+  assert.equal(first.code, 0, JSON.stringify(first.out));
+  const second = [...args, '--round', '2', '--previous', first.out.result];
+  const bad = run(second, { FAKE_MODE: 'partialresult', FAKE_LOG: path.join(cwd, 'b.log') });
+  assert.equal(bad.code, 4);
+  assert.equal(bad.out.status, 'failed');
+  assert.match(bad.out.reason, /回収できない: 回収の途中で失敗/);
+  assert.equal(bad.out.result, path.join(first.out.dir, 'round2.failed.md'));
+  assert.equal(fs.readFileSync(path.join(cwd, bad.out.result), 'utf8'), '書きかけの結果\n');
+  assert.ok(!fs.existsSync(path.join(cwd, first.out.dir, 'round2.md')));
+  const again = run(second, { FAKE_LOG: path.join(cwd, 'c.log') });
+  assert.equal(again.code, 0, JSON.stringify(again.out));
+  assert.equal(again.out.result, path.join(first.out.dir, 'round2.md'));
+  assert.ok(fs.existsSync(path.join(cwd, again.out.result)));
+});
