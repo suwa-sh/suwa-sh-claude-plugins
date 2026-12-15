@@ -104,19 +104,32 @@ function listFeedback(dir) {
   return [...listDir(dir, FEEDBACK_REL, false), ...listDir(dir, NOTES_REL, true)];
 }
 
+// 実装の記録では、現在も記憶にある未決の指摘だけを読む。
+function listOpenUpstreamNotes(root) {
+  const dir = path.join(root, NOTES_REL);
+  if (!fs.existsSync(dir) || fs.realpathSync(dir) !== path.join(fs.realpathSync(root), NOTES_REL)) return [];
+  return listDir(root, NOTES_REL, true, { onlyOpen: true });
+}
+
 /** 課題ファイルの一覧。note: 記憶に置いた指摘の置き場 (その中のファイルは、印が無くても後回しとして読む) */
-function listDir(dir, rel, note) {
+function listDir(dir, rel, note, { onlyOpen = false } = {}) {
   const d = path.join(dir, rel);
   if (!fs.existsSync(d)) return [];
-  return fs.readdirSync(d).filter((f) => f.endsWith('.md') && f !== 'README.md').sort().map((f) => {
+  const files = fs.readdirSync(d, { withFileTypes: true })
+    .filter(f => (f.isFile() || (!onlyOpen && f.isSymbolicLink())) && f.name.endsWith('.md') && f.name !== 'README.md')
+    .map(f => f.name).sort();
+  const entries = [];
+  for (const f of files) {
     const { fm } = splitFrontMatter(fs.readFileSync(path.join(d, f), 'utf8'));
     const id = f.replace(/\.md$/, '');
+    if (onlyOpen && fm.status !== 'open') continue;
     if (note && !fm.postponed) fm.postponed = true;
-    return { note, rel: path.join(rel, f).split(path.sep).join('/'), id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
+    entries.push({ note, rel: path.join(rel, f).split(path.sep).join('/'), id, kind: fm.kind || null, target_step: targetOf(fm), title: fm.title || '', from_uc: fm.from_uc || null, created: fm.created || '', stopped: Boolean(fm.stopped), stopped_count: Number(fm.stopped_count || 0),
       resume_from: fm.resume_from || null, chain: fm.chain || id, chain_depth: Number(fm.chain_depth || 0), workaround: Boolean(fm.workaround),
       // 後回しの課題 (上流の直しのレビューで出た、その直しの差分に関わらない指摘)。kept は「最後のまとめに載せて終える」と人が決めたもの
-      postponed: Boolean(fm.postponed), postponed_kept: fm.postponed === 'kept' };
-  });
+      postponed: Boolean(fm.postponed), postponed_kept: fm.postponed === 'kept' });
+  }
+  return entries;
 }
 
 /** 上流の直しの連鎖の上限 (0.3.0)。課題の chain_depth (きっかけの課題から何段目の直しで出た課題か) がこれを超えたら人に返す */
@@ -734,4 +747,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { main, batchStatus, cmdScan, splitFrontMatter, listFeedback, postponedMarker, notePath, WT_REL, LOG_REL, NOTES_REL };
+module.exports = { main, batchStatus, cmdScan, splitFrontMatter, listFeedback, listOpenUpstreamNotes, postponedMarker, notePath, WT_REL, LOG_REL, NOTES_REL };

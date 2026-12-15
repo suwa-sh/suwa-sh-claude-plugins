@@ -10,7 +10,7 @@ v1 の 8 観点のうち、機械のゲート (静的検査・単体・契約・
 
 | 突き合わせ | 読むもの | 何を見るか |
 |---|---|---|
-| シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入基準タグ (`@acceptance:`) の付いたシナリオが UC の spec_ids の受入基準 (use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、その ID の受入基準だけ) を全部覆っているか |
+| シナリオ ↔ 実行結果 | `features/<業務>/<slug>.feature`、この UC のタグを持つ別ファイルの受入シナリオ、`reports/uc-bdd.json`、`reports/acceptance-api.json` | 全シナリオが pass か。pending / skipped が無いか。受入が `not_applicable` の場合は機能のシナリオだけを確かめる。受入基準タグ (`@acceptance:`) の付いたシナリオが、UC の `acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準を覆っているか。タグが指す受入基準の本文とシナリオの期待値が一致するか |
 | シナリオ ↔ 経路と副作用 | `reports/uc-bdd.json` と `reports/acceptance-api.json` の step ごとの結果 (`elements[].steps[].result.status`)、シナリオ、step 定義、変更ファイルのコード | シナリオの実行は記録していない。経路は、テストの結果とコードの読み取りで確かめる。(1) シナリオのどの step が通ったかをレポートで見る (`undefined` / `pending` / `skipped` の step があれば、その先の経路は通っていない)。(2) 通った `もし` の step が動かす入口から、コードの呼び出しを辿り、シナリオが想定する処理 (呼び出し・DB への文・発行) に届くかを確かめる。(3) Then が確かめていない副作用が無いかを、同じ経路のコードで確かめる (発行されるべきイベントを発行していない、書かれるべきテーブルに書いていない、シナリオに無い書き込みや発行をしている)。根拠には、レポートのシナリオと step、コード位置 `path:line` を書く |
 | 要求 ↔ 実装 | 要求の該当行 (`docs/requirements/requirements.yaml` の spec_ids、RDRA の条件・状態)、変更ファイル一覧、コード | 業務ルールが担保される箇所を特定できるか。特定できないルールは blocker 候補。状態遷移が要求の状態表と一致するか |
 | 契約 ↔ 実装 | `contracts/generated/slices/<slug>/contract-slice.json`、`reports/contract.*.json` | 契約テストが pass か。この機能が使う要素の契約テストの保留が外れているか。照合の中身を弱めていないか。契約から作るコード (生成のコマンドの出力) があるのに、使わずに直書きした型・呼び出し・表や列の名前が無いか (使い方は開発ルール) |
@@ -70,7 +70,7 @@ gates_read:                      # reports/gates.json から転記 (再実行し
   unit: pass
   contract: pass
   uc-bdd: pass
-  acceptance: pass
+  acceptance: pass               # 受入が対象なしのときは not_applicable
 viewpoints_checked:
   uc_intent: {status: done, note: "..."}
   assumption_conformance: {status: done}

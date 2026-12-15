@@ -39,8 +39,8 @@ const CONFIG = [
   '      unit: node -e "process.exit(0)"',
   'commands:',
   '  arch_test: node -e "process.exit(0)"',
-  '  uc_bdd: node -e "process.exit(0)" {slug}',
-  '  acceptance_api: node -e "process.exit(0)"',
+  '  uc_bdd: node -e "require(\'fs\').writeFileSync(process.argv[1], JSON.stringify({numTotalTests: 1, numFailedTests: 0}))" {report} {slug}',
+  '  acceptance_api: node -e "require(\'fs\').writeFileSync(process.argv[1], JSON.stringify({numTotalTests: 1, numFailedTests: 0}))" {report}',
   '  acceptance_browser: node -e "process.exit(1)"',
   'capabilities:',
   '  browser: false',
@@ -536,12 +536,41 @@ test('0.5.0 シナリオのゲート: タグに当たるシナリオが 0 本な
   const none = run(repo, ['--uc', 'record-receipt', '--only', 'uc-bdd']);
   assert.equal(none.code, 1);
   assert.match(none.out, /シナリオのレポートが読めない \(uc_bdd: レポートが書かれていないか読めない\)/);
+  const configPath = path.join(repo, '.distillery/config.yaml');
+  put(repo, '.distillery/config.yaml', fs.readFileSync(configPath, 'utf8').replaceAll(' {report}', ''));
+  for (const gate of ['uc-bdd', 'acceptance']) {
+    const noOutputPath = run(repo, ['--uc', 'record-receipt', '--only', gate]);
+    assert.equal(noOutputPath.code, 1);
+    assert.match(noOutputPath.out, /シナリオのレポートが読めない/);
+  }
   // ブラウザの受入がある構成: api が 0 本でも、ブラウザに 1 本あれば通る
   const both = makeRepo(['schema_version: "2.0"', 'tiers: []', 'commands:',
     '  acceptance_api: node -e "require(\'fs\').writeFileSync(process.argv[1], \'[]\')" {report}',
     '  acceptance_browser: node -e "require(\'fs\').writeFileSync(process.argv[1], JSON.stringify([{name:\'f\',elements:[{name:\'s\',steps:[{result:{status:\'passed\'}}]}]}]))" {report}',
     'capabilities:', '  browser: true'].join('\n'));
   assert.equal(run(both, ['--uc', 'x', '--only', 'acceptance']).code, 0);
+});
+
+test('機能と受入のゲートは、Cucumber JSON と TAP で通ったシナリオを数える', () => {
+  const repo = delegatedRepo({ tables: [] });
+  put(repo, 'tools/scenarios.js', "require('node:fs').copyFileSync('scenario.report', process.argv[3]);\n");
+  const configPath = path.join(repo, '.distillery/config.yaml');
+  const original = fs.readFileSync(configPath, 'utf8');
+  for (const [format, report, code] of [
+    ['cucumber-json', JSON.stringify([{ elements: [{ type: 'scenario', steps: [{ result: { status: 'skipped' } }] }] }]), 1],
+    ['cucumber-json', JSON.stringify([{ elements: [{ type: 'background', steps: [{ result: { status: 'passed' } }] }, { type: 'scenario', steps: [] }] }]), 1],
+    ['cucumber-json', JSON.stringify([{ elements: [{ type: 'scenario', steps: [{ result: { status: 'passed' } }] }] }]), 0],
+    ['tap', 'TAP version 13\nok 1 - 保留 # SKIP\nnot ok 2 - 未着手 # TODO\n1..2\n', 1],
+    ['tap', 'TAP version 13\nok 1 - 予約できる\n1..1\n', 0],
+  ]) {
+    put(repo, '.distillery/config.yaml', original.replaceAll('cucumber-json', format));
+    put(repo, 'scenario.report', report);
+    for (const gate of ['uc-bdd', 'acceptance']) {
+      const result = run(repo, ['--uc', 'record-receipt', '--only', gate]);
+      assert.equal(result.code, code, result.out);
+      if (code) assert.match(result.out, /通ったシナリオが 0 本/);
+    }
+  }
 });
 
 test('0.5.0 --expect-red: テスト用の DB の用意と移行は「通ったティア」に数えない。用意が落ちたら red と認めない', () => {

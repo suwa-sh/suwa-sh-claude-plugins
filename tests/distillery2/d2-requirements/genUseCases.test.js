@@ -259,3 +259,25 @@ test('画面と API が混ざる製品 (interface_kind は gui): 「画面」の
   assert.match(skill, /\| 画面を使わない機能には、BUC\.tsv に「画面」の行を書かない \|/);
   assert.match(skill, /アクターの欄を空にするなど、ほかの欄を曲げて画面の見込みを外さない/);
 });
+
+test('実現する仕様 5 件と、別の仕様を含む 2 仕様の受入基準を検査・再生成できる', () => {
+  const { collectSpecIds, validateSemantics } = require(path.join(SCRIPTS, 'validateUseCases'));
+  const { acceptanceIndex } = require(path.resolve(SCRIPTS, '../../d2-common/scripts/lib/acceptance'));
+  const req = structuredClone(reqData);
+  const specs = req.requirements[0].specifications;
+  for (const id of ['SPEC-001-03', 'SPEC-001-04', 'SPEC-001-05', 'SPEC-001-06']) {
+    specs.push({ ...specs[0], id });
+  }
+  const spec_ids = ['SPEC-001-02', 'SPEC-001-01', 'SPEC-001-03', 'SPEC-001-04', 'SPEC-001-05'];
+  const acceptance_ids = ['SPEC-001-02-1', 'SPEC-001-06-1'];
+  const original = generate(req, bucText, new Map()).use_cases.find(u => u.uc_id === LOAN);
+  const edited = { ...original, spec_ids, acceptance_ids };
+  const validate = uc => validateSemantics({ use_cases: [uc] }, collectSpecIds(req), acceptanceIndex(req));
+  assert.deepEqual(validate(edited), []);
+  const regenerated = generate(req, bucText, new Map([[LOAN, edited]])).use_cases.find(u => u.uc_id === LOAN);
+  assert.deepEqual(regenerated.spec_ids, spec_ids);
+  assert.deepEqual(regenerated.acceptance_ids, acceptance_ids);
+  assert.deepEqual(regenerated.spec_ids_added, ['SPEC-001-06']);
+  assert.deepEqual(validate(regenerated), []);
+  assert.match(validate({ ...regenerated, acceptance_ids: ['SPEC-001-06-999'] })[0].message, /連番が範囲外/);
+});

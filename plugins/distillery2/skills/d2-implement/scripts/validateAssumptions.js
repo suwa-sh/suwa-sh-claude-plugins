@@ -27,6 +27,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
+const { GATES, findUseCase, gateRecordReady } = require('../../d2-common/scripts/lib/gateResults');
 
 const CATEGORIES = ['input_validation', 'data_format', 'error_handling', 'persistence', 'performance', 'security'];
 const CONFIDENCES = ['high', 'medium', 'low'];
@@ -48,7 +49,6 @@ const VERDICT_HASH_KEYS = ['id', 'tier', 'assumption', 'target', 'category', 've
 const VERDICT_KIND = { consistent: 'restatement', spec_absent: 'spec_absent', contradicts: 'contradicts', unlisted: 'unlisted' };
 const VIEWPOINTS = ['uc_intent', 'assumption_conformance'];
 const SEVERITIES = ['blocker', 'major', 'minor'];
-const GATES = ['static', 'unit', 'contract', 'uc-bdd', 'acceptance'];
 
 /** 人レビュー承認の assumption_evidence_sha256: tier_id 昇順に `{assumptions_sha256}:{assumption_verdicts_sha256}` を \n 連結した sha256 */
 function evidenceHash(tiers) {
@@ -162,6 +162,20 @@ function validateRecord(doc, expect, errors) {
   return { count: doc.assumptions.length, by_category: byCategory, sha256: canonicalHash(doc.assumptions, RECORD_HASH_KEYS) };
 }
 
+function recordedAcceptanceStatus(slug) {
+  if (typeof slug !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) return null;
+  const cwd = process.cwd();
+  try {
+    const config = parseYaml(fs.readFileSync(path.join(cwd, '.distillery/config.yaml'), 'utf8'));
+    const uc = findUseCase(cwd, config.docs_root || 'docs', slug);
+    const record = JSON.parse(fs.readFileSync(path.join(cwd, '.distillery/runs', slug, 'reports/gates.json'), 'utf8'));
+    if (!gateRecordReady(record, uc, slug)) return null;
+    return record.gates.find(g => g.name === 'acceptance').status;
+  } catch {
+    return null;
+  }
+}
+
 function validateVerdicts(findingsDoc, assumptionsDoc, expect, errors) {
   const recordErrors = [];
   const record = validateRecord(assumptionsDoc, expect, recordErrors);
@@ -188,6 +202,12 @@ function validateVerdicts(findingsDoc, assumptionsDoc, expect, errors) {
   if (!gr || typeof gr !== 'object' || Array.isArray(gr)) errors.push('gates_read mapping is required');
   else {
     for (const g of GATES) {
+      if (g === 'acceptance') {
+        const status = recordedAcceptanceStatus(expect.uc);
+        if (status === null) errors.push('gates_read.acceptance cannot be verified against use-cases.yaml and reports/gates.json; run all gates first');
+        else if (gr[g] !== status) errors.push(`gates_read.acceptance must match reports/gates.json (expected ${status}, got ${JSON.stringify(gr[g])})`);
+        continue;
+      }
       if (!['pass', 'fail', 'skipped'].includes(gr[g])) errors.push(`gates_read.${g} must be pass|fail|skipped (got ${JSON.stringify(gr[g])})`);
       else if (gr[g] !== 'pass') errors.push(`gates_read.${g} must be pass before verification (got ${gr[g]}); run all gates first`);
     }

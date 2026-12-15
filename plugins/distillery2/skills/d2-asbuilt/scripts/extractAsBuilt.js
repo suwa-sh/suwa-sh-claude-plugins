@@ -42,9 +42,12 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
 const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
-const { acceptanceIndex, hasAcceptanceIds, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
+const { GATES, NOT_APPLICABLE, acceptanceExemption, gateSucceeded, gateRecordReady } = require('../../d2-common/scripts/lib/gateResults');
+const { acceptanceIndex, hasAcceptanceIds, uniqueUseCasesBySlug, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
 const { HOW_IT_WORKS_HEADING, ATLAS_NOTICE_LINES } = require('../../d2-common/scripts/lib/atlasNotice');
+const { listOpenUpstreamNotes } = require('../../d2-common/scripts/feedbackBatch');
+const { tierDir, tierOfPath } = require('../../d2-common/scripts/lib/tierPaths');
 const { check: checkSummaries } = require('./checkAsBuilt');
 const { cmpStr, sortUnique, groupChangedFiles, changedFilesOfRun } = require('./changedFiles');
 
@@ -88,16 +91,6 @@ function parseFrontMatter(text) {
 
 function mdEscape(s) { return String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' '); }
 function short(sha) { return sha ? String(sha).slice(0, 7) : ''; }
-
-/** gates.json の all_recorded (全段が記録済みか)。旧形式 (all_recorded 無し) は missing 段の有無で判定する。 */
-function gatesAllRecorded(gates) {
-  if (!gates) return false;
-  if (typeof gates.all_recorded === 'boolean') return gates.all_recorded;
-  return ((gates.gates) || []).every((g) => g.status !== 'missing');
-}
-function gatesMissing(gates) {
-  return (((gates && gates.gates) || []).filter((g) => g.status === 'missing')).map((g) => g.name);
-}
 
 // 内部 ID → 読める言葉
 const CATEGORY_JA = { persistence: '永続化', error_handling: 'エラー処理', data_format: 'データ形式', input_validation: '入力検証', security: 'セキュリティ', concurrency: '並行性' };
@@ -177,20 +170,22 @@ function collect(opts) {
   const docs = (rel) => path.resolve(cwd, docsRoot, rel);
 
   const ucDoc = readYamlIfExists(docs('requirements/use-cases.yaml')) || {};
-  const ucs = ucDoc.use_cases || ucDoc.ucs || [];
-  const uc = ucs.find((u) => u.slug === slug) || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
+  const listedUc = uniqueUseCasesBySlug(ucDoc).get(slug);
+  const uc = listedUc || { slug, uc: slug, business: '未分類', buc: '', spec_ids: [], actors: [] };
 
   const reqDoc = readYamlIfExists(docs('requirements/requirements.yaml')) || {};
 
   const reportsDir = path.join(runDir, 'reports');
   const gates = readJsonIfExists(path.join(reportsDir, 'gates.json'));
   const ucBdd = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'uc-bdd.json')));
-  const acceptance = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-api.json')));
+  const noAcceptance = acceptanceExemption('acceptance', uc);
+  const acceptance = noAcceptance ? [] : parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-api.json')));
   // ブラウザ受入だけ再実行した結果も証跡・追跡表へ取り込む。同じ cucumber JSON 形。
-  const acceptanceBrowser = parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-browser.json')));
+  const acceptanceBrowser = noAcceptance ? [] : parseCucumberReport(readJsonIfExists(path.join(reportsDir, 'acceptance-browser.json')));
   const scenarios = mergeScenarios(ucBdd, acceptance, acceptanceBrowser);
 
-  const tiers = config.tiers || [];
+  // 関与ティアは機能の一覧の確定値。レポートが置いてあるかどうかで範囲を広げない。
+  const tiers = (config.tiers || []).filter(t => Array.isArray(uc.tiers) && uc.tiers.includes(t.id));
   const unitByTier = {};
   const contractByTier = {};
   for (const t of tiers) {
@@ -213,7 +208,8 @@ function collect(opts) {
   const findings = loadFindings(runDir, attempt);
 
   // 未決の課題だけを数える。この UC の中で片付いた課題は別に持ち、件数だけを課題の節に出す
-  const allIssues = loadIssues(path.join(runDir, 'issues'), events);
+  const notes = listOpenUpstreamNotes(cwd).filter(note => !note.from_uc || note.from_uc === slug);
+  const allIssues = loadIssues(path.join(runDir, 'issues'), events, notes);
   const issues = allIssues.filter((it) => !it.settled);
   const settledIssueList = allIssues.filter((it) => it.settled);
 
@@ -226,7 +222,7 @@ function collect(opts) {
   let changed = null;
   if (opts.changed) changed = String(readTextIfExists(opts.changed) || '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!changed) changed = changedFilesOfRun(cwd, events) || [];
-  const files = groupChangedFiles(changed, tiers);
+  const files = groupChangedFiles(changed, config.tiers || []);
 
   const depPath = opts.depcruise ? path.resolve(cwd, opts.depcruise) : path.join(reportsDir, 'depcruise.json');
   const depcruise = readJsonIfExists(depPath);
@@ -234,7 +230,7 @@ function collect(opts) {
   const basis = stamp({ requirements: path.join(docsRoot, 'requirements'), adr: path.join(docsRoot, 'adr'), contracts: 'contracts' }, cwd);
 
   return {
-    cwd, runDir, slug, config, docsRoot, docs, uc, reqDoc, gates, scenarios,
+    cwd, runDir, slug, config, docsRoot, docs, uc, listedUc, reqDoc, gates, scenarios,
     tiers, unitByTier, contractByTier, ucIndex, declared, generatedAt, decisions,
     attempt, assumptions, findings, issues, settledIssues: settledIssueList, slice, openapiBundle, screens, files, depcruise, basis,
     head: headSha(cwd), models,
@@ -382,14 +378,19 @@ function settledIssues(events) {
  * `<run>/issues/*.md` を読む。片付いた課題 (settledIssues) は `settled` に片付き方を持つ。
  * `issues/consumed/` (その場で巻き戻して直した下書き) は読まない。
  */
-function loadIssues(dir, events) {
+function loadIssues(dir, events, notes = []) {
   const out = [];
-  if (!fs.existsSync(dir)) return out;
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.md')).sort() : [];
   const settled = settledIssues(events);
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort()) {
+  for (const f of files) {
     const { data } = parseFrontMatter(fs.readFileSync(path.join(dir, f), 'utf8'));
     const id = f.replace(/\.md$/, '');
     out.push({ file: f, kind: data.kind || '未分類', title: data.title || id, settled: settled.get(id) || null });
+  }
+  const recorded = new Set(files.map(f => f.replace(/\.md$/, '')));
+  for (const note of notes) {
+    if (recorded.has(note.id) || settled.has(note.id)) continue;
+    out.push({ kind: note.kind || '未分類', title: note.title || note.id, note: note.rel });
   }
   return out;
 }
@@ -473,10 +474,11 @@ function declaredOperationUsers(ucIndex) {
  * `{plugin, count, rules, files}` (quality が依存の脆弱性の指摘だけで落ちた)。
  * @returns {Array<{gate:string, name:string, tier:string|null, text:string}>} text = 「generate exit 1」の形
  */
-function gateAdvisories(gates) {
+function gateAdvisories(gates, tiers) {
   const out = [];
   for (const g of (gates && gates.gates) || []) {
     for (const j of g.jobs || []) {
+      if (j?.tier && tiers && !tiers.some(t => t.id === j.tier)) continue;
       const a = j && j.advisory;
       if (!a) continue;
       const name = `${j.tier ? `${j.tier}:` : ''}${j.name}`;
@@ -487,16 +489,38 @@ function gateAdvisories(gates) {
   return out;
 }
 
-function gatesSummary(gates) {
-  if (!gates || !gates.gates) return 'ゲート結果なし';
+function invalidExemption(gate, uc) {
+  return (gate.status === NOT_APPLICABLE || (gate.status === 'pass' && acceptanceExemption(gate.name, uc)))
+    && !gateSucceeded(gate, uc);
+}
+
+function gateState(gates, uc, slug) {
+  if (!gates) return { status: 'unknown' };
+  if (gateRecordReady(gates, uc, slug)) return { status: 'pass' };
   const list = gates.gates;
-  const failed = list.filter((g) => g.status === 'fail').map((g) => g.name);
+  if (gates.uc !== slug || !Array.isArray(list) || list.length !== GATES.length
+    || GATES.some(name => list.filter(g => g?.name === name).length !== 1)) return { status: 'inconsistent' };
+  const missing = list.filter(g => g.status === 'missing').map(g => g.name);
+  if (gates.all_recorded !== (missing.length === 0)) return { status: 'inconsistent' };
+  const failed = list.filter((g) => g.status === 'fail' || invalidExemption(g, uc)).map((g) => g.name);
+  if (failed.length) return { status: 'fail', failed };
+  if (missing.length) return { status: 'partial', missing };
+  return { status: 'inconsistent' };
+}
+
+function gatesSummary(gates, uc, tiers, slug) {
+  const state = gateState(gates, uc, slug);
+  if (state.status === 'unknown') return 'ゲート結果なし';
+  if (state.status === 'inconsistent') return 'ゲート記録の不一致';
+  const list = gates.gates;
   // 警告扱いで通った検査は、段が pass でも落ちている。「すべて pass」と書かない
-  const adv = gateAdvisories(gates);
+  const adv = gateAdvisories(gates, tiers);
   const warn = adv.length ? ` (警告 ${adv.length}: ${adv.map((a) => a.text).join('、')})` : '';
-  if (failed.length) return `**fail** (落ちた段: ${failed.join(', ')})${warn}`;
-  if (!gatesAllRecorded(gates)) return `部分実行 (未実行: ${gatesMissing(gates).join(', ') || '不明'})${warn}`;
-  return adv.length ? `${list.length} 段 ${gates.result || 'pass'}${warn}` : `${list.length} 段すべて ${gates.result || 'pass'}`;
+  if (state.status === 'fail') return `**fail** (落ちた段: ${state.failed.join(', ')})${warn}`;
+  if (state.status === 'partial') return `部分実行 (未実行: ${state.missing.join(', ')})${warn}`;
+  const exempt = list.find((g) => g.status === NOT_APPLICABLE);
+  if (exempt) return `${list.filter((g) => g.status === 'pass').length} 段 pass / 受入は対象なし (${mdEscape(exempt.note)})${warn}`;
+  return adv.length ? `${list.length} 段 pass${warn}` : `${list.length} 段すべて pass`;
 }
 
 function specById(reqDoc) {
@@ -577,7 +601,7 @@ function buildIndexMd(ctx, preserved) {
   L.push('');
   L.push('| 項目 | 結果 |');
   L.push('|---|---|');
-  L.push(`| ゲート | ${gatesSummary(ctx.gates)} |`);
+  L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.listedUc, ctx.tiers, ctx.slug)} |`);
   L.push(`| 受入基準 | ${cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
   const scParts = [];
   if (scenarioAcc) scParts.push(`受入 ${scenarioAcc}`);
@@ -592,6 +616,8 @@ function buildIndexMd(ctx, preserved) {
   if (decCount.other) decParts.push(`未確認 ${decCount.other}`);
   L.push(`| 実装者が決めた前提 | ${ctx.assumptions.length ? `${ctx.assumptions.length} 件 (${decParts.join('、')})` : 'なし'} |`);
   const issueParts = Object.keys(issueKinds).sort(cmpStr).map((k) => `${ja(KIND_JA, k, k)} ${issueKinds[k]}`);
+  const noteCount = ctx.issues.filter(it => it.note).length;
+  if (noteCount) issueParts.push(`うち後回し ${noteCount}`);
   L.push(`| 未決の課題 | ${ctx.issues.length ? `${ctx.issues.length} 件 (${issueParts.join('、')})` : 'なし'} |`);
   L.push('');
 
@@ -719,7 +745,11 @@ function buildIndexMd(ctx, preserved) {
   if (ctx.issues.length) {
     L.push('| 種類 | 課題 |');
     L.push('|---|---|');
-    for (const it of ctx.issues) L.push(`| ${ja(KIND_JA, it.kind, it.kind)} | ${mdEscape(it.title)} |`);
+    for (const it of ctx.issues) {
+      const link = it.note && relLink(ctx, path.join(ctx.cwd, it.note), it.title);
+      const title = link || mdEscape(it.title);
+      L.push(`| ${ja(KIND_JA, it.kind, it.kind)}${it.note ? ' (後回し)' : ''} | ${title} |`);
+    }
   } else L.push('未決の課題なし。');
   L.push('');
   const settledList = ctx.settledIssues || [];
@@ -744,7 +774,7 @@ function buildIndexMd(ctx, preserved) {
   if (ctx.gates && ctx.gates.gates) {
     L.push(`ゲート: ${ctx.gates.gates.map((g) => `${g.name} ${g.status}`).join(' / ')}`);
     L.push('');
-    const adv = gateAdvisories(ctx.gates);
+    const adv = gateAdvisories(ctx.gates, ctx.tiers);
     if (adv.length) {
       L.push('警告扱いで通った検査 (落ちたが、段は止めない決まりの検査):');
       L.push('');
@@ -909,14 +939,15 @@ function extractPreserved(text) {
 
 /** 追跡表の機能ごとの欄 (シナリオ・変更ファイル・ゲート)。契約の要素との対応は持たない (正本は contracts/uc-index.yaml) */
 function ucEntry(ctx) {
+  const { status } = gateState(ctx.gates, ctx.listedUc, ctx.slug);
   return {
     business: ctx.uc.business,
     uc: ctx.uc.uc,
     spec_ids: (ctx.uc.spec_ids || []).slice().sort(cmpStr),
     scenarios: ctx.scenarios.map((s) => ({ name: s.name, tags: s.tags, status: s.status })),
     files: ctx.files.all,
-    gates: (ctx.gates && ctx.gates.result) || 'unknown',
-    gates_complete: gatesAllRecorded(ctx.gates),
+    gates: status,
+    gates_complete: status === 'pass' || (status === 'fail' && ctx.gates.all_recorded),
     generated_at: ctx.generatedAt,
     as_built: `${ctx.docsRoot}/as-built/${ctx.uc.business}/${ctx.uc.uc}/`,
   };
@@ -985,17 +1016,24 @@ function buildDependencyGraph(ctx) {
   const L = [];
   L.push('# 依存グラフ (抽出)');
   L.push('');
-  if (ctx.depcruise) {
+  const tiers = (ctx.config.tiers || []).map(t => ({ id: t.id, dir: tierDir(t) }));
+  const modules = (Array.isArray(ctx.depcruise?.modules) ? ctx.depcruise.modules : [])
+    .filter(m => typeof m?.source === 'string' && m.source);
+  const observed = new Set(modules.map(m => tierOfPath(m.source, tiers)));
+  const missing = tiers.filter(t => !observed.has(t.id));
+
+  if (modules.length) {
     // 実態: dependency-cruiser の JSON からティア / パッケージ単位の依存を描く。
     L.push('## 実態 (dependency-cruiser)');
     L.push('');
-    L.push('コードの import から抽出した実際の依存。');
+    L.push('コードの import から抽出した範囲の依存。');
     L.push('');
     // まとめる単位はティアのフォルダ (実行設定の dir) と packages/<名前>
-    const tierDirs = ((ctx.config && ctx.config.tiers) || []).map((t) => String(t.dir || `apps/${t.id}`).replace(/\/+$/, '')).sort((a, b) => b.length - a.length);
+    const dirsById = new Map(tiers.map(t => [t.id, t.dir]));
     const collapse = (mod) => {
-      const s = String(mod);
-      const dir = tierDirs.find((d) => s === d || s.startsWith(`${d}/`));
+      if (typeof mod !== 'string' || !mod) return null;
+      const s = mod.replace(/^\.\//, '');
+      const dir = dirsById.get(tierOfPath(s, tiers));
       if (dir) return dir;
       const m = s.match(/^(apps\/[^/]+|packages\/[^/]+)/);
       return m ? m[1] : s.split('/').slice(0, 1)[0];
@@ -1004,7 +1042,7 @@ function buildDependencyGraph(ctx) {
     // ティア間の辺が無いティアも、実態として存在する以上ノードとして描く。
     const nodes = new Set();
     const edges = new Set();
-    for (const mod of ctx.depcruise.modules || []) {
+    for (const mod of modules) {
       const from = collapse(mod.source);
       if (from) nodes.add(from);
       for (const dep of mod.dependencies || []) {
@@ -1028,20 +1066,29 @@ function buildDependencyGraph(ctx) {
       for (const v of violations.slice().sort((a, b) => cmpStr(a.from, b.from))) {
         L.push(`| ${mdEscape(v.from)} | ${mdEscape(v.to)} | ${mdEscape(v.rule && v.rule.name)} | ${mdEscape(v.rule && v.rule.severity)} |`);
       }
-    } else L.push('違反なし。');
+    } else L.push(missing.length ? '実態を抽出した範囲では違反なし。' : '違反なし。');
     L.push('');
-    return L.join('\n');
+    if (!missing.length) return L.join('\n');
   }
-  // 実態が無いとき: config.yaml のティア・契約から「決定からの図」を描き、実態は未取得と明示する。
-  L.push('## 決定からの図 (dependency-cruiser 未実行)');
+  // 構造化された実態が足りないときも、設定から全ティアと契約の向きを示す。
+  L.push('## 決定からの図');
   L.push('');
-  L.push('実態 (コードの import) は未取得 (`reports/depcruise.json` が無い)。下図は `.distillery/config.yaml` の');
-  L.push('ティアと契約から描いた**決定上の依存** (契約の consumer → provider)。実態を得るには asbuilt 段階で');
-  L.push('`depcruise --output-type json` を実行する。');
+  L.push('実行設定のティアと契約から描いた決定上の依存 (契約の consumer → provider)。');
   L.push('');
-  const tiers = ctx.config.tiers || [];
+  const reason = ctx.depcruise?.unavailable
+    || (modules.length ? '抽出結果にこのフォルダのソースが無い' : '依存を示す抽出結果が無い');
+  for (const t of missing) L.push(`- ${mdEscape(t.dir)}: 実態の図を作れなかった (${mdEscape(reason)})`);
+  if (!modules.length && !missing.length) L.push(`実態の図を作れなかった (${mdEscape(reason)})。`);
+  const archCheck = ctx.gates?.gates?.find(g => g.name === 'static')?.jobs?.find(j => j.name === 'arch_test');
+  if (ctx.config.commands?.arch_test || archCheck) {
+    const status = { pass: 'pass', fail: 'fail', skipped: '未実行' }[archCheck?.status] || '結果の記録なし';
+    const exit = Number.isInteger(archCheck?.exit) ? ` (exit ${archCheck.exit})` : '';
+    L.push('');
+    L.push(`依存の向きの検査 (static): ${status}${exit}。実行結果からはティア別の依存の辺を特定できない。`);
+  }
+  L.push('');
   const contracts = ctx.config.contracts || [];
-  const dirOf = new Map(tiers.map((t) => [t.id, t.dir || `apps/${t.id}`]));
+  const dirOf = new Map(tiers.map(t => [t.id, t.dir]));
   const label = (id) => dirOf.get(id) || id;
   const edges = new Set();
   for (const c of contracts) {
@@ -1063,7 +1110,8 @@ function buildDependencyGraph(ctx) {
   L.push('');
   return L.join('\n');
 }
-function nodeId(label) { return 'n_' + String(label).replace(/[^A-Za-z0-9]/g, '_'); }
+// フォルダ名を可逆に符号化する。区切り文字の違いで別のティアが同じノードになるのを防ぐ。
+function nodeId(dir) { return 'n_' + Buffer.from(dir, 'utf8').toString('hex'); }
 
 function buildSystemIndex(index) {
   const L = [];

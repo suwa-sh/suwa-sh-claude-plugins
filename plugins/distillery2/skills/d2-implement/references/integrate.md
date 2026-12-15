@@ -11,12 +11,14 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 ## 読むもの
 
 - `features/<業務>/<slug>.feature`、`features/step_definitions/<slug>.steps.<ext>` (pending の骨格)、`features/support/**`
+- `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ
   (既定の置き場の表記。設定に `testing.scenarios` があればその置き場。読み替えは scenario.md の「置き場とタグの決まり」)
 - `docs/rules/testing.md` (シナリオと step の決まり。決定の記録の「step から使う部品の呼び方」が出る)
 - `docs/foundation/conventions.md` (基盤の決めごと。`頼る段` に integrate がある件。決定の記録に無い「step から使う部品の呼び方」は、ここに出る)
 - `contracts/generated/slices/<slug>/contract-slice.json`
 - 各ティアの、シナリオが動かす口 (`<tier-dir>/**` のうち、利用者と同じ入口。場所は契約と開発ルール)
 - `docs/requirements/use-cases.yaml` の該当行 (`tiers`: この UC が通るティア)
+- `docs/requirements/requirements.yaml` の `acceptance_ids` が指す受入基準の本文 (`acceptance_ids` が無ければ `spec_ids` の受入基準)
 - `.distillery/config.yaml` (commands、`test_db`、`testing` の steps と scenarios、capabilities.browser)
 
 ## 書くもの
@@ -44,6 +46,6 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --only static` が exit 0 (書いた step 定義と support も静的検査に掛かる)。下の `--from uc-bdd` より先に回す (この順で、static から受入までの記録が揃う)
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --from uc-bdd` が exit 0 (uc-bdd → acceptance)
-- 受入 (`@acceptance:`) のシナリオが UC の spec_ids の受入基準を全部覆っている (`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` で再確認。受入のシナリオの置き場は実行設定から引く。既定の `features/acceptance/` は UC をまたぐ受入基準があるときだけ scenario の段が作る。無ければ作らずに同じコマンドを回す: UC の feature だけで判定する)
+- 受入 (`@acceptance:`) のシナリオが、UC の `acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準を覆っている (`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` で再確認。受入のシナリオの置き場は実行設定から引く。既定の `features/acceptance/` は UC をまたぐ受入基準があるときだけ scenario の段が作る。無ければ作らずに同じコマンドを回す: UC の feature だけで判定する)
 - 報告に「シナリオ数と結果 / 失敗時の分析 (ティアと食い違い)」を書く
 - 共有の補助 (`features/support/**`・`features/step_definitions/**` の共通部分) を変えたら報告に書く。他 UC のシナリオは自分では回さない (他 UC の `<run>/reports/**` は write-set の外。回帰は d2-run が integrate の受理後に回す)

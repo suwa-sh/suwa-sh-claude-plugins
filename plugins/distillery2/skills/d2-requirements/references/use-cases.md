@@ -16,8 +16,8 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | `business` / `buc` / `uc` | BUC.tsv の 業務 / BUC / UC 列 |
 | `actors` | BUC.tsv の「アクター」関連オブジェクト |
 | `tiers_hint` | 画面あり→frontend、タイマーあり→worker、常に backend（暫定ヒント。ティアは d2-decide が決める）。frontend を付けるのは、`rdra/システム概要.json` の `interface_kind` が `gui`（省略時も `gui`）のときだけ。画面を持たない製品（`cli` / `api` / `batch`）では、BUC.tsv に「画面」の行（API の応答・コマンドの出力）があっても付けない。画面を持つ製品の中の、画面を使わない UC は、その UC に「画面」の行を書かなければ付かない（SKILL.md「画面と API が混ざるプロダクト」） |
-| `spec_ids` | **スクリプトはフロー（BUC）単位で候補を当てる**。LLM が UC が実現する SPEC へ絞り込む。**原則 1 件以上**（空は下記 `no_spec_reason` を書いた UC だけ許す）|
-| `no_spec_reason` | 対応 SPEC が無い UC の理由。書くと `spec_ids` を空にでき、その UC は `status: blocked` にする（`validateUseCases` が両方を強制）|
+| `spec_ids` | **スクリプトはフロー（BUC）単位で候補を当てる**。LLM が UC が実現する SPEC へ絞り込む。**原則 1 件以上**（空を許す条件は下記「`spec_ids` が空の UC」）|
+| `no_spec_reason` | 受入基準 0 件と確定した UC 以外で、対応する SPEC が無い理由。`spec_ids` を空にして `status: blocked` にする|
 | `spec_ids_rejected` | **LLM が `spec_ids` から外した SPEC の置き場**（スクリプトは空配列を置く）。再生成で uc_id を引き継ぎ、却下済みは `spec_ids` へ戻さない |
 | `acceptance_ids` / `no_acceptance_reason` | 受入基準の単位の割り当てと、割り当てが 0 件の理由。スクリプトは出さない（既存の値を uc_id で引き継ぐだけ）。形と意味は下記「acceptance_ids の欄」 |
 | `slug` | **スクリプトは暫定 `uc-<uc_id>` を置く**。LLM が意味のある英語 kebab-case（`^[a-z0-9]+(-[a-z0-9]+)*$`・一意）へ差し替える |
@@ -27,22 +27,17 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 
 生成後、各 UC の `slug` を英名へ、`spec_ids` を実現する SPEC へ編集する。
 
-### spec_ids を空にしない
+### `spec_ids` が空の UC
 
-**`spec_ids` が空の UC を残さない**。
-`genUseCases` は、空の UC を警告に列挙する。
-次のどちらかをする。
-
-- 対応する SPEC を当てる
-- 本当に無いなら、`no_spec_reason` に理由を書いて `status: blocked` にする
-
-どちらもしないと、`validateUseCases` が FAIL する。
-下流の受入基準の網羅検査が、空集合で素通りするのを防ぐためである。
+`acceptance_ids: []` と `no_acceptance_reason` で受入基準が 0 件と確定した UC は、`spec_ids` が空でも実装に進める。
+`genUseCases` が警告を出すのは、受入基準が 0 件と確定しておらず、`spec_ids` が空の UC。
+警告が出た UC に対応する SPEC があれば記入する。それ以外で `spec_ids` が空なら、`no_spec_reason` と `status: blocked` が必要である。
+`validateUseCases` は、このいずれかの条件を満たした UC を通す。
 
 ### acceptance_ids の欄
 
-新しく作る要求では、仕様を UC ごとに分けるのが基本で、この欄は書かない。
-旧版から取り込んだプロジェクトなど、受入基準の単位で UC に割り当て済みのときに使う。
+仕様単位で割り当てる UC はこの欄を省く。
+旧版からの取り込みなど、UC ごとに受入基準を指定するときや、受入基準が 0 件のときに使う。
 
 | 項目 | 内容 |
 |---|---|
@@ -51,7 +46,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 | 欄が無い UC | 受入基準は、`spec_ids` の仕様が持つ全部（仕様単位）|
 | 欄がある UC | 受入基準は、欄に書いた ID だけ。シナリオの網羅の検査と、完了済みの UC のやり直しを決める指紋が、この ID だけを見る |
 | 複数の UC | 同じ ID を複数の UC に書ける。1 つの仕様の受入基準を複数の UC に分けられる |
-| `spec_ids` との関係 | ID の仕様は、すべてその UC の `spec_ids` に入れる。`spec_ids` の各仕様に、ID を 1 件以上書く |
+| `spec_ids` との関係 | `spec_ids` は実現する仕様、`acceptance_ids` は受け持つ受入基準。ID が requirements.yaml に実在すれば、`spec_ids` に無い仕様の受入基準も割り当てられる。どの UC にも割り当てていない受入基準は一覧の検査ではエラーにしない |
 | 受入基準が 0 件の UC | `acceptance_ids: []` と `no_acceptance_reason`（理由）の両方を書く（受入基準を持たない機能。例: 設定の割り当てだけの機能）。`spec_ids` は空でもよく、`status: blocked` にしない。シナリオに `@acceptance:` タグは付けない |
 
 ### 再生成で引き継がれるもの
@@ -61,12 +56,13 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 
 `spec_ids` は、**既存値（LLM が絞った SPEC）と今回はじめて出た推定候補の和集合**になる。
 SPEC を取りこぼさないためである。
+`acceptance_ids` がある UC は、手で確定した `spec_ids` を引き継ぎ、推定候補は `spec_ids_added` にだけ出す。
 **外した SPEC は削除せず `spec_ids_rejected` へ移す**と、再生成で候補へ戻らない。
 
 ### 新しく増えた候補の扱い
 
 今回新規に増えた候補だけが、各 UC の `spec_ids_added` に記録される (無ければキーごと出ない)。
-**LLM は `spec_ids_added` を見て採否を判断し、採用は `spec_ids` に残し、不採用は `spec_ids_rejected` へ移して `spec_ids_added` を削除する**。
+**LLM は `spec_ids_added` を見て採否を判断し、採用は `spec_ids` に残すか追加し、不採用は `spec_ids_rejected` へ移して `spec_ids_added` を削除する**。
 
 `no_spec_reason` を持つ (blocked の) UC に新しい候補が付いたときは、候補は `spec_ids_added` にだけ出る。
 `spec_ids` は空のままである。
@@ -91,9 +87,7 @@ node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-
 - uc_id が一意である
 - slug が一意で、パターンに合う
 - `spec_ids` が requirements.yaml に実在する
-- `spec_ids` が原則 1 件以上ある (空は `no_spec_reason` + `status: blocked` の UC だけ)
+- `spec_ids` が原則 1 件以上ある。空を許すのは、受入基準が 0 件と確定した UC、または `no_spec_reason` があり `status: blocked` の UC
 - `spec_ids_rejected` が requirements.yaml に実在し、`spec_ids` と重複しない
 - `acceptance_ids` (欄がある UC だけ) の各 ID が requirements.yaml に実在し (仕様があり、連番が範囲内)、重複しない
-- `acceptance_ids` の ID の仕様が、すべてその UC の `spec_ids` に入っている
-- `spec_ids` の各仕様に、`acceptance_ids` の ID が 1 件以上ある
 - `acceptance_ids: []` と `no_acceptance_reason` が、両方あるか両方無い (両方ある UC は `spec_ids` が空でもよい)

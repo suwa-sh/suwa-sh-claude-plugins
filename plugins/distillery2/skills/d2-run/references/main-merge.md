@@ -68,7 +68,7 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
 
 ### 1 の 3: 条件の確認
 
-3. **条件の確認**: `review_approved` が有効 (= `runState.js status` で review が done、かつ events で最後の `review_approved` より後に `stage_invalidated {stage: review}` も `review_rejected` も無い)、`reports/gates.json` が `all_recorded: true` で全段 pass、findings の open blocker 0。
+3. **条件の確認**: `review_approved` が有効 (= `runState.js status` で review が done、かつ events で最後の `review_approved` より後に `stage_invalidated {stage: review}` も `review_rejected` も無い)、`runGates.js --uc <slug> --check-record` が exit 0、findings の open blocker 0。
 
 次に、UC の課題を課題ファイルにする。
 

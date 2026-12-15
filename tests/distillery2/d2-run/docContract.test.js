@@ -29,6 +29,35 @@ const RUN_STATE = 'skills/d2-run/references/run-state.md';
 const DELIVERY = 'skills/d2-run/references/git-delivery.md';
 const DIRECT_IO = 'skills/d2-run/references/direct-io.md';
 
+test('要求の手順は、理由付きで受入基準が 0 件なら仕様が空でも実装へ進める', () => {
+  const skill = read('skills/d2-requirements/SKILL.md');
+  const guide = read('skills/d2-requirements/references/use-cases.md');
+  assert.match(skill, /`acceptance_ids: \[\]` と `no_acceptance_reason`[^\n]*`spec_ids` が空でも実装に進める/);
+  assert.match(guide, /警告を出すのは、受入基準が 0 件と確定しておらず、`spec_ids` が空の UC/);
+  assert.match(guide, /それ以外で `spec_ids` が空なら、`no_spec_reason` と `status: blocked` が必要/);
+  for (const doc of [skill, guide]) assert.doesNotMatch(doc, /`spec_ids` が空の UC を残さない/);
+});
+
+test('シナリオ執筆・結合・検証・テスト規則で受入の網羅対象をそろえる', () => {
+  for (const file of [
+    'skills/d2-implement/references/scenario.md',
+    'skills/d2-implement/references/integrate.md',
+    'skills/d2-verify/references/viewpoints.md',
+    'skills/d2-foundation/references/rule-templates/testing.md',
+  ]) {
+    const doc = read(file);
+    assert.match(doc, /`acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準/, file);
+    assert.doesNotMatch(doc, /UC の spec_ids の受入基準を全部覆|UC の spec_ids が指す受入基準が/, file);
+  }
+});
+
+test('受入基準タグの制約は受入のシナリオに限り、機能のシナリオには機能のタグを付けられる', () => {
+  const doc = read('skills/d2-implement/references/scenario.md');
+  assert.match(doc, /割り当てた ID を 1 つも持たない受入シナリオに `@uc:<slug>` を付けない/);
+  assert.doesNotMatch(doc, /割り当てた ID を 1 つも持たないシナリオに `@uc:<slug>` を付けない/);
+  assert.match(doc, /機能のシナリオには、受入基準のタグが無くても `@uc:<slug>` を付ける/);
+});
+
 /** 派遣表の「派遣ごとの write-set」(正本から生成した管理ブロック。0.1.31) の行を返す */
 function wsRow(name) {
   const t = read(TEMPLATE);
@@ -136,7 +165,7 @@ test('asbuilt: 抽出から検査まで要約役が通しで行い、d2-run は�
   assert.match(asbuilt, /要約役の完了報告/);
   assert.match(read(TEMPLATE), /例外: asbuilt は要約役の完了報告/);
   const skill = read('skills/d2-asbuilt/SKILL.md');
-  // 依存グラフの実態は archGraph.js が、dependency-cruiser から取る (決定の記録のコマンドで検査する構成は、グラフを書かない。0.5.0)
+  // archGraph.js は実態か未取得の理由を記録し、抽出が決定からの図に補う。
   assert.match(skill, /d2-asbuilt\/scripts\/archGraph\.js" --out \.distillery\/runs\/<slug>\/reports\/depcruise\.json/);
   assert.doesNotMatch(skill, /npx depcruise/, '道具を直書きしない');
   assert.match(skill, /extractAsBuilt\.js/);
@@ -565,7 +594,7 @@ test('0.1.32 J1: 仕様は 1 つの UC で確かめられる単位に。scenario
   assert.match(sc, /checkScenario\.js features\/<業務>\/<slug>\.feature[^\n]*?を回し、結果 \(JSON 1 行。[^\n]*?\) を読む。\s+\*\*`missing` \(対応づかない受入基準\) があれば ok の前に分岐する\*\*/);
   assert.match(sc, /執筆役の報告がそれを\*\*他 UC の振る舞い\*\*と判断していれば、\*\*要求の課題にして止まる\*\*/);
   assert.match(sc, /執筆役が `<run>\/issues\/` に書いた下書き \(`target_step: requirements`。無ければ d2-run が書く/);
-  assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める \(scenario は done にしない。要求の差分が仕様を UC 単位に分けた後、写し直して scenario から続ける\)/);
+  assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める \(scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける\)/);
   assert.match(sc, /執筆役が「この UC の振る舞い」と判断していれば \(書き漏れ\) 執筆役に差し戻す/);
   assert.match(sc, /`scenario_approved \{feature, feature_sha256, acceptance: \{<path>: <sha256>\}\}` を書く。受入の feature が無ければ `acceptance: \{\}`/);
   assert.match(sc, /`node runState\.js done <run> scenario '\{"feature": "<path>"\}'`/);
@@ -576,11 +605,11 @@ test('0.1.32 J1: 仕様は 1 つの UC で確かめられる単位に。scenario
   assert.match(rs, /scenario_approved は `\{feature, feature_sha256, acceptance: \{<path>: <sha256>\}\}`/);
   const usdm = read('skills/d2-requirements/references/usdm/usdm-decompose.md');
   assert.match(usdm, /\*\*仕様 \(SPEC\) は 1 つの UC で確かめられる単位に分ける\*\* \(0\.1\.32 J1\)/);
-  assert.match(usdm, /受入基準だけを UC ごとに書いても足りない/);
+  assert.match(usdm, /`acceptance_ids` を設けない構成では、他 UC の振る舞いを含む仕様を参照した UC はシナリオの検査で止まる/);
   assert.match(usdm, /元の共有 SPEC は他の UC の `spec_ids_rejected` へ移す/);
   const req = read('skills/d2-requirements/SKILL.md');
   assert.match(req, /仕様は 1 つの UC で確かめられる単位に分ける \(複数の UC の振る舞いを 1 つの仕様に混ぜない/);
-  assert.match(read('skills/d2-requirements/references/diff-update.md'), /課題が「他の UC の振る舞いが受入基準に混ざっている」なら、仕様自体を UC ごとに分け/);
+  assert.match(read('skills/d2-requirements/references/diff-update.md'), /実在する ID を受け持つ UC に割り当て直す。欄が無い UC は、仕様自体を UC ごとに分け/);
 });
 
 test('0.1.32 手順の追記 16 件: 旧形式の自動選択 (legacy_runs)・main マージ 1 の順 (件名 → gates.json の新しさ → 条件)・再開・broken の片付け・applied で差分なし・timestamp の書式・回帰は d2-run・verify の一覧はファイル・mktemp・--data-file', () => {
@@ -738,7 +767,7 @@ test('0.1.33 P7/P8/P9/P15/P16: 「要求を直す」のコマンド列 (run は�
   const scen = read('skills/d2-implement/references/scenario.md');
   assert.match(scen, /受入基準が\*\*他 UC の振る舞い\*\* \(登録 UC の仕様に編集・削除が混ざる など\) を含み、この UC のシナリオで対応づけられないときも同じく引き継ぎファイルに戻し先 `requirements` の課題を書く/);
   assert.match(scen, /報告に「他 UC の振る舞い」と明記する。この UC で覆わない/);
-  assert.match(scen, /プラグインや検査の仕組みを変える提案 \(`acceptance_ids` のような欄の追加 など\) は書かない/);
+  assert.match(scen, /プラグインや検査の仕組みを変える提案は書かない。受入基準の割り当てや仕様を直すのは要求の差分の仕事/);
   const ts = read('skills/d2-run/references/troubleshooting.md');
   assert.match(ts, /scenario の承認のハッシュは `runState\.js scenario-approve` が計算するので、進行役が計算する場面は無い/);
   assert.match(ts, /## headless で `\/tmp` などリポの外への控えの保存が拒否される/);

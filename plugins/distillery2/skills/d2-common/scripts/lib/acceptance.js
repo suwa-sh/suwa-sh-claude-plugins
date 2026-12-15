@@ -38,6 +38,16 @@ function hasNoAcceptance(uc) {
   return hasAcceptanceIds(uc) && uc.acceptance_ids.length === 0 && typeof uc.no_acceptance_reason === 'string' && uc.no_acceptance_reason.trim() !== '';
 }
 
+// 同じ slug の行が複数あれば、どの行もその機能の確定情報に使わない。
+function uniqueUseCasesBySlug(doc) {
+  const bySlug = new Map();
+  for (const uc of doc.use_cases || doc.ucs || []) {
+    if (!uc?.slug) continue;
+    bySlug.set(uc.slug, bySlug.has(uc.slug) ? null : uc);
+  }
+  return bySlug;
+}
+
 /**
  * UC の受入基準の集合。
  * @param {object} uc use-cases.yaml の UC の行
@@ -70,4 +80,4 @@ function ucAcceptance(uc, idx) {
   return { by: 'spec', items };
 }
 
-module.exports = { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds, hasNoAcceptance, ucAcceptance };
+module.exports = { acceptanceIndex, parseAcceptanceId, hasAcceptanceIds, hasNoAcceptance, uniqueUseCasesBySlug, ucAcceptance };

@@ -8,7 +8,7 @@
 ## 読むもの (read-set)
 
 - `.distillery/config.yaml` (ティアと能力)
-- `docs/requirements/use-cases.yaml` の UC の行 (`spec_ids`・`tiers`・`tiers_hint`。点検するティアは派遣文の `tier=` が正である。`tiers_hint` は要求の段の推定で、ティアの種類 (frontend / backend / worker) を書く。実行設定のティアの種類と合わないことがある (進行役が読み替えて、`tier=` で渡す)。`tiers` は契約から決めたティアの id で、開き直した UC などに付く)、`docs/requirements/requirements.yaml` の該当する仕様と受入基準、`docs/requirements/rdra/**` (情報・状態・条件)
+- `docs/requirements/use-cases.yaml` の UC の行 (`spec_ids`・`acceptance_ids`・`no_acceptance_reason`・`tiers`・`tiers_hint`。点検するティアは派遣文の `tier=` が正である。`tiers_hint` は要求の段の推定で、ティアの種類 (frontend / backend / worker) を書く。実行設定のティアの種類と合わないことがある (進行役が読み替えて、`tier=` で渡す)。`tiers` は契約から決めたティアの id で、開き直した UC などに付く)、`docs/requirements/requirements.yaml` の `spec_ids` に対応する仕様と、この UC に割り当てた受入基準（[scenario.md](scenario.md) の「規則」）、`docs/requirements/rdra/**` (情報・状態・条件)
 - `docs/adr/*.md` (決定と front matter の rules)、`docs/rules/**` (開発ルール)、`docs/foundation/conventions.md` (基盤の決めごと。基盤の担当が、決定の記録に無い細部を決めて作ったことの記録)
 - `contracts/**` (骨格: 共通のコンポーネント・エラーの型・既にある operation)
 - 手順書: `<skills>/d2-common/references/handoff.md` (引き継ぎファイルの書き方と「前のステップの課題にする線」)

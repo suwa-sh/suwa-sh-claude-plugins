@@ -38,7 +38,7 @@ function repo() {
   w(root, 'apps/frontend/src/b.ts', 'export const b = 1;\n');
   w(root, 'docs/notes.md', '# notes\n');
   // 機能のシナリオが 1 つある (一括チェックは、機能のシナリオの置き場のタグから機能の一覧を取る)
-  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n  Scenario: 部屋を予約する\n');
   const r = GC.run({ cwd: root, config: '.distillery/config.yaml' });
   assert.equal(r.code, 0);
   g(root, 'add', '-A');
@@ -89,6 +89,81 @@ test('ci モード --only: 1 つの観点だけ回す', () => {
   const r = check(root, ['--mode', 'ci', '--only', 'build']);
   assert.equal(r.status, 0, r.stdout);
   assert.deepEqual(log(root), ['build-backend-api', 'build-frontend']);
+});
+
+test('機能で絞れない受入は、すべての機能が対象外のときだけ飛ばす', () => {
+  const root = repo();
+  w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: [
+    { slug: 'book-room', acceptance_ids: [], no_acceptance_reason: '初期設定の割り当て' },
+  ] }));
+  w(root, 'fail-acceptance', '');
+  const args = ['--mode', 'ci', '--only', 'test'];
+  const exempt = check(root, args);
+  assert.equal(exempt.status, 0, exempt.stdout + exempt.stderr);
+  assert.match(exempt.stdout, /acceptance: skip \(対象なし/);
+  assert.ok(log(root).includes('uc-bdd'));
+  assert.ok(!log(root).includes('acceptance'));
+  w(root, 'features/rooms/cancel-booking.feature', '@uc:cancel-booking\nFeature: 予約を取り消す\n');
+  const mixed = check(root, args);
+  assert.equal(mixed.status, 1, mixed.stdout + mixed.stderr);
+  assert.equal(log(root).filter(l => l === 'acceptance').length, 1);
+});
+
+test('{slug} 付きの受入は対象外の機能だけを飛ばし、通常の機能の失敗は一括チェックを落とす', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, 'scenarios.cjs', `const fs = require('node:fs');
+const [kind, slug] = process.argv.slice(2);
+const name = kind + ' ' + slug;
+fs.appendFileSync('check.log', name + '\\n');
+if (fs.existsSync('fail-' + kind + '-' + slug)) process.exit(1);
+`);
+  reconfigure(root, (cfg) => {
+    cfg.commands.uc_bdd = 'node scenarios.cjs bdd {slug}';
+    cfg.commands.acceptance_api = 'node scenarios.cjs acceptance {slug}';
+  });
+  w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: [
+    { slug: 'book-room', acceptance_ids: ['SPEC-001-01-1'] },
+    { slug: 'set-default', acceptance_ids: [], no_acceptance_reason: '既定値の割り当てだけ' },
+  ] }));
+  w(root, 'features/rooms/set-default.feature', '@uc:set-default\nFeature: 初期化\n  Scenario: 既定値を割り当てる\n');
+  w(root, 'features/acceptance/book-room.feature', '@uc:book-room @acceptance @acceptance:SPEC-001-01-1\nFeature: 受入\n  Scenario: 部屋を予約する\n');
+  for (const slug of ['book-room', 'set-default']) w(root, `.distillery/runs/${slug}/stages/deliver.done.yaml`, 'stage: deliver\n');
+  const expected = ['bdd book-room', 'bdd set-default', 'acceptance book-room'];
+  const scenarios = () => log(root).filter(line => /^(bdd|acceptance) /.test(line));
+  const run = () => check(root, ['--mode', 'ci', '--only', 'test']);
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.deepEqual(scenarios(), expected);
+  w(root, 'fail-acceptance-book-room', '');
+  const failed = run();
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  assert.match(failed.stdout, /FAIL \[test\] acceptance book-room/);
+  assert.deepEqual(scenarios(), [...expected, ...expected]);
+  fs.unlinkSync(path.join(root, 'fail-acceptance-book-room'));
+  fs.unlinkSync(path.join(root, 'features/acceptance/book-room.feature'));
+  const missing = run();
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /FAIL \[test\] acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room \(/);
+  assert.doesNotMatch(missing.stdout, /FAIL \[test\] acceptance book-room/);
+  assert.deepEqual(scenarios(), [...expected, ...expected, ...expected]);
+});
+
+test('同じ slug の行が重複すると、片方だけの理由で受入を飛ばさない', () => {
+  const root = repo();
+  const uc = { slug: 'book-room', acceptance_ids: [], no_acceptance_reason: '初期設定の割り当て' };
+  const update = rows => w(root, 'docs/requirements/use-cases.yaml', stringifyYaml({ use_cases: rows }));
+  const args = ['--mode', 'ci', '--only', 'test'];
+  w(root, 'fail-acceptance', '');
+  update([uc]);
+  assert.equal(check(root, args).status, 0);
+  for (const rows of [[uc, { slug: uc.slug }], [{ slug: uc.slug }, uc], [uc, uc]]) {
+    update(rows);
+    const result = check(root, args);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /FAIL \[test\] acceptance/);
+  }
+  assert.equal(log(root).filter(name => name === 'acceptance').length, 3);
 });
 
 test('hook モード: 変えたティアだけ format・lint・build・単体テスト。文書類はコミットするファイルだけ。契約・シナリオ・ティアの security は回さない', () => {
@@ -540,7 +615,7 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   // 取り込み済みの機能が 1 つ (book-room)。取り込み中の機能 (cancel-room) は、完了の記録とシナリオが同じ作業ブランチにある
   done('book-room');
   done('cancel-room');
-  w(root, 'features/rooms/cancel-room.feature', '@uc:cancel-room\nFeature: 取り消す\n');
+  w(root, 'features/rooms/cancel-room.feature', '@uc:cancel-room\nFeature: 取り消す\n  Scenario: 予約を取り消す\n');
   // 記録の途中の run (完了の記録が無い) と、開き直した機能 (run を退避したので完了の記録が無い) は数えない
   w(root, '.distillery/runs/extend-room/stages/tier.done.yaml', 'stage: tier\n');
   w(root, '.distillery/archive/runs/reopened-room/20261118T000000Z/stages/deliver.done.yaml', 'stage: deliver\n');
@@ -558,7 +633,7 @@ test('ci のシナリオ: 取り込み済みの機能 (完了の記録がある)
   // hook と、ほかの観点だけの --only は対象外
   assert.equal(check(root, ['--mode', 'ci', '--only', 'build']).status, 0);
   // タグを戻せば通る
-  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n');
+  w(root, 'features/rooms/book-room.feature', '@uc:book-room\nFeature: 予約する\n  Scenario: 部屋を予約する\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
 });
 
@@ -587,12 +662,66 @@ test('T4 hook: 整形や lint のコマンドを持たないティアのファ�
   assert.match(check(root, ['--mode', 'hook', '--only', 'lint']).stdout, /\[lint\] repo: skip \(リポ全体のファイルの変更なし\)/);
 });
 
+test('取り込み済みの機能にはデータ行のあるアウトラインか通常のシナリオが必要', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  w(root, 'docs/requirements/use-cases.yaml', 'use_cases:\n  - slug: book-room\n    acceptance_ids: []\n    no_acceptance_reason: 予約枠の初期化だけ\n');
+  const header = '@uc:book-room\nFeature: 予約\n';
+  const outline = `${header}  Scenario Outline: 予約する\n    Given 利用者 <name>\n      | step の表 |\n      | データ |\n    Examples:\n      | name |\n`;
+  const cases = [header, outline, `${outline}      | 甲 |\n`,
+    `${outline}    Examples:\n      | name |\n`];
+  const statuses = cases.map(feature => {
+    w(root, 'features/rooms/book-room.feature', feature);
+    return check(root, ['--mode', 'ci', '--only', 'test']).status;
+  });
+  assert.deepEqual(statuses, [1, 1, 0, 1]);
+});
+
+test('取り込み済みの機能の実行レポートを読み、0 本・欠落は落とす', (t) => {
+  const root = repo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
+  w(root, 'report.cjs', "const fs = require('node:fs'); if (fs.existsSync('scenario.json')) process.stdout.write(fs.readFileSync('scenario.json'));\n");
+  reconfigure(root, (cfg) => { cfg.commands.uc_bdd = 'node report.cjs {slug} > {report}'; });
+  const run = () => check(root, ['--mode', 'ci', '--only', 'test']);
+  const reportWith = (status) => JSON.stringify([{ elements: [{ type: 'scenario', name: '予約する', steps: [{ result: { status } }] }] }]);
+  w(root, 'scenario.json', reportWith('passed'));
+  assert.equal(run().status, 0);
+  w(root, 'scenario.json', reportWith('skipped'));
+  const skipped = run();
+  assert.equal(skipped.status, 1);
+  assert.match(skipped.stdout, /通った機能のシナリオが 0 本/);
+  w(root, 'scenario.json', '[]');
+  const empty = run();
+  assert.equal(empty.status, 1, empty.stdout);
+  assert.match(empty.stdout, /タグに当たる機能のシナリオが 0 本/);
+  fs.unlinkSync(path.join(root, 'scenario.json'));
+  const missing = run();
+  assert.equal(missing.status, 1, missing.stdout);
+  assert.match(missing.stdout, /レポートが書かれていないか読めない/);
+  reconfigure(root, (cfg) => { cfg.reports = { uc_bdd: 'tap' }; });
+  w(root, 'scenario.json', 'TAP version 13\nok 1 - 予約する # SKIP\n1..1\n');
+  assert.equal(run().status, 1);
+  w(root, 'scenario.json', 'TAP version 13\nok 1 - 予約する\n1..1\n');
+  assert.equal(run().status, 0);
+});
+
 test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオが消えたら落とす (機能のシナリオのタグが残っていても通さない)。受入のコマンドが機能で絞らない構成では見ない', () => {
   const root = repo();
   const accCmd = `node -e "require('fs').appendFileSync('check.log','acc '+process.argv[1]+'\\n')" {slug}`;
   reconfigure(root, (cfg) => { cfg.commands.acceptance_api = accCmd; });
   w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
-  w(root, 'features/acceptance/book-room.feature', '@uc:book-room @acceptance\nFeature: 予約の受入\n');
+  const acceptance = 'features/acceptance/book-room.feature';
+  const header = '@uc:book-room @acceptance\nFeature: 予約の受入\n';
+  const outline = `${header}  Scenario Outline: 予約する\n    Given <room>\n    Examples:\n      | room |\n`;
+  for (const contents of [header, outline]) {
+    w(root, acceptance, contents);
+    const result = check(root, ['--mode', 'ci', '--only', 'test']);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /FAIL \[test\] acceptance delivered/);
+  }
+  w(root, acceptance, `${outline}      | 甲   |\n`);
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   // 受入のシナリオを消す (機能のシナリオ features/rooms/book-room.feature は残る)
   fs.rmSync(path.join(root, 'features/acceptance/book-room.feature'));
@@ -614,11 +743,15 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   fs.rmSync(path.join(root, '.distillery/runs/other-uc'), { recursive: true });
   // Feature のタグと見出しだけが残ったファイル・タグの行のコメントの中の @acceptance は、受入に数えない。続けて書いたタグは分けて読む
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n');
-  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /scenarios delivered — 取り込み済みの機能のシナリオが無い: book-room /);
   // Feature に付けた @acceptance は、タグの無いシナリオが継ぐ (日本語の見出しでも)
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n\n  Scenario: 受入\n    Given x\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
-  fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 x\n');
+  fs.writeFileSync(ucFeature, `${before}\n  Scenario Outline: 受入のタグがない\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n`);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /FAIL \[test\] acceptance delivered/);
+  fs.writeFileSync(ucFeature, `${before}\n  @acceptance\n  Scenario Outline: 例のデータがない\n    Given <x>\n    Examples:\n      | x |\n`);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /FAIL \[test\] acceptance delivered/);
+  fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 <x>\n    例:\n      | x |\n      | 甲 |\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   fs.writeFileSync(ucFeature, '@uc:book-room # 受入は @acceptance の専用のファイルに置く\nFeature: 予約\n\n  Scenario: 予約\n    Given x\n');
   assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /acceptance delivered — 取り込み済みの機能の受入のシナリオが無い: book-room /);

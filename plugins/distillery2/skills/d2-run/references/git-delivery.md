@@ -114,7 +114,7 @@ main マージの done の commit と 4 の間で止まると、feature が残�
 | Basis-Base | Basis-* の起点 (base branch との merge-base の sha)。`--strict` では必須 (解決できなければ `--base` を渡す) |
 | Basis-Changed | base 以降に UC branch で変えた上流 (`requirements adr contracts` のうち該当)。この squash commit 自身が差分を含む印 (無ければ省略) |
 | Co-Authored-By | `--co-author` で渡した attribution の値 (キー無し。複数可) |
-| Gates | `static=pass unit=pass contract=pass uc-bdd=pass acceptance=pass` (gates.json から) |
+| Gates | `static=pass unit=pass contract=pass uc-bdd=pass acceptance=pass` (gates.json から。受入が対象なしのときは `acceptance=not_applicable`) |
 | Assumptions | `confirmed=<n> auto=<n> rejected=<n>` (review_approved の decisions から) |
 | As-Built | `docs/as-built/<業務>/<UC>/index.md` |
 

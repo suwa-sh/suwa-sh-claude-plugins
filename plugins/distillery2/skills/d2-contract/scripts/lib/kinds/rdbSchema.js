@@ -10,6 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 const C = require('../contractsDir');
 const { parseYaml } = require('../../../../d2-common/scripts/lib/yaml');
 
@@ -22,11 +23,15 @@ const ALLOWED_TYPES = new Set(['string', 'integer', 'bigint', 'decimal', 'boolea
 // 生成 SQL の識別子として安全な名前だけ許す。ハイフン等を含む名前は引用が要り、DDL に素で埋めると壊れる。
 // 表と列の名前は、入口で SQL 識別子規則に制限しておく (Finding 2)。
 const safeName = v => typeof v === 'string' && /^[a-z][a-z0-9_]*$/.test(v);
-const TABLE_KEYS = new Set(['name', 'description', 'columns', 'primary_key', 'indexes', 'foreign_keys']);
+const TABLE_KEYS = new Set(['name', 'description', 'columns', 'primary_key', 'indexes', 'foreign_keys', 'checks']);
+const CHECK_KEYS = new Set(['name', 'expression']);
 const INDEX_KEYS = new Set(['name', 'unique', 'columns', 'where', 'description']);
 const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 const arr = (v, label) => { assert(Array.isArray(v), `${label}: expected array`); return v; };
 const unique = (v, label) => assert(new Set(v).size === v.length, `${label}: duplicate`);
+
+// 式は保存するだけ。DB 製品の構文の解釈や実行はしない。
+const expression = v => typeof v === 'string' && v.trim() && !v.includes('\0');
 
 function read(file) {
   assert(fs.existsSync(file) && !fs.lstatSync(file).isSymbolicLink(), `missing or symlink: ${file}`);
@@ -43,6 +48,9 @@ function loadTables(dbDir) {
   const source = read(entry);
   assert(source.schema_version === ENTRY_VERSION && source.datastore === 'rdb', `unsupported rdb entry (need ${ENTRY_VERSION})`);
   assert(!('tables' in source), 'entry must not contain tables: define them in domains/');
+  if (source.metadata !== undefined) {
+    assert(source.metadata && typeof source.metadata === 'object' && !Array.isArray(source.metadata), 'metadata: expected mapping');
+  }
   const domains = arr(source.domains, 'domains');
   assert(domains.length > 0, 'domains cannot be empty');
   unique(domains.map(d => d.id), 'domain id'); unique(domains.map(d => d.file), 'domain file');
@@ -72,6 +80,7 @@ function validateTables(tables) {
       assert(safeName(col.name) && ALLOWED_TYPES.has(col.type) && typeof col.nullable === 'boolean',
         `${name}.${col.name}: invalid column/type/nullable`);
       assert(typeof col.description === 'string' && col.description.trim(), `${name}.${col.name}: column description required`);
+      if (col.default !== undefined) assert(expression(col.default), `${name}.${col.name}: default must be a non-empty expression string`);
       if (col.enum !== undefined) {
         arr(col.enum, `${name}.${col.name} enum`); assert(col.enum.length > 0, `${name}.${col.name}: empty enum`);
         unique(col.enum, `${name}.${col.name} enum`);
@@ -84,6 +93,13 @@ function validateTables(tables) {
     for (const key of Object.keys(table)) {
       assert(TABLE_KEYS.has(key), `${name}: unknown table key "${key}" (書けるのは ${[...TABLE_KEYS].join(' / ')}。条件付きの一意索引は indexes に unique: true と where で書く)`);
     }
+    const checks = table.checks === undefined ? [] : arr(table.checks, `${name} checks`);
+    for (const check of checks) {
+      assert(check && safeName(check.name), `${name}: invalid check name`);
+      for (const key of Object.keys(check)) assert(CHECK_KEYS.has(key), `${name} check ${check.name}: unknown key "${key}"`);
+      assert(expression(check.expression), `${name} check ${check.name}: expression must be a non-empty string`);
+    }
+    unique(checks.map(c => c.name), `${name} check`);
     if (table.indexes !== undefined) arr(table.indexes, `${name} indexes`);
     unique((table.indexes || []).map(i => i.name), `${name} index`);
     for (const idx of table.indexes || []) {
@@ -155,7 +171,18 @@ function compile(contractsDir) {
   const ucIndex = C.readUcIndex(contractsDir);
   const ordered = [...tables.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const files = new Map();
-  files.set('rdb-schema.bundle.yaml', C.encodeYaml({ version: source.version, datastore: 'rdb', tables: ordered }));
+  const bundle = C.encodeYaml({
+    version: source.version, datastore: 'rdb',
+    ...(source.metadata === undefined ? {} : { metadata: source.metadata }),
+    tables: ordered,
+  });
+  const decoded = parseYaml(bundle);
+  const decodedNames = Array.isArray(decoded.tables) ? decoded.tables.map(t => t?.name).sort() : [];
+  assert(JSON.stringify(decodedNames) === JSON.stringify([...tables.keys()].sort()),
+    `${BUNDLE}: 読み戻した表の一覧が契約の正本と一致しない`);
+  assert(isDeepStrictEqual(decoded.metadata, source.metadata),
+    `${BUNDLE}: 読み戻した補足が契約の正本と一致しない`);
+  files.set(BUNDLE, bundle);
   files.set('table-index.yaml', C.encodeYaml({
     schema_version: 'distillery2.rdb-table-index/v1', generated: true,
     tables: ordered.map(t => ({ table: t.name, subdomain_id: owners.get(t.name), source: `../db/domains/${owners.get(t.name)}.yaml` })),

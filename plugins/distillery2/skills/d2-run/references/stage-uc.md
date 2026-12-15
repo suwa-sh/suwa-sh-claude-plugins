@@ -54,13 +54,13 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | **scaffold** | step 骨格、red 単体テスト、機能が足した・変えた要素の契約テスト (保留) を書かせる | red baseline |
 | **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルと共通の画面部品を足すだけにしている |
 | **contract-gate** | 契約のゲートを回す (機能が使う要素ごとに、通った契約テストがあること) | contract まで pass |
-| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
+| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass (受入基準 0 件の UC の acceptance は理由付きの `not_applicable`)、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
 | **review** | 人レビュー ([review.md](review.md)) | `review_approved` 記録済み |
 | **asbuilt** | 実装の記録を作らせ、検査し、レビューする | as-built が生成済みで、残した節がそろっている (`checkAsBuilt.js` が ok) |
 | **deliver** | main マージ ([main-merge.md](main-merge.md)) | `stages/deliver.done.yaml` が main にあり、`runState.js status` の `unfiled_issues` が空 |
 
-verify と review の前提: `reports/gates.json` が `all_recorded: true` で全段 pass。部分実行の後は
+verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0 (記録だけを検査する)。部分実行の後は
 `runGates.js --uc <slug> --tiers <関与ティア>` で 1 回通し、全段の証跡を揃えてから verify に進む
 (`--tiers` を省くと config の全ティアに unit が走り、UC に関与しないティア (テスト 0 件) で落ちる)。
 
@@ -76,7 +76,7 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 
 **`missing` (対応づかない受入基準) があれば ok の前に分岐する** (`missing` があると `ok: false` で exit 1):
 
-- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分が仕様を UC 単位に分けた後、写し直して scenario から続ける)
+- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、受入基準の割り当ての修正案。割り当ての欄が無ければ「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける)
 - 執筆役が「この UC の振る舞い」と判断していれば (書き漏れ) 執筆役に差し戻す
 
 `missing` が無く ok なら、次の順に進める。
@@ -219,7 +219,9 @@ asbuilt を含む差し戻しの `invalidate --from` も同じく移す。
 要約役の完了報告を待つ理由: 抽出は前回の要約を残すので、成果物だけでは今回の要約を区別できない (subagent-template.md の例外)。
 下書きの件数を照合する理由: as-built は人レビューの後なので、要約役が見つけた課題は下書きにして main マージ 1 の 3 で課題ファイルにする。
 
-depcruise が失敗/未実行でも extractAsBuilt は config から「決定からの図」を描く (空にならない)
+実態が取れないティアがあれば extractAsBuilt が実行設定から全ティアの「決定からの図」を描き、取れなかった範囲と理由を載せる。
+未決の課題の数と表には、記憶にある対象の指摘も入る。既に記憶に置いた指摘は下書きの件数に入れず、下書きにしなかった行として照合する。
+単体・契約テストの証跡は機能の一覧の関与ティアに絞る。
 
 入口からの呼び出しと読み書きは、実装の記録に載せない (シナリオの実行を記録しない)。
 main に取り込んだ後のコードを as-built-atlas で分析して見るもので、この流れには入れない。
