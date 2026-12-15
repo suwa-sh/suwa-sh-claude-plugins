@@ -83,4 +83,14 @@ if (report) fs.writeFileSync(report, JSON.stringify([{ name: feature.name, eleme
   assign(assigned);
   bdd(assigned);
   assert.match(validate(), /PASS/);
+
+  const separate = 'features/acceptance/else.feature';
+  const tagged = fs.readFileSync(path.join(cwd, feature), 'utf8');
+  write(feature, `@uc:${slug}\nFeature: 部屋の予約\n  Scenario: 部屋を予約する\n    Then 予約が記録される\n`);
+  write(separate, tagged.replace(`@uc:${slug}`, '@uc:another-uc'));
+  assert.deepEqual(check(1).missing.map(item => item.tag), [`@acceptance:${assigned}`]);
+  write(separate, tagged);
+  const covered = check();
+  assert.deepEqual(covered.covered, [assigned]);
+  assert.ok(covered.files.includes(separate));
 });

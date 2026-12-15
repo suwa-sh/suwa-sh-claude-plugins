@@ -749,7 +749,7 @@ processes:
     template_row: "④ verify"
     write_set:
       - "`<run>/attempt-<n>/findings.<tier>.yaml`"
-    reads: [config, reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
+    reads: [config, reports, assumptions, feature, acceptance, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
     writes: [findings]
     allowed_writes: [findings]
   - id: asbuilt

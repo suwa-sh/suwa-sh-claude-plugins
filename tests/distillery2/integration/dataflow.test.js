@@ -256,6 +256,13 @@ test('(e3) 反証して直す派遣は 1 つの行で、write-set は元の派�
   assert.match(tmpl, /write-set の逸脱[^\n]*引き継ぎファイル/, '受理の write-set の検査は引き継ぎファイルを除く');
 });
 
+test('検証は機能に割り当てられた受入基準の本文と、機能のタグを持つ別ファイルの受入シナリオを読める', () => {
+  const readSet = section('skills/d2-verify/SKILL.md', /^## 読んでよいもの/);
+  assert.ok(procs.get('verify').reads.includes('acceptance'));
+  assert.match(readSet, /features\/acceptance\/\*\*.*@uc:<slug>/);
+  assert.match(readSet, /requirements\.yaml.*acceptance_ids.*本文/);
+});
+
 test('(f) dataflow.md が最新 (genDataflow.js --check)', () => {
   execFileSync('node', [path.join(PLUGIN, 'skills/d2-common/scripts/genDataflow.js'), '--check'], { stdio: 'pipe' });
 });
