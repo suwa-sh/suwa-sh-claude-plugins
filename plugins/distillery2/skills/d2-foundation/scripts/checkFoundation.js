@@ -57,6 +57,7 @@ const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
 const { scenariosOf, globToRe, stepFilePath, acceptanceStepFilePath, templateGlob, validScenarioSlug } = require('../../d2-common/scripts/lib/scenarios');
 const { generatorsFor, matches } = require('../../d2-common/scripts/lib/generators');
 const { deliveryMode } = require('../../d2-common/scripts/lib/delivery');
+const { findUseCase, gateRecordReady, gateSucceeded, acceptanceExemption } = require('../../d2-common/scripts/lib/gateResults');
 const { unitTestGlobs, contractTestGlobs } = require('../../d2-common/scripts/checkScaffoldChanges');
 const { worktreeTree } = require('../../d2-common/scripts/runGates');
 const conventions = require('../../d2-common/scripts/lib/conventions');
@@ -338,8 +339,10 @@ function checkGates(ctx) {
   const elements = contract && contract.contract_elements ? contract.contract_elements : null;
   const details = { exit: r.status, gates, contract_elements: elements, failed_jobs: failedJobs };
   const problems = [];
-  const notPassed = gates.filter((g) => g.status !== 'pass');
-  if (r.status !== 0 || notPassed.length) problems.push(`通らなかったゲート: ${notPassed.map((g) => `${g.name} (${g.status}${g.note ? `。${g.note}` : ''})`).join(' / ') || `runGates.js が exit ${r.status}`}`);
+  if (r.status !== 0 || !gateRecordReady(summary, ctx.sampleUc, ctx.sample)) {
+    const notPassed = gates.filter((g) => !gateSucceeded(g, ctx.sampleUc));
+    problems.push(`通らなかったゲート: ${notPassed.map((g) => `${g.name} (${g.status}${g.note ? `。${g.note}` : ''})`).join(' / ') || `ゲートの記録が不完全です (runGates.js: exit ${r.status})`}`);
+  }
   // 表の契約テストは、基盤の時点で通す (移行ファイルだけで確かめられる)。保留にしてよいのは、実装が無いと確かめられない要素だけ
   const heldTables = elements && Array.isArray(elements.on_hold) ? elements.on_hold.filter((e) => DB_CONTRACT_TYPES.includes(e.type)) : [];
   if (heldTables.length) problems.push(`表の契約テストが通っていない (保留か、飛ばしている): ${heldTables.map((e) => e.id).join(', ')} (表は、移行を流した DB と照合して通す。保留にしてよいのは、コマンド・operation・メッセージの契約テストだけ)`);
@@ -384,7 +387,8 @@ function checkSampleSteps(ctx, gatesRan) {
   }
   // 受入の step 定義の置き場を別にした構成では、そちらにも見本を置く (機能の担当は、受入の step をそのひな形のパスに書く)
   const expectedAcceptance = acceptanceStepFilePath(layout, ctx.sample);
-  if (expectedAcceptance !== expected) {
+  const separateAcceptance = expectedAcceptance !== expected && !acceptanceExemption('acceptance', ctx.sampleUc);
+  if (separateAcceptance) {
     details.acceptance_template = layout.acceptance_steps;
     details.expected_acceptance = expectedAcceptance;
     details.acceptance_exists = ctx.files.includes(expectedAcceptance);
@@ -408,7 +412,7 @@ function checkSampleSteps(ctx, gatesRan) {
   }
   // 受入のシナリオ: 受入の step 定義 (置き場を別にした構成だけ)。機能のレポートの形とは別に判定する。
   // 読むのは、今の構成で回す受入のレポートだけ (画面を通す受入を回さない構成では、前の実行の古いレポートを読まない)
-  if (expectedAcceptance !== expected) {
+  if (separateAcceptance) {
     const browser = Boolean(ctx.config && ctx.config.capabilities && ctx.config.capabilities.browser);
     const files = ['acceptance-api.json', ...(browser ? ['acceptance-browser.json'] : [])];
     // レポートごとに読む: 場所を持つもの (配列) と、在るが場所を持たないもの (null)。無いレポート (回っていない) は数えない
@@ -456,7 +460,8 @@ function run(o) {
   if (!validScenarioSlug(sample)) throw new UsageError(`foundation_sample は kebab-case の slug: ${sample}`);
   const { tree, files: changed } = changedSince(root, o.base);
   const handoffRels = o.handoffs || [];
-  const ctx = { root, config, configRel: o.config, sample, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)), handoffRels, handoffs: handoffRels.map((h) => loadHandoff(root, h)) };
+  const sampleUc = findUseCase(root, config.docs_root || 'docs', sample) || { slug: sample };
+  const ctx = { root, config, configRel: o.config, sample, sampleUc, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)), handoffRels, handoffs: handoffRels.map((h) => loadHandoff(root, h)) };
   const want = (id) => !o.only || o.only.includes(id);
   const results = {};
   const put = (id, fn) => { if (want(id)) { try { results[id] = fn(); } catch (e) { if (e instanceof UsageError) throw e; results[id] = fail(`検査の途中で誤り: ${e.message}`); } } };

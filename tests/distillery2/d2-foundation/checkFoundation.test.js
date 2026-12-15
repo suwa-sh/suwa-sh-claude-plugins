@@ -365,6 +365,24 @@ test('ゲート: 契約の要素に契約テストが無い・表の契約テス
   assert.equal(named.code, 0);
 });
 
+test('理由付きで受入基準が 0 件の見本は、機能のシナリオが回れば基盤の再検査を通る', (t) => {
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/send-notice.steps.ts' });
+  t.after(() => fs.rmSync(r.base, { recursive: true, force: true }));
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'),
+    'foundation_sample: send-notice\ntesting:\n  scenarios:\n    acceptance_steps: features/acceptance_steps/<slug>.steps.ts\n');
+  put(r.root, 'docs/requirements/use-cases.yaml', 'use_cases:\n  - slug: send-notice\n    status: done\n    acceptance_ids: []\n    no_acceptance_reason: 受入基準 0 件を確認済み\n');
+  rm(r.root, 'acceptance.json');
+  const passed = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(passed.by.gates.status, 'pass', JSON.stringify(passed.by));
+  assert.equal(passed.by.sample_steps.status, 'pass', JSON.stringify(passed.by));
+  assert.deepEqual(passed.by.gates.details.gates.find(g => g.name === 'acceptance'),
+    { name: 'acceptance', status: 'not_applicable', note: '受入基準 0 件を確認済み' });
+  put(r.root, 'uc-bdd.json', '[]');
+  const rejected = r.run(['--only', 'gates']);
+  assert.equal(rejected.by.gates.status, 'fail');
+  assert.match(rejected.by.gates.reason, /uc-bdd \(fail/);
+});
+
 test('一括チェック: 絞らずに回して落ちれば落とす。検査が無視されないファイルを残したら、作業ツリーの確かめが落とす', () => {
   const r = makeRepo();
   put(r.root, 'fail-check', '');
