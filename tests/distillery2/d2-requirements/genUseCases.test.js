@@ -296,7 +296,7 @@ test('ID が 8 桁と 12 桁の間で変わっても既存の値と順を保ち�
     + names.map(name => `連絡\t通知\t${name}\tアクター\t利用者\n`).join('');
   const requirements = { requirements: [] };
   const previous = generate(requirements, tsv('送信する', '通知122858'), new Map()).use_cases
-    .map(uc => ({ ...uc, slug: `done-${uc.uc_id}`, status: 'done', tiers: ['service'] }));
+    .map(uc => ({ ...uc, slug: `done-${uc.uc_id}`, status: 'done', tiers: ['service'], uc_english_name: 'Send notice' }));
   const byId = list => new Map(list.map(uc => [uc.uc_id, uc]));
   const expanded = generate(requirements, tsv('通知142976', '通知122858', '確認する', '送信する'), byId(previous)).use_cases;
   assert.deepEqual(expanded.map(uc => [uc.uc, uc.status, uc.uc_id.length]), [
@@ -308,7 +308,10 @@ test('ID が 8 桁と 12 桁の間で変わっても既存の値と順を保ち�
     ['送信する', 'done', 8], ['通知142976', 'planned', 8], ['確認する', 'planned', 8],
   ]);
   assert.equal(shortened[0].slug, previous[0].slug);
+  assert.equal(shortened[0].uc_english_name, 'Send notice');
+  assert.equal(shortened[1].uc_english_name, undefined);
   const replacement = generate(requirements, tsv('通知142976'), byId(previous)).use_cases[0];
   assert.equal(replacement.uc_id, previous[1].uc_id);
   assert.equal(replacement.status, 'planned', '短い ID が同じでも別の機能の完了を引き継がない');
+  assert.equal(replacement.uc_english_name, undefined);
 });

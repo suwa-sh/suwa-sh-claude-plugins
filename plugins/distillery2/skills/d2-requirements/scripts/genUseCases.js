@@ -211,6 +211,7 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
       status: typeof prev.status === 'string' ? prev.status : 'planned',
     };
     // blocked の理由 (LLM が書いた値) を引き継ぐ (無いと再生成で validateUseCases が落ちる。0.1.13 実走 ①)
+    if (typeof prev.uc_english_name === 'string') uc.uc_english_name = prev.uc_english_name;
     if (typeof prev.no_spec_reason === 'string' && prev.no_spec_reason) uc.no_spec_reason = prev.no_spec_reason;
     // 受入基準の単位の割り当て (acceptance_ids。人か LLM が書いた値) を引き継ぐ。空の配列も「欄がある」ので残す
     if (Array.isArray(prev.acceptance_ids)) uc.acceptance_ids = prev.acceptance_ids.slice();
