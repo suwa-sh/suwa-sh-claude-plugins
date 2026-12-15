@@ -32,7 +32,7 @@ function openSource(opts) {
   const root = rootDir(opts.repo);
   const target = disk(root);
   const baseline = opts.ref ? snapshot(root, opts.ref) : null;
-  const original = baseline || target;
+  const original = baseline || disk(root, { tracked: true });
   const config = optionalYaml(original, `${IMPL}/impl-config.yaml`);
   let specs = original;
   let preferred;
@@ -46,7 +46,7 @@ function openSource(opts) {
     } else {
       const sourceRoot = rootDir(absolute);
       demand(!inside(sourceRoot, root) && !inside(root, sourceRoot), '仕様の置き場と実装リポの実体が重なっています');
-      specs = disk(sourceRoot);
+      specs = disk(sourceRoot, { tracked: true });
     }
     if (preferred !== undefined) {
       const candidates = [preferred, path.posix.join(preferred, 'docs')];

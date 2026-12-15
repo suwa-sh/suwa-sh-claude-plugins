@@ -685,6 +685,19 @@ test('復旧用のタグに無い旧版の文書とシンボリックリンク�
   assert.deepEqual(fs.readdirSync(outside), []);
 });
 
+test('旧版のファイル一覧はディスクでも ref でも Git が追跡するものを使う', (t) => {
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    write(target, 'docs/specs/latest/_cross-cutting/node_modules/tracked.md', '# 追跡する文書');
+    write(target, '.gitignore', 'ignored.md\n');
+  } });
+  const dir = 'docs/specs/latest/_cross-cutting';
+  write(repo, `${dir}/ignored.md`, '# 追跡外の文書');
+  const { info, scoped } = inspectScope(t, repo);
+  assert.ok(info.cross_cutting.some(({ path }) => path === `${dir}/node_modules/tracked.md`));
+  assert.ok(info.cross_cutting.every(({ path }) => path !== `${dir}/ignored.md`));
+  assert.ok(call(repo, 'removeLegacy', [...scoped, '--dry-run']).files.includes(`${dir}/node_modules/tracked.md`));
+});
+
 test('実行設定は保護を緩めず、控えの設定一覧と新規ファイルを分ける', (t) => {
   const { repo } = fixture(t, { implemented: false, change(target) {
     write(target, 'service/settings/custom.def', 'before');

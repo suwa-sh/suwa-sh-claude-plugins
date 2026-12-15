@@ -38,6 +38,7 @@ function git(root, args, encoding = 'utf8') {
 }
 
 const nulList = (value) => value.split('\0').filter(Boolean);
+const under = (dir, file) => !dir || file.startsWith(`${dir}/`);
 
 function snapshot(root, ref) {
   const sha = git(root, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]).trim();
@@ -54,17 +55,25 @@ function snapshot(root, ref) {
       demand(entry && /^100[67]/.test(entry.mode), `復旧用の参照に通常ファイルがありません: ${file}`);
       return git(root, ['cat-file', 'blob', entry.id], 'buffer');
     },
-    list: (dir) => [...entries.keys()].filter((file) => file.startsWith(`${dir}/`)),
+    list: (dir) => [...entries.keys()].filter((file) => under(dir, file)).sort(),
   };
 }
 
-function disk(root) {
+function disk(root, { tracked = false } = {}) {
+  let trackedFiles;
+  if (tracked) {
+    let inWorktree;
+    try { inWorktree = git(root, ['rev-parse', '--is-inside-work-tree']).trim() === 'true'; }
+    catch { /* Git 外の読み取り用スナップショットも使える。 */ }
+    if (inWorktree) trackedFiles = [...new Set(nulList(git(root, ['ls-files', '-z', '--cached', '--', '.'])))].sort();
+  }
   function list(dir) {
     const absolute = dir ? locate(root, dir) : root;
+    if (trackedFiles) return trackedFiles.filter((file) => under(dir, file));
     if (!lstat(absolute)) return [];
     return fs.readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
       const file = dir ? `${dir}/${entry.name}` : entry.name;
-      if (entry.name === '.git' || entry.name === 'node_modules') return [];
+      if (entry.name === '.git') return [];
       return entry.isDirectory() ? list(file) : [file];
     }).sort();
   }
