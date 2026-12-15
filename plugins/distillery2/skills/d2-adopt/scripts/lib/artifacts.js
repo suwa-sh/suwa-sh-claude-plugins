@@ -267,7 +267,7 @@ function issueData(source) {
     if (closed.test(issueState(text) || '')) return;
     const hash = createHash('sha256').update(`${file}#${id}`).digest('hex').slice(0, 16);
     const header = { kind: 'upstream', target_step: step, title, from_uc: uc?.branch_slug || 'adoption',
-      status: 'open', created: created || '1970-01-01', legacy_source: `${file}${id ? `#${id}` : ''}` };
+      status: 'open', created: created || undefined, legacy_source: `${file}${id ? `#${id}` : ''}` };
     result.push([`docs/feedback/adopt-${hash}.md`, `---\n${asYaml(header)}---\n\n${text.trim()}\n`]);
   };
   const todo = source.specPath('todo.md');

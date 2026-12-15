@@ -1,7 +1,7 @@
 'use strict';
 
 const { parseArgs } = require('node:util');
-const { demand } = require('./io');
+const { demand, rootDir } = require('./io');
 const C = require('./checks');
 const { checkRepo, verifyUnchanged, removeLegacy, saveScope } = require('./repository');
 const { capture, compare } = require('./reports');
@@ -61,7 +61,8 @@ function run(command) {
     if (command === 'test-results') {
       demand(opts.reports, '--reports にレポート一覧を指定してください');
       demand(opts.mode === 'capture' || (opts.mode === 'compare' && opts.before), '--mode capture または --mode compare --before <JSON> を指定してください');
-      result = opts.mode === 'capture' ? capture(opts.reports) : compare(opts.before, opts.reports);
+      const root = rootDir(opts.repo);
+      result = opts.mode === 'capture' ? capture(root, opts.reports) : compare(root, opts.before, opts.reports);
     } else {
       result = commands[command](C.openSource(opts), opts);
     }

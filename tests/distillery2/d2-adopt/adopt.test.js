@@ -573,24 +573,75 @@ test('課題は完了した変更要求を除き、一部が保留の要求を�
   } });
   const copied = call(repo, 'copyIssues', ref);
   assert.equal(copied.count, 2);
-  assert.ok(copied.files.some((file) => read(repo, file).includes('一部保留')));
+  const dated = copied.files.find((file) => read(repo, file).includes('説明を追加する'));
+  const undated = copied.files.find((file) => read(repo, file).includes('一部保留'));
+  assert.match(read(repo, dated), /^created: "2026-11-01"$/m);
+  assert.doesNotMatch(read(repo, undated), /^created:/m);
   fs.unlinkSync(path.join(repo, copied.files[0]));
   assert.match(call(repo, 'verifyCopies', [...ref, '--only', 'issues'], 1).errors[0], /件数/);
 });
 
 test('レポートを控え、同じテストの追加は許し、結果とスキップの変化は拒む', (t) => {
   const { repo } = fixture(t, { implemented: false });
-  const manifest = path.join(repo, 'reports.json');
+  const manifest = 'reports.json';
   write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'report.tap', format: 'tap' }]));
   write(repo, 'report.tap', '1..2\nok 1 送信\nok 2 外部 # SKIP\n');
   const args = ['--reports', manifest];
   const before = call(repo, 'testResults', [...args, '--mode', 'capture']);
   write(repo, 'before.json', JSON.stringify(before));
-  const compare = [...args, '--mode', 'compare', '--before', path.join(repo, 'before.json')];
+  const compare = [...args, '--mode', 'compare', '--before', 'before.json'];
   write(repo, 'report.tap', '1..3\nok 1 外部 # SKIP\nok 2 追加\nok 3 送信\n');
   assert.equal(call(repo, 'testResults', compare).after, 3);
   write(repo, 'report.tap', '1..2\nok 1 外部\nnot ok 2 送信\n');
   assert.equal(call(repo, 'testResults', compare, 1).errors.length, 2);
+});
+
+test('空・途中で切れた TAP と JUnit を控えず、正しい入れ子の TAP は控える', (t) => {
+  const repo = tmp(t);
+  write(repo, 'tracked.txt', 'report fixture');
+  start(repo);
+  const list = ['--mode', 'capture', '--reports', 'reports.json'];
+  const manifest = (file, format) => write(repo, 'reports.json', JSON.stringify([{ suite: 'test', file, format }]));
+  manifest('report.tap', 'tap');
+  for (const text of ['1..0 # SKIP\n', '1..3\n', '1..2\nok 1 - A\n', 'ok 1 - A\n',
+    '1..1\nBail out! 停止\nok 1 - A\n', '# Subtest: A\n    1..2\n    ok 1 - a\nok 1 - A\n1..1\n',
+    '1..2\nok 1 - A\nok 1 - B\n']) {
+    write(repo, 'report.tap', text);
+    call(repo, 'testResults', list, 1);
+  }
+  write(repo, 'report.tap', 'TAP version 13\n# Subtest: A\n    ok 1 - a\n    1..1\nok 1 - A\n'
+    + '# Subtest: B\n    ok 1 - b\n    ok 2 - c # SKIP\n    1..2\nok 2 - B\n1..2\n');
+  assert.equal(call(repo, 'testResults', list).total, 3);
+  manifest('report.xml', 'junit-xml');
+  write(repo, 'report.xml', '<testsuites tests="2"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
+  assert.match(call(repo, 'testResults', list, 1).errors[0], /JUnit/);
+  write(repo, 'report.xml', '<testsuites tests="1"><testsuite tests="1"><testcase name="A"/></testsuite></testsuites>');
+  assert.equal(call(repo, 'testResults', list).total, 1);
+});
+
+test('レポート一覧・結果・比較元は安全なリポ相対パスからだけ読む', (t) => {
+  const repo = tmp(t);
+  write(repo, 'out/report.tap', '1..1\nok 1 - A\n');
+  start(repo);
+  const manifest = (file) => write(repo, 'out/reports.json', JSON.stringify([{ suite: 'test', file, format: 'tap' }]));
+  const args = ['--reports', 'out/reports.json'];
+  manifest('report.tap');
+  const captured = call(repo, 'testResults', [...args, '--mode', 'capture']);
+  write(repo, 'before.json', JSON.stringify(captured));
+  fs.symlinkSync('out/reports.json', path.join(repo, 'reports-link.json'));
+  fs.symlinkSync('report.tap', path.join(repo, 'out/report-link.tap'));
+  fs.symlinkSync('before.json', path.join(repo, 'before-link.json'));
+  for (const file of [path.join(repo, 'out/reports.json'), 'reports-link.json']) {
+    assert.match(call(repo, 'testResults', ['--mode', 'capture', '--reports', file], 1).errors[0], /相対パス|シンボリック/);
+  }
+  for (const file of [path.join(repo, 'out/report.tap'), '../out/report.tap', 'report-link.tap']) {
+    manifest(file);
+    assert.match(call(repo, 'testResults', [...args, '--mode', 'capture'], 1).errors[0], /相対パス|シンボリック/);
+  }
+  manifest('report.tap');
+  for (const file of [path.join(repo, 'before.json'), 'before-link.json']) {
+    assert.match(call(repo, 'testResults', [...args, '--mode', 'compare', '--before', file], 1).errors[0], /相対パス|シンボリック/);
+  }
 });
 
 test('CRLF と doc string 中のタグに見える本文を維持し、タグ足しは冪等', () => {
