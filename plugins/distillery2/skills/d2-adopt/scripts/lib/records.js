@@ -24,7 +24,8 @@ function loadEvent(source, id, ucId, type) {
   return event;
 }
 
-function approvalFor(source, ucId) {
+function approvalFor(source, uc) {
+  const { uc_id: ucId, tiers } = uc;
   const status = source.status.get(ucId);
   const review = status.stages?.S9_review;
   demand(review?.status === 'approved' || (review?.status === 'done' && review.state === 'approved'),
@@ -34,20 +35,26 @@ function approvalFor(source, ucId) {
   demand(typeof event.payload?.user_answer === 'string' && event.payload.user_answer.trim(),
     `S9 の人の回答がありません: ${ucId}`);
   const attempt = status.current_attempt;
-  const recorded = [event.attempt, event.payload.attempt,
-    ...(event.payload.implementation_review_evidence?.tiers || []).map((tier) => tier.attempt)];
+  const tierAttempts = (holder) => {
+    const rows = holder?.implementation_review_evidence?.tiers;
+    if (rows === undefined) return [];
+    demand(Array.isArray(rows) && isDeepStrictEqual(rows.map((row) => row?.tier).sort(), [...tiers].sort()),
+      `S9 の証拠のティアが現在の試行と一致しません: ${ucId}`);
+    return rows.map((row) => row.attempt ?? null);
+  };
+  const recorded = [event.attempt, event.payload.attempt, ...tierAttempts(event.payload)];
   const generatedId = event.payload.review_evidence_event_id;
   const expectedId = review.review_evidence_event || review.review_event;
   if (generatedId || expectedId) {
     demand(generatedId && (!expectedId || generatedId === expectedId), `S9 の確認資料が一致しません: ${ucId}`);
     const generated = loadEvent(source, generatedId, ucId, 'stage_completed');
     demand(generated.stage === 'S9', `S9 の確認資料が一致しません: ${ucId}`);
-    recorded.push(generated.attempt, generated.payload?.attempt);
+    recorded.push(generated.attempt, generated.payload?.attempt, ...tierAttempts(generated.payload));
   }
   const marker = optionalYaml(source.original, `${IMPL}/${ucId}/stages/S9_review_generated.done.yaml`);
   if (marker) {
     demand(marker.stage === 'S9' && marker.uc_id === ucId, `S9 の完了の記録が承認と一致しません: ${ucId}`);
-    recorded.push(marker.tier_impl_attempt, marker.attempt);
+    recorded.push(marker.tier_impl_attempt, marker.attempt, ...tierAttempts(marker));
   }
   const attempts = recorded.filter((value) => value !== undefined);
   demand(attempts.every((value) => value === attempt), `S9 が別の試行です: ${ucId}`);
@@ -129,7 +136,7 @@ function* evidenceRecords(source) {
       && sameTiers(Object.keys(status.stages?.S4_tier_impl || {}))
       && sameTiers(Object.keys(status.stages?.S5_verify || {})),
     `現在の試行に必要な実装・検証ティアがそろっていません: ${uc.uc_id}`);
-    const approval = approvalFor(source, uc.uc_id);
+    const approval = approvalFor(source, uc);
     const reviewId = approval.event_id;
     const event = `events/${reviewId}/event.yaml`;
     const files = new Map([[event, source.original.read(`docs/impl/${event}`)]]);

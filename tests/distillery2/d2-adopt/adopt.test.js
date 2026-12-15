@@ -216,6 +216,31 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘8: S9 の確認資料と完了印のティア試行をそれぞれ照合する', (t) => {
+  for (const mismatch of [null, 'event', 'marker', 'missing-tier-attempt']) {
+    const { repo } = fixture(t, { change(target) {
+      const id = '20261101_000000_review_generated';
+      const approved = `docs/impl/events/${REVIEW}/event.yaml`;
+      const approval = parseLegacyYaml(read(target, approved));
+      approval.payload.review_evidence_event_id = id;
+      writeYaml(target, approved, approval);
+      const evidence = (kind) => ({ ...approval.payload.implementation_review_evidence,
+        tiers: [{ tier: 'service', attempt: mismatch === 'missing-tier-attempt' ? undefined : mismatch === kind ? 1 : 2 }] });
+      writeYaml(target, `docs/impl/events/${id}/event.yaml`, { event_id: id, uc_id: '01234567',
+        stage: 'S9', type: 'stage_completed', payload: { implementation_review_evidence: evidence('event') } });
+      writeYaml(target, IMPL + '/01234567/stages/S9_review_generated.done.yaml', {
+        stage: 'S9', uc_id: '01234567', implementation_review_evidence: evidence('marker'),
+      });
+    } });
+    const out = call(repo, 'inspect', [], mismatch ? 1 : 0);
+    if (mismatch) assert.match(out.errors.join(' '), /S9.*別の試行/);
+    else {
+      call(repo, 'copyRecords', ref);
+      call(repo, 'verifyCopies', [...ref, '--only', 'records']);
+    }
+  }
+});
+
 test('第3回・指摘7: 入れ子の別リポから文書12件を写し、追跡外の必須入力を拒む', (t) => {
   const { repo, args } = nestedSpecs(t);
   const paths = [...args, ...ref];
