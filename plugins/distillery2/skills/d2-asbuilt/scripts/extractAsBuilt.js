@@ -1110,7 +1110,8 @@ function buildDependencyGraph(ctx) {
   L.push('');
   return L.join('\n');
 }
-function nodeId(label) { return 'n_' + String(label).replace(/[^A-Za-z0-9]/g, '_'); }
+// フォルダ名を可逆に符号化する。区切り文字の違いで別のティアが同じノードになるのを防ぐ。
+function nodeId(dir) { return 'n_' + Buffer.from(dir, 'utf8').toString('hex'); }
 
 function buildSystemIndex(index) {
   const L = [];
