@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { demand, disk, rootDir, inside, locate, lstat, relative, optionalYaml, yaml, snapshot } = require('./io');
 const shapes = require('./current-shape.json');
 
@@ -124,9 +125,40 @@ function shapeErrors(source, scope, attempt = null) {
   return errors;
 }
 
+// 旧版 bootstrap が配った原本の指紋。改訂済みのローカルルールは保存する。
+const devRules = {
+  'coding-rules.md': '0b59d4488e5d85ab223210291cc8b697c7071f26200fb0e2b2c56219f0833391',
+  'test-strategy.md': 'c56e4d4391bc45196750483c3481b342caf8bb65c6bf304e6f72fdf0f5b4cdfb',
+  'tier-rules.md': '5b277cb22e180c5443fe6ed1396edd3f9b0c6894c5480a33da8d94aa560e5878',
+};
+
+function implementationPath(source, file) {
+  const tree = source.original;
+  if (file.startsWith('docs/dev-rules/')) {
+    const expected = devRules[file.slice('docs/dev-rules/'.length)];
+    return Boolean(expected && tree.has(file) && createHash('sha256').update(tree.read(file)).digest('hex') === expected);
+  }
+  if (!source.config || !source.map || !file.startsWith('docs/impl/') || !tree.has(file)) return false;
+  const rest = file.slice('docs/impl/'.length);
+  if (/^latest\/(?:impl-config|uc-map|contracts\.lock|bootstrap\.done)\.yaml$/.test(rest)) return true;
+  const event = /^events\/([^/]+)\/event\.yaml$/.exec(rest);
+  if (event) {
+    const data = yaml(tree, file);
+    return data?.event_id === event[1] && typeof data.type === 'string' && Boolean(data.type);
+  }
+  const record = /^latest\/([a-f0-9]{8}(?:[a-f0-9]{4})?)\/(.+)$/.exec(rest);
+  if (!record || !source.status.get(record[1])?.state) return false;
+  const name = record[2];
+  return /^(?:status|input-manifest)\.yaml$/.test(name)
+    || /^(?:(?:stages|invalidated\/[^/]+)(?:\/stages)?\/)(?:attempt-\d+\/)?S[1-9][\w.-]*\.(?:done|assumptions|findings)\.yaml$/.test(name);
+}
+
 function removalPaths(source, files) {
-  return files.filter((file) => legacyPath(file)
-    || (source.specs.root === source.target.root && source.prefix !== 'docs' && legacyPath(file, source.prefix)));
+  const specInTarget = source.specs.root === source.target.root;
+  return files.filter((file) => {
+    if (file.startsWith('docs/impl/') || file.startsWith('docs/dev-rules/')) return implementationPath(source, file);
+    return specInTarget && legacyPath(file, source.prefix);
+  });
 }
 
 module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath };

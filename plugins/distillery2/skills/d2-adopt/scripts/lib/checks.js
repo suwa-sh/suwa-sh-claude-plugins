@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, git, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
-const { IMPL, openSource, shapeErrors, removalPaths } = require('./source');
+const { IMPL, openSource, shapeErrors, removalPaths, legacyPath } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
@@ -104,10 +104,12 @@ function inspect(source) {
   if (source.specs.root !== source.target.root) {
     instructions.push(...foundInstructions(source.specs, source.specs.list(source.prefix), 'source'));
   }
+  const remove = removalPaths(source, tracked);
+  const removal = new Set(remove);
   const output = {
     ok: !errors.length, kind: source.kind, source: { root: source.specs.root, prefix: source.prefix },
     repo: source.target.root, errors, old_shape: shape, dirty, cross_cutting: cross, instructions,
-    remove: removalPaths(source, tracked), missing: {}, copy: {},
+    remove, retain: tracked.filter((file) => legacyPath(file) && !removal.has(file)), missing: {}, copy: {},
   };
   if (errors.length) return output;
   if (source.kind === 'implemented') {

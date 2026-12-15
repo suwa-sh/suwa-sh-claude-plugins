@@ -2,72 +2,81 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { demand, git, locate, lstat, optionalYaml } = require('./io');
+const { isDeepStrictEqual } = require('node:util');
+const { demand, git, locate, lstat, relative, disk, inside, snapshot } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit } = require('./checks');
-const { WORKFLOWS_DIR } = require('../../../d2-common/scripts/lib/ciWorkflows');
-const { ADR_FILE_RE, parseFrontMatter } = require('../../../d2-decide/scripts/validateAdr');
-const { tiersOf, tierOfPath, relToTier } = require('../../../d2-common/scripts/lib/tierPaths');
-const { contractPathsOf } = require('../../../d2-common/scripts/lib/contractPaths');
-const { scenariosOf, isStepPath, globToRe } = require('../../../d2-common/scripts/lib/scenarios');
+const { globToRe, globProblems } = require('../../../d2-common/scripts/lib/glob');
 
-function classifier(source) {
-  const config = optionalYaml(source.target, '.distillery/config.yaml') || {};
-  const adrTiers = source.target.list('docs/adr').filter((file) => ADR_FILE_RE.test(path.posix.basename(file)))
-    .map((file) => parseFrontMatter(source.target.read(file).toString()))
-    .filter((adr) => adr?.status === 'accepted').flatMap((adr) => adr.tiers || []);
-  const tiers = tiersOf({ tiers: [...(config.tiers || []), ...adrTiers, ...(source.config?.tiers || [])] });
-  const layout = scenariosOf(config);
-  const contracts = contractPathsOf(config);
-  const settings = new Set(['.distillery/config.yaml', '.gitignore', '.gitattributes', '.editorconfig']);
-  function commandSettings(dir, commands) {
-    for (const command of Object.values(commands || {})) {
-      if (typeof command !== 'string') continue;
-      const tool = /^\s*([a-z][a-z0-9-]*)(?:\s|$)/i.exec(command)?.[1];
-      if (tool) settings.add(path.posix.join(dir, `.${tool}/${tool}.toml`));
-      for (const match of command.matchAll(/(?:^|\s)--config(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s]+))/g)) {
-        const file = path.posix.normalize(path.posix.join(dir, match[1] || match[2] || match[3]));
-        settings.add(file);
-      }
-    }
-  }
-  commandSettings('', source.config?.integration_commands);
-  commandSettings('', config.commands);
-  for (const tier of [...(source.config?.tiers || []), ...(config.tiers || [])]) commandSettings(tier.dir || '', tier.commands);
-  const unit = (config.tiers || []).flatMap((tier) =>
-    (Array.isArray(tier.unit_tests) ? tier.unit_tests : []).map((pattern) => globToRe(path.posix.join(tier.dir, pattern))));
-  const legacy = new Set(removalPaths(source, [...source.baseline.entries.keys()]));
-  return (file) => {
-    if (legacy.has(file)) return 'legacy_documents';
-    if (file.endsWith('.feature')) return 'scenarios';
-    if (contracts.isMigration(file) || contracts.isContractTest(file) || isStepPath(layout, file)
-      || unit.some((pattern) => pattern.test(file))) return 'protected';
-    const base = path.posix.basename(file);
-    if (/^(?:AGENTS|CLAUDE)\.md$/.test(base) || /^(?:\.gitignore|\.gitattributes|\.editorconfig)$/.test(base)) return 'settings';
-    if (file.startsWith(`${WORKFLOWS_DIR}/`) && /\.ya?ml$/.test(base)) return 'settings';
-    const tier = tierOfPath(file, tiers);
-    const local = tier ? relToTier(file, tiers) : file;
-    // ティア直下とリポ直下の依存定義。設定として特定できないファイルは保護する。
-    if (!local.includes('/') && /^(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|uv\.lock|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|Gemfile(?:\.lock)?|pom\.xml)$/.test(base)) return 'settings';
-    if (!local.includes('/') && /^(?:[\w.-]+\.config\.[\w]+|\.[a-z][\w-]*rc(?:\.[\w]+)?)$/i.test(base)) return 'settings';
-    if (settings.has(file)) return 'settings';
-    return 'protected';
-  };
+const plainFile = ({ mode }) => /^100[67]/.test(mode);
+
+function settingFiles(patterns, entries, removal) {
+  demand(Array.isArray(patterns), '設定を変更できるパスの一覧が不正です');
+  const rules = patterns.map((pattern) => {
+    relative(pattern);
+    demand(!globProblems(pattern).length, `設定のパスの形が不正です: ${pattern}`);
+    return globToRe(pattern);
+  });
+  return [...entries].filter(([file, entry]) => plainFile(entry) && !removal.has(file) && !file.endsWith('.feature')
+    && rules.some((rule) => rule.test(file))).map(([file]) => file).sort();
 }
 
-function verifyUnchanged(source) {
-  demand(source.baseline, '変えていないことの検査には --ref が必要です');
-  const classify = classifier(source);
+function scopeLocation(file) {
+  const absolute = path.resolve(file);
+  // macOS の /tmp のような作業場所の別名は実体のパスを渡す。
+  return locate(path.parse(absolute).root, absolute.slice(path.parse(absolute).root.length));
+}
+
+function saveScope(source, inspection, file, settings) {
+  const commit = git(source.target.root, ['rev-parse', 'HEAD']).trim();
+  const entries = snapshot(source.target.root, commit).entries;
+  const remove = inspection.remove.map(relative).sort();
+  demand(remove.every((entry) => entries.has(entry) && plainFile(entries.get(entry))), '点検した commit に通常ファイルとして存在しない削除候補があります');
+  const scope = { version: 1, source: inspection.source, repo: inspection.repo, commit,
+    copy: inspection.copy, remove, settings,
+    settings_files: settingFiles(settings, entries, new Set(remove)) };
+  const absolute = scopeLocation(file);
+  const specRoot = path.join(source.specs.root, source.prefix);
+  demand(!inside(specRoot, absolute) && (source.specs.root === source.target.root || !inside(source.specs.root, absolute)),
+    '範囲の控えは仕様を読み込む場所の外に書いてください');
+  fs.writeFileSync(absolute, `${JSON.stringify(scope, null, 2)}\n`, { flag: 'wx' });
+  return scope;
+}
+
+function readScope(source, file) {
+  demand(file && source.baseline, '範囲の控え --scope と復旧用の --ref が必要です');
+  const absolute = scopeLocation(file);
+  const scope = JSON.parse(disk(path.dirname(absolute)).read(path.basename(absolute)));
+  demand(scope?.version === 1 && scope.repo === source.target.root && scope.commit === source.baseline.sha
+    && scope.source?.root === source.specs.root && scope.source?.prefix === source.prefix,
+  '範囲の控えの仕様の置き場・リポ・commit が引数と一致しません');
+  try { git(source.target.root, ['merge-base', '--is-ancestor', scope.commit, 'HEAD']); }
+  catch { throw new Error('点検した commit が現在の履歴にありません'); }
+  const entries = source.baseline.entries;
+  const expected = removalPaths(source, [...entries.keys()]).sort();
+  demand(isDeepStrictEqual(scope.remove, expected) && expected.every((entry) => plainFile(entries.get(entry))),
+    '範囲の控えの削除一覧が点検した commit と一致しません');
+  demand(isDeepStrictEqual(scope.settings_files, settingFiles(scope.settings, entries, new Set(expected))),
+    '範囲の控えの設定一覧が点検した commit と一致しません');
+  demand(scope.copy && typeof scope.copy === 'object' && !Array.isArray(scope.copy), '範囲の控えの写しの一覧がありません');
+  return scope;
+}
+
+function verifyUnchanged(source, scopeFile) {
+  const scope = readScope(source, scopeFile);
+  const legacy = new Set(scope.remove);
+  const settings = new Set(scope.settings_files);
   const classifyFiles = { legacy_documents: [], scenarios: [], protected: [], settings: [] };
   const changedSettings = [];
   const errors = [];
   const context = scenarioContext(source);
   for (const [file, entry] of source.baseline.entries) {
-    const kind = classify(file);
+    const kind = legacy.has(file) ? 'legacy_documents' : file.endsWith('.feature') ? 'scenarios'
+      : settings.has(file) ? 'settings' : 'protected';
     classifyFiles[kind].push(file);
     if (kind === 'legacy_documents') continue;
     // サブモジュールやリンクを読み込み先として使わない。
-    if (!/^100[67]/.test(entry.mode)) {
+    if (!plainFile(entry)) {
       errors.push(`復旧用の参照に通常ファイル以外があります: ${file}`);
       continue;
     }
@@ -83,10 +92,8 @@ function verifyUnchanged(source) {
   return { ok: !errors.length, errors, classified: classifyFiles, changed_settings: changedSettings, new_files: newFiles };
 }
 
-function removeLegacy(source, dryRun) {
-  demand(source.baseline, '削除には --ref が必要です');
-  const tracked = listGit(source, ['--cached']);
-  const files = removalPaths(source, [...new Set([...tracked, ...source.baseline.entries.keys()])]);
+function removeLegacy(source, scopeFile, dryRun) {
+  const files = readScope(source, scopeFile).remove;
   const pending = files.filter((file) => lstat(locate(source.target.root, file)));
   for (const file of pending) {
     demand(source.baseline.has(file), `復旧用の参照に無いので削除できません: ${file}`);
@@ -101,4 +108,4 @@ function checkRepo(opts) {
   demand(git(root, ['rev-parse', '--show-toplevel']).trim() === root, '--repo は Git リポのルートを指定してください');
 }
 
-module.exports = { checkRepo, verifyUnchanged, removeLegacy };
+module.exports = { checkRepo, verifyUnchanged, removeLegacy, saveScope };

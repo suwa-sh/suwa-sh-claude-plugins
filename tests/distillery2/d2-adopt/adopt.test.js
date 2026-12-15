@@ -197,6 +197,12 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+function inspectScope(t, repo, flags = []) {
+  const scope = path.join(tmp(t), 'scope.json');
+  const info = call(repo, 'inspect', ['--write-scope', scope, ...flags]);
+  return { info, scoped: [...ref, '--scope', scope], scope };
+}
+
 test('親と同じ深さの配列と数字だけの機能 ID を読む', () => {
   const yaml = parseLegacyYaml(`use_cases:
 - uc_id: 01234567
@@ -287,7 +293,7 @@ test('文書だけの pipeline 見本を点検し、要求・契約・課題の�
 
 test('実装ありを写し、完了済みと未着手の対応を分け、削除のあともタグの原本から照合する', (t) => {
   const { repo } = fixture(t);
-  const info = call(repo, 'inspect');
+  const { info, scoped } = inspectScope(t, repo, ['--allow-setting', '.git*']);
   assert.equal(info.kind, 'implemented');
   assert.deepEqual(info.instructions, [{ path: 'AGENTS.md', repo: 'target' }]);
   assert.deepEqual(info.cross_cutting.find((entry) => entry.path.endsWith('規約.md')).referenced_by,
@@ -310,35 +316,45 @@ test('実装ありを写し、完了済みと未着手の対応を分け、削�
   assert.doesNotMatch(read(repo, 'features/uc/check-notice.feature'), /@uc:/);
   assert.equal(call(repo, 'tagScenarios', ref).files.length, 0);
   call(repo, 'verifyCopies', ref);
-  assert.deepEqual(call(repo, 'verifyUnchanged', ref).changed_settings, []);
+  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).changed_settings, []);
   edit(repo, '.gitignore', (text) => `${text}ignored\n`);
-  assert.deepEqual(call(repo, 'verifyUnchanged', ref).changed_settings, ['.gitignore']);
-  const preview = call(repo, 'removeLegacy', [...ref, '--dry-run']);
+  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).changed_settings, ['.gitignore']);
+  const preview = call(repo, 'removeLegacy', [...scoped, '--dry-run']);
   assert.deepEqual(preview.files, info.remove);
   assert.ok(fs.existsSync(path.join(repo, REQ)));
-  call(repo, 'removeLegacy', ref);
+  call(repo, 'removeLegacy', scoped);
   assert.ok(!fs.existsSync(path.join(repo, REQ)));
   assert.ok(fs.existsSync(path.join(repo, 'docs/infra/keep.md')));
   assert.ok(fs.existsSync(path.join(repo, 'docs/other.md')));
   call(repo, 'verifyCopies', ref);
-  call(repo, 'verifyUnchanged', ref);
+  call(repo, 'verifyUnchanged', scoped);
 });
 
 test('別の仕様の置き場を設定から見つけ、削除は実装リポ内だけで行う', (t) => {
-  const { repo, specs } = fixture(t, { implemented: false, sourceApart: true });
-  const info = call(repo, 'inspect');
+  const { repo, specs } = fixture(t, { implemented: false, sourceApart: true, change(target) {
+    for (const file of ['docs/todo.md', 'docs/specs/team-notes.md', 'docs/arch/policy.md', 'docs/impl/team.md']) {
+      write(target, file, 'チームが管理する文書');
+    }
+    write(target, 'docs/dev-rules/test-strategy.md', read(ROOT, 'plugins/distillery-impl/skills/dist-impl-bootstrap/references/dev-rules/test-strategy.md'));
+    write(target, 'docs/dev-rules/coding-rules.md', 'プロジェクト固有の設定');
+  } });
+  const { info, scoped } = inspectScope(t, repo);
   assert.equal(info.kind, 'prepared');
   assert.equal(info.source.root, fs.realpathSync(path.join(specs, 'docs')));
-  assert.ok(info.remove.every((file) => file.startsWith('docs/impl/')));
+  assert.ok(info.remove.includes('docs/dev-rules/test-strategy.md'));
+  assert.deepEqual(info.retain, ['docs/arch/policy.md', 'docs/dev-rules/coding-rules.md', 'docs/impl/team.md', 'docs/specs/team-notes.md', 'docs/todo.md']);
+  assert.match(call(repo, 'removeLegacy', [...scoped, '--source', specs, '--dry-run'], 1).errors[0], /範囲の控え/);
   assert.equal(call(repo, 'inspect', ['--source', specs]).kind, 'prepared');
   assert.match(call(repo, 'inspect', ['--source', path.join(specs, 'missing')], 1).errors[0], /ENOENT|読めません/);
   call(repo, 'copyDocuments', ref);
-  call(repo, 'removeLegacy', ref);
+  call(repo, 'removeLegacy', scoped);
   assert.ok(fs.existsSync(path.join(specs, REQ)));
+  for (const file of info.retain) assert.ok(fs.existsSync(path.join(repo, file)));
 });
 
 test('変更された欄・順・タグ行・本文・本番コード・別試行の記録を拒む', (t) => {
   const { repo } = fixture(t);
+  const { scoped } = inspectScope(t, repo);
   for (const script of STEPS) call(repo, script, ref);
   const mutations = [
     [REQ_OUT, (text) => text.replace('    priority: must\n', ''), 'verifyCopies', 'documents'],
@@ -360,7 +376,7 @@ test('変更された欄・順・タグ行・本文・本番コード・別試�
     const after = change(before);
     assert.notEqual(before, after, file);
     write(repo, file, after);
-    call(repo, command, only ? [...ref, '--only', only] : ref, 1);
+    call(repo, command, only ? [...ref, '--only', only] : scoped, 1);
     if (before === null) fs.unlinkSync(path.join(repo, file));
     else write(repo, file, before);
   }
@@ -389,13 +405,37 @@ test('古い形、汚れた作業ツリー、進行中の機能、実装準備�
 
 test('復旧用のタグに無い旧版の文書とシンボリックリンクを変更しない', (t) => {
   const { repo } = fixture(t, { implemented: false });
+  const { scoped, scope } = inspectScope(t, repo);
   write(repo, 'docs/usdm/latest/extra.md', 'タグに無い文書\n');
   commit(repo, 'タグの後の変更');
-  assert.match(call(repo, 'removeLegacy', ref, 1).errors[0], /復旧用の参照に無い/);
+  assert.ok(!call(repo, 'removeLegacy', [...scoped, '--dry-run']).files.includes('docs/usdm/latest/extra.md'));
+  assert.match(call(repo, 'removeLegacy', [...scoped, '--ref', 'HEAD'], 1).errors[0], /commit/);
+  edit(path.dirname(scope), path.basename(scope), (text) => {
+    const document = JSON.parse(text);
+    document.remove.push('service/src/main.txt');
+    return JSON.stringify(document);
+  });
+  assert.match(call(repo, 'removeLegacy', scoped, 1).errors[0], /削除一覧/);
   const outside = tmp(t);
   fs.symlinkSync(outside, path.join(repo, 'contracts'));
   assert.match(call(repo, 'copyContracts', ref, 1).errors[0], /シンボリックリンク/);
   assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test('実行設定は保護を緩めず、控えの設定一覧と新規ファイルを分ける', (t) => {
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    write(target, 'service/settings/custom.def', 'before');
+    write(target, 'package.json', '{}');
+  } });
+  const { scoped } = inspectScope(t, repo, ['--allow-setting', 'service/settings/*.def']);
+  call(repo, 'tagScenarios', ref);
+  writeYaml(repo, '.distillery/config.yaml', { commands: { lint: 'runner --config service/src/main.txt' } });
+  write(repo, 'service/settings/custom.def', 'after');
+  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).changed_settings, ['service/settings/custom.def']);
+  assert.deepEqual(call(repo, 'verifyUnchanged', scoped).new_files, ['.distillery/config.yaml']);
+  write(repo, 'service/src/main.txt', 'changed');
+  write(repo, 'package.json', '{"changed":true}');
+  assert.match(call(repo, 'verifyUnchanged', scoped, 1).errors.join(' '), /保護対象.*package\.json.*保護対象.*service\/src/);
 });
 
 test('課題は完了した変更要求を除き、一部が保留の要求を残す', (t) => {
@@ -449,7 +489,7 @@ test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行�
   git(relay, ['archive', '--output', archive, 'HEAD']);
   execFileSync('tar', ['-xf', archive, '-C', repo]);
   start(repo);
-  const info = call(repo, 'inspect');
+  const { info, scoped } = inspectScope(t, repo, ['--allow-setting', '.git*']);
   assert.equal(info.kind, 'implemented');
   const { requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files } = info.counts;
   assert.deepEqual([requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files],
@@ -457,6 +497,6 @@ test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行�
   assert.deepEqual(info.missing.nfr, ['A.1.2.1']);
   for (const script of STEPS) call(repo, script, ref);
   const result = call(repo, 'verifyCopies', ref);
-  call(repo, 'verifyUnchanged', ref);
+  call(repo, 'verifyUnchanged', scoped);
   t.diagnostic(JSON.stringify({ counts: { ...info.counts, ...result.counts }, missing: info.missing }));
 });

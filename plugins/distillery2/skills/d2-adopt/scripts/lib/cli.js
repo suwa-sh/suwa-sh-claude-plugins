@@ -3,13 +3,19 @@
 const { parseArgs } = require('node:util');
 const { demand } = require('./io');
 const C = require('./checks');
-const { checkRepo, verifyUnchanged, removeLegacy } = require('./repository');
+const { checkRepo, verifyUnchanged, removeLegacy, saveScope } = require('./repository');
 const { capture, compare } = require('./reports');
 
 const groups = ['documents', 'use-cases', 'contracts', 'scenarios', 'records', 'issues'];
 
 const commands = {
-  inspect: C.inspect,
+  inspect: (source, opts) => {
+    const result = C.inspect(source);
+    if (result.ok && opts['write-scope']) {
+      result.scope = saveScope(source, result, opts['write-scope'], opts['allow-setting'] || []);
+    }
+    return result;
+  },
   'copy-documents': C.copyDocuments,
   'copy-use-cases': C.copyUseCases,
   'copy-contracts': C.copyContracts,
@@ -27,8 +33,8 @@ const commands = {
     demand(selected.every((group) => groups.includes(group)), '--only に指定した成果物の種類が不明です');
     return C.verifyCopies(source, new Set(selected));
   },
-  'verify-unchanged': verifyUnchanged,
-  'remove-legacy': (source, opts) => removeLegacy(source, opts['dry-run'] || false),
+  'verify-unchanged': (source, opts) => verifyUnchanged(source, opts.scope),
+  'remove-legacy': (source, opts) => removeLegacy(source, opts.scope, opts['dry-run'] || false),
 };
 
 function run(command) {
@@ -36,6 +42,11 @@ function run(command) {
   try {
     const options = { repo: { type: 'string' }, source: { type: 'string' } };
     if (command !== 'inspect' && command !== 'test-results') options.ref = { type: 'string' };
+    if (command === 'inspect') {
+      options['write-scope'] = { type: 'string' };
+      options['allow-setting'] = { type: 'string', multiple: true };
+    }
+    if (['remove-legacy', 'verify-unchanged'].includes(command)) options.scope = { type: 'string' };
     if (command === 'remove-legacy') options['dry-run'] = { type: 'boolean' };
     if (command === 'verify-copies') options.only = { type: 'string' };
     if (command === 'test-results') Object.assign(options, {
@@ -44,6 +55,7 @@ function run(command) {
     const { values: opts } = parseArgs({ options });
     demand(opts.repo, '--repo が必要です');
     checkRepo(opts);
+    demand(!opts['allow-setting'] || opts['write-scope'], '--allow-setting には --write-scope が必要です');
     if (command === 'test-results') {
       demand(opts.reports, '--reports にレポート一覧を指定してください');
       demand(opts.mode === 'capture' || (opts.mode === 'compare' && opts.before), '--mode capture または --mode compare --before <JSON> を指定してください');
