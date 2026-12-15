@@ -55,14 +55,14 @@ function openSource(opts) {
     if (preferred !== undefined) {
       const candidates = [preferred, path.posix.join(preferred, 'docs')];
       preferred = candidates.find((prefix) => specs.has(path.posix.join(prefix, REQUIREMENTS)));
-      demand(preferred !== undefined, `指定された仕様の置き場を読めません: ${input}`);
+      demand(preferred !== undefined, `指定された仕様の置き場の復旧用コミットから必須の要求を読めません: ${input} (${REQUIREMENTS})`);
     }
   } else {
     preferred = 'docs';
   }
   const prefix = specPrefix(specs, preferred);
   demand(prefix !== undefined && (input !== undefined || prefix === 'docs'),
-    '旧版の要求を読めません。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください');
+    `復旧用コミットから必須の要求を読めません (${REQUIREMENTS})。仕様の置き場を --source で指定してください。古い形には dist-migre を先に実行してください`);
   const specPath = (file) => path.posix.join(prefix, file);
   const map = optionalYaml(original, `${IMPL}/uc-map.yaml`);
   const useCases = Array.isArray(map?.use_cases) ? map.use_cases : [];

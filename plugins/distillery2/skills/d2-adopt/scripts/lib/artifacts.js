@@ -18,6 +18,12 @@ const UC_OUT = 'docs/requirements/use-cases.yaml';
 const PLANNED = 'contracts/planned';
 const PLANNED_INDEX = `${PLANNED}/uc-index.yaml`;
 const NFR = 'nfr/latest/nfr-grade.yaml';
+const REQUIRED_DOCUMENTS = new Map([
+  [REQUIREMENTS_OUT, REQUIREMENTS],
+  ['docs/requirements/rdra/システム概要.json', 'rdra/latest/システム概要.json'],
+  ['docs/requirements/rdra/BUC.tsv', 'rdra/latest/BUC.tsv'],
+  [NFR_OUT, NFR],
+]);
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const unique = (values) => [...new Set(values)];
 const identity = ({ business, buc, uc }) => JSON.stringify([business, buc, uc].map((s) => s?.normalize('NFC')));
@@ -52,6 +58,8 @@ function implementedSpecIds(source, detail) {
 
 function documentPaths(source) {
   const { specs, specPath } = source;
+  const missing = missingDocuments(source);
+  demand(!missing.length, missing.join('、'));
   const rdra = specPath('rdra/latest');
   return new Map([
     [REQUIREMENTS_OUT, specPath(REQUIREMENTS)],
@@ -61,6 +69,14 @@ function documentPaths(source) {
     }).map((file) => [`docs/requirements/rdra/${path.posix.basename(file)}`, file]),
     [NFR_OUT, specPath(NFR)],
   ]);
+}
+
+function missingDocuments(source, target = null) {
+  return [...REQUIRED_DOCUMENTS].flatMap(([out, input]) => {
+    const file = source.specPath(input);
+    if (!source.specs.has(file)) return [`復旧用のコミットから必須の文書を読めません: ${file}`];
+    return target && !target.has(out) ? [`写しに必須の文書がありません: ${out}`] : [];
+  });
 }
 
 function nfrMetrics(data) {
@@ -334,4 +350,5 @@ function issueData(source) {
 }
 
 module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths, specCaseIds, specCases,
-  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair, contractTypes };
+  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair,
+  contractTypes, missingDocuments };

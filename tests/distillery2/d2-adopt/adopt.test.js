@@ -216,6 +216,21 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘7: 入れ子の別リポから文書12件を写し、追跡外の必須入力を拒む', (t) => {
+  const { repo, args } = nestedSpecs(t);
+  const paths = [...args, ...ref];
+  const verify = [...paths, '--only', 'documents'];
+  assert.equal(Object.keys(call(repo, 'inspect', args).copy.documents).length, 12);
+  assert.equal(call(repo, 'copyDocuments', paths).count, 12);
+  assert.equal(call(repo, 'verifyCopies', verify).counts.documents, 12);
+  fs.unlinkSync(path.join(repo, 'docs/requirements/rdra/BUC.tsv'));
+  assert.match(call(repo, 'verifyCopies', verify, 1).errors.join(' '), /BUC\.tsv/);
+  const missing = nestedSpecs(t, { untrackedBuc: true });
+  const result = call(missing.repo, 'inspect', missing.args, 1);
+  assert.match(result.errors.join(' '), /復旧用.*BUC\.tsv/);
+  assert.match(call(missing.repo, 'verifyCopies', [...missing.args, ...ref, '--only', 'documents'], 1).errors.join(' '), /BUC\.tsv/);
+});
+
 function nestedSpecs(t, { untrackedBuc = false } = {}) {
   const repo = tmp(t);
   const specs = path.join(repo, 'spec-repo');

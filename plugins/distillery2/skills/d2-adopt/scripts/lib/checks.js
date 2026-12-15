@@ -8,7 +8,7 @@ const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPat
   resolveContractInput } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
-  contractPair, contractTypes } = require('./artifacts');
+  contractPair, contractTypes, missingDocuments } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
 const { enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
@@ -121,7 +121,7 @@ function copyInventory(source, useCases = source.useCases.length ? useCaseData(s
 }
 
 function inspect(source) {
-  const errors = [];
+  const errors = missingDocuments(source);
   const shape = [...shapeErrors(source, 'spec')];
   if (source.config || source.map || source.original.list(IMPL).length) shape.push(...shapeErrors(source, 'impl'));
   if (shape.length) errors.push('旧版の成果物を dist-migre → dist-impl-migre の順で最新の形にそろえてください');
@@ -286,6 +286,8 @@ function verifyCopies(source, groups, phase) {
     try { checkGroup(); } catch (e) { errors.push(e.message); }
   }
   check('documents', () => {
+    const missing = missingDocuments(source, target);
+    demand(!missing.length, missing.join('、'));
     const pairs = documentPaths(source);
     for (const [out, file] of pairs) if (out !== NFR_OUT) bytes(out, source.specs.read(file));
     const before = nfrMetrics(yaml(source.specs, pairs.get(NFR_OUT)));
