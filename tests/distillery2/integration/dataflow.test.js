@@ -271,6 +271,14 @@ test('足場・実装・結合・検証は、当該機能の受入シナリオ�
   }
 });
 
+test('実装記録の要約は、抽出済みの後回しの指摘だけを読んで根拠につなげられる', () => {
+  const file = 'skills/d2-asbuilt/SKILL.md';
+  const readSet = section(file, /^## 読んでよいもの/);
+  assert.ok(procs.get('asbuilt.summarize').reads.includes('upstream-notes'));
+  assert.match(readSet, /upstream-notes\/\*\*.*抽出.*指摘のファイルだけ/);
+  assert.match(read(file), /後回し.*抽出節.*元の指摘.*根拠/);
+});
+
 test('(f) dataflow.md が最新 (genDataflow.js --check)', () => {
   execFileSync('node', [path.join(PLUGIN, 'skills/d2-common/scripts/genDataflow.js'), '--check'], { stdio: 'pipe' });
 });

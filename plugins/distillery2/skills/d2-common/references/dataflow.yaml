@@ -791,7 +791,7 @@ processes:
     stage: asbuilt
     kind: llm
     actor: d2-asbuilt
-    reads: [asbuilt-index, assumptions, tier-src]
+    reads: [asbuilt-index, assumptions, tier-src, upstream-notes]
     writes: [asbuilt-index, issues-asbuilt]
   - id: asbuilt.check
     name: 要約の書式の検査
