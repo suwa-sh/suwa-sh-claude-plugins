@@ -41,7 +41,7 @@ const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
 const { writeCanonicalJson, readCanonicalJson } = require('../../d2-common/scripts/lib/canonicalJson');
-const { readEvents, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
+const { readEvents, readDone, currentAttempt, isDone, runDirOf } = require('../../d2-common/scripts/lib/runState');
 const { GATES, NOT_APPLICABLE, acceptanceExemption, gateSucceeded, gateRecordReady } = require('../../d2-common/scripts/lib/gateResults');
 const { acceptanceIndex, hasAcceptanceIds, uniqueUseCasesBySlug, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
 const { scenariosOf, scenarioRoots } = require('../../d2-common/scripts/lib/scenarios');
@@ -202,6 +202,16 @@ function collect(opts) {
   const models = latestModels(events, config);
 
   const attempt = latestAttempt(runDir);
+  const adoptedFrom = attempt === null ? readDone(runDir, 'deliver')?.adopted_from : null;
+  let adoptedIndex = null;
+  if (adoptedFrom?.kind === 'distillery-impl') {
+    const adoptedDir = path.join(runDir, 'adopted');
+    const index = path.join(adoptedDir, 'index.yaml');
+    if (adoptedFrom.index !== 'adopted/index.yaml' || !fs.lstatSync(adoptedDir).isDirectory()
+      || !fs.lstatSync(index).isFile()) throw new Error('旧版の証拠の索引がありません');
+    adoptedIndex = path.relative(path.resolve(cwd, docsRoot, 'as-built', uc.business, uc.uc), index)
+      .split(path.sep).map(encodeURIComponent).join('/');
+  }
   // 前提の処遇: 最新の review_approved の決定に、要求の差分で閉じた印 (assumption_resolved。0.1.32 J2) を重ねる (閉じた印が勝つ)
   const decisions = { ...latestDecisions(events), ...resolvedDecisions(events, attempt) };
   const assumptions = loadAssumptions(runDir, attempt);
@@ -232,7 +242,7 @@ function collect(opts) {
   return {
     cwd, runDir, slug, config, docsRoot, docs, uc, listedUc, reqDoc, gates, scenarios,
     tiers, unitByTier, contractByTier, ucIndex, declared, generatedAt, decisions,
-    attempt, assumptions, findings, issues, settledIssues: settledIssueList, slice, openapiBundle, screens, files, depcruise, basis,
+    attempt, adoptedIndex, assumptions, findings, issues, settledIssues: settledIssueList, slice, openapiBundle, screens, files, depcruise, basis,
     head: headSha(cwd), models,
   };
 }
@@ -585,6 +595,7 @@ function buildIndexMd(ctx, preserved) {
 
   // 結果
   const cov = coverageRows(ctx);
+  const adoptedEvidence = ctx.adoptedIndex ? `[旧版の証拠の索引](${ctx.adoptedIndex})` : null;
   const covered = cov.filter((r) => r.scenarios.length).length;
   const scenarioPass = ctx.scenarios.filter((s) => s.status === 'passed').length;
   const isAcc = (s) => (s.tags || []).some((t) => t === '@acceptance' || t.startsWith('@acceptance:'));
@@ -602,7 +613,8 @@ function buildIndexMd(ctx, preserved) {
   L.push('| 項目 | 結果 |');
   L.push('|---|---|');
   L.push(`| ゲート | ${gatesSummary(ctx.gates, ctx.listedUc, ctx.tiers, ctx.slug)} |`);
-  L.push(`| 受入基準 | ${cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
+  L.push(`| 受入基準 | ${cov.length && adoptedEvidence && !ctx.scenarios.length
+    ? 'distillery2 のシナリオ実行結果なし' : cov.length ? `${covered} / ${cov.length} をシナリオが覆う` : 'なし'} |`);
   const scParts = [];
   if (scenarioAcc) scParts.push(`受入 ${scenarioAcc}`);
   if (scenarioBrowser.length) scParts.push(`ブラウザ ${scenarioBrowser.length}${scenarioBrowser.every((s) => s.status === 'skipped') ? ' (未実行)' : ''}`);
@@ -614,7 +626,7 @@ function buildIndexMd(ctx, preserved) {
   if (decCount.rejected) decParts.push(`却下 ${decCount.rejected}`);
   if (decCount.resolved) decParts.push(`要求の差分で閉じた ${decCount.resolved}`);
   if (decCount.other) decParts.push(`未確認 ${decCount.other}`);
-  L.push(`| 実装者が決めた前提 | ${ctx.assumptions.length ? `${ctx.assumptions.length} 件 (${decParts.join('、')})` : 'なし'} |`);
+  L.push(`| 実装者が決めた前提 | ${adoptedEvidence || (ctx.assumptions.length ? `${ctx.assumptions.length} 件 (${decParts.join('、')})` : 'なし')} |`);
   const issueParts = Object.keys(issueKinds).sort(cmpStr).map((k) => `${ja(KIND_JA, k, k)} ${issueKinds[k]}`);
   const noteCount = ctx.issues.filter(it => it.note).length;
   if (noteCount) issueParts.push(`うち後回し ${noteCount}`);
@@ -700,7 +712,10 @@ function buildIndexMd(ctx, preserved) {
     L.push('</details>');
     L.push('');
   }
-  if (!any) { L.push('実装者が決めた前提なし。'); L.push(''); }
+  if (!any) {
+    L.push(adoptedEvidence ? `前提・検証・承認は ${adoptedEvidence} を参照する。` : '実装者が決めた前提なし。');
+    L.push('');
+  }
   const unlisted = ctx.findings.verdicts.filter((v) => v.verdict === 'unlisted');
   if (unlisted.length) {
     L.push(`### Verifier が見つけた未申告の判断 (${unlisted.length})`);
@@ -771,6 +786,10 @@ function buildIndexMd(ctx, preserved) {
   // 証跡
   L.push('## 証跡 (抽出)');
   L.push('');
+  if (adoptedEvidence) {
+    L.push(`乗り換え時に保存した試行の記録は ${adoptedEvidence} にある。`);
+    L.push('');
+  }
   if (ctx.gates && ctx.gates.gates) {
     L.push(`ゲート: ${ctx.gates.gates.map((g) => `${g.name} ${g.status}`).join(' / ')}`);
     L.push('');
@@ -800,7 +819,9 @@ function buildIndexMd(ctx, preserved) {
     L.push('|---|---|---|');
     for (const r of cov) {
       const sc = r.scenarios.map((s) => `${s.name} (${s.status})`);
-      L.push(`| ${r.critId === '-' ? r.specId : r.critId} | ${gwtLines(r.criterion)} | ${sc.length ? sc.map(mdEscape).join('<br>') : '**未カバー**'} |`);
+      const result = sc.length ? sc.map(mdEscape).join('<br>')
+        : adoptedEvidence && !ctx.scenarios.length ? 'distillery2 の実行結果なし' : '**未カバー**';
+      L.push(`| ${r.critId === '-' ? r.specId : r.critId} | ${gwtLines(r.criterion)} | ${result} |`);
     }
     L.push('');
   }
@@ -1180,7 +1201,7 @@ function run(opts) {
   const r = summary();
   const report = {
     slug: ctx.slug,
-    attempt: currentAttempt(ctx.runDir),
+    attempt: ctx.adoptedIndex ? null : currentAttempt(ctx.runDir),
     generated_at: ctx.generatedAt,
     scenarios: r.scenarios,
     operations: r.operations,

@@ -67,14 +67,15 @@ function disk(root, { tracked = false } = {}) {
   const trackedFiles = top ? new Set(snapshot(top, 'HEAD').list(prefix)
     .map((file) => prefix ? file.slice(prefix.length + 1) : file)) : null;
   const has = (file) => Boolean(lstat(locate(root, file))?.isFile() && (!trackedFiles || trackedFiles.has(file)));
-  function list(dir) {
+  function list(dir, { skip = () => false } = {}) {
     const absolute = dir ? locate(root, dir) : root;
-    if (trackedFiles) return [...trackedFiles].filter((file) => under(dir, file) && has(file));
+    if (trackedFiles) return [...trackedFiles].filter((file) => under(dir, file)
+      && !file.split('/').some(skip) && has(file));
     if (!lstat(absolute)?.isDirectory()) return [];
     return fs.readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
       const file = dir ? `${dir}/${entry.name}` : entry.name;
-      if (entry.name === '.git') return [];
-      return entry.isDirectory() ? list(file) : has(file) ? [file] : [];
+      if (entry.name === '.git' || skip(entry.name)) return [];
+      return entry.isDirectory() ? list(file, { skip }) : has(file) ? [file] : [];
     }).sort();
   }
   return {

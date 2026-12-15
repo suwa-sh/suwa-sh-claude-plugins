@@ -429,5 +429,5 @@ function verifyCopies(source, groups, phase) {
   return { ok: !errors.length, errors, counts, skipped };
 }
 
-module.exports = { openSource, inspect, copyInventory, copyDocuments, copyUseCases, copyContracts, copyScenarios,
+module.exports = { openSource, inspect, crossCutting, copyInventory, copyDocuments, copyUseCases, copyContracts, copyScenarios,
   verifyCopies, completedRecords, issueData, writeAll, equalBytes, scenarioContext, scenarioContent, listGit };
