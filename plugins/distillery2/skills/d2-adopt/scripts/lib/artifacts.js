@@ -6,7 +6,8 @@ const { acceptanceIndex, ucAcceptance } = require('../../../d2-common/scripts/li
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { createHash } = require('node:crypto');
 const { demand, relative, yaml, asYaml } = require('./io');
-const { IMPL, REQUIREMENTS, SPEC_EVENT, API } = require('./source');
+const { IMPL, REQUIREMENTS, SPEC_EVENT, resolveContractInput } = require('./source');
+const { API, DATASTORE, localReferences } = require('./contractShape');
 const { parseLegacyYaml } = require('./legacyYaml');
 const { parseBucTsv, ucId } = require('../../../d2-requirements/scripts/genUseCases');
 
@@ -21,7 +22,12 @@ const unique = (values) => [...new Set(values)];
 const identity = ({ business, buc, uc }) => JSON.stringify([business, buc, uc].map((s) => s?.normalize('NFC')));
 
 function specCases(source) {
-  return yaml(source.specs, source.specPath(SPEC_EVENT)).use_cases;
+  const { specs, specPath } = source;
+  const event = specPath(SPEC_EVENT);
+  const data = specs.has(event) ? yaml(specs, event).use_cases : null;
+  if (Array.isArray(data) && data.length
+    && data.every((row) => ['business', 'buc', 'uc'].every((key) => typeof row?.[key] === 'string' && row[key]))) return data;
+  return parseBucTsv(specs.read(specPath('rdra/latest/BUC.tsv')).toString('utf8'));
 }
 
 function specCaseIds(entries) {
@@ -32,22 +38,13 @@ function specCaseIds(entries) {
 }
 
 function implementedSpecIds(source, detail) {
-  if (Array.isArray(detail.usdm)) return unique(detail.usdm.map((item) => item.spec_id));
+  if (Array.isArray(detail.usdm) && detail.usdm.every((item) => typeof item?.spec_id === 'string')) return unique(detail.usdm.map((item) => item.spec_id));
   const dir = [detail.business, detail.buc, detail.uc].map(relative).join('/');
   const file = source.specPath(`specs/latest/${dir}/spec.md`);
   const text = source.specs.read(file).toString('utf8');
   const section = text.split(/^##\s+関連\s*USDM\s*$/m)[1]?.split(/^##\s/m)[0];
   demand(section, `機能が実現する仕様の対応表がありません: ${file}`);
   return unique([...section.matchAll(/^\|\s*`?REQ-\d{3}`?\s*\|\s*`?(SPEC-\d{3}-\d{2})`?\s*\|/gm)].map((m) => m[1]));
-}
-
-function localReferences(data) {
-  if (!data || typeof data !== 'object') return [];
-  return Object.entries(data).flatMap(([key, value]) => {
-    if (key !== '$ref' || typeof value !== 'string') return localReferences(value);
-    const [file] = value.split('#');
-    return file && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file) ? [decodeURIComponent(file)] : [];
-  });
 }
 
 function documentPaths(source) {
@@ -156,9 +153,9 @@ function targetUseCases(source, { allowIncomplete = false } = {}) {
 }
 
 function contractPaths(source) {
-  const { specs, specPath, original, config } = source;
+  const { specs, specPath, config } = source;
   const api = specPath(API);
-  const datastore = specPath('specs/latest/_cross-cutting/datastore');
+  const datastore = specPath(DATASTORE);
   const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
   const files = new Map();
   for (const file of specs.list(api)) {
@@ -172,13 +169,8 @@ function contractPaths(source) {
   for (const { source: declaration, id } of config?.contracts || []) {
     const input = typeof declaration === 'string' ? declaration : declaration?.path;
     demand(typeof input === 'string', `契約の入力パスがありません: ${id}`);
-    const file = relative(input.replace(/^\.\//, ''));
-    const fromSpec = [file, specPath(file), file.replace(/^docs\//, '')].find((p) => specs.has(p));
-    if (fromSpec) files.set(fromSpec, specs);
-    else {
-      demand(original.has(file), `契約の入力を読めません: ${file}`);
-      files.set(file, original);
-    }
+    const { file, tree } = resolveContractInput(source, input);
+    files.set(file, tree);
   }
   // 分割契約から相対参照される共有ファイルも、元の相対配置のまま保存する。
   for (const [file, tree] of files) {

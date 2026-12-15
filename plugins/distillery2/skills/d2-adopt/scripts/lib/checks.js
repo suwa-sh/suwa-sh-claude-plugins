@@ -7,6 +7,7 @@ const { IMPL, API, openSource, shapeErrors, removalPaths, legacyPath } = require
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
+const { enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, checkDecisionCoverage } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { KINDS, kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
@@ -64,7 +65,10 @@ function prepareErrors(source) {
   const done = optionalYaml(source.original, `${IMPL}/bootstrap.done.yaml`);
   const errors = [];
   for (const name of ['P1_preflight', 'P2_config', 'P3_skeleton', 'P4_contracts', 'P5_ui', 'P6_ci', 'P7_atdd']) {
-    if (['done', 'skipped'].includes(done?.phases?.[name]?.status)) continue;
+    const state = done?.phases?.[name]?.status;
+    const noStoryboard = source.config?.capabilities?.has_design_system === false
+      && !source.specs.list(source.specPath('design/latest/storybook-app')).length;
+    if (state === 'done' || (name === 'P5_ui' && state === 'skipped' && noStoryboard)) continue;
     errors.push(`実装準備が途中です: ${name}`);
   }
   return errors;
@@ -88,7 +92,7 @@ function inspect(source) {
   if (source.original.has(`${IMPL}/run-lease.yaml`)) errors.push('旧版の実行リースが残っています');
   for (const file of source.original.list(IMPL).filter((f) => /^docs\/impl\/latest\/[^/]+\/status\.yaml$/.test(f))) {
     const { state } = yaml(source.original, file);
-    if (!['completed', 'invalidated'].includes(state)) errors.push(`進行中の機能があります: ${file} (${state})`);
+    if (state !== 'completed') errors.push(`進行中の機能があります: ${file} (${state})`);
   }
   const types = new Set();
   for (const { type } of Array.isArray(source.config?.contracts) ? source.config.contracts : []) {
@@ -130,7 +134,7 @@ function inspect(source) {
       nfr: metrics.size, use_cases: ucIds.length, completed: casesDone, tiers: source.config?.tiers?.length || 0,
       declarations: source.config?.contracts?.length || 0, contracts: contract.length,
       acceptance_feature_files: scenarios.filter((file) => /@atdd_SPEC-/.test(source.original.read(file).toString())).length },
-    missing: { nfr: catalogMetricIds().filter((id) => !metrics.has(id)), ...useCases?.missing },
+    missing: { nfr: catalogMetricIds().filter((id) => !metrics.has(id)), ...useCases?.missing, rdb_enum_candidates: enumCandidates(source) },
     copy: { documents: Object.fromEntries(documentPaths(source)), contracts: contract,
       use_cases: ucIds,
       planned_mappings: mapped.planned, completed_mappings: mapped.completed,
@@ -260,6 +264,8 @@ function verifyCopies(source, groups, phase) {
     counts.use_cases = targetUseCases(source, { allowIncomplete: phase === 'copied' }).length;
   });
   check('contracts', () => {
+    const shape = [...splitApiErrors(source), ...rdbShapeErrors(source)];
+    demand(!shape.length, shape.join('、'));
     const original = contractPaths(source);
     for (const [file, tree] of original) bytes(`${PLANNED}/${file}`, tree.read(file));
     const actual = target.list(PLANNED).filter((file) => file !== PLANNED_INDEX);

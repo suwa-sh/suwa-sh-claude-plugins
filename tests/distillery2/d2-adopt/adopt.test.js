@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '../../..');
@@ -149,7 +150,14 @@ integration_commands:
   atdd_scenarios: []
   atdd_confirmed: true
 `);
-  write(repo, `${IMPL}/contracts.lock.yaml`, 'contracts:\n- id: source-api\n  input: {path: api.yaml}\n');
+  const api = 'docs/specs/latest/_cross-cutting/api/openapi.yaml';
+  const at = '2026-11-01T00:00:00Z';
+  writeYaml(repo, `${IMPL}/contracts.lock.yaml`, { schema_version: '1.1', generated_at: at,
+    contracts: [{ id: 'source-api', type: 'openapi', source_read: 'none',
+      input: { path: api, sha256: createHash('sha256').update(read(specs, api)).digest('hex') },
+      generated: [{ dir: 'service/generated', generator: 'generator', audience: 'both', at }],
+    }] });
+
   const phases = ['P1_preflight', 'P2_config', 'P3_skeleton', 'P4_contracts', 'P5_ui', 'P6_ci', 'P7_atdd'];
   writeYaml(repo, `${IMPL}/bootstrap.done.yaml`, { phases: Object.fromEntries(phases.map((key) => [key, { status: 'done' }])) });
   write(repo, 'features/uc/send-notice.feature', 'Feature: 送信\n  Scenario: 送れる\n    Given 準備する\n');
@@ -286,6 +294,7 @@ test('文書だけの pipeline 見本を点検し、要求・契約・課題の�
   assert.equal(info.kind, 'documents-only');
   assert.deepEqual([info.counts.requirements, info.counts.specifications, info.counts.nfr], [7, 19, 97]);
   assert.ok(info.cross_cutting.length > 0);
+  assert.ok(info.missing.rdb_enum_candidates.some(({ table, column }) => table === 'books' && column === 'current_status'));
   for (const script of ['copyDocuments', 'copyContracts', 'copyIssues']) call(repo, script, ref);
   const check = call(repo, 'verifyCopies', ref);
   assert.ok(check.counts.contracts > 0 && check.counts.issues > 0);
@@ -450,6 +459,70 @@ test('古い形、汚れた作業ツリー、進行中の機能、実装準備�
     git(repo, ['revert', '--no-edit', 'HEAD'], { env: { ...process.env,
       GIT_COMMITTER_NAME: 'Adopt Test', GIT_COMMITTER_EMAIL: 'adopt@example.test' } });
   }
+});
+
+test('再実行待ち・許可外の準備スキップ・不一致の lock・古い BDD 名で止まる', (t) => {
+  const { repo } = fixture(t);
+  const done = `${IMPL}/bootstrap.done.yaml`;
+  const lock = `${IMPL}/contracts.lock.yaml`;
+  const status = `${IMPL}/01234567/status.yaml`;
+  const config = read(repo, CONF);
+  write(repo, CONF, config + 'capabilities: {has_design_system: false}\n');
+  edit(repo, done, (text) => text.replace(/(P5_ui:\s+status:) done/, '$1 skipped'));
+  commit(repo, '画面が無いので P5 を省略');
+  call(repo, 'inspect');
+  const mutations = [
+    [status, (text) => text.replace('state: completed', 'state: invalidated'), /invalidated/],
+    [done, (text) => text.replace(/(P6_ci:\s+status:) done/, '$1 skipped'), /P6_ci/],
+    [lock, () => 'contracts:\n- input: {path: missing}\n', /input|schema_version/],
+    [lock, (text) => text.replace('id: source-api', 'id: unexpected'), /ID・種別/],
+    [lock, (text) => text.replace(/sha256: [a-f0-9]{64}/, 'sha256: ' + 'f'.repeat(64)), /入力ハッシュ/],
+    [lock, (text) => text.replace('path: docs/specs/latest/_cross-cutting/api/openapi.yaml', 'path: AGENTS.md'), /入力パス/],
+  ];
+  for (const [file, mutate, reason] of mutations) {
+    const before = read(repo, file);
+    const after = mutate(before);
+    assert.notEqual(after, before);
+    write(repo, file, after);
+    commit(repo, '実装準備の不整合');
+    const result = call(repo, 'inspect', [], 1);
+    assert.match([...result.errors, ...result.old_shape].join(' '), reason);
+    write(repo, file, before);
+    commit(repo, '実装準備の復元');
+  }
+  for (const dir of ['features/uc', 'service/features']) {
+    const feature = `${dir}/01234567.feature`;
+    write(repo, feature, 'Feature: 旧名\n');
+    commit(repo, '旧名を残す');
+    assert.ok(call(repo, 'inspect', [], 1).old_shape.some((message) => message.includes(feature) && message.includes('BDD-FEATURE-SLUG')));
+    fs.unlinkSync(path.join(repo, feature));
+    commit(repo, '旧名を片付ける');
+  }
+  write(repo, 'service/features/send-notice.feature', 'Feature: 確定名\n');
+  commit(repo, 'ティアシナリオを確定名で置く');
+  call(repo, 'inspect');
+});
+
+test('分割契約の入口・各領域・所有索引・まとめと HTTP/非同期の参照を点検する', () => {
+  const { openSource, shapeErrors } = require(path.join(SCRIPTS, 'lib/source'));
+  const source = openSource({ repo: ROOT, source: path.join(ROOT, 'samples/distillery/pipeline'), ref: 'HEAD' });
+  assert.deepEqual(shapeErrors(source, 'spec'), []);
+  const paths = [
+    'datastore/rdb-schema.yaml', 'datastore/domains/SD-001.yaml', 'datastore/generated/table-index.yaml',
+    'datastore/generated/rdb-schema.bundle.yaml', 'api/openapi/openapi.yaml', 'api/openapi/paths/staff_books.yaml',
+    'api/asyncapi/channels/return-notification.yaml', 'api/generated/asyncapi.bundle.yaml',
+  ];
+  for (const name of paths) {
+    const file = source.specPath('specs/latest/_cross-cutting/' + name);
+    assert.ok(source.specs.has(file), file);
+    const specs = { ...source.specs, has: (path) => path !== file && source.specs.has(path),
+      list: (dir) => source.specs.list(dir).filter((path) => path !== file) };
+    assert.ok(shapeErrors({ ...source, specs }, 'spec').some((error) => error.includes(file)), name);
+  }
+  const file = source.specPath('specs/latest/_cross-cutting/datastore/generated/table-index.yaml');
+  const specs = { ...source.specs, read: (path) => path === file
+    ? Buffer.from(source.specs.read(path).toString().replace('table: audit_logs', 'table: unknown')) : source.specs.read(path) };
+  assert.match(shapeErrors({ ...source, specs }, 'spec')[0], /所有索引が領域の正本と一致しません/);
 });
 
 test('復旧用のタグに無い旧版の文書とシンボリックリンクを変更しない', (t) => {

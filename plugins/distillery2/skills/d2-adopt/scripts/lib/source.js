@@ -2,13 +2,14 @@
 
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { demand, disk, rootDir, inside, locate, lstat, relative, optionalYaml, yaml, snapshot } = require('./io');
 const shapes = require('./current-shape.json');
+const { API, DATASTORE, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 
 const IMPL = 'docs/impl/latest';
 const REQUIREMENTS = 'usdm/latest/requirements.yaml';
 const SPEC_EVENT = 'specs/latest/spec-event.yaml';
-const API = 'specs/latest/_cross-cutting/api';
 const LEGACY_DOMAINS = [
   'usdm', 'rdra', 'nfr', 'arch', 'specs', 'design', 'harvest', 'pipeline', 'impl', '_indexes', 'dev-rules',
 ];
@@ -73,8 +74,9 @@ function openSource(opts) {
 
 const typeTests = {
   array: Array.isArray,
-  'optional-array': (v) => v === undefined || Array.isArray(v),
-  'api-summary': (v) => v === 'distillery.api-summary/v2',
+  'lock-version': (v) => v === '1.1',
+  'read-set': (v) => ['none', 'scope', 'full'].includes(v),
+  'audience': (v) => ['provider', 'consumers', 'both'].includes(v),
   'uc-id': (v) => typeof v === 'string' && /^[a-f0-9]{8}(?:[a-f0-9]{4})?$/.test(v),
   sha256: (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
   missing: (v) => v === undefined,
@@ -92,34 +94,93 @@ function matches(value, parts, test, optionalParent) {
   return matches(value?.[head], rest, test, optionalParent);
 }
 
-function isSplit(source, kind) {
-  return source.specs.has(source.specPath(`${API}/${kind}/${kind}.yaml`));
-}
-
 function shapeErrors(source, scope, attempt = null) {
   const cache = new Map();
-  const conditions = {
-    contracts: Array.isArray(source.config?.contracts) && source.config.contracts.length,
-    'split-openapi': isSplit(source, 'openapi'),
-    'split-asyncapi': isSplit(source, 'asyncapi'),
-  };
-  conditions['split-api'] = conditions['split-openapi'] || conditions['split-asyncapi'];
-  const errors = shapes.filter((rule) => rule.scope === scope && (!rule.when || conditions[rule.when])).flatMap((rule) => {
+  const conditions = { contracts: Array.isArray(source.config?.contracts) && source.config.contracts.length };
+  const rules = shapes.filter((rule) => rule.scope === scope && (!rule.when || conditions[rule.when]));
+  const errors = rules.filter((rule) => !rule.check).flatMap((rule) => {
     const file = scope === 'spec' ? source.specPath(rule.file)
       : scope === 'impl' ? `${IMPL}/${rule.file}`
         : `${attempt.dir}/${rule.file.replace('<tier>', attempt.tier || '')}`;
-    const tree = ['spec', 'summary'].includes(scope) ? source.specs : source.original;
+    const tree = scope === 'spec' ? source.specs : source.original;
     const error = `${file}${rule.field ? ` の ${rule.field}` : ''} (${rule.guide})`;
     if (!tree.has(file)) return [error];
     if (rule.type === 'file') return [];
     if (!cache.has(file)) cache.set(file, yaml(tree, file));
     return matches(cache.get(file), rule.field?.split('.') || [], typeTests[rule.type], rule.optionalParent) ? [] : [error];
   });
-  if (scope === 'spec' && !errors.length && conditions['split-api']) {
-    const event = cache.get(source.specPath(SPEC_EVENT));
-    for (const uc of event.use_cases) {
-      const dir = source.specPath(`specs/latest/${[uc.business, uc.buc, uc.uc].map(relative).join('/')}`);
-      errors.push(...shapeErrors(source, 'summary', { dir }));
+  if (!errors.length) {
+    const checks = { 'split-api': splitApiErrors, 'split-rdb': rdbShapeErrors,
+      'contract-lock': contractLockErrors, 'scenario-name': scenarioNameErrors };
+    for (const { check } of rules.filter((rule) => rule.check)) errors.push(...checks[check](source));
+  }
+  return errors;
+}
+
+function resolveContractInput(source, input) {
+  const { specs, specPath, original } = source;
+  demand(typeof input === 'string', '契約の入力パスがありません');
+  const file = relative(input.replace(/^\.\//, ''));
+  const fromSpec = [file, specPath(file), file.replace(/^docs\//, '')].find((candidate) => specs.has(candidate));
+  if (fromSpec) return { file: fromSpec, tree: specs };
+  demand(original.has(file), `契約の入力を読めません: ${file}`);
+  return { file, tree: original };
+}
+
+function contractLockErrors(source) {
+  const declared = source.config?.contracts;
+  if (!Array.isArray(declared)) return [];
+  const lock = optionalYaml(source.original, `${IMPL}/contracts.lock.yaml`);
+  if (!declared.length && !lock) return [];
+  const entries = lock?.contracts;
+  if (!Array.isArray(entries) || entries.length !== declared.length
+    || new Set(entries.map((entry) => entry?.id)).size !== entries.length) {
+    return ['契約宣言と lock の ID の集合が一致しません'];
+  }
+  const errors = [];
+  for (const declaration of declared) {
+    const { id, type, source: input, scope } = declaration;
+    try {
+      const locked = entries.find((entry) => entry?.id === id);
+      demand(id && locked?.type === type, `契約宣言と lock の ID・種別が一致しません: ${id}`);
+      const declaredInput = resolveContractInput(source, typeof input === 'string' ? input : input?.path);
+      const recordedInput = resolveContractInput(source, locked.input?.path);
+      demand(declaredInput.file === recordedInput.file && declaredInput.tree === recordedInput.tree,
+        `契約宣言と lock の入力パスが一致しません: ${id}`);
+      const generated = {
+        openapi: `${API}/generated/openapi.bundle.yaml`,
+        asyncapi: `${API}/generated/asyncapi.bundle.yaml`,
+        'rdb-schema': `${DATASTORE}/generated/rdb-schema.bundle.yaml`,
+      }[type];
+      if (generated && source.specs.has(source.specPath(generated))) {
+        demand(declaredInput.tree === source.specs && declaredInput.file === source.specPath(generated),
+          `分割契約の入力がまとめを指していません: ${id}`);
+      }
+      const hash = createHash('sha256').update(recordedInput.tree.read(recordedInput.file)).digest('hex');
+      demand(locked.input.sha256 === hash, `契約 lock の入力ハッシュが一致しません: ${id}`);
+      const scopes = (rows) => Array.isArray(rows) && rows.length && rows.every((item) => typeof item === 'string') ? [...rows].sort() : null;
+      if (locked.source_read === 'scope' || scope !== undefined || locked.scope !== undefined) {
+        demand(scopes(scope) && isDeepStrictEqual(scopes(scope), scopes(locked.scope)), `契約 lock の読み取り範囲が一致しません: ${id}`);
+      }
+    } catch (error) { errors.push(error.message); }
+  }
+  return errors;
+}
+
+function scenarioNameErrors(source) {
+  if (!source.useCases.length) return [];
+  const directories = new Map([['features/uc', source.useCases]]);
+  for (const tier of source.config?.tiers || []) {
+    const dir = tier.dir === '.' ? 'features' : `${relative(tier.dir)}/features`;
+    directories.set(dir, source.useCases.filter((uc) => uc.tiers.includes(tier.id)));
+  }
+  const errors = [];
+  for (const [dir, useCases] of directories) {
+    const allowed = new Set(useCases.filter((uc) => typeof uc.branch_slug === 'string').map((uc) => uc.branch_slug));
+    for (const file of source.original.list(dir)) {
+      if (!file.endsWith('.feature') || (dir === 'features' && /^(?:features\/uc|features\/atdd)\//.test(file))) continue;
+      const name = path.posix.basename(file, '.feature');
+      if (!allowed.has(name)) errors.push(`機能一覧の英語 slug とシナリオの名前が一致しません: ${file} (BDD-FEATURE-SLUG)`);
     }
   }
   return errors;
@@ -161,4 +222,4 @@ function removalPaths(source, files) {
   });
 }
 
-module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath };
+module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath, contractLockErrors, scenarioNameErrors, resolveContractInput };
