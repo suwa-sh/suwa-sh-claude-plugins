@@ -40,6 +40,8 @@ human-html-review には、このパスを出力先として渡す。
 
 人に返して止まるとき:
 
+機能の中で止まる前に、`<run>/` の追跡済みの記録への正規の追記 (決定・イベントなど) と、進行役が作った run の外の記憶の更新を確定する。進行役が今回書いた差分を確かめ、そのファイルを `git add -A -- <記録のパス>` と `git commit --only -m "impl(<slug>): records" -m "<attribution 行>" -- <同じパス>` で名指しする。未承認の成果物は作業ツリーに置く。追記と既存部分の書き換えは再開判定で区別できないため、追跡済みの run の記録に変更があると再開を止める (startup.md「再開のときの例外」)。
+
 | 順 | すること |
 |---|---|
 | 1 | 確認ページを置き場に作る |
@@ -314,7 +316,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
    読み替えた結果を合わせて、重なりを除く。1 つも残らなければ、全ティアを点検する
 2. 受理: 各引き継ぎファイルが `<H> validate` で exit 0、`git status --porcelain` が派遣の前と同じ (追跡ファイルを書いていない)。問いは「引き継ぎファイルの処理」と同じに振り分けるが、**記録は branch を切った後に書く** (main を汚さない。3 なら run を開いた後に `--run <run>`、4 なら upstream の branch で `--root .`)
 3. 止める上流の課題 (`route` の `issues.upstream`。担当が `blocking: true` と書いたもの) が 0 件で、回避できないプラグインの課題 (`issues.plugin`) も 0 件で、ここで直す記憶に置いた指摘も無い (自動選択の結果に `postponed` が無いか、`due: false`) なら ④ の branch を切って run を開き、2 の問いを記録する。点検の作業ログは main-merge.md「取り込み後の片付け」で消す。
-   点検が出した止めない課題 (`issues.upstream_noted`。`blocking: false`) か、担当がリポの中で回避できると書いたプラグインの課題 (`issues.plugin_noted`) があれば、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で書く (止めない課題は記憶に置く: 結果の `notes`。`.agents/memory/upstream-notes/` に書かれ、この機能の最初の commit に入る。回避できる課題は下書きになる: 5 のとおり、回避に合う段の派遣文に添える)。書いたパスを、後の段 (シナリオ・契約・実装) の派遣文に既知の指摘として添える
+   点検が出した止めない課題 (`issues.upstream_noted`。`blocking: false`) か、担当がリポの中で回避できると書いたプラグインの課題 (`issues.plugin_noted`) があれば、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で書く (止めない課題は記憶に置く: 結果の `notes`。`.agents/memory/upstream-notes/` に書かれ、機能の commit に入る。回答待ちで止まるときは「確認ページの置き場と、止まった後の再開」のとおり先に確定する。回避できる課題は下書きになる: 5 のとおり、回避に合う段の派遣文に添える)。書いたパスを、後の段 (シナリオ・契約・実装) の派遣文に既知の指摘として添える
 4. 止める上流の課題 (`issues.upstream`) があるか、ここで直す記憶に置いた指摘がある (`postponed` が `due: true`) なら (点検が出した止めない課題は、下の `file-drafts --root .` が同じ commit で記憶に置く): 「上流の差分の branch」の 1 で `upstream/<1 件目の課題の id>` を切り (点検の課題が 0 件なら、記憶に置いた指摘の 1 件目の名前で切る)、先に、引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写して `<H> file-drafts <写し> --root .` で課題ファイルにする (`uc` は無くてよい: 戻し先は上流だけ。記憶の指摘と同じ題名の止める課題は、ここで古い指摘に取って代わる。先に指摘を移すと、新しい止める理由が題名の重なりで捨てられる)。その後に、`due: true` なら `FB take-postponed --uc <slug>`、`due: false` なら `FB take-postponed --uc <slug> --mark-only` を回し (どちらも、この機能の入口で上流の直しに入った控え `.distillery/postponed/<slug>.json` を書く。`due: true` は、記憶の置き場から課題の置き場へ移す。`--mark-only` は移さない: 控えが無いと、この直しのレビューが出した指摘で、同じ機能がもう一度待つ。点検の課題と同じ branch・同じ確認ページでまとめて直す。記憶に置いた指摘は、記憶に置いた時点で直すと決まっているので、確認ページの問いにしない: `take-postponed` が、戻した課題ごとに `page:upstream:<課題>` を「直す」・`by: rule` で記録する (結果の `decided`。進行役は記録を足さない。auto でも止まらない)。確認ページには、まとめて直す記憶に置いた指摘の題名を載せるだけにし、人に聞くのは点検の課題の `page:upstream:<課題>` と、その直しの承認だけである)、2 の問いを `--root .` で記録する →
    `node <skills>/d2-common/scripts/genDocsReadme.js` (課題の一覧 `docs/feedback/README.md` と入口の文書を作り直す。作り直さないと commit の hook が鮮度で落ちる) → `git add -A -- docs .agents/memory .distillery/handoff .distillery/postponed .distillery/decisions.jsonl` (無いパスは名指ししない) → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 自動選択をもう一度呼ぶ (その branch の上流の差分が `continue-upstream` で続き、直した後に同じ UC が選ばれて点検からやり直す)。
    やり直した点検の時点で、この直しのレビューが出した記憶に置いた指摘が残っていても、自動選択は `due: false` を返す (控えがある)。その機能は待たずに 3 へ進む

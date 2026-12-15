@@ -17,7 +17,7 @@
  *                                                           targets: 追跡済みの変更と、distillery2 が扱う場所 (docs・.distillery・実装のフォルダ) の下の未追跡。1 つでもあれば clean でない
  *                                                           ignored: それ以外の未追跡 (ハーネスの実行スクリプトなど。数えない。報告に載せるだけ)
  *                                                           手順書の「clean」「何も無い」は、どれもこの判定 (targets が空) を指す
- *   dirty --resume-pending                                  同じ feature の答え待ちからの再開。進行役の決定記録と当該段のレビュー記録を除く
+ *   dirty --resume-pending                                  同じ feature の答え待ちからの再開。run の正規の未追跡記録を除く
  * 終了コード: 0 = できた (changed は 0 件でも 0。dirty は clean でなくても 0) / 2 = 引数・読み込みの誤り / 1 = git が失敗
  */
 const fs = require('node:fs');
@@ -40,6 +40,20 @@ function watchedDirs(root) { return [...new Set([...implDirs(root), 'docs', '.di
 /** .distillery の下でも数えない置き場 (git 管理外の作業の置き場。基盤の前は .gitignore がまだ無いので、名前で外す) */
 const UNWATCHED = ['.distillery/logs/', '.distillery/worktrees/'];
 
+// run-state.md「確認ページの回答待ちで残る記録」。段によらず、正規の置き場と名前で判定する。
+const RUN_RECORDS = [
+  /^(?:events|decisions)\.jsonl$/,
+  /^stages\/(?:scenario|contract|scaffold|tier|contract-gate|integrate|verify|review|asbuilt|deliver)\.done\.yaml$/,
+  /^handoff\/[^/]+-\d{8}T\d{6}Z\.yaml$/,
+  /^issues\/(?:consumed\/)?[^/]+\.md$/,
+  /^learnings\/[^/]+\.md$/,
+  /^attempt-[1-9]\d*\/(?:attempt\.json|(?:assumptions|findings)\.[^/]+\.yaml)$/,
+  /^reports\/[^/]+\.(?:json|xml|tap)$/,
+  /^invalidated\/\d{8}_\d{6}_(?:[^/]+\.(?:yaml|md)|reviews_[^/]+\/\d+\/[^/]+\.md)$/,
+  /^resume\/[1-9]\d*\/[^/]+\.diff$/,
+  /^reviews\/(?:scenario|contract|implementation(?:-[^/]+)?|asbuilt)\/\d+\/(?:prompt-round[1-9]\d*|round[1-9]\d*(?:\.(?:late|failed(?:-[1-9]\d*)?))?)\.md$/,
+];
+
 function pendingFeatureRecords(root) {
   const pending = require('./decisionLog').readPending(root);
   const feature = /^\.distillery\/runs\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(pending?.run);
@@ -47,17 +61,8 @@ function pendingFeatureRecords(root) {
   const branch = `feature/${feature[1]}`;
   if (pending.branch !== branch || execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim() !== branch) return () => false;
 
-  const run = pending.run;
-  const point = pending.stage === 'verify' ? 'implementation' : pending.stage;
-  const reviewPrefix = `${run}/reviews/`;
-  return (file) => {
-    if (file === `${run}/decisions.jsonl`) return true;
-    if (!['scenario', 'contract', 'implementation', 'asbuilt'].includes(point) || !file.startsWith(reviewPrefix)) return false;
-    const [place, number, name, ...rest] = file.slice(reviewPrefix.length).split('/');
-    const samePoint = place === point || (point === 'implementation' && /^implementation-.+/.test(place));
-    return samePoint && /^\d+$/.test(number) && /^(?:prompt-round[1-9]\d*|round[1-9]\d*(?:\.(?:failed|late))?)\.md$/.test(name)
-      && rest.length === 0;
-  };
+  const prefix = `${pending.run}/`;
+  return (file) => file.startsWith(prefix) && RUN_RECORDS.some((record) => record.test(file.slice(prefix.length)));
 }
 
 /**
@@ -74,8 +79,8 @@ function dirty(root, { resumePending = false } = {}) {
     const code = parts[i].slice(0, 2), file = parts[i].slice(3);
     // 名前の変更とコピーは、次の区切りに元のパスが続く
     if (code[0] === 'R' || code[0] === 'C') i++;
-    // 進行役が作成・追記した通常のファイルだけを許す。削除・名前や型の変更は数える。
-    if ((code === '??' || /^[ AM]{2}$/.test(code)) && isPendingRecord(file)
+    // 追跡済みの変更は、人の編集と進行役の書き込みを区別できないので数える。
+    if (code === '??' && isPendingRecord(file)
       && fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
       ignored.push(file);
       continue;

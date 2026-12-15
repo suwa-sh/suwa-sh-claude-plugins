@@ -83,4 +83,4 @@ headless の起動では、`python3` の実行の許可が要る (許可が無�
 
 ④ の再開では、対象の変更がすべて `runState.js status` の `next_stage` の派遣の書き込み範囲 (派遣表) の中なら、止まった段の成果物なので整理を依頼せず、その段の受理の検査からやり直す (範囲の外が 1 つでもあれば止まる。引き継ぎファイル `<run>/handoff/**` は範囲の外でも数えない)。
 
-④ の再開で `pending_page` があるときは、`implPaths.js dirty --cwd . --resume-pending` で判定する。同じ feature の当該段について、進行役が作ったレビューの記録 (verify の段では実装のレビュー) と `<run>/decisions.jsonl` を判定で許す。担当の書き込み範囲は広げない。ほかの変更には上の範囲の判定を適用し、通ったら routing.md「確認ページの置き場と、止まった後の再開」に従う。
+④ の再開で `pending_page` があるときは、`implPaths.js dirty --cwd . --resume-pending` で判定する。同じ feature の run にある正規の未追跡記録だけを判定から外す ([run-state.md「確認ページの回答待ちで残る記録」](run-state.md#確認ページの回答待ちで残る記録))。run の追跡済みファイルに変更があれば、引き継ぎファイルも含めて止まり、整理を依頼する。run の外の段の成果物には上の派遣の書き込み範囲の判定を適用し、通ったら routing.md「確認ページの置き場と、止まった後の再開」に従う。

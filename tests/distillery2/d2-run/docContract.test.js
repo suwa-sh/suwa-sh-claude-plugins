@@ -1534,8 +1534,11 @@ test('手元の取り込みで push に失敗した後は cleanup で push と�
 test('機能の回答待ちでは進行役の記録を許し、担当の範囲と回答後の再開手順を守る', () => {
   const resume = raw('skills/d2-run/references/startup.md').split('### 再開のときの例外\n')[1];
   assert.match(resume, /`pending_page` があるときは、`implPaths\.js dirty --cwd \. --resume-pending` で判定する/);
-  assert.match(resume, /当該段について、進行役が作ったレビューの記録[^\n]*と `<run>\/decisions\.jsonl` を判定で許す。担当の書き込み範囲は広げない/);
-  assert.match(resume, /ほかの変更には上の範囲の判定を適用し、通ったら routing\.md「確認ページの置き場と、止まった後の再開」に従う/);
+  assert.match(resume, /同じ feature の run にある正規の未追跡記録だけを判定から外す/);
+  assert.match(resume, /run の追跡済みファイルに変更があれば、引き継ぎファイルも含めて止まり/);
+  assert.match(resume, /run の外の段の成果物には上の派遣の書き込み範囲の判定を適用し、通ったら routing\.md「確認ページの置き場と、止まった後の再開」に従う/);
+  const page = section(ROUTING, '### 確認ページの置き場と、止まった後の再開', '#### 止まる前に');
+  assert.match(page, /機能の中で止まる前に、`<run>\/` の追跡済みの記録への正規の追記[^\n]+run の外の記憶の更新を確定する。[^\n]+git commit --only -m "impl\(<slug>\): records"[^\n]+<同じパス>/);
 });
 
 test('基盤の差分もレビュー後に共通手順を回し、受理と既存契約の比較元を使い分ける', () => {
