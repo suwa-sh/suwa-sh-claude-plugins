@@ -322,7 +322,7 @@ function tagSlugs(f, { need, scenariosOnly = false } = {}) {
         if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
         if (outlineTags && EXAMPLES_HEAD.test(line)) exampleRows = 0;
         if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
-          if (++exampleRows === 2) add(outlineTags);
+          if (++exampleRows === 2 && (!need || outlineTags.includes(need))) add(outlineTags);
         }
         // そのほかの見出し (Rule・Examples など) の前のタグ
         if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
@@ -468,10 +468,12 @@ if (mode === 'ci') {
       // 機能で絞らない受入のコマンド ({slug} が無い) は、機能ごとに回らないので見ない
       if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
         // 受入のシナリオは、機能のシナリオのファイルにも置ける (タグ @acceptance を持つファイル。lib/scenarios.js「機能のシナリオのファイルは常に含む」)
-        const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, { need: '@acceptance' }).slugs]);
+        const separate = PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p, { scenariosOnly: true }).slugs);
+        const inline = tagSlugs(PLAN.scenarios.features, { scenariosOnly: true, need: '@acceptance' }).slugs;
+        const acc = new Set([...separate, ...inline]);
         const noAcc = delivered.filter((s) => bdd.has(s) && !acc.has(s) && !exempt.has(s));
         if (noAcc.length) {
-          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無く、機能のシナリオのファイルにもタグ @acceptance が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
+          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) に @uc:<slug> のシナリオを置くか、機能のシナリオの置き場で @uc:<slug> と @acceptance を付ける。アウトラインには例のデータ行も必要)\`;
           results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });
           console.log(\`[test] scenarios: FAIL (\${note})\`);
         }

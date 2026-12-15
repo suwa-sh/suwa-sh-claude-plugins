@@ -712,7 +712,16 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   const accCmd = `node -e "require('fs').appendFileSync('check.log','acc '+process.argv[1]+'\\n')" {slug}`;
   reconfigure(root, (cfg) => { cfg.commands.acceptance_api = accCmd; });
   w(root, '.distillery/runs/book-room/stages/deliver.done.yaml', 'stage: deliver\n');
-  w(root, 'features/acceptance/book-room.feature', '@uc:book-room @acceptance\nFeature: 予約の受入\n');
+  const acceptance = 'features/acceptance/book-room.feature';
+  const header = '@uc:book-room @acceptance\nFeature: 予約の受入\n';
+  const outline = `${header}  Scenario Outline: 予約する\n    Given <room>\n    Examples:\n      | room |\n`;
+  for (const contents of [header, outline]) {
+    w(root, acceptance, contents);
+    const result = check(root, ['--mode', 'ci', '--only', 'test']);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /FAIL \[test\] acceptance delivered/);
+  }
+  w(root, acceptance, `${outline}      | 甲   |\n`);
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   // 受入のシナリオを消す (機能のシナリオ features/rooms/book-room.feature は残る)
   fs.rmSync(path.join(root, 'features/acceptance/book-room.feature'));
@@ -738,6 +747,10 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   // Feature に付けた @acceptance は、タグの無いシナリオが継ぐ (日本語の見出しでも)
   fs.writeFileSync(ucFeature, '@uc:book-room @acceptance\nFeature: 予約\n\n  Scenario: 受入\n    Given x\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+  fs.writeFileSync(ucFeature, `${before}\n  Scenario Outline: 受入のタグがない\n    Given <x>\n    Examples:\n      | x |\n      | 1 |\n`);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /FAIL \[test\] acceptance delivered/);
+  fs.writeFileSync(ucFeature, `${before}\n  @acceptance\n  Scenario Outline: 例のデータがない\n    Given <x>\n    Examples:\n      | x |\n`);
+  assert.match(check(root, ['--mode', 'ci', '--only', 'test']).stdout, /FAIL \[test\] acceptance delivered/);
   fs.writeFileSync(ucFeature, '# language: ja\n@uc:book-room\n機能: 予約\n\n  @acceptance\n  テンプレ: 受入\n    前提 <x>\n    例:\n      | x |\n      | 甲 |\n');
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
   fs.writeFileSync(ucFeature, '@uc:book-room # 受入は @acceptance の専用のファイルに置く\nFeature: 予約\n\n  Scenario: 予約\n    Given x\n');
