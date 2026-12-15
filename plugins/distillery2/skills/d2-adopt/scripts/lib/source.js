@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, disk, rootDir, inside, locate, lstat, relative, optionalYaml, yaml, snapshot } = require('./io');
+const { demand, disk, rootDir, gitRoot, inside, locate, lstat, relative, optionalYaml, yaml, snapshot } = require('./io');
 const shapes = require('./current-shape.json');
 const { API, DATASTORE, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 
@@ -41,8 +41,12 @@ function openSource(opts) {
     const absolute = path.resolve(opts.source === undefined ? root : process.cwd(), input);
     const relativeRoot = path.relative(root, absolute);
     if (inside(root, absolute)) {
-      preferred = relativeRoot;
       if (relativeRoot) locate(root, relativeRoot);
+      const top = gitRoot(absolute);
+      if (top && top !== root) {
+        specs = disk(top, { tracked: true });
+        preferred = path.relative(top, absolute);
+      } else preferred = relativeRoot;
     } else {
       const sourceRoot = rootDir(absolute);
       demand(!inside(sourceRoot, root) && !inside(root, sourceRoot), '仕様の置き場と実装リポの実体が重なっています');

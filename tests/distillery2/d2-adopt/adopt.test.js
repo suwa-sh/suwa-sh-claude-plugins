@@ -216,6 +216,36 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+function nestedSpecs(t, { untrackedBuc = false } = {}) {
+  const repo = tmp(t);
+  const specs = path.join(repo, 'spec-repo');
+  oldFiles(specs);
+  for (const file of ['アクター.tsv', '外部システム.tsv', '情報.tsv', '状態.tsv', '条件.tsv',
+    'バリエーション.tsv', '関連データ.txt', 'ZeroOne.txt']) write(specs, 'docs/rdra/latest/' + file, '見本\n');
+  start(specs);
+  if (untrackedBuc) {
+    const buc = 'docs/rdra/latest/BUC.tsv';
+    git(specs, ['rm', '--cached', buc]);
+    write(specs, '.gitignore', buc + '\n');
+    git(specs, ['add', '.gitignore']);
+    git(specs, ['-c', 'user.name=Adopt Test', '-c', 'user.email=adopt@example.test', 'commit', '-qm', '追跡外にする']);
+  }
+  write(repo, '.gitignore', '/spec-repo/\n');
+  start(repo);
+  return { repo, specs, args: ['--source', path.join(specs, 'docs')] };
+}
+
+test('第3回・指摘6: 入れ子の別仕様リポ全体へ控えを書かない', (t) => {
+  const { repo, specs, args } = nestedSpecs(t);
+  assert.equal(call(repo, 'inspect', args).kind, 'documents-only');
+  const forbidden = path.join(specs, 'scope.json');
+  assert.match(call(repo, 'inspect', [...args, '--write-scope', forbidden], 1).errors[0], /仕様を読み込む場所の外/);
+  assert.equal(fs.existsSync(forbidden), false);
+  const allowed = path.join(repo, 'scope.json');
+  call(repo, 'inspect', [...args, '--write-scope', allowed]);
+  assert.ok(fs.existsSync(allowed));
+});
+
 test('第3回・指摘5: Cucumber の結果欠落を控えと比較の両方で拒む', (t) => {
   const repo = tmp(t);
   const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));

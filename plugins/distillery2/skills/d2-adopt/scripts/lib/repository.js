@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, git, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
+const { demand, git, gitRoot, locate, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
 const protectedLayout = require('./protected-layout.json');
@@ -47,14 +47,6 @@ function scopeLocation(root, file) {
   return locate(current, parts.join('/'));
 }
 
-function specificationRepo(source) {
-  if (source.specs.root === source.target.root) return source.target.root;
-  let top;
-  try { top = git(source.specs.root, ['rev-parse', '--show-toplevel']).trim(); }
-  catch { return source.specs.root; }
-  return rootDir(top);
-}
-
 function saveScope(source, inspection, file, settings, commit) {
   demand(git(source.target.root, ['rev-parse', 'HEAD']).trim() === commit, '点検中に乗り換え先の commit が変わりました');
   const entries = snapshot(source.target.root, commit).entries;
@@ -65,7 +57,7 @@ function saveScope(source, inspection, file, settings, commit) {
     copy: inspection.copy, remove, settings: allowed, settings_files: allowed };
   const absolute = scopeLocation(source.target.root, file);
   const specRoot = path.join(source.specs.root, source.prefix);
-  const specRepo = specificationRepo(source);
+  const specRepo = gitRoot(specRoot) || source.specs.root;
   demand(!inside(specRoot, absolute) && (specRepo === source.target.root || !inside(specRepo, absolute)),
     '範囲の控えは仕様を読み込む場所の外に書いてください');
   writeAll(disk(path.dirname(absolute)), [[path.basename(absolute), `${JSON.stringify(scope, null, 2)}\n`]]);

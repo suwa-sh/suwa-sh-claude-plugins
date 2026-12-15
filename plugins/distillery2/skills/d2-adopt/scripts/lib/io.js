@@ -126,10 +126,18 @@ function writeAll(target, files, { replace = false } = {}) {
 }
 
 const rootDir = (value) => fs.realpathSync(path.resolve(value));
+function gitRoot(dir) {
+  if (!lstat(dir)?.isDirectory()) return null;
+  let top;
+  try { top = git(dir, ['rev-parse', '--show-toplevel']).trim(); }
+  catch { return null; }
+  return rootDir(top);
+}
+
 function inside(parent, child) {
   const rel = path.relative(parent, child);
   return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`));
 }
 
 module.exports = { demand, lstat, relative, locate, git, nulList, snapshot, disk, yaml,
-  optionalYaml, asYaml, writeAll, rootDir, inside };
+  optionalYaml, asYaml, writeAll, rootDir, gitRoot, inside };
