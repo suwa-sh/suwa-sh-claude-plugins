@@ -216,6 +216,25 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘5: Cucumber の結果欠落を控えと比較の両方で拒む', (t) => {
+  const repo = tmp(t);
+  const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));
+  const report = (first, second) => JSON.stringify([{ name: '通知', elements: [
+    { name: '送信', steps: [{ result: { status: first } }, { result: second && { status: second } }] },
+  ] }]);
+  write(repo, 'reports.json', JSON.stringify([{ suite: '受入', file: 'result', format: 'cucumber-json' }]));
+  write(repo, 'result', report('passed', 'passed'));
+  write(repo, 'before.json', JSON.stringify(capture(repo, 'reports.json')));
+  assert.equal(compare(repo, 'before.json', 'reports.json').ok, true);
+  for (const status of ['passed', 'skipped', 'failed']) {
+    write(repo, 'result', report(status));
+    assert.throws(() => {
+      capture(repo, 'reports.json');
+    }, /受入.*通知.*送信/);
+    assert.throws(() => compare(repo, 'before.json', 'reports.json'), /受入.*通知.*送信/);
+  }
+});
+
 test('第3回・指摘4: JUnit の親階層と Vitest/Jest のファイル名を照合する', (t) => {
   const repo = tmp(t);
   const { capture, compare } = require(path.join(SCRIPTS, 'lib/reports'));
@@ -907,8 +926,11 @@ test('JUnit の両方の引用符、Cucumber の結果なし、TAP の親を前�
     write(repo, 'result', equivalent);
     call(repo, 'testResults', compare);
     write(repo, 'result', changed);
-    if (format === 'cucumber-json') assert.equal(call(repo, 'testResults', capture).suites[0].tests[0].status, 'not_reported');
-    assert.match(call(repo, 'testResults', compare, 1).errors[0], /結果が変わったか消えました/);
+    if (format === 'cucumber-json') {
+      assert.match(call(repo, 'testResults', capture, 1).errors[0], /step の結果.*Feature.*Scenario/);
+    }
+    assert.match(call(repo, 'testResults', compare, 1).errors[0],
+      format === 'cucumber-json' ? /step の結果.*Feature.*Scenario/ : /結果が変わったか消えました/);
     write(repo, 'result', unnamed);
     call(repo, 'testResults', capture, 1);
   }

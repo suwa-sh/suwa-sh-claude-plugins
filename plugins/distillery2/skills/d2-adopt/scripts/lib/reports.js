@@ -5,7 +5,7 @@ const { demand, disk, inside, lstat, relative, rootDir } = require('./io');
 const { summarize } = require('../../../d2-common/scripts/lib/testReport');
 
 const hasName = (value) => typeof value === 'string' && Boolean(value.trim());
-const statuses = new Set(['passed', 'failed', 'skipped', 'not_reported']);
+const statuses = new Set(['passed', 'failed', 'skipped']);
 
 // 節ごとの宣言を検査しながら、子を直後の親の結果行に結び付ける。
 function tapTests(text, suite) {
@@ -128,22 +128,21 @@ function junitTests(text, suite) {
 }
 
 function cucumberTests(text, suite) {
-  return JSON.parse(text).flatMap((feature) => {
+  const features = JSON.parse(text);
+  demand(Array.isArray(features), 'Cucumber の機能を読めません: ' + suite);
+  return features.flatMap((feature) => {
     demand(Array.isArray(feature?.elements) && (!feature.elements.length || hasName(feature.name)),
       'Cucumber の機能名またはシナリオを読めません: ' + suite);
     return feature.elements.map((scenario) => {
-      demand(hasName(scenario?.name) && Array.isArray(scenario.steps),
-        'Cucumber のシナリオ名または step を読めません: ' + suite);
-      const results = scenario.steps.map((step) => step?.result?.status);
-      demand(results.every((status) => status === undefined
-        || ['passed', 'failed', 'ambiguous', 'skipped', 'pending', 'undefined'].includes(status)),
-      'Cucumber の step の結果を読めません: ' + suite);
-      const missing = results.filter((status) => status === undefined).length;
+      demand(hasName(scenario?.name), 'Cucumber のシナリオ名を読めません: ' + suite + ' / ' + feature.name);
       const name = feature.name + ' > ' + scenario.name;
+      const results = Array.isArray(scenario.steps) ? Array.from(scenario.steps, (step) => step?.result?.status) : [];
+      demand(results.length && results.every((status) =>
+        ['passed', 'failed', 'ambiguous', 'skipped', 'pending', 'undefined'].includes(status)),
+      'Cucumber の step の結果を確定できません: ' + suite + ' / ' + name);
       const status = results.some((value) => ['failed', 'ambiguous'].includes(value)) ? 'failed'
-        : missing || !results.length ? 'not_reported'
-          : results.every((value) => value === 'passed') ? 'passed' : 'skipped';
-      return { name, status, ...(missing ? { missing_steps: missing } : {}) };
+        : results.every((value) => value === 'passed') ? 'passed' : 'skipped';
+      return { name, status, path: [feature.name, scenario.name] };
     });
   });
 }
@@ -159,11 +158,11 @@ function reportPath(root, file) {
 }
 
 function checkedTests(text, format, suite, root) {
+  if (format === 'cucumber-json' || (!format && text.trimStart().startsWith('['))) return cucumberTests(text, suite);
   const report = summarize(text, format);
   demand(report, 'テストレポートを読めません: ' + suite);
   if (report.format === 'tap') return tapTests(text, suite);
   if (report.format === 'junit-xml') return junitTests(text, suite);
-  if (report.format === 'cucumber-json') return cucumberTests(text, suite);
   const files = JSON.parse(text).testResults;
   const reason = 'Vitest/Jest の結果またはテストのファイル名を読めません: ' + suite;
   demand(Array.isArray(files), reason);
@@ -196,7 +195,7 @@ function capture(root, manifestFile) {
   return { version: 3, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
 }
 
-const resultKey = ({ name, status, kind, path, missing_steps }) => JSON.stringify([path ?? name, status, kind, missing_steps]);
+const resultKey = ({ name, status, kind, path }) => JSON.stringify([path ?? name, status, kind]);
 
 function compare(root, beforeFile, manifestFile) {
   const before = JSON.parse(disk(root).read(beforeFile));

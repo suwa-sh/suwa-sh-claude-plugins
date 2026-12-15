@@ -28,7 +28,7 @@
 各結果には `name` と `status` がある。
 TAP は親を `kind: group` で区別し、親からの名前の配列を `path` に入れる。
 JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。
-Cucumber で結果のない step があれば `missing_steps` に件数を出し、失敗が無ければ `status: not_reported` とする。
+Cucumber は機能名とシナリオ名を `path` に入れる。step の結果を確定できないときは工程名とシナリオを表示し、控えの作成と比較を止める。
 
 ## 点検で作る範囲の控え
 
