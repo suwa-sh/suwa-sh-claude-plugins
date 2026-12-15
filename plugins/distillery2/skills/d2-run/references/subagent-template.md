@@ -131,7 +131,7 @@ step 定義の拡張子 `<ext>` は、実行設定の `testing.steps` が typesc
   (`git diff --name-only --diff-filter=a HEAD` (追加以外の変更: 中身の変更・削除・symlink への付け替え) のうち、ティアのフォルダの下で、単体テスト・step 定義・契約テストのどれでもないファイルを出して exit 1 にする。
   単体テストと契約テストのファイルは、実行設定の `tiers[].unit_tests` と `tiers[].contract_tests` (機械チェックの決定の `test` と `contract` の `files`) で決まる。拡張子を目で見て判定しない。exit 2 は、単体テストの glob が決まらないティアがある (戻し先 `decide` の課題にする))
 - 必須成果物の存在と parse (assumptions / findings は `validateAssumptions.js`)
-- 基盤と as-built は、サブの報告文ではなく検査の結果で受理する (stage-foundation.md の「受理の検査 (手順 5)」と、stage-uc.md の「asbuilt の手順」): `checkFoundation.js` の exit 0 と `.distillery/runs/foundation-sample/reports/foundation.json` / `<run>/reports/asbuilt.json` と `checkAsBuilt.js`。どちらのファイルも派遣の前に消しておき、前回の結果で受理しない
+- 基盤と as-built は、サブの報告文ではなく検査の結果で受理する (stage-foundation.md の「受理の検査 (手順 5)」と、stage-uc.md の「asbuilt の手順」): `checkFoundation.js` の exit 0 (ただ 1 つの例外は stage-foundation.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」) と `.distillery/runs/foundation-sample/reports/foundation.json` / `<run>/reports/asbuilt.json` と `checkAsBuilt.js`。どちらのファイルも派遣の前に消しておき、前回の結果で受理しない
 - 基盤 (③ 基盤) の write-set は、`git status` との照合ではなく、`checkFoundation.js` の範囲の項目で確かめる (担当を派遣する前の commit からの差に、distillery2 が作るファイルが入っていないこと)
 - 「② 決定の差分 (ADR)」もファイルで受理する (routing.md「決定の差分」)。結果ファイル `.distillery/logs/decide-<issue>.result.json` の `status` (`applied` / `blocked`) で分岐し、結果ファイルは派遣の前に消す。
   `applied` なら `validateAdr.js docs/adr` が exit 0 であることも見る。開発ルールとアーキテストは担当に作り直させない (受理の後に d2-run が作り直す)

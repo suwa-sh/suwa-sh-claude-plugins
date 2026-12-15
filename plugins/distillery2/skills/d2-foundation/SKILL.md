@@ -117,6 +117,7 @@ node <skills>/d2-foundation/scripts/checkFoundation.js --base <派遣文に添�
 
 - 1 行目は、入口の文書 (`docs/README.md`) をスクリプトで作り直す。見本のシナリオを置くと古くなり、一括チェックが落ちるためである (`docs/` の下で変わってよいのは、このスクリプトの出力と、基盤の決めごとの文書だけ)。
 - 2 行目が exit 0 で、全部の項目が `pass` か `skipped` であること。`fail` の項目は、`reason` を読んで直す。
+- 例外: `full_check` だけが、自分の書き込み範囲では直せない原因 (言語の処理系や標準ライブラリの版への脆弱性の指摘など。検査の設定を弱めて通さない) で落ちるときは、直さずに、その原因を止める課題 (`blocking: true`。戻し先は決定) として引き継ぎファイルに書いて終える。
 - 項目の意味と、落ちたときの見方は [references/acceptance.md](references/acceptance.md) にある。
 - 壊して確かめる (わざと整形を崩す、など) ときは、対象リポではなく写しで行う。写しは `node <skills>/d2-foundation/scripts/breakCopy.js --name <名前> --cwd <repo>` で作る ([references/build-items.md](references/build-items.md) の「壊して確かめる写し」。`cp -R` や `rsync` では作らない)。
 

@@ -393,7 +393,8 @@ function run(o) {
       if (c.status === 3) {
         if (left() >= 0) break; // 締め切りの内なら、完了として下で回収する (終わり際の「stuck」の誤判定を含む)
         // 締め切りを過ぎた完了は受理しないが、ロックを外すために別名へ回収する
-        call(runner, ['result', job, path.join(out, `round${o.round}.late.md`), o.cwd], env);
+        const late = call(runner, ['result', job, path.join(out, `round${o.round}.late.md`), o.cwd], env);
+        if (late.status !== 0) return { ...base, status: 'timed_out', job, lock_may_remain: true, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒。完了したジョブを回収できず、workspace のロックが残っているおそれがある: ${(late.stderr || late.stdout || '').trim().split('\n').pop()}` };
       }
       return { ...base, status: verdict === 'failed' ? 'failed' : 'timed_out', job, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒` };
     }

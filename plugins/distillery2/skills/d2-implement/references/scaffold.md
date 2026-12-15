@@ -32,10 +32,11 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 1. 静的確認: `node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` が exit 0 (feature が parse でき、受入基準を網羅する。受入のシナリオの置き場は実行設定から引く) で、
    `npx cucumber-js -p dryrun --dry-run --tags "@uc:<slug>"` で undefined / ambiguous step が 0 (pending は可)。
    シナリオの道具と設定は基盤が置いたものを使う。`-p dryrun` は、その設定に dryrun プロファイルがあるときの形である (step との結線だけを見る。対象のコードを読み込まない)。無ければ `-p dryrun` を外して回す
-2. `node <skills>/d2-common/scripts/runGates.js --uc <slug> --only unit --expect-red unit` が exit 0
+2. `node <skills>/d2-common/scripts/runGates.js --uc <slug> --tiers <派遣文の関与ティア> --only unit --expect-red unit` が exit 0
    (単体ゲートが「テストの確認で落ちること」を確かめる。各ティアの unit コマンドは `{report}` にレポートを書く設定で、
    runGates はレポートの失敗テスト数が 1 以上のときだけ red と認める。レポートが無い・skipped・失敗 0 は設定ミスとして fail になる)
 3. この機能が使う契約の要素 (`contracts/uc-index.yaml` のこの機能の欄) の全部に、契約テストがある (保留でよい)。保留を外して通すのは tier の段である
+4. 自分が書いたファイル (step 定義・単体テスト・契約テスト・スタブ) に、リポ全体の整形と lint の検査 (実行設定の `commands.format` と `commands.quality`。設定にあるものだけ) の指摘が無い。検査は、ファイルを書き換えないモードで回す (書き換えのモードは使わない。指摘は自分で直す)。ほかのファイルへの指摘は直さず、報告に書く
 
 ## 規則
 

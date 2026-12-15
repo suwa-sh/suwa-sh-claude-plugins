@@ -40,6 +40,8 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 
 ## 完了条件
 
+派遣文に `静的検査の指摘だけを直す派遣` があるときは、step 定義と support の、添えてある指摘だけを直して終える (pending の step は実装しない。下の完了条件は当てはめない)。確かめは `node <skills>/d2-common/scripts/runGates.js --uc <slug> --tiers <派遣文の関与ティア> --only static` で、自分の書き込み範囲のファイルへの指摘が消えたことを見る。範囲の外のファイルへの指摘が残って exit 0 にならなくても、直さずに報告に書いて終える (進行役がゲートを回し直し、戻り先を決める。「完了条件は exit code で判定する」の、この派遣だけの例外)。exit 0 でないときは、ゲートの記録 (`<run>/reports/gates.json` の static の落ちた job の出力) に、自分の書き込み範囲のファイルが 1 つも挙がっていないことで確かめる (画面に出る末尾だけで判断しない)。
+
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --only static` が exit 0 (書いた step 定義と support も静的検査に掛かる)。下の `--from uc-bdd` より先に回す (この順で、static から受入までの記録が揃う)
 - `node <skills>/d2-common/scripts/runGates.js --uc <slug> --from uc-bdd` が exit 0 (uc-bdd → acceptance)
 - 受入 (`@acceptance:`) のシナリオが UC の spec_ids の受入基準を全部覆っている (`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` で再確認。受入のシナリオの置き場は実行設定から引く。既定の `features/acceptance/` は UC をまたぐ受入基準があるときだけ scenario の段が作る。無ければ作らずに同じコマンドを回す: UC の feature だけで判定する)
