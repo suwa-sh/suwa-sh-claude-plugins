@@ -977,7 +977,7 @@ processes:
     actor: d2-run
     scripts: [runGates.js]
     run_table_row: "④ の runGates.js"
-    reads: [config, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, reports]
+    reads: [config, use-cases, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, reports]
     writes: [reports]
   - id: run.uc.check-migrations
     name: 移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)

@@ -260,6 +260,16 @@ test('(f) dataflow.md が最新 (genDataflow.js --check)', () => {
   execFileSync('node', [path.join(PLUGIN, 'skills/d2-common/scripts/genDataflow.js'), '--check'], { stdio: 'pipe' });
 });
 
+test('runGates.js が受入の対象を判定するために読む機能の一覧を入出力表に載せる', () => {
+  assert.ok(procs.get('run.uc.gates').reads.includes('use-cases'));
+  const doc = read('skills/d2-run/references/direct-io.md');
+  const row = doc.split('\n').find(line => line.startsWith('| ④ の runGates.js |'));
+  assert.ok(row);
+  const [, inputs, outputs] = cells(row);
+  assert.match(inputs, /docs\/requirements\/use-cases\.yaml/);
+  assert.doesNotMatch(outputs, /use-cases\.yaml/);
+});
+
 test('(f2) DFD の各図が読める大きさ (箱 10 以下・矢印 12 以下) で、全ファイル群に所属がある', () => {
   const G = require(path.join(PLUGIN, 'skills/d2-common/scripts/genDataflow.js'));
   const md = G.render(df);
