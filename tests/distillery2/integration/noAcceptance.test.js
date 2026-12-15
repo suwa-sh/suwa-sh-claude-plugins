@@ -172,10 +172,12 @@ if (report) fs.writeFileSync(report, JSON.stringify(kind === 'acceptance' || fs.
     version: '1.0', system_name: '設定', use_cases: [{ ...uc, uc_id: 'aabbccdd', actors: [], no_acceptance_reason: undefined }],
   });
   const validate = (code = 0) => node('d2-requirements/scripts/validateUseCases.js', [ucPath], code);
-  write(ucPath, `${ucYaml}\n    no_acceptance_reason: # 後で記入\n`);
-  assert.match(validate(1), /no_acceptance_reason/);
-  assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/);
-  assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/);
+  for (const reason of ['# 後で記入', '"" # "TBD"', "' ' # 'TBD'", 'null', 'Null', 'NULL', '~']) {
+    write(ucPath, `${ucYaml}\n    no_acceptance_reason: ${reason}\n`);
+    assert.match(validate(1), /no_acceptance_reason/, reason);
+    assert.match(gates(['--only', 'acceptance'], 1), /シナリオが 0 本/, reason);
+    assert.match(check(1), /取り込み済みの機能の受入のシナリオが無い/, reason);
+  }
 
   write(ucPath, `${ucYaml}\n    no_acceptance_reason: "# 記号を割り当てるだけ"\n`);
   assert.match(validate(), /PASS/);

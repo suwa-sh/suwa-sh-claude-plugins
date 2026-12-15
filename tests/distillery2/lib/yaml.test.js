@@ -46,6 +46,22 @@ test('値がコメントだけなら空として読み、引用した # とブ�
   assert.equal(parseValue('# コメント'), null);
 });
 
+test('コメントを除いてから値の型を決め、免除の理由は空白以外を含む文字列に限る', () => {
+  const { load } = require('js-yaml');
+  const { hasNoAcceptance } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/acceptance');
+  for (const [value, exempt] of [
+    ['"" # "TBD"', false], ["' ' # 'TBD'", false], ['Null', false], ['NULL', false], ['~', false],
+    ['# 未記入', false], ['', false], ['FALSE', false], ['42', false], ['[]', false],
+    ['"# 記号" # "メモ"', true], ["'it''s # a reason'\t# 'note'", true], ['a#b', true],
+    ['"NULL"', true], ["it's a reason # note", true],
+  ]) {
+    const yaml = `acceptance_ids: []\nno_acceptance_reason: ${value}\n`;
+    const uc = parseYaml(yaml);
+    assert.deepEqual(uc, load(yaml), value);
+    assert.equal(hasNoAcceptance(uc), exempt, value);
+  }
+});
+
 test('引用したキーはブロック、配列内、flow のどれでも引用の外で区切る', () => {
   const value = { 'role:reader': 'select', 'list:grants': [{ 'role:"writer': 'insert' }], 'colon:key': 'value' };
   assert.deepEqual(parseYaml(stringifyYaml(value)), value);

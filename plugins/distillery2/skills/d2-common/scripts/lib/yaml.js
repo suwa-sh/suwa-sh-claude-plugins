@@ -23,7 +23,29 @@ function parseYaml(text) {
 
 function isArrayItem(content) { return content === '-' || content.startsWith('- '); }
 
-function withoutCommentOnly(value) { return value.startsWith('#') ? '' : value; }
+const QUOTED_TOKEN = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')/;
+
+function stripComment(text) {
+  let tokenStart = true;
+  let flowDepth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i).trimEnd();
+    if (/\s/.test(ch)) continue;
+    if (tokenStart && (ch === '"' || ch === "'")) {
+      const quoted = QUOTED_TOKEN.exec(text.slice(i));
+      if (!quoted) throw new Error(`引用が閉じていない YAML の値: ${text}`);
+      i += quoted[0].length - 1;
+    }
+    if (tokenStart && (ch === '[' || ch === '{')) {
+      flowDepth++;
+      continue;
+    }
+    if (flowDepth && (ch === ']' || ch === '}')) flowDepth--;
+    tokenStart = flowDepth > 0 && (ch === ',' || (ch === ':' && /\s/.test(text[i + 1] || ' ')));
+  }
+  return text;
+}
 
 function mappingColon(text) {
   if (!text.startsWith('"') && !text.startsWith("'")) return text.indexOf(':');
@@ -46,7 +68,7 @@ function parseNode(lines, startIdx, parentIndent) {
     const colonIdx = mappingColon(content);
     if (colonIdx !== -1) {
       const key = unquoteKey(content.slice(0, colonIdx).trim());
-      const rawValue = withoutCommentOnly(content.slice(colonIdx + 1).trim());
+      const rawValue = stripComment(content.slice(colonIdx + 1).trim());
       if (rawValue === '' || BLOCK_SCALAR_RE.test(rawValue)) {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
         if (nextLineIdx < lines.length) {
@@ -87,7 +109,8 @@ function parseArray(lines, startIdx, parentIndent) {
     if (indent <= parentIndent) break;
     const content = trimmed.trimStart();
     if (!isArrayItem(content)) break;
-    const itemContent = withoutCommentOnly(content.slice(2).trim());
+    const rawItem = content.slice(2).trim();
+    const itemContent = rawItem.startsWith('#') ? '' : rawItem;
     const itemIndent = indent;
     const keyCol = itemIndent + 2;
 
@@ -95,7 +118,7 @@ function parseArray(lines, startIdx, parentIndent) {
     if (colonIdx !== -1) {
       const obj = {};
       const k = unquoteKey(itemContent.slice(0, colonIdx).trim());
-      const v = withoutCommentOnly(itemContent.slice(colonIdx + 1).trim());
+      const v = stripComment(itemContent.slice(colonIdx + 1).trim());
       if (v === '' || BLOCK_SCALAR_RE.test(v)) {
         const nextLineIdx = findNextNonEmpty(lines, i + 1);
         if (nextLineIdx < lines.length && lines[nextLineIdx].search(/\S/) > itemIndent) {
@@ -183,12 +206,12 @@ function parseBlockScalar(lines, startIdx, parentIndent, indicator) {
 }
 
 function parseValue(str) {
-  str = withoutCommentOnly(str);
-  if (str === '' || str === 'null' || str === '~') return null;
+  str = stripComment(str);
+  if (str === '' || /^(null|Null|NULL|~)$/.test(str)) return null;
   if (str === '[]') return [];
   if (str === '{}') return {};
-  if (str === 'true') return true;
-  if (str === 'false') return false;
+  if (/^(true|True|TRUE)$/.test(str)) return true;
+  if (/^(false|False|FALSE)$/.test(str)) return false;
   if (/^-?[0-9]+$/.test(str)) return parseInt(str, 10);
   if (/^-?[0-9]*\.[0-9]+$/.test(str)) return parseFloat(str);
   if (isQuotedString(str)) return unquote(str);
@@ -209,8 +232,6 @@ function parseValue(str) {
     }
     return obj;
   }
-  const hash = str.indexOf(' #');
-  if (hash > 0) return parseValue(str.slice(0, hash).trim());
   return str;
 }
 

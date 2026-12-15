@@ -49,7 +49,7 @@ function validateAcceptanceIds(uc, p, criteriaIdx) {
   const at = `${p}.acceptance_ids`;
   if (uc.acceptance_ids.length === 0) {
     // 受入基準が 0 件の UC: 黙って空集合で通さず、理由を必須にする。spec_ids の仕様の受入基準はどれも割り当てない、の意味
-    if (!hasReason) errors.push({ path: at, message: 'acceptance_ids が空で no_acceptance_reason が無い (受入基準が 0 件の UC なら理由を no_acceptance_reason に書く。そうでなければ受入基準の ID を書く)' });
+    if (!hasNoAcceptance(uc)) errors.push({ path: at, message: 'acceptance_ids が空で no_acceptance_reason が無い (受入基準が 0 件の UC なら理由を no_acceptance_reason に書く。そうでなければ受入基準の ID を書く)' });
     return errors;
   }
   const seen = new Set();
