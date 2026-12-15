@@ -8,7 +8,7 @@
  * 導出できない項目: slug (英語 kebab-case)。暫定で `uc-<uc_id>` を置き、LLM が意味のある英名へ差し替える。
  * spec_ids はフロー (BUC) 単位で当てた候補。LLM が UC が実現する SPEC へ絞り込む。
  *
- * 既存 use-cases.yaml があれば uc_id をキーに slug / status / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids / no_acceptance_reason を引き継ぐ
+ * 既存 use-cases.yaml があれば業務・BUC・UC の組で照合し、slug / status / tiers / spec_ids_rejected / no_spec_reason / acceptance_ids / no_acceptance_reason を引き継ぐ
  * (LLM が編集した値を再生成で上書きしない。tiers は contract 段階で d2-run が書き戻す関与ティアで、以後のゲートが読む。0.1.28)。
  * spec_ids の再生成は却下済みを尊重する:
  *   candidates   = 今回の推定 − 既存 spec_ids − 既存 spec_ids_rejected (今回はじめて出た候補だけ)
@@ -31,10 +31,13 @@ const crypto = require('node:crypto');
 const { parseYaml, stringifyYaml } = require('../../d2-common/scripts/lib/yaml');
 const { hasNoAcceptance, hasAcceptanceIds } = require('../../d2-common/scripts/lib/acceptance');
 
+const canonicalTuple = (parts) => '[' + parts.map((p) => JSON.stringify(String(p).normalize('NFC'))).join(', ') + ']';
+const ucTuple = ({ business, buc, uc }) => [business, buc, uc];
+const hasTuple = (item) => ucTuple(item).every((part) => typeof part === 'string');
+
 /** state-schema.md の uc_id 生成式を JS で再現 (NFC 正規化 + Python json.dumps(ensure_ascii=False) 相当)。 */
 function ucId(parts, digits = 8) {
-  const canonical = '[' + parts.map((p) => JSON.stringify(String(p).normalize('NFC'))).join(', ') + ']';
-  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, digits);
+  return crypto.createHash('sha256').update(canonicalTuple(parts), 'utf8').digest('hex').slice(0, digits);
 }
 
 function stripFlow(name) {
@@ -167,13 +170,20 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
 
   // uc_id 衝突検査 → 衝突したら全体を 12 桁へ
   let digits = 8;
-  const compute = (d) => groups.map((g) => ucId([g.business, g.buc, g.uc], d));
+  const compute = (d) => groups.map((g) => ucId(ucTuple(g), d));
   let ids = compute(digits);
   if (new Set(ids).size !== ids.length) { digits = 12; ids = compute(digits); }
 
+  const existingByTuple = new Map([...existingById].filter(([, uc]) => hasTuple(uc))
+    .map(([id, uc]) => [canonicalTuple(ucTuple(uc)), id]));
+  const previousIds = new Map();
   const useCases = groups.map((g, i) => {
     const id = ids[i];
-    const prev = existingById.get(id) || {};
+    const exact = existingById.get(id);
+    // 桁数の変更や短い ID の衝突があっても、別の機能の値を引き継がない。
+    const previousId = existingByTuple.get(canonicalTuple(ucTuple(g))) ?? (exact && !hasTuple(exact) ? id : undefined);
+    previousIds.set(id, previousId);
+    const prev = existingById.get(previousId) || {};
     const flowKey = stripFlow(g.buc);
     const inferredSpecs = Array.from(flowSpec.get(flowKey) || []).sort();
     // 既存の spec_ids (LLM が絞った値) と却下済み (spec_ids_rejected) を尊重する。
@@ -216,7 +226,7 @@ function generate(reqData, bucText, existingById, { interfaceKind = 'gui' } = {}
 
   // 残った機能は前の一覧の順を保ち、新しい機能は RDRA の順で末尾に足す。
   const order = new Map([...existingById.keys()].map((id, index) => [id, index]));
-  const rank = (uc) => order.get(uc.uc_id) ?? order.size;
+  const rank = (uc) => order.get(previousIds.get(uc.uc_id)) ?? order.size;
   useCases.sort((a, b) => rank(a) - rank(b));
   return {
     version: '1.0',
