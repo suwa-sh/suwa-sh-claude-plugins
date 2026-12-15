@@ -202,3 +202,14 @@ test('CLI --base: commit 済みの変更も数える (写し直しの後は機�
   assert.deepEqual(cli([]).own, [], 'git status だけでは commit 済みの変更が見えない');
   assert.deepEqual(cli(['--base', base]).own.map((o) => o.operation), ['registerReturn']);
 });
+
+test('DB の正本とまとめは共有に、変更された DB の切り出しは各 UC に分類する', () => {
+  const shared = ['contracts/db/rdb-schema.yaml', 'contracts/db/domains/loans.yaml', 'contracts/generated/rdb-schema.bundle.yaml'];
+  const own = 'contracts/generated/slices/register-loan/rdb-slice.yaml';
+  const other = 'contracts/generated/slices/register-return/rdb-slice.yaml';
+  const r = classify({ slug: 'register-loan', ucIndex, files: [...shared, own, other, 'contracts/db/notes.md'] });
+  assert.deepEqual(r.shared, shared);
+  assert.equal(r.own[0].file, own);
+  assert.equal(r.other_uc[0].file, other);
+  assert.equal(r.ignored, 1);
+});

@@ -8,7 +8,7 @@
  * 契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる (0.1.16 実走)。
  * その変化を UC の差分に紛れさせず、人レビューの材料に載せるための分類。
  *
- * 対象: 契約のまとめと切り出し (`contracts/generated/**`)、契約テスト、移行ファイル。
+ * 対象: DB 契約の正本 (共有)、契約のまとめと切り出し (`contracts/generated/**`)、契約テスト、移行ファイル。
  * 契約テストと移行ファイルの置き場は、実行設定から引く (契約テストは `tiers[].contract_tests`、移行ファイルは `test_db.migrations`)。
  * 設定に無い種類は、そのファイルが無いものとして扱う (既定の置き場で補わない)。
  *  - own:      この UC の operation・コマンドの契約テスト、この UC の slice (`contracts/generated/slices/<slug>/**`)。
@@ -32,6 +32,7 @@ const C = require('./lib/contractsDir');
 const K = require('./lib/contractKinds');
 const { contractPathsOf, loadContractPaths } = require('../../d2-common/scripts/lib/contractPaths');
 
+const RDB_SOURCE_RE = /^contracts\/db\/(?:rdb-schema\.yaml|domains\/[a-z][a-z0-9_]*\.yaml)$/;
 const GENERATED_RE = /^contracts\/generated\//;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -71,7 +72,7 @@ function classify({ slug, ucIndex, files, config = null, paths = null }) {
     const file = String(raw).replace(/\\/g, '/').replace(/^\.\//, '');
     if (!file) continue;
     const isTest = P.isContractTest(file);
-    if (!isTest && !P.isMigration(file) && !GENERATED_RE.test(file)) { out.ignored++; continue; }
+    if (!isTest && !P.isMigration(file) && !GENERATED_RE.test(file) && !RDB_SOURCE_RE.test(file)) { out.ignored++; continue; }
     const slice = file.match(/^contracts\/generated\/slices\/([^/]+)\//);
     if (slice && slugs.has(slice[1])) {
       if (slice[1] === slug) out.own.push({ file, slice: slug, also_used_by: [] });

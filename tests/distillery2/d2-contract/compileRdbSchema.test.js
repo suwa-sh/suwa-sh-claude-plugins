@@ -113,3 +113,47 @@ test('表が 1 つも無い DB の契約は誤り (骨格の時点で、情報�
   fs.writeFileSync(path.join(contractsDir, 'db/rdb-schema.yaml'), 'schema_version: distillery2.rdb-split/v1\ndatastore: rdb\nversion: 0.1.0\ndomains: []\n');
   assert.throws(() => compileRdbSchema.run(contractsDir), /domains cannot be empty/);
 });
+
+const CHECKS = '    checks:\n      - name: known_status\n        expression: "length(status) > 0"\n';
+
+test('DB の列の既定値と CHECK をまとめと切り出しに、metadata をまとめに保存する', () => {
+  const { contractsDir } = freshContracts();
+  const entry = path.join(contractsDir, 'db/rdb-schema.yaml');
+  const domain = path.join(contractsDir, 'db/domains/loans.yaml');
+  fs.appendFileSync(entry, '\nmetadata:\n  grants:\n    reader: read\n  rationale: 貸出の追跡\n  source: old-loans\n');
+  fs.writeFileSync(domain, fs.readFileSync(domain, 'utf8').replace('        enum:', '        default: "\'borrowed\'"\n        enum:') + CHECKS);
+  compileRdbSchema.run(contractsDir);
+  const read = rel => parseYaml(fs.readFileSync(path.join(contractsDir, 'generated', rel), 'utf8'));
+  const bundle = read('rdb-schema.bundle.yaml');
+  const slice = read('slices/loan-register/rdb-slice.yaml');
+  for (const { tables } of [bundle, slice]) {
+    const loans = tables.find(t => t.name === 'loans');
+    assert.equal(loans.columns.find(c => c.name === 'status').default, "'borrowed'");
+    assert.deepEqual(loans.checks, [{ name: 'known_status', expression: 'length(status) > 0' }]);
+  }
+  assert.deepEqual(bundle.metadata, { grants: { reader: 'read' }, rationale: '貸出の追跡', source: 'old-loans' });
+  assert.equal(slice.metadata, undefined);
+  assert.equal(compileRdbSchema.run(contractsDir, true).status, 'current');
+  fs.writeFileSync(domain, fs.readFileSync(domain, 'utf8').replace('> 0', '> 1'));
+  assert.throws(() => compileRdbSchema.run(contractsDir, true), /Stale generated RDB/);
+});
+
+test('DB の既定値・CHECK の誤った形や重複、マッピング以外の metadata は落とす', () => {
+  const { contractsDir } = freshContracts();
+  const domain = path.join(contractsDir, 'db/domains/loans.yaml');
+  const original = fs.readFileSync(domain, 'utf8');
+  for (const [input, error] of [
+    [original.replace('        enum:', '        default: 0\n        enum:'), /default must be/],
+    [original.replace('        enum:', '        default: " " \n        enum:'), /default must be/],
+    [original + CHECKS.replace('expression: "length(status) > 0"', 'expression: false'), /expression must be/],
+    [original + CHECKS.replace('known_status', 'bad-name'), /invalid check name/],
+    [original + CHECKS + CHECKS.split('\n').slice(1).join('\n'), /check: duplicate/],
+    [original + CHECKS.replace('expression:', 'where:'), /unknown key "where"/],
+  ]) {
+    fs.writeFileSync(domain, input);
+    assert.throws(() => compileRdbSchema.run(contractsDir), error);
+  }
+  fs.writeFileSync(domain, original);
+  fs.appendFileSync(path.join(contractsDir, 'db/rdb-schema.yaml'), '\nmetadata: []\n');
+  assert.throws(() => compileRdbSchema.run(contractsDir), /metadata: expected mapping/);
+});

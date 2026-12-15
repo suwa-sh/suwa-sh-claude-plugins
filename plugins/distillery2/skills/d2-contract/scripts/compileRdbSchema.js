@@ -5,7 +5,8 @@
  * compileRdbSchema.js <contracts-dir> [--check]
  *
  * contracts/db/rdb-schema.yaml (入口: domains 一覧) と domains/<id>.yaml (サブドメイン別テーブル定義) を
- * bundle し、table-index と UC ごとの rdb-slice を生成する。
+ * bundle し、table-index と UC ごとの rdb-slice を生成する。列の既定値と表の CHECK 式を表の定義に保持する。
+ * DB 全体の metadata は bundle に保持する。
  * 読み方・検査・切り出しは契約の種類の表 (lib/contractKinds.js の rdb-schema = lib/kinds/rdbSchema.js) が持ち、このスクリプトは表を回す。
  * v1 (dist-spec/compileRdbSchema.js) の移植だが v2 では:
  *  - arch-design.yaml への entity_id/architecture_ref 依存を廃止 (ADR が決めるため契約段では検証しない)。
