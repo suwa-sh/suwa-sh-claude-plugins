@@ -1,0 +1,403 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+
+const ROOT = path.resolve(__dirname, '../../..');
+const PLUGIN = path.join(ROOT, 'plugins/distillery2/skills');
+const SCRIPTS = path.join(PLUGIN, 'd2-adopt/scripts');
+const { stringifyYaml, parseYaml } = require(path.join(PLUGIN, 'd2-common/scripts/lib/yaml'));
+const { parseLegacyYaml } = require(path.join(SCRIPTS, 'lib/legacyYaml'));
+const { tagScenario } = require(path.join(SCRIPTS, 'lib/scenarios'));
+const { canonicalHash, evidenceHash, RECORD_HASH_KEYS, VERDICT_HASH_KEYS } =
+  require(path.join(PLUGIN, 'd2-implement/scripts/validateAssumptions'));
+const IMPL = 'docs/impl/latest';
+const CONF = `${IMPL}/impl-config.yaml`;
+const REQ = 'docs/usdm/latest/requirements.yaml';
+const UC_OUT = 'docs/requirements/use-cases.yaml';
+const REQ_OUT = 'docs/requirements/requirements.yaml';
+const ACCEPTANCE = 'features/atdd/criteria.feature';
+const REVIEW = '20261101_000000_review_approved';
+const ASSUMPTIONS_OUT = '.distillery/runs/send-notice/attempt-2/assumptions.service.yaml';
+const STEPS = ['copyDocuments', 'copyUseCases', 'copyContracts', 'tagScenarios', 'copyRecords', 'copyIssues'];
+
+function git(repo, args, options = {}) {
+  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', ...options });
+}
+
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(process.env.D2_ADOPT_TEST_TMP || os.tmpdir(), 'd2-adopt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function write(repo, file, text) {
+  const out = path.join(repo, file);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, text);
+}
+
+const read = (repo, file) => fs.readFileSync(path.join(repo, file), 'utf8');
+const writeYaml = (repo, file, data) => write(repo, file, `${stringifyYaml(data)}\n`);
+const edit = (repo, file, change) => write(repo, file, change(read(repo, file)));
+
+function commit(repo, label) {
+  git(repo, ['add', '--all']);
+  git(repo, ['-c', 'user.name=Adopt Test', '-c', 'user.email=adopt@example.test', 'commit', '-qm', label]);
+}
+
+function start(repo) {
+  git(repo, ['init', '-q']);
+  commit(repo, '旧版の状態');
+  git(repo, ['tag', 'before-adoption']);
+}
+
+function call(repo, script, flags = [], expected = 0) {
+  const args = [path.join(SCRIPTS, `${script}.js`), '--repo', repo, ...flags];
+  const run = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const out = JSON.parse(run.stdout);
+  assert.equal(run.status, expected, JSON.stringify({ errors: out.errors, shape: out.old_shape, stderr: run.stderr }));
+  assert.equal(out.ok, expected === 0);
+  return out;
+}
+
+function oldFiles(repo) {
+  const names = ['送信する', '確認する', '破棄する'];
+  writeYaml(repo, REQ, {
+    system_name: '通知帳', requirements: [{ id: 'REQ-001', priority: 'must', specifications: [
+      { id: 'SPEC-001-01', acceptance_criteria: ['送信できる'] }, { id: 'SPEC-001-02', acceptance_criteria: ['確認できる'] },
+    ] }],
+  });
+  write(repo, 'docs/rdra/latest/システム概要.json', '{"interface_kind":"cli"}\n');
+  write(repo, 'docs/rdra/latest/BUC.tsv', '業務\tBUC\tUC\t関連モデル1\t関連オブジェクト1\n'
+    + names.map((uc) => `連絡\t通知\t${uc}\tアクター\t利用者\n`).join(''));
+  writeYaml(repo, 'docs/nfr/latest/nfr-grade.yaml', {
+    categories: [{ subcategories: [{ items: [{ metrics: [{ id: 'A.1.1.1', grade: 2, reason: '毎日確認する' }] }] }] }],
+  });
+  writeYaml(repo, 'docs/arch/latest/arch-design.yaml', { system_architecture: { tiers: [{ id: 'service' }] } });
+  writeYaml(repo, 'docs/specs/latest/spec-event.yaml', {
+    use_cases: names.map((uc) => ({ business: '連絡', buc: '通知', uc, usdm: [{ spec_id: 'SPEC-001-01' }] })),
+  });
+  write(repo, 'docs/specs/latest/_cross-cutting/api/openapi.yaml', 'openapi: 3.1.0\npaths: {}\n');
+  write(repo, 'docs/specs/latest/_cross-cutting/規約.md', '# 規約\n');
+  write(repo, 'docs/specs/latest/連絡/通知/送信する/spec.md', '[規約](../../../_cross-cutting/規約.md)\n');
+  write(repo, 'docs/todo.md', '## 2026-11-01 提案\n\n### DIST-001: 説明を追加する\n- **ステータス**: open\n\n'
+    + '### DIST-002: 追加しない\n- **ステータス**: closed\n');
+  write(repo, 'docs/infra/keep.md', '基盤の設計\n');
+  write(repo, 'docs/other.md', '独自の文書\n');
+}
+
+function fixture(t, { implemented = true, sourceApart = false, change = () => {} } = {}) {
+  const repo = tmp(t);
+  const specs = sourceApart ? tmp(t) : repo;
+  oldFiles(specs);
+  write(repo, 'AGENTS.md', '# プロジェクトの指示\n');
+  write(repo, 'service/src/main.txt', '送信\n');
+  write(repo, '.gitignore', '# 設定\n');
+  write(repo, CONF, `specs_root: "${sourceApart ? path.join(specs, 'docs') : 'docs'}"
+repo_root: .
+tiers:
+- id: service
+  dir: service
+  commands:
+    bdd: runner --config runner.conf
+contracts:
+- id: source-api
+  type: openapi
+  source: specs/latest/_cross-cutting/api/openapi.yaml
+integration_commands:
+  atdd: runner --config runner.conf
+`);
+  write(repo, `${IMPL}/uc-map.yaml`, `use_cases:
+- uc_id: 01234567
+  business: 連絡
+  buc: 通知
+  uc: 送信する
+  uc_english_name: Send notice
+  branch_slug: send-notice
+  tiers:
+  - service
+  atdd_scenarios:
+  - SPEC-001-01-1
+  atdd_confirmed: true
+  contract_elements:
+  - contract: source-api
+    element: send
+- uc_id: abcdef02
+  business: 連絡
+  buc: 通知
+  uc: 確認する
+  uc_english_name: Check notice
+  branch_slug: check-notice
+  tiers: [service]
+  atdd_scenarios: [SPEC-001-02-1]
+  atdd_confirmed: true
+  contract_elements:
+  - contract: source-api
+    element: check
+- uc_id: abcdef03
+  business: 連絡
+  buc: 通知
+  uc: 破棄する
+  tiers: [service]
+  atdd_scenarios: []
+  atdd_confirmed: true
+`);
+  write(repo, `${IMPL}/contracts.lock.yaml`, 'contracts:\n- id: source-api\n  input: {path: api.yaml}\n');
+  const phases = ['P1_preflight', 'P2_config', 'P3_skeleton', 'P4_contracts', 'P5_ui', 'P6_ci', 'P7_atdd'];
+  writeYaml(repo, `${IMPL}/bootstrap.done.yaml`, { phases: Object.fromEntries(phases.map((key) => [key, { status: 'done' }])) });
+  write(repo, 'features/uc/send-notice.feature', 'Feature: 送信\n  Scenario: 送れる\n    Given 準備する\n');
+  write(repo, 'features/uc/check-notice.feature', 'Feature: 確認\n  Scenario: 確認できる\n    Given 準備する\n');
+  write(repo, ACCEPTANCE, 'Feature: 受入\n  @old @atdd_SPEC-001-01-1\n  Scenario: 送れる\n    Given 準備する\n'
+    + '  @atdd_SPEC-001-02-1\n  Scenario: 確認できる\n    Given 準備する\n');
+  if (implemented) {
+    const run = `${IMPL}/01234567`;
+    const tier = { service: { status: 'done', attempt: 2 } };
+    writeYaml(repo, `${run}/status.yaml`, { state: 'completed', current_attempt: 2,
+      stages: { S4_tier_impl: tier, S5_verify: tier, S9_review: { status: 'approved', event: REVIEW } } });
+    for (const attempt of [1, 2]) {
+      writeYaml(repo, `${run}/stages/attempt-${attempt}/S4_tier-impl.service.assumptions.yaml`, {
+        uc_id: '01234567', tier: 'service', attempt,
+        extraction: { candidate_count: 1, excluded_as_explicit: 0, recorded_count: 1 },
+        assumptions: [{ id: 'A-001', category: 'data_format', target: 'service/src/main.txt:1',
+          assumption: `保存形式を決める (${attempt})`, reason: '形式の指定がない', confidence: 'medium', spec_refs: [REQ] }],
+      });
+    }
+    const verdicts = [{ id: 'A-001', tier: 'service', verdict: 'spec_absent', evidence: '本文を照合した',
+      target: 'service/src/main.txt:1', assumption: '保存形式を決める (2)' }];
+    const final = `${run}/stages/attempt-2`;
+    writeYaml(repo, `${final}/S5_verify.service.findings.yaml`, {
+      uc_id: '01234567', tier: 'service', attempt: 2, assumption_verdicts: verdicts, findings: [],
+    });
+    const digest = evidenceHash([{ tier: 'service',
+      assumptions_sha256: canonicalHash(parseYaml(read(repo, `${final}/S4_tier-impl.service.assumptions.yaml`)).assumptions, RECORD_HASH_KEYS),
+      assumption_verdicts_sha256: canonicalHash(verdicts, VERDICT_HASH_KEYS),
+    }]);
+    writeYaml(repo, `docs/impl/events/${REVIEW}/event.yaml`, { type: 'review_approved', event_id: REVIEW, uc_id: '01234567',
+      created_at: '2026-11-01T00:00:00Z', payload: {
+        implementation_review_evidence: { assumption_evidence_sha256: digest },
+        assumption_decisions: [{ tier: 'service', id: 'A-001', decision: 'confirmed' }],
+      } });
+  }
+  change(repo);
+  start(repo);
+  return { repo, specs };
+}
+
+const ref = ['--ref', 'before-adoption'];
+
+test('親と同じ深さの配列と数字だけの機能 ID を読む', () => {
+  const yaml = parseLegacyYaml(`use_cases:
+- uc_id: 01234567
+  tiers:
+  - service
+  notes: |-
+    - 本文を保つ
+- uc_id: abcdef02
+  tiers: []
+tiers:
+- id: service
+contracts:
+- type: openapi
+`);
+  assert.deepEqual(yaml.use_cases, [
+    { uc_id: '01234567', tiers: ['service'], notes: '- 本文を保つ' },
+    { uc_id: 'abcdef02', tiers: [] },
+  ]);
+  assert.equal(yaml.tiers.length, 1);
+  assert.equal(yaml.contracts.length, 1);
+});
+
+test('文書だけの pipeline 見本を点検し、要求・契約・課題の写しを照合する', (t) => {
+  const repo = tmp(t);
+  fs.cpSync(path.join(ROOT, 'samples/distillery/pipeline'), path.join(repo, 'docs'), { recursive: true });
+  start(repo);
+  const info = call(repo, 'inspect');
+  assert.equal(info.kind, 'documents-only');
+  assert.deepEqual([info.counts.requirements, info.counts.specifications, info.counts.nfr], [7, 19, 97]);
+  assert.ok(info.cross_cutting.length > 0);
+  for (const script of ['copyDocuments', 'copyContracts', 'copyIssues']) call(repo, script, ref);
+  const check = call(repo, 'verifyCopies', ref);
+  assert.ok(check.counts.contracts > 0 && check.counts.issues > 0);
+  t.diagnostic(JSON.stringify({ ...info.counts, ...check.counts }));
+});
+
+test('実装ありを写し、完了済みと未着手の対応を分け、削除のあともタグの原本から照合する', (t) => {
+  const { repo } = fixture(t);
+  const info = call(repo, 'inspect');
+  assert.equal(info.kind, 'implemented');
+  assert.deepEqual(info.instructions, [{ path: 'AGENTS.md', repo: 'target' }]);
+  assert.deepEqual(info.cross_cutting.find((entry) => entry.path.endsWith('規約.md')).referenced_by,
+    ['docs/specs/latest/連絡/通知/送信する/spec.md']);
+  for (const script of STEPS) {
+    const copied = call(repo, script, ref);
+    if (script === 'copyContracts') {
+      assert.equal(copied.mappings.planned[0].uc_id, 'abcdef02');
+      assert.equal(copied.mappings.completed[0].uc_id, '01234567');
+    }
+  }
+  const ucs = parseYaml(read(repo, UC_OUT)).use_cases;
+  assert.equal(ucs[0].uc_id, '01234567');
+  assert.equal(ucs[0].status, 'done');
+  assert.deepEqual(ucs[1].spec_ids, ['SPEC-001-01']);
+  assert.deepEqual(ucs[1].acceptance_ids, ['SPEC-001-02-1']);
+  assert.ok(ucs[2].no_acceptance_reason);
+  assert.match(read(repo, ACCEPTANCE), /@uc:check-notice @acceptance @acceptance:SPEC-001-02-1/);
+  assert.match(read(repo, 'features/uc/send-notice.feature'), /^@uc:send-notice\n/);
+  assert.doesNotMatch(read(repo, 'features/uc/check-notice.feature'), /@uc:/);
+  assert.equal(call(repo, 'tagScenarios', ref).files.length, 0);
+  call(repo, 'verifyCopies', ref);
+  assert.deepEqual(call(repo, 'verifyUnchanged', ref).changed_settings, []);
+  edit(repo, '.gitignore', (text) => `${text}ignored\n`);
+  assert.deepEqual(call(repo, 'verifyUnchanged', ref).changed_settings, ['.gitignore']);
+  const preview = call(repo, 'removeLegacy', [...ref, '--dry-run']);
+  assert.deepEqual(preview.files, info.remove);
+  assert.ok(fs.existsSync(path.join(repo, REQ)));
+  call(repo, 'removeLegacy', ref);
+  assert.ok(!fs.existsSync(path.join(repo, REQ)));
+  assert.ok(fs.existsSync(path.join(repo, 'docs/infra/keep.md')));
+  assert.ok(fs.existsSync(path.join(repo, 'docs/other.md')));
+  call(repo, 'verifyCopies', ref);
+  call(repo, 'verifyUnchanged', ref);
+});
+
+test('別の仕様の置き場を設定から見つけ、削除は実装リポ内だけで行う', (t) => {
+  const { repo, specs } = fixture(t, { implemented: false, sourceApart: true });
+  const info = call(repo, 'inspect');
+  assert.equal(info.kind, 'prepared');
+  assert.equal(info.source.root, fs.realpathSync(path.join(specs, 'docs')));
+  assert.ok(info.remove.every((file) => file.startsWith('docs/impl/')));
+  assert.equal(call(repo, 'inspect', ['--source', specs]).kind, 'prepared');
+  assert.match(call(repo, 'inspect', ['--source', path.join(specs, 'missing')], 1).errors[0], /ENOENT|読めません/);
+  call(repo, 'copyDocuments', ref);
+  call(repo, 'removeLegacy', ref);
+  assert.ok(fs.existsSync(path.join(specs, REQ)));
+});
+
+test('変更された欄・順・タグ行・本文・本番コード・別試行の記録を拒む', (t) => {
+  const { repo } = fixture(t);
+  for (const script of STEPS) call(repo, script, ref);
+  const mutations = [
+    [REQ_OUT, (text) => text.replace('    priority: must\n', ''), 'verifyCopies', 'documents'],
+    [UC_OUT, (text) => {
+      const doc = parseYaml(text);
+      [doc.use_cases[0], doc.use_cases[1]] = [doc.use_cases[1], doc.use_cases[0]];
+      return stringifyYaml(doc);
+    }, 'verifyCopies', 'use-cases'],
+    [ACCEPTANCE, (text) => text.replace('準備する', '準備した'), 'verifyCopies', 'scenarios'],
+    [ACCEPTANCE, (text) => text.replace('@acceptance:SPEC-001-01-1', '@acceptance:SPEC-001-01-1 @unrelated'), 'verifyCopies', 'scenarios'],
+    ['service/src/main.txt', (text) => text.replace('送信', '受信'), 'verifyUnchanged'],
+    [ASSUMPTIONS_OUT, (text) => text.replace('保存形式を決める (2)', '保存形式を決める (1)'), 'verifyCopies', 'records'],
+    [ASSUMPTIONS_OUT.replace('attempt-2', 'attempt-1'), () => 'attempt: 1\n', 'verifyCopies', 'records'],
+    ['docs/nfr/nfr-grade.yaml', (text) => text.replace('毎日確認する', '毎週確認する'), 'verifyCopies', 'documents'],
+    ['contracts/planned/uc-index.yaml', (text) => text.replace('element: check', 'element: create'), 'verifyCopies', 'contracts'],
+  ];
+  for (const [file, change, command, only] of mutations) {
+    const before = fs.existsSync(path.join(repo, file)) ? read(repo, file) : null;
+    const after = change(before);
+    assert.notEqual(before, after, file);
+    write(repo, file, after);
+    call(repo, command, only ? [...ref, '--only', only] : ref, 1);
+    if (before === null) fs.unlinkSync(path.join(repo, file));
+    else write(repo, file, before);
+  }
+  call(repo, 'verifyCopies', ref);
+});
+
+test('古い形、汚れた作業ツリー、進行中の機能、実装準備の途中、同じ種類の宣言を拒む', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  write(repo, 'untracked.txt', '変更\n');
+  assert.match(call(repo, 'inspect', [], 1).errors.join(' '), /作業ツリー/);
+  fs.unlinkSync(path.join(repo, 'untracked.txt'));
+  const cases = [
+    [`${IMPL}/contracts.lock.yaml`, 'inputs: {}\n', /dist-migre/],
+    [`${IMPL}/abcdef02/status.yaml`, 'state: running\n', /進行中/],
+    [`${IMPL}/bootstrap.done.yaml`, 'phases: {}\n', /準備が途中/],
+    [CONF, read(repo, CONF).replace('integration_commands:', '- id: second\n  type: openapi\n  source: api.yaml\nintegration_commands:'), /同じ種類/],
+  ];
+  for (const [file, content, error] of cases) {
+    write(repo, file, content);
+    commit(repo, '点検が止まる状態');
+    assert.match(call(repo, 'inspect', [], 1).errors.join(' '), error);
+    git(repo, ['revert', '--no-edit', 'HEAD'], { env: { ...process.env,
+      GIT_COMMITTER_NAME: 'Adopt Test', GIT_COMMITTER_EMAIL: 'adopt@example.test' } });
+  }
+});
+
+test('復旧用のタグに無い旧版の文書とシンボリックリンクを変更しない', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  write(repo, 'docs/usdm/latest/extra.md', 'タグに無い文書\n');
+  commit(repo, 'タグの後の変更');
+  assert.match(call(repo, 'removeLegacy', ref, 1).errors[0], /復旧用の参照に無い/);
+  const outside = tmp(t);
+  fs.symlinkSync(outside, path.join(repo, 'contracts'));
+  assert.match(call(repo, 'copyContracts', ref, 1).errors[0], /シンボリックリンク/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test('課題は完了した変更要求を除き、一部が保留の要求を残す', (t) => {
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    write(target, 'docs/pipeline/feedback-requests/sample.md',
+      '---\nfeedback_id: example\n---\n# 変更要求\n\n## CR-abc-001: 完了\n\n適用した\n\n## CR-abc-002: 一部保留\n\n残った\n');
+    write(target, 'docs/pipeline/feedback-runs/example/result.json', JSON.stringify({
+      schema_version: 'distillery.feedback-result/v1', status: 'completed', feedback_request_id: 'example',
+      work_units: [{ work_unit_id: 'CR-abc-001#1', disposition: 'applied' },
+        { work_unit_id: 'CR-abc-002#1', disposition: 'merged' }, { work_unit_id: 'CR-abc-002#2', disposition: 'deferred' }],
+    }));
+  } });
+  const copied = call(repo, 'copyIssues', ref);
+  assert.equal(copied.count, 2);
+  assert.ok(copied.files.some((file) => read(repo, file).includes('一部保留')));
+  fs.unlinkSync(path.join(repo, copied.files[0]));
+  assert.match(call(repo, 'verifyCopies', [...ref, '--only', 'issues'], 1).errors[0], /件数/);
+});
+
+test('レポートを控え、同じテストの追加は許し、結果とスキップの変化は拒む', (t) => {
+  const { repo } = fixture(t, { implemented: false });
+  const manifest = path.join(repo, 'reports.json');
+  write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'report.tap', format: 'tap' }]));
+  write(repo, 'report.tap', '1..2\nok 1 送信\nok 2 外部 # SKIP\n');
+  const args = ['--reports', manifest];
+  const before = call(repo, 'testResults', [...args, '--mode', 'capture']);
+  write(repo, 'before.json', JSON.stringify(before));
+  const compare = [...args, '--mode', 'compare', '--before', path.join(repo, 'before.json')];
+  write(repo, 'report.tap', '1..3\nok 1 外部 # SKIP\nok 2 追加\nok 3 送信\n');
+  assert.equal(call(repo, 'testResults', compare).after, 3);
+  write(repo, 'report.tap', '1..2\nok 1 外部\nnot ok 2 送信\n');
+  assert.equal(call(repo, 'testResults', compare, 1).errors.length, 2);
+});
+
+test('CRLF と doc string 中のタグに見える本文を維持し、タグ足しは冪等', () => {
+  const source = 'Feature: 通知\r\n  @atdd_SPEC-001-01-1\r\n  Scenario: 送信\r\n    Given 原文\r\n      """\r\n      @別のタグ\r\n      Scenario: 本文\r\n      """\r\n';
+  const index = new Map([['SPEC-001-01-1', ['send-notice']]]);
+  const output = tagScenario(source, index, null);
+  assert.match(output, /@uc:send-notice @acceptance @acceptance:SPEC-001-01-1\r\n/);
+  assert.equal(output.replace(/^.* @acceptance:SPEC-001-01-1\r\n/m, ''), source);
+  assert.equal(tagScenario(output, index, null), output);
+});
+
+const commonGit = git(ROOT, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+const relay = process.env.D2_ADOPT_RELAY_ROOT || path.join(path.dirname(commonGit), 'tmp/trials/relay-gate-spike');
+test('relay-gate の写しの 34 機能、4 ティア、1 契約宣言と移行結果を照合する', {
+  skip: !fs.existsSync(path.join(relay, REQ)) && '題材を置いたときに実行する',
+}, (t) => {
+  const repo = tmp(t);
+  const archive = path.join(tmp(t), 'relay.tar');
+  git(relay, ['archive', '--output', archive, 'HEAD']);
+  execFileSync('tar', ['-xf', archive, '-C', repo]);
+  start(repo);
+  const info = call(repo, 'inspect');
+  assert.equal(info.kind, 'implemented');
+  const { requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files } = info.counts;
+  assert.deepEqual([requirements, specifications, use_cases, completed, tiers, declarations, acceptance_feature_files],
+    [14, 59, 34, 3, 4, 1, 59]);
+  assert.deepEqual(info.missing.nfr, ['A.1.2.1']);
+  for (const script of STEPS) call(repo, script, ref);
+  const result = call(repo, 'verifyCopies', ref);
+  call(repo, 'verifyUnchanged', ref);
+  t.diagnostic(JSON.stringify({ counts: { ...info.counts, ...result.counts }, missing: info.missing }));
+});
