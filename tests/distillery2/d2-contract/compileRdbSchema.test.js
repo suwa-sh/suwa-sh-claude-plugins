@@ -6,6 +6,8 @@ const path = require('node:path');
 const { SCRIPTS, freshContracts } = require('./support');
 const { parseYaml } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/yaml');
 const { bundleElements } = require(path.join(SCRIPTS, 'lib/contractKinds'));
+const { testDbPlan } = require('../../../plugins/distillery2/skills/d2-common/scripts/runGates');
+const contracts = require(path.join(SCRIPTS, 'lib/contractsDir'));
 
 const compileRdbSchema = require(path.join(SCRIPTS, 'compileRdbSchema.js'));
 
@@ -117,20 +119,37 @@ test('表が 1 つも無い DB の契約は誤り (骨格の時点で、情報�
 
 const CHECKS = '    checks:\n      - name: known_status\n        expression: "length(status) > 0"\n';
 
-test('metadata に配列を入れ子にしても、まとめから取得できる表が減らない', () => {
-  const { contractsDir } = freshContracts();
+test('metadata に配列を入れ子にしても、まとめから取得できる表とテスト用 DB の手順が残る', () => {
+  const { work, contractsDir } = freshContracts();
   const entry = path.join(contractsDir, 'db/rdb-schema.yaml');
   const tables = () => bundleElements(contractsDir, ['rdb-schema']).map(e => e.id).sort();
+  const db = { prepare: 'prepare-test-db', migrate: 'migrate-test-db', env: {} };
+  const dbJobs = () => testDbPlan('contract', { test_db: db }, { cwd: work }).before.map(job => job.name);
   compileRdbSchema.run(contractsDir);
   const expected = ['books', 'loans'];
   assert.deepEqual(tables(), expected);
+  assert.deepEqual(dbJobs(), ['test_db_prepare', 'test_db_migrate']);
   const source = parseYaml(fs.readFileSync(entry, 'utf8'));
   source.metadata = { grants: [['reader', 'select'], ['writer', 'insert']] };
   fs.writeFileSync(entry, JSON.stringify(source));
   compileRdbSchema.run(contractsDir);
   assert.deepEqual(tables(), expected);
+  assert.deepEqual(dbJobs(), ['test_db_prepare', 'test_db_migrate']);
   const bundle = parseYaml(fs.readFileSync(path.join(contractsDir, 'generated/rdb-schema.bundle.yaml'), 'utf8'));
   assert.deepEqual(bundle.metadata, source.metadata);
+});
+
+test('読み戻したまとめから表が欠けていれば、生成物を書き換える前に止める', (t) => {
+  const { contractsDir } = freshContracts();
+  const bundle = path.join(contractsDir, 'generated/rdb-schema.bundle.yaml');
+  const original = contracts.encodeYaml;
+  compileRdbSchema.run(contractsDir);
+  const previous = fs.readFileSync(bundle, 'utf8');
+  t.mock.method(contracts, 'encodeYaml', value => original(value.datastore === 'rdb'
+    ? { ...value, tables: value.tables.slice(1) }
+    : value));
+  assert.throws(() => compileRdbSchema.run(contractsDir), /読み戻した表の一覧が契約の正本と一致しない/);
+  assert.equal(fs.readFileSync(bundle, 'utf8'), previous);
 });
 
 test('DB の列の既定値と CHECK をまとめと切り出しに、metadata をまとめに保存する', () => {
