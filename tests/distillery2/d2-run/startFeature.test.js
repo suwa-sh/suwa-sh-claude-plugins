@@ -56,3 +56,28 @@ test('開始条件を満たさないときは feature と branch_started を作�
   assert.equal(git(root, 'branch', '--list', 'feature/*'), '');
   assert.ok(!fs.existsSync(path.join(root, '.distillery')));
 });
+
+test('再実行は最後の有効な訂正と載せ直しを runState と同じ順で選び、記録を追加しない', (t) => {
+  const root = repo(t);
+  const { run, event } = JSON.parse(start(root, 'book-room').stdout);
+  const file = path.join(run, 'events.jsonl');
+  git(root, 'commit', '--allow-empty', '-qm', '訂正した起点');
+  const corrected = { ...event, seq: event.seq + 1, base_head: git(root, 'rev-parse', 'HEAD') };
+  const withoutBase = { ...corrected, seq: corrected.seq + 1, base_head: undefined };
+  fs.appendFileSync(file, JSON.stringify(corrected) + '\n' + JSON.stringify(withoutBase) + '\n');
+  const restart = () => {
+    const result = start(root, 'book-room');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).event;
+  };
+  const { effectiveBaseHead } = require('../../../plugins/distillery2/skills/d2-common/scripts/lib/runState');
+  const expected = () => effectiveBaseHead(readEvents(run));
+  assert.deepEqual(restart(), corrected);
+  assert.equal(restart().base_head, expected());
+  git(root, 'commit', '--allow-empty', '-qm', '載せ直した起点');
+  const resumed = { type: 'resumed_after_upstream', seq: withoutBase.seq + 1, base_head: git(root, 'rev-parse', 'HEAD') };
+  fs.appendFileSync(file, JSON.stringify(resumed) + '\n');
+  assert.deepEqual(restart(), resumed);
+  assert.equal(restart().base_head, expected());
+  assert.equal(readEvents(run).length, 5);
+});

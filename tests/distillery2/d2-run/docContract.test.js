@@ -1568,3 +1568,16 @@ test('代替レビューの置き場をラウンド別に決める', () => {
   assert.match(routingSection('### 別系統のレビューを回せないとき'),
     /1 ラウンド目の代替は新しい回を使い、2 ラウンド目は `--previous` が指す回を使う/);
 });
+
+test('README からレビューの代替方法の共通手順に進める', () => {
+  const intro = raw('README.md').split('前提 (進行役が起動の最初に確かめる):')[1]?.split('どの段の担当も')[0];
+  assert.match(intro, /`review-refute-loop`[^\n]*\[routing\.md\]\(skills\/d2-run\/references\/routing\.md\)「別系統のレビューを回せないとき」/);
+  assert.match(intro, /既定の `auto` で使い回せる答えがなければレビュー方法を人に聞く/);
+});
+
+test('確認ページの一般則は PR の一括チェックが落ちたときの例外を指す', () => {
+  const pageOpen = section(ROUTING, '### 確認ページの置き場と、止まった後の再開', '#### 止まる前に');
+  const resume = section(ROUTING, '答え待ちの控えがあれば', '### 確認ページの問いの ID と推奨');
+  assert.match(pageOpen, /基盤の PR の一括チェック[^\n]*stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」/);
+  assert.match(resume, /一括チェックの対応方針を聞いたときの再開も、stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」に従う/);
+});

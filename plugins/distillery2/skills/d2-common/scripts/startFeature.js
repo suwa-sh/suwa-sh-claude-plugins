@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { dirty } = require('./implPaths');
-const { runDirOf, openRun, readEvents, appendEvent } = require('./lib/runState');
+const { runDirOf, openRun, readEvents, appendEvent, effectiveBaseHead } = require('./lib/runState');
 
 function git(root, args, required = true) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -30,10 +30,16 @@ function startFeature(root, slug) {
 
   const feature_branch = `feature/${slug}`;
   const base_branch = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], false);
-  const recorded = readEvents(run).find((event) => event.type === 'branch_started');
+  const events = readEvents(run);
+  const starts = events.filter((event) => event.type === 'branch_started');
+  const recorded = starts.findLast((event) => event.base_head);
   // 完了した呼び出しを繰り返しても、起点を現在の HEAD で上書きしない。
-  if (base_branch === feature_branch && recorded?.feature_branch === feature_branch) return { run, event: recorded };
-  if (recorded) throw new Error(`branch_started がある: ${run}。「UC branch の開始と再開」の再開の手順を使う`);
+  if (base_branch === feature_branch && recorded?.feature_branch === feature_branch) {
+    const baseHead = effectiveBaseHead(events);
+    const resumed = events.findLast((event) => event.type === 'resumed_after_upstream' && event.base_head === baseHead);
+    return { run, event: resumed || recorded };
+  }
+  if (starts.length) throw new Error(`branch_started がある: ${run}。「UC branch の開始と再開」の再開の手順を使う`);
   if (!base_branch || base_branch.startsWith('feature/')) throw new Error('起点は detached HEAD や feature branch を避け、開始前の branch を使う');
   if (!dirty(root).clean) throw new Error('作業ツリーに未確定の変更がある。開始前に整理してください');
   const base_head = git(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
