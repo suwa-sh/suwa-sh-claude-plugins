@@ -3,14 +3,14 @@
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { demand, git, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
+const { demand, git, locate, lstat, nulList, yaml, optionalYaml, asYaml, writeAll } = require('./io');
 const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPaths, legacyPath,
-  resolveContractInput } = require('./source');
+  resolveContractInput, contractInputCandidates } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
-const { enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
+const { DATASTORE, enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { KINDS, kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
@@ -26,6 +26,55 @@ const unchecked = [
   '承認のゲート結果、未解決件数、変更要求件数などと他の記録との一致',
   '宣言や複数ファイルから合成した入力ハッシュの再計算',
 ];
+
+// 旧版 bootstrap が条件付き入力として記録する既知の置き場。
+const conditionalPaths = {
+  openapi_legacy: API + '/openapi.yaml',
+  openapi_bundle: API + '/generated/openapi.bundle.yaml',
+  contracts_json: API + '/contracts.json',
+  asyncapi_legacy: API + '/asyncapi.yaml',
+  asyncapi_bundle: API + '/generated/asyncapi.bundle.yaml',
+  cli_command_contract: API + '/cli-command-contract.yaml',
+  rdb_schema: DATASTORE + '/rdb-schema.yaml',
+  rdb_schema_bundle: DATASTORE + '/generated/rdb-schema.bundle.yaml',
+  kvs_schema: DATASTORE + '/kvs-schema.yaml',
+  object_storage_schema: DATASTORE + '/object-storage-schema.yaml',
+  storybook_app: 'design/latest/storybook-app',
+};
+
+function conditionalErrors(source, entries, verifyHash) {
+  if (entries !== undefined && (!entries || typeof entries !== 'object' || Array.isArray(entries))) {
+    return ['実装準備の条件付き入力を読めません'];
+  }
+  const errors = [];
+  const recorded = entries || {};
+  function actual(candidates) {
+    for (const candidate of candidates) {
+      const stat = lstat(locate(candidate.tree.root, candidate.file));
+      if (stat) return { ...candidate, stat };
+    }
+    return null;
+  }
+  for (const label of new Set([...Object.keys(conditionalPaths), ...Object.keys(recorded)])) {
+    try {
+      const input = recorded[label];
+      const expected = Object.hasOwn(conditionalPaths, label) && actual([
+        { tree: source.specs, file: source.specPath(conditionalPaths[label]) },
+      ]);
+      if (!Object.hasOwn(recorded, label) && !expected) continue;
+      demand(typeof input?.path === 'string', `実装準備の条件付き入力の記録またはパスがありません: ${label}`);
+      const found = actual(contractInputCandidates(source, input.path));
+      const stat = found?.stat;
+      demand(!expected || (found?.tree === expected.tree && found.file === expected.file),
+        `実装準備の条件付き入力のパスが一致しません: ${label}`);
+      demand(input.exists === Boolean(stat), `実装準備の条件付き入力の存在が一致しません: ${label} (${input.path})`);
+      if (!stat) continue;
+      demand(stat.isFile() || stat.isDirectory(), `実装準備の条件付き入力がファイルでもディレクトリでもありません: ${label}`);
+      if (stat.isFile()) verifyHash(label, found.tree, found.file, input.sha256);
+    } catch (error) { errors.push(error.message); }
+  }
+  return errors;
+}
 
 function crossCutting(source) {
   const dir = source.specPath('specs/latest/_cross-cutting');
@@ -101,13 +150,7 @@ function prepareErrors(source) {
       verifyHash(`contracts.${id}`, tree, file, hashes.contracts?.[id]);
     } catch (error) { errors.push(error.message); }
   }
-  for (const [label, input] of Object.entries(hashes.conditional_inputs || {})) {
-    if (input?.exists !== true || !Object.hasOwn(input, 'sha256')) continue;
-    try {
-      const { tree, file } = resolveContractInput(source, input.path);
-      verifyHash(label, tree, file, input.sha256);
-    } catch (error) { errors.push(error.message); }
-  }
+  errors.push(...conditionalErrors(source, hashes.conditional_inputs, verifyHash));
   return errors;
 }
 

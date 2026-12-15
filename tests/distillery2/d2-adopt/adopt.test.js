@@ -167,6 +167,7 @@ integration_commands:
       spec_event: inputHash('docs/specs/latest/spec-event.yaml'),
       arch: inputHash('docs/arch/latest/arch-design.yaml'), usdm: inputHash(REQ),
       contracts: { 'source-api': inputHash(api) },
+      conditional_inputs: { openapi_legacy: { path: api, exists: true, sha256: inputHash(api) } },
     },
   });
   write(repo, 'features/uc/send-notice.feature', 'Feature: 送信\n  Scenario: 送れる\n    Given 準備する\n');
@@ -215,6 +216,25 @@ integration_commands:
 }
 
 const ref = ['--ref', 'before-adoption'];
+
+test('第3回・指摘9: 条件付きの単一ファイルは現物と存在・ハッシュを照合する', (t) => {
+  for (const mode of ['same', 'different', 'no-hash', 'no-row', 'false', 'gone', 'absent']) {
+    const { repo } = fixture(t, { implemented: false, change(target) {
+      const doneFile = IMPL + '/bootstrap.done.yaml';
+      const done = parseLegacyYaml(read(target, doneFile));
+      const file = 'docs/specs/latest/_cross-cutting/api/cli-command-contract.yaml';
+      if (!['gone', 'absent'].includes(mode)) write(target, file, 'commands: []\n');
+      const input = { path: file, exists: !['false', 'absent'].includes(mode) };
+      if (['same', 'different', 'gone'].includes(mode)) input.sha256 = createHash('sha256')
+        .update(mode === 'different' ? 'commands: [other]\n' : 'commands: []\n').digest('hex');
+      if (mode !== 'no-row') done.inputs_sha256.conditional_inputs.cli_command_contract = input;
+      writeYaml(target, doneFile, done);
+    } });
+    const pass = ['same', 'absent'].includes(mode);
+    const out = call(repo, 'inspect', [], pass ? 0 : 1);
+    if (!pass) assert.match(out.errors.join(' '), /cli_command_contract/, mode);
+  }
+});
 
 test('第3回・指摘8: S9 の確認資料と完了印のティア試行をそれぞれ照合する', (t) => {
   for (const mismatch of [null, 'event', 'marker', 'missing-tier-attempt']) {

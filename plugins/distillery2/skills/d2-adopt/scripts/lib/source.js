@@ -121,14 +121,18 @@ function shapeErrors(source, scope, attempt = null) {
   return errors;
 }
 
-function resolveContractInput(source, input) {
+function contractInputCandidates(source, input) {
   const { specs, specPath, original } = source;
   demand(typeof input === 'string', '契約の入力パスがありません');
   const file = relative(input.replace(/^\.\//, ''));
-  const fromSpec = [file, specPath(file), file.replace(/^docs\//, '')].find((candidate) => specs.has(candidate));
-  if (fromSpec) return { file: fromSpec, tree: specs };
-  demand(original.has(file), `契約の入力を読めません: ${file}`);
-  return { file, tree: original };
+  return [...new Set([file, specPath(file), file.replace(/^docs\//, '')])]
+    .map((candidate) => ({ file: candidate, tree: specs })).concat({ file, tree: original });
+}
+
+function resolveContractInput(source, input) {
+  const match = contractInputCandidates(source, input).find(({ file, tree }) => tree.has(file));
+  demand(match, `契約の入力を読めません: ${input}`);
+  return match;
 }
 
 function contractLockErrors(source) {
@@ -226,4 +230,5 @@ function removalPaths(source, files) {
   });
 }
 
-module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath, contractLockErrors, scenarioNameErrors, resolveContractInput };
+module.exports = { IMPL, REQUIREMENTS, SPEC_EVENT, API, openSource, shapeErrors, removalPaths, legacyPath,
+  contractLockErrors, scenarioNameErrors, resolveContractInput, contractInputCandidates };
