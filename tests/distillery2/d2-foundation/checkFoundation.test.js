@@ -159,10 +159,10 @@ test('基盤の再検査は設定に控えた見本を使い、明示の指定�
   const explicit = r.run(['--only', 'sample_steps', '--sample', 'foundation-sample']);
   assert.equal(explicit.code, 1);
   assert.equal(explicit.json.sample, 'foundation-sample');
-  fs.appendFileSync(config, 'foundation_sample: ../outside\n');
+  fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('foundation_sample: send-notice', 'foundation_sample: ../outside'));
   const invalid = r.run(['--only', 'sample_steps']);
   assert.equal(invalid.code, 2);
-  assert.match(invalid.stderr, /foundation_sample/);
+  assert.match(invalid.stderr, /foundation_sample は kebab-case の slug/);
 });
 
 test('範囲: 担当が、distillery2 が作るファイル (決定の記録・契約・開発ルール・実行設定・一括チェックと hook) を変えていたら落とす。入口の文書は進行役が作り直すので数えない', () => {
