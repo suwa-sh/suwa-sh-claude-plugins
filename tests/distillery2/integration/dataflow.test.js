@@ -256,11 +256,19 @@ test('(e3) 反証して直す派遣は 1 つの行で、write-set は元の派�
   assert.match(tmpl, /write-set の逸脱[^\n]*引き継ぎファイル/, '受理の write-set の検査は引き継ぎファイルを除く');
 });
 
-test('検証は機能に割り当てられた受入基準の本文と、機能のタグを持つ別ファイルの受入シナリオを読める', () => {
-  const readSet = section('skills/d2-verify/SKILL.md', /^## 読んでよいもの/);
-  assert.ok(procs.get('verify').reads.includes('acceptance'));
-  assert.match(readSet, /features\/acceptance\/\*\*.*@uc:<slug>/);
-  assert.match(readSet, /requirements\.yaml.*acceptance_ids.*本文/);
+test('足場・実装・結合・検証は、当該機能の受入シナリオと割り当てた受入基準の本文を読める', () => {
+  for (const [id, file, heading] of [
+    ['implement.scaffold', 'skills/d2-implement/references/scaffold.md', /^## 読むもの/],
+    ['implement.tier', 'skills/d2-implement/references/tier-impl.md', /^## 読むもの/],
+    ['implement.integrate', 'skills/d2-implement/references/integrate.md', /^## 読むもの/],
+    ['verify', 'skills/d2-verify/SKILL.md', /^## 読んでよいもの/],
+  ]) {
+    const readSet = section(file, heading);
+    const process = procs.get(id);
+    for (const input of ['use-cases', 'acceptance', 'req-usdm']) assert.ok(process.reads.includes(input), `${id}: ${input}`);
+    assert.match(readSet, /features\/acceptance\/\*\*.*@uc:<slug>/, id);
+    assert.match(readSet, /requirements\.yaml.*acceptance_ids.*本文/, id);
+  }
 });
 
 test('(f) dataflow.md が最新 (genDataflow.js --check)', () => {

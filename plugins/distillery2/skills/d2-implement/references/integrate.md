@@ -11,12 +11,14 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 ## 読むもの
 
 - `features/<業務>/<slug>.feature`、`features/step_definitions/<slug>.steps.<ext>` (pending の骨格)、`features/support/**`
+- `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ (置き場は実行設定に従う)
   (既定の置き場の表記。設定に `testing.scenarios` があればその置き場。読み替えは scenario.md の「置き場とタグの決まり」)
 - `docs/rules/testing.md` (シナリオと step の決まり。決定の記録の「step から使う部品の呼び方」が出る)
 - `docs/foundation/conventions.md` (基盤の決めごと。`頼る段` に integrate がある件。決定の記録に無い「step から使う部品の呼び方」は、ここに出る)
 - `contracts/generated/slices/<slug>/contract-slice.json`
 - 各ティアの、シナリオが動かす口 (`<tier-dir>/**` のうち、利用者と同じ入口。場所は契約と開発ルール)
 - `docs/requirements/use-cases.yaml` の該当行 (`tiers`: この UC が通るティア)
+- `docs/requirements/requirements.yaml` の `acceptance_ids` が指す受入基準の本文 (`acceptance_ids` が無ければ `spec_ids` の受入基準)
 - `.distillery/config.yaml` (commands、`test_db`、`testing` の steps と scenarios、capabilities.browser)
 
 ## 書くもの
