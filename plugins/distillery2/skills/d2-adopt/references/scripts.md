@@ -9,7 +9,7 @@
 | `inspect.js` | `--source`。控えを作る場合は `--write-scope <JSON>`。変更する設定はファイルごとに `--allow-setting <リポ相対パス>` | `kind` は `documents-only`、`prepared`、`implemented` のいずれか。ほかに `source`、`repo`、`old_shape`、`dirty`、`copy`、`remove`、`retain`、`missing`、`cross_cutting`、`instructions`、`counts`、確かめていない項目の `unchecked`。控えを書いた場合は `scope.file`、`scope.commit`、`settings_files` |
 | `copyDocuments.js` | `--source`、`--ref` | `files`、`count`、派生文書を再生成する `regenerate` の引数配列 (先頭はスキル群からの相対パス) |
 | `copyUseCases.js` | 同上 | `files`、`count`、`missing` |
-| `copyContracts.js` | 同上 | `files`、`count`、`mappings: {supplied, explicit_use_cases, planned, completed}`。明示の対応がある機能の ID は `explicit_use_cases` |
+| `copyContracts.js` | 同上 | `files`、`count`、`mappings: {supplied, explicit_pairs, planned, completed}`。明示の範囲は `explicit_pairs: [[機能 ID, 契約の種類]]` |
 | `tagScenarios.js` | 同上。先に `copyUseCases.js` で機能一覧を写し、担当が点検で挙がった欄を補う | タグを足した `files`、確認したファイルの `count` |
 | `copyRecords.js` | 同上 | `files`、`counts`、承認判断のない判定の一覧 `notes`。現在の試行や人の承認を確かめられない場合は `errors` |
 | `copyIssues.js` | 同上 | `files`、`count` |
@@ -62,7 +62,7 @@ Cucumber で結果のない step があれば `missing_steps` に件数を出し
 | `--phase` | 照合するもの |
 |---|---|
 | `copied` | 旧版で確定した機能一覧の欄と未着手の契約対応。点検が挙げた未確定の欄は、補完前または妥当な補完後の値を受け付ける |
-| `final` | 未確定だった欄の補完。旧版に明示の対応がある機能のうち、予定に残る分は 5 項目、正本へ移した分は正本の形式で照合する |
+| `final` | 未確定だった欄の補完。旧版に明示の対応がある機能と契約種別の組ごとに、予定に残る分は 5 項目、正本へ移した分は正本の形式で照合する。API カタログは HTTP・非同期だけを照合する |
 
 旧版に明示の対応がない場合は契約対応の比較を省略し、理由を `skipped` に出す。
 文書だけの乗り換えで機能一覧が無い場合も、最後の検査に比較を省略した理由を出す。

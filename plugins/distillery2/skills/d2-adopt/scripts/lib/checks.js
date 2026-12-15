@@ -7,7 +7,8 @@ const { demand, git, nulList, yaml, optionalYaml, asYaml, writeAll } = require('
 const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPaths, legacyPath,
   resolveContractInput } = require('./source');
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths,
-  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases } = require('./artifacts');
+  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
+  contractPair, contractTypes } = require('./artifacts');
 const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
 const { enumCandidates, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
@@ -219,7 +220,7 @@ function equalBytes(tree, file, bytes) {
 }
 
 function verifyFinalMappings(source, completed, explicit, targetYaml) {
-  const declarations = new Map((source.config?.contracts || []).map(({ id, type }) => [id, type]));
+  const declarations = contractTypes(source);
   const canonicalFile = 'contracts/uc-index.yaml';
   const index = source.target.has(canonicalFile) ? targetYaml(canonicalFile) : null;
   demand(!index || index.schema_version === 'distillery2.uc-index/v1', '正本の契約対応表の版が不正です');
@@ -236,12 +237,13 @@ function verifyFinalMappings(source, completed, explicit, targetYaml) {
   }
   const canonical = rows.flatMap((row) => {
     demand(bySlug.has(row.slug), `正本の契約対応表に未知の機能があります: ${row.slug}`);
-    if (!explicit.has(bySlug.get(row.slug))) return [];
+    const ucId = bySlug.get(row.slug);
     return KINDS.flatMap(({ type, ucIndexKey }) => {
+      if (!explicit.has(contractPair(ucId, type))) return [];
       const elements = row[ucIndexKey] ?? [];
       demand(Array.isArray(elements) && elements.every((id) => typeof id === 'string' && id),
         `正本の契約対応表の ${ucIndexKey} が不正です: ${row.slug}`);
-      return elements.map((element) => [bySlug.get(row.slug), type, element]);
+      return elements.map((element) => [ucId, type, element]);
     });
   });
   const bundleFile = source.specPath(`${API}/generated/asyncapi.bundle.yaml`);
@@ -315,14 +317,16 @@ function verifyCopies(source, groups, phase) {
     if (!isDeepStrictEqual(actual.sort(), [...original.keys()].map((file) => `${PLANNED}/${file}`).sort())) {
       errors.push('予定の契約のファイル集合が一致しません');
     }
-    const { supplied, planned, completed, explicit_use_cases } = plannedMappings(source);
-    if (phase === 'final' && !explicit_use_cases.length) {
+    const { supplied, planned, completed, explicit_pairs } = plannedMappings(source);
+    if (phase === 'final' && !explicit_pairs.length) {
       skipped.push('旧版に対応が無いため、契約対応を比較していません');
     } else {
       const rows = supplied || target.has(PLANNED_INDEX) ? targetYaml(PLANNED_INDEX).mappings : [];
       demand(Array.isArray(rows), '予定の対応の mappings を読めません');
-      const explicit = new Set(explicit_use_cases);
-      const comparable = phase === 'final' ? rows.filter((row) => explicit.has(row.uc_id)) : rows;
+      const explicit = new Set(explicit_pairs.map(([ucId, type]) => contractPair(ucId, type)));
+      const types = contractTypes(source);
+      const comparable = phase === 'final' ? rows.filter(({ uc_id, contract }) =>
+        explicit.has(contractPair(uc_id, types.get(contract) || contract))) : rows;
       if (!isDeepStrictEqual(stable(comparable.map(mappingTuple)), stable(planned.map(mappingTuple)))) {
         errors.push('予定の対応の組が一致しません');
       }

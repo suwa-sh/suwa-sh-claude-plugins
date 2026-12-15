@@ -216,6 +216,30 @@ integration_commands:
 
 const ref = ['--ref', 'before-adoption'];
 
+test('第3回・指摘2: API カタログの空欄は同じ機能の DB・コマンドに及ばない', (t) => {
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    const file = IMPL + '/uc-map.yaml';
+    const map = parseLegacyYaml(read(target, file));
+    delete map.use_cases[0].contract_elements;
+    writeYaml(target, file, map);
+    write(target, 'docs/specs/latest/_cross-cutting/api/contracts.json', JSON.stringify({
+      use_cases: [{ business: '連絡', buc: '通知', uc: '送信する', provides: [], consumes: [] }],
+    }));
+  } });
+  call(repo, 'copyUseCases', ref);
+  call(repo, 'copyContracts', ref);
+  const doc = parseYaml(read(repo, UC_OUT));
+  Object.assign(doc.use_cases[2], { slug: 'discard-notice', uc_english_name: 'Discard notice' });
+  writeYaml(repo, UC_OUT, doc);
+  const index = 'contracts/uc-index.yaml';
+  const send = { slug: 'send-notice', tables: ['notices'], commands: ['send'] };
+  const args = [...ref, '--only', 'contracts', '--phase', 'final'];
+  writeYaml(repo, index, { schema_version: 'distillery2.uc-index/v1', ucs: [send] });
+  call(repo, 'verifyCopies', args);
+  writeYaml(repo, index, { schema_version: 'distillery2.uc-index/v1', ucs: [{ ...send, operations: ['extra'] }] });
+  assert.match(call(repo, 'verifyCopies', args, 1).errors[0], /組が一致しません/);
+});
+
 test('第3回・指摘1: 実行属性が無くても旧版の配置で設定指定を拒む', (t) => {
   const paths = ['service/src/main.txt', 'service/test/main.test', 'service/features/steps/main.steps',
     'features/uc/steps/main.steps', 'features/atdd/steps/main.steps', 'service/migrations/001.sql'];

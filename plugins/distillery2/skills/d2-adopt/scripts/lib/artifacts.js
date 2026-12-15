@@ -10,6 +10,7 @@ const { IMPL, REQUIREMENTS, SPEC_EVENT, resolveContractInput } = require('./sour
 const { API, DATASTORE, localReferences } = require('./contractShape');
 const { parseLegacyYaml } = require('./legacyYaml');
 const { parseBucTsv, ucId } = require('../../../d2-requirements/scripts/genUseCases');
+const { kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
 
 const REQUIREMENTS_OUT = 'docs/requirements/requirements.yaml';
 const NFR_OUT = 'docs/nfr/nfr-grade.yaml';
@@ -20,6 +21,8 @@ const NFR = 'nfr/latest/nfr-grade.yaml';
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const unique = (values) => [...new Set(values)];
 const identity = ({ business, buc, uc }) => JSON.stringify([business, buc, uc].map((s) => s?.normalize('NFC')));
+const contractPair = (ucId, type) => JSON.stringify([ucId, type]);
+const contractTypes = (source) => new Map((source.config?.contracts || []).map(({ id, type }) => [id, type]));
 
 function specCases(source) {
   const { specs, specPath } = source;
@@ -188,6 +191,8 @@ function contractPaths(source) {
 function plannedMappings(source) {
   const rows = { planned: [], completed: [] };
   const explicit = new Set();
+  const types = contractTypes(source);
+  const apiKinds = ['openapi', 'asyncapi'];
   function put(row) {
     const group = source.status.get(row.uc_id)?.state === 'completed' ? 'completed' : 'planned';
     rows[group].push(row);
@@ -195,11 +200,14 @@ function plannedMappings(source) {
   for (const uc of source.useCases) {
     const elements = uc.contract_elements;
     if (elements === undefined) continue;
-    explicit.add(uc.uc_id);
     demand(Array.isArray(elements), `contract_elements は配列が必要です: ${uc.uc_id}`);
+    if (!elements.length) for (const type of types.values()) explicit.add(contractPair(uc.uc_id, type));
     for (const entry of elements) {
       demand(typeof entry.contract === 'string' && entry.contract && typeof entry.element === 'string' && entry.element,
         `契約 ID と要素 ID が必要です: ${uc.uc_id}`);
+      const type = types.get(entry.contract) || entry.contract;
+      demand(kindOf(type), `契約の種類を照合できません: ${uc.uc_id}/${entry.contract}`);
+      explicit.add(contractPair(uc.uc_id, type));
       put({ uc_id: uc.uc_id, contract: entry.contract, element: entry.element });
     }
   }
@@ -208,24 +216,25 @@ function plannedMappings(source) {
   if (Array.isArray(entries)) {
     const useCasesByName = new Map(source.useCases.map((uc) => [identity(uc), uc]));
     const names = specCaseIds(specCases(source));
-    const declarations = new Map((source.config?.contracts || []).map(({ id, type }) => [type, id]));
+    const declarations = new Map([...types].map(([id, type]) => [type, id]));
     for (const entry of entries) {
       const key = identity(entry);
       const uc = useCasesByName.get(key);
-      if (uc?.contract_elements !== undefined) continue;
       const uc_id = uc?.uc_id || names.get(key);
       demand(uc_id, `契約カタログが未知の機能を参照しています: ${entry.uc}`);
-      explicit.add(uc_id);
+      const catalogKinds = apiKinds.filter((type) => !explicit.has(contractPair(uc_id, type)));
+      for (const type of catalogKinds) explicit.add(contractPair(uc_id, type));
       for (const role of ['provides', 'consumes']) for (const operation of entry[role] || []) {
         const { kind, operation_id: element, tier } = operation;
-        demand(typeof kind === 'string' && typeof element === 'string', `契約要素が不正です: ${entry.uc}`);
+        demand(apiKinds.includes(kind) && typeof element === 'string' && element, `契約要素が不正です: ${entry.uc}`);
+        if (!catalogKinds.includes(kind)) continue;
         put({ uc_id, contract: declarations.get(kind) || kind, element, role, tier });
       }
     }
   }
   return {
     supplied: Array.isArray(entries) || source.useCases.some((uc) => Object.hasOwn(uc, 'contract_elements')),
-    explicit_use_cases: [...explicit].sort(),
+    explicit_pairs: [...explicit].sort().map((key) => JSON.parse(key)),
     planned: [...new Map(rows.planned.map((row) => [JSON.stringify(row), row])).values()],
     completed: [...new Map(rows.completed.map((row) => [JSON.stringify(row), row])).values()],
   };
@@ -325,4 +334,4 @@ function issueData(source) {
 }
 
 module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, NFR, documentPaths, specCaseIds, specCases,
-  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique };
+  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair, contractTypes };
