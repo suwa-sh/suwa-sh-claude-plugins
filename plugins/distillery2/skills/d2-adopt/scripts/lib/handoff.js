@@ -5,8 +5,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
 const { crossCutting: crossInventory, listGit } = require('./checks');
 const { removalPaths } = require('./source');
-const { UC_OUT, PLANNED_CROSS_CUTTING, contractPaths, contractEntries } = require('./artifacts');
-const { API, DATASTORE, localReferences } = require('./contractShape');
+const { UC_OUT, PLANNED_CROSS_CUTTING, contractPaths, contractOwnership, contractEntries } = require('./artifacts');
+const { contractFiles } = require('./contractShape');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { parseFrontMatter, ADR_FILE_RE } = require('../../../d2-decide/scripts/validateAdr');
 
@@ -22,7 +22,8 @@ const uncheckedLabels = {
   decisions: { decision_meaning: '旧版の決定・規則と ADR の文の意味、統合の妥当性' },
   contracts: {
     contract_uses: '元に対応の情報が無い契約要素と機能の対応',
-    db_adr_meaning: 'ADR に組み直した DB 項目の文の意味',
+    contract_source_names: '旧版の DB 表にある機能名のうち、機能一覧から一意に決まらないもの',
+    db_adr_meaning: 'ADR に組み直した契約項目の文の意味',
     migration_effect: '移行ファイルが実際に表を作ること',
   },
   'cross-cutting': { disposition_meaning: '規則・課題への組み直しの意味と削除・再生成の妥当性' },
@@ -175,6 +176,7 @@ function decisions(source) {
 
 // Markdown の明示リンク、インラインコードのファイル参照、YAML/JSON の $ref を比較する。
 const link = /(!?\[[^\]\n]*\]\(<?)([^<>\n)]+?)(>?\s*(?:["'][^\n)]*["'])?\))|((?:"\$ref"|\$ref)\s*:\s*["']?)([^\s"',}\n]+)()|(`)([^\s`<>]+\.(?:md|ya?ml|json)(?:#[^`\n]*)?)(`)/g;
+const fileReference = /[^\s`"'<>()[\]|#、。：「」『』（）【】？！，；]+\.(?:md|ya?ml|json)(?:#[^\s`"'<>()[\]|、。：「」『』（）【】？！，；]+)?/gi;
 const remote = (value) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value);
 
 function localLink(file, link, tree) {
@@ -198,6 +200,35 @@ function localLink(file, link, tree) {
     }
   }
   return { destination, fragment, fragmentText: i < 0 ? '' : link.slice(i) };
+}
+
+function copiedReference(file, value, destinations) {
+  if (remote(value)) return undefined;
+  const i = value.indexOf('#');
+  let name;
+  try { name = decodeURIComponent(i < 0 ? value : value.slice(0, i)); } catch { return undefined; }
+  if (!name || posix.isAbsolute(name)) return undefined;
+  const adjacent = posix.normalize(posix.join(posix.dirname(file), name));
+  const aliases = [...destinations.keys()].filter((candidate) => candidate.endsWith(`/${name.replace(/^\.\//, '')}`));
+  const to = destinations.get(adjacent) || destinations.get(name) || (aliases.length === 1 && destinations.get(aliases[0]));
+  return to && { to, fragment: i < 0 ? '' : value.slice(i) };
+}
+
+function rewriteCopiedReferences(value, from, to, destinations, target) {
+  if (Array.isArray(value)) return value.map((item) => rewriteCopiedReferences(item, from, to, destinations, target));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, rewriteCopiedReferences(item, from, to, destinations, target)]));
+  if (typeof value !== 'string') return value;
+  const rewrite = (ref) => {
+    const copy = copiedReference(from, ref, destinations);
+    if (!copy) return ref;
+    const result = posix.relative(posix.dirname(to), copy.to) + copy.fragment;
+    localLink(to, result, target);
+    return result;
+  };
+  const withLinks = rewrite(value).replace(link, (whole, a, b, c, d, e, f, g, h, i) =>
+    (a || d || g) + rewrite(b || e || h) + (c || f || i || ''));
+  return withLinks.replace(fileReference, rewrite);
 }
 
 function sameCopy(source, from, to, destinations, removed) {
@@ -238,16 +269,10 @@ function sameCopy(source, from, to, destinations, removed) {
   demand(before === after && index === oldLinks.length, `コピーの本文が一致しません: ${from} → ${to}`);
 }
 
-function sourceContractReferences(source, expected, copiedPaths, entries) {
-  function contractTypesFor(file) {
-    if (!copiedPaths.has(file) || !/\.(?:ya?ml|json)$/i.test(file)) return [];
-    return [...entries].filter(([type, entry]) => entry.file === file
-      || (type === 'rdb-schema' && file.startsWith(`${source.specPath(DATASTORE)}/domains/`))
-      || (['openapi', 'asyncapi'].includes(type) && file.startsWith(`${source.specPath(API)}/${type}/`)))
-      .map(([type]) => type);
-  }
-  return new Map([...expected].map(([file, row]) => [file, copiedPaths.has(file) && !file.endsWith('.md')
-    ? [] : [...new Set(row.referenced_by.flatMap(contractTypesFor))]]));
+function sourceContractReferences(expected, ownership) {
+  return new Map([...expected].map(([file, row]) => [file, ownership.has(file) && !file.endsWith('.md')
+    ? [] : [...new Set(row.referenced_by.flatMap((ref) =>
+      /\.(?:ya?ml|json)$/i.test(ref) ? [...(ownership.get(ref)?.types || [])] : []))]]));
 }
 
 function verifyCanonicalReferences(target, catalog, required, destinations) {
@@ -257,19 +282,11 @@ function verifyCanonicalReferences(target, catalog, required, destinations) {
     const copies = regulations.map(([file]) => destinations.get(file));
     const names = new Set([...regulations.map(([file]) => file), ...copies].map((file) => posix.basename(file)));
     const root = `contracts/${relative(source)}`;
-    const files = new Set([root]);
     const references = new Set();
-    for (const file of files) {
-      demand(file.startsWith('contracts/') && !file.startsWith('contracts/planned/'), `契約の参照が正本の外を指しています: ${file}`);
+    for (const file of contractFiles(target, root, type,
+      (path) => path.startsWith('contracts/') && !path.startsWith('contracts/planned/'))) {
       const body = text(target, file);
-      if (/\.(?:ya?ml|json)$/i.test(file)) {
-        const doc = yaml(target, file);
-        const refs = localReferences(doc);
-        if (file === root && type === 'rdb-schema') refs.push(...(doc.domains || []).map((domain) => domain.file));
-        if (file === root && type === 'cli-command') refs.push(...(doc.command_files || []));
-        for (const ref of refs) if (/\.(?:ya?ml|json)$/i.test(ref)) files.add(localLink(file, ref, target).destination);
-      }
-      for (const token of body.matchAll(/[^\s`"'<>()[\]|#]+\.(?:md|ya?ml|json)(?:#[^\s`"'<>()[\]|]+)?/g)) {
+      for (const token of body.matchAll(fileReference)) {
         if (remote(token[0])) continue;
         const name = decodeURIComponent(token[0].split('#')[0]);
         if (!names.has(posix.basename(name))) continue;
@@ -293,9 +310,10 @@ function crossCutting(source) {
   const actual = expected.size || source.target.has(PLANNED_CROSS_CUTTING)
     ? keyed(json(source.target, PLANNED_CROSS_CUTTING), (row) => row.path, PLANNED_CROSS_CUTTING) : new Map();
   sameKeys(expected, actual, PLANNED_CROSS_CUTTING);
-  const copiedPaths = contractPaths(source);
+  const ownership = contractOwnership(source);
+  const copiedPaths = contractPaths(source, ownership);
   const entries = contractEntries(source);
-  const required = sourceContractReferences(source, expected, copiedPaths, entries);
+  const required = sourceContractReferences(expected, ownership);
   const destinations = new Map();
   const catalogPath = 'contracts/contracts.json';
   const catalog = source.target.has(catalogPath) ? rows(json(source.target, catalogPath).contracts, catalogPath) : [];
@@ -479,4 +497,5 @@ function issues({ target }) {
 }
 
 module.exports = { decisions, decisionInventory, crossCutting, screens, instructions, issues, rows, keyed, sameKeys,
+  copiedReference, rewriteCopiedReferences,
   json, nonempty, adrSection, unchecked };

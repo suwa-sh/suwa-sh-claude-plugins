@@ -7,7 +7,7 @@ const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { createHash } = require('node:crypto');
 const { demand, relative, yaml, asYaml } = require('./io');
 const { IMPL, REQUIREMENTS, SPEC_EVENT, resolveContractInput } = require('./source');
-const { API, DATASTORE, localReferences } = require('./contractShape');
+const { API, DATASTORE, contractFiles } = require('./contractShape');
 const { parseLegacyYaml } = require('./legacyYaml');
 const { parseBucTsv, ucId } = require('../../../d2-requirements/scripts/genUseCases');
 const { kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
@@ -201,13 +201,24 @@ function contractEntries(source) {
   return entries;
 }
 
-function contractPaths(source) {
+function contractOwnership(source) {
+  const ownership = new Map();
+  for (const [type, { file, tree }] of contractEntries(source)) {
+    for (const member of contractFiles(tree, file, type)) {
+      if (!ownership.has(member)) ownership.set(member, { tree, types: new Set() });
+      const owner = ownership.get(member);
+      demand(owner.tree === tree, `契約の参照先が複数の置き場にあります: ${member}`);
+      owner.types.add(type);
+    }
+  }
+  return ownership;
+}
+
+function contractPaths(source, ownership = contractOwnership(source)) {
   const { specs, specPath } = source;
   const api = specPath(API);
   const datastore = specPath(DATASTORE);
   const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
-  const entries = contractEntries(source);
-  const entryTypes = new Map([...entries].map(([type, { file }]) => [file, type]));
   const files = new Map();
   for (const file of specs.list(api)) {
     const name = file.slice(api.length + 1);
@@ -217,21 +228,7 @@ function contractPaths(source) {
     const name = file.slice(datastore.length + 1);
     if (/^(?:domains\/|generated\/)/.test(name)) files.set(file, specs);
   }
-  for (const { file, tree } of entries.values()) files.set(file, tree);
-  // 分割契約から相対参照される共有ファイルも、元の相対配置のまま保存する。
-  for (const [file, tree] of files) {
-    if (!/\.(?:ya?ml|json)$/i.test(file)) continue;
-    const doc = yaml(tree, file);
-    const refs = localReferences(doc);
-    if (entryTypes.get(file) === 'cli-command' && Array.isArray(doc.command_files)) refs.push(...doc.command_files.map(relative));
-    if (entryTypes.get(file) === 'rdb-schema' && Array.isArray(doc.domains)) refs.push(...doc.domains.map(({ file }) => relative(file)));
-    for (const ref of refs) {
-      demand(!path.posix.isAbsolute(ref), `契約の絶対パス参照は移せません: ${file} → ${ref}`);
-      const next = relative(path.posix.normalize(path.posix.join(path.posix.dirname(file), ref)));
-      demand(tree.has(next), `契約の参照先がありません: ${file} → ${next}`);
-      if (!files.has(next)) files.set(next, tree);
-    }
-  }
+  for (const [file, { tree }] of ownership) files.set(file, tree);
   return files;
 }
 
@@ -391,5 +388,5 @@ function issueData(source) {
 
 module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING,
   NFR, documentPaths, specCaseIds, specCases,
-  nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair,
+  nfrMetrics, useCaseData, targetUseCases, contractPaths, contractOwnership, plannedMappings, plannedFiles, issueData, unique, contractPair,
   contractTypes, contractEntries, missingDocuments };

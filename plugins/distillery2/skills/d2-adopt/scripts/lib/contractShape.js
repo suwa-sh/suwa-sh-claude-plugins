@@ -30,6 +30,28 @@ function localReferences(data) {
     .filter(Boolean).map((ref) => decodeURIComponent(ref));
 }
 
+function contractFiles(tree, entry, type, accepts = () => true) {
+  const files = new Set([entry]);
+  for (const file of files) {
+    demand(accepts(file), `契約の参照が正本の外を指しています: ${file}`);
+    if (!/\.(?:ya?ml|json)$/i.test(file)) continue;
+    const doc = yaml(tree, file);
+    const refs = localReferences(doc);
+    if (file === entry && type === 'cli-command' && Array.isArray(doc.command_files)) {
+      refs.push(...doc.command_files.map(relative));
+    }
+    if (file === entry && type === 'rdb-schema' && Array.isArray(doc.domains)) {
+      refs.push(...doc.domains.map(({ file }) => relative(file)));
+    }
+    for (const ref of refs) {
+      const next = referencePath(file, ref);
+      demand(tree.has(next), `契約の参照先がありません: ${file} → ${next}`);
+      files.add(next);
+    }
+  }
+  return files;
+}
+
 function resolvePointer(doc, fragment) {
   const pointer = decodeURIComponent(fragment);
   if (!pointer) return doc;
@@ -240,4 +262,4 @@ function enumCandidates(source) {
   return candidates;
 }
 
-module.exports = { API, DATASTORE, localReferences, resolvePointer, splitApiErrors, rdbShapeErrors, enumCandidates };
+module.exports = { API, DATASTORE, contractFiles, resolvePointer, splitApiErrors, rdbShapeErrors, enumCandidates };
