@@ -520,10 +520,19 @@ test('派遣前からの差分、許可範囲、Git の index と検査済み成
   fs.symlinkSync(path.join(dir, outside), link);
   assert.match(state('compare', dispatch, [], 1).errors.join(' '), /通常ファイル以外/);
   fs.unlinkSync(link);
+  fs.symlinkSync(path.join(dir, outside), link);
+  for (const invalid of ['no-such-output.md', 'docs/requirements', 'docs/requirements/link.md']) {
+    assert.match(state('capture', accepted, ['--kind', 'accepted', '--path', invalid], 1).errors[0], /実在する通常ファイル/);
+    assert.equal(fs.existsSync(path.join(dir, accepted)), false);
+  }
+  fs.unlinkSync(link);
   assert.match(state('capture', accepted, ['--kind', 'accepted'], 1).errors[0], /--path/);
   assert.match(state('capture', accepted, ['--kind', 'accepted', '--empty', '--path', newFile], 1).errors[0], /--empty/);
   assert.match(state('capture', accepted, ['--kind', 'dispatch', '--empty'], 1).errors[0], /--empty/);
-  write(accepted, { kind: 'accepted', base: JSON.parse(fs.readFileSync(path.join(dir, dispatch))).base, files: {} });
+  const { base } = JSON.parse(fs.readFileSync(path.join(dir, dispatch)));
+  write(accepted, { kind: 'accepted', base, files: { 'no-such-output.md': null } });
+  assert.match(state('compare', accepted, [], 1).errors[0], /通常ファイル.*控え直してください/);
+  write(accepted, { kind: 'accepted', base, files: {} });
   assert.match(state('compare', accepted, [], 1).errors[0], /成果のパスが無い/);
   fs.unlinkSync(path.join(dir, accepted));
   assert.deepEqual(state('capture', accepted, ['--kind', 'accepted', '--empty']).paths, []);
@@ -539,6 +548,8 @@ test('派遣前からの差分、許可範囲、Git の index と検査済み成
   git('restore', '--', newFile);
   assert.deepEqual(state('compare', retried).new_files, [newFile]);
   fs.chmodSync(path.join(dir, newFile), 0o755);
+  assert.deepEqual(state('compare', accepted, [], 1).changed, [newFile]);
+  fs.unlinkSync(path.join(dir, newFile));
   assert.deepEqual(state('compare', accepted, [], 1).changed, [newFile]);
   assert.match(state('capture', 'docs/requirements/untracked.json', ['--kind', 'accepted'], 1).errors[0], /置き場|--receipt/);
 });

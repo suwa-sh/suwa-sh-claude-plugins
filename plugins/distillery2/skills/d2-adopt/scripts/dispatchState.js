@@ -70,7 +70,9 @@ function capture(root, target, file, base, opts) {
       '検査済み成果は --path を指定してください。成果が 0 件と確認した場合だけ --empty を単独で指定してください');
     receipt = { kind: opts.kind, base, files: Object.fromEntries(paths.map(name => [name, fingerprint(root, name)])),
       ...(opts.empty ? { empty: true } : {}) };
-    demand(Object.values(receipt.files).every(entry => !entry || entry.type === 'file'), '検査済み成果に通常ファイル以外があります');
+    for (const [name, entry] of Object.entries(receipt.files)) {
+      demand(entry?.type === 'file', `検査済み成果の --path は実在する通常ファイルを指定してください: ${name}`);
+    }
   }
   demand(head(root) === tip, '控えを取る間に HEAD が変わりました');
   writeAll(target, [[file, `${JSON.stringify(receipt, null, 2)}\n`]]);
@@ -84,6 +86,8 @@ function compare(root, receipt, baseline) {
   if (receipt.kind === 'accepted') {
     const paths = Object.keys(before);
     demand(paths.length || receipt.empty === true, '成果のパスが無い控えです。--path または --empty で控え直してください');
+    demand(Object.values(before).every(entry => entry?.type === 'file'),
+      '通常ファイルの記録が無い成果を含む控えです。--path または --empty で控え直してください');
     const changed = paths.filter(file => !isDeepStrictEqual(before[file], fingerprint(root, file)));
     return { kind: receipt.kind, changed, errors: changed.map(file => `検査済み成果が変わりました: ${file}`) };
   }

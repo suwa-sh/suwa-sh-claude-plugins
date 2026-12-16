@@ -320,6 +320,7 @@ const instructions = [
   ["d2-adopt/references/flow.md", "# 乗り換えの手順", [
     "受け取り時は `node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。",
     "今回の変更を派遣ごとの書き込み範囲と照合する。",
+    "`--path` は実在する通常ファイルに限る。",
     "成果が本当に 0 件と確かめた場合だけ、`--path` に代えて `--empty` を使う。",
   ]],
   ["d2-adopt/references/flow.md", "## 1. 点検と範囲の確認", [
