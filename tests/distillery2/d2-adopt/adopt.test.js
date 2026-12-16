@@ -1258,9 +1258,14 @@ alias: *details
   const outsideModule = path.join(directory, 'node_modules/yaml');
   fs.mkdirSync(path.dirname(outsideModule), { recursive: true });
   fs.symlinkSync(path.dirname(require.resolve('yaml/package.json')), outsideModule);
-  assert.match(run('inspect', [], 1).errors[0], /シンボリックリンク/);
+  assert.match(run('inspect', [], 1).errors[0], /シンボリックリンク.*D2_YAML_MODULE/);
   fs.unlinkSync(outsideModule);
-  fs.cpSync(path.dirname(require.resolve('yaml/package.json')), outsideModule, { recursive: true });
+  const installed = path.join(path.dirname(outsideModule), 'yaml-installed');
+  fs.cpSync(path.dirname(require.resolve('yaml/package.json')), installed, { recursive: true });
+  fs.symlinkSync(installed, outsideModule);
+  assert.match(run('inspect', [], 1).errors[0], /シンボリックリンク.*D2_YAML_MODULE/);
+  fs.unlinkSync(outsideModule);
+  fs.renameSync(installed, outsideModule);
   assert.deepEqual(run('inspect'), results[0]);
   assert.equal(run('adoptionState', ['detect']).action, 'adopt');
   fs.rmSync(path.join(parent, 'node_modules'), { recursive: true });

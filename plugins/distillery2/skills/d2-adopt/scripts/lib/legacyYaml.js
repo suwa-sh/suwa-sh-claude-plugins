@@ -88,14 +88,19 @@ function legacyYamlParser(cwd) {
 }
 
 function localModule(root, name) {
-  const { demand, inside, locate, lstat } = require('./io');
-  const modules = locate(root, 'node_modules');
-  if (!lstat(modules)?.isDirectory()) return null;
+  const { demand, inside, lstat } = require('./io');
+  const modules = path.join(root, 'node_modules');
+  const pkg = path.join(modules, name);
+  const overrideHint = 'D2_YAML_MODULE に信頼するモジュールの絶対パスを指定してください。';
+  const dir = lstat(modules);
+  demand(!dir?.isSymbolicLink(), `シンボリックリンクは扱えません: ${modules}。 ${overrideHint}`);
+  if (!dir?.isDirectory()) return null;
+  demand(!lstat(pkg)?.isSymbolicLink(), `シンボリックリンクは扱えません: ${pkg}。 ${overrideHint}`);
   let entry;
   // パッケージ名を探索させず、許可した node_modules の直下を絶対パスで指定する。
-  try { entry = fs.realpathSync(require.resolve(locate(root, `node_modules/${name}`))); }
+  try { entry = fs.realpathSync(require.resolve(pkg)); }
   catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
-  demand(inside(modules, entry), `YAML の読み込み先が許可した node_modules から外れています: ${entry}`);
+  demand(inside(modules, entry), `YAML の読み込み先が許可した node_modules から外れています: ${entry}。 ${overrideHint}`);
   return entry;
 }
 
