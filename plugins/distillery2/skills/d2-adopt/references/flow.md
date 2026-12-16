@@ -15,7 +15,7 @@
 | `R <操作> <引数>` | `node <skills>/d2-common/scripts/deliverPr.js <操作> <repo> --branch adopt/legacy <引数>` |
 | `D <操作> <引数>` | `node <skills>/d2-common/scripts/decisionLog.js <操作> --root <repo> <引数>` |
 
-各手順の完了時は、表で指定した成果のうち今回の差分だけを `git add -A -- <該当ファイル…>` で名指しし、`A update --step <番号>` を呼ぶ。成果が 0 件の手順も進行を記録する。
+手順 2〜10 の完了時は、手順で指定した成果のうち今回の差分だけを `git add -A -- <該当ファイル…>` で名指しし、`A update --step <番号>` を呼ぶ。成果が 0 件の手順も進行を記録する。手順 11 は `A finish` を使う。
 進行記録はスクリプトに任せる。確認ページ、点検の控え、生の検査結果、引き継ぎファイルは管理外に置き、通常の段が追跡する決定ログと記憶の変更は該当手順に含める。
 派遣は [派遣のテンプレート](../../d2-run/references/subagent-template.md) の乗り換えの行を使い、同じ手順の担当も順に派遣する。派遣前後の変更パスを照合し、`node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。課題下書きの引き継ぎは `node <skills>/d2-common/scripts/handoff.js file-drafts <引き継ぎ> --root <repo>` で処理する。課題の確定が手順 6 まで待つものは、そこでまとめる。
 範囲外の変更、未追跡ファイルまたは検査の失敗があれば、成果と出力を担当に返してその手順で直す。担当が直せない、または同じ受け取りが 3 回失敗したら [取りやめ](#取りやめ)。
@@ -23,7 +23,7 @@
 
 ## 1. 点検と範囲の確認
 
-1. `node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source>` を回す。失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。YAML ライブラリが見つからない場合は、[導入方法](scripts.md)を示して、再起動を待つ。
+1. `git branch --show-current` で今のブランチを読む。`main` 以外（空欄を含む）なら停止する。`node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source>` を回す。失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。YAML ライブラリが見つからない場合は、[導入方法](scripts.md)を示して、再起動を待つ。
 2. `node <skills>/d2-common/scripts/prereq.js <repo>` でスキルの前提を読む。中ハーネスの未展開は手順 2 に回す。スキルが足りないときは [起動の前提](../../d2-run/references/startup.md#手順-0-前提の確認) に従って止まる。
 3. 点検結果と旧版の CI、設定、文書を読む。既存ファイルから、手順 2・7・8 が編集する設定をパスごとに列挙する。既存の指示ファイルの扱いと全体横断文書の行き先案もここで示す。保護対象に当たるパスは設定に含めない。旧版の `design/latest/design-event.yaml` に画面があれば、画面一覧と Storybook のソースの置き場も控える。
 4. [ページ 1](pages.md#ページ-1-乗り換えの範囲) を提示する。プロジェクトを読み取り専用に保つため、まだ管理外のレビュー置き場が無ければリポ外の作業用ディレクトリに出す。承認の ID は `page:adopt-scope:approve`。答えは人に求める。範囲変更なら点検とページ提示を繰り返す。取りやめなら終了する。承認まで commit はない。
@@ -78,7 +78,8 @@
 文書だけは取り込む契約を 0 件とし、通常の契約のコンパイルは回さない。`A update --step 7` で次へ。
 
 1. 派遣表「乗り換え 契約」で [契約の担当](adopt-contract.md) に、手順 5 の資料、点検が列挙した既存の移行ファイル、既存シナリオとコードを渡す。準備まで・実装ありで既存の移行ファイルが作る DB 表を移す。表が 0 件なら DB 契約を置かない。実装ありでは完了済み機能が使う HTTP・コマンド・非同期の要素も移す。元に対応が無い箇所は担当が根拠を付ける。
-2. 正本の生成と検査および `H contracts`、`H cross-cutting` を [スクリプトの受け取りの表](scripts.md#担当の成果の受け取り) の条件で回す。ADR への転記を求める移管行があれば、同じ決定の担当に戻し、手順 4 と同じ検査・レビュー場所・承認を通してから進む。再承認の答え待ちもページ 2 として控える。再開先は記録上の手順番号の次（この手順の途中なら手順 7）。
+2. `contracts/planned/transfers.json` の `db_items` を読み、`to` が `docs/adr/` 配下を指す行があれば、同じ決定の担当に渡す。転記後、手順 4 と同じ決定の検査・レビュー・承認を通す。再承認の答え待ちもページ 2 として控える。手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける。
+   正本をこの手順で作った場合は、`node <skills>/d2-contract/scripts/compileContracts.js contracts`、`node <skills>/d2-contract/scripts/compileRdbSchema.js contracts` の順に実行し、生成物を書き出す。その後、[受け取りの表](scripts.md#担当の成果の受け取り) の条件に従い、正本と機能対応の検査、`H contracts`、`H cross-cutting` を回す。
 3. 契約を確定した後で、次を順に回す。 `<sample>` は準備までなら `foundation-sample`、実装ありなら機能一覧で最初の完了済み機能の slug。画面の取り込みは手順 5 で画面を受け取った場合に実行する。
 
    ```text
@@ -92,30 +93,37 @@
 
 4. `node <skills>/d2-common/scripts/deliverPr.js mode <repo>` で取り込み方式を読む。実行設定の `delivery` は承認済み ADR に基づき、`genConfig.js` が生成する。
 5. `X tagScenarios` と `X verifyCopies --phase final --only scenarios`。実装ありは `X copyRecords` も回し、`X verifyCopies --phase final --only records` を通す。ページ 2 の待ちから戻った場合は、手順の完了と一緒に `--pending-page null` を渡す。
-6. **commit** は契約の正本と移管の表、開発ルール、実行設定、一括チェック、hook、派生文書、画面の取り込み、タグの差分、旧版の証拠と完了印。追加の ADR と承認の記録も含める。
+6. **commit** は契約の正本とその生成物、移管の表、開発ルール、実行設定、一括チェック、hook、派生文書、画面の取り込み、タグの差分、旧版の証拠と完了印。追加の ADR と承認の記録も含める。
 
 ## 8. 基盤と実装の記録
 
-文書だけは `A update --step 8` で次へ。
+文書だけの場合は、下の「指示ファイルの修正と検査」を行い、入口文書と課題一覧を `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で生成する。**commit** は修正した指示ファイルと生成した文書。基盤の派遣・受理と実装記録の作成を省き、`A update --step 8` で次へ。
 
 1. 手順 7 の commit ID を `git rev-parse HEAD` で読み、`.distillery/logs/adoption/` に控える。再開では同じ値を使う。派遣表「乗り換え 基盤」で [基盤の担当](adopt-foundation.md) に、派遣直前の commit、`<tag>`、点検の控えと指示ファイル、実行設定・開発ルール・一括チェック、既存のテストと CI、見本の slug を渡す。
-2. 派遣直前の commit と引き継ぎを渡す [通常の基盤の検査](scripts.md#担当の成果の受け取り)、`X verifyUnchanged --scope <scope>`、`H instructions` を回す。指示ファイルの担当外の変更は、点検で認めた既存設定に限り進行役が行う。
+   準備までで見本に step 定義が要る場合は、`features/step_definitions/**` に新規ファイルだけを追加してよい。既存の step 定義は保護対象で、変更が必要なら取りやめる。
+2. 下の「指示ファイルの修正と検査」を行う。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で入口文書と課題一覧を更新してから、派遣直前の commit と引き継ぎを渡す [通常の基盤の検査](scripts.md#担当の成果の受け取り) と `X verifyUnchanged --scope <scope>` を回す。
 3. 実装ありでは、完了済み機能ごとに派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) に、`adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを渡す。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。
-4. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .`。**commit** は受理した基盤、指示ファイル、実装の記録、登録した課題、入口文書。
+4. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .`。**commit** は受理した基盤、指示ファイル、実装の記録、登録した課題、入口文書と課題一覧。
+
+### 指示ファイルの修正と検査
+
+対象リポに残す `CLAUDE.md`・`AGENTS.md` のうち、ページ 1 で既存設定として承認されたファイルを進行役が直す。準備まで・実装ありでは基盤の担当が返した変更案を使う。文書だけでは進行役が旧版スキル名を含む行と、点検の削除一覧を参照する行を読み、[スキルの役割](../../../README.md#スキル) と手順 3〜6 の成果の置き場に合わせて記述を直す。後継の操作が複数の段にまたがる場合は `d2-run` から該当する通常の流れへ入る手順を書く。削除する記録に後継がなければ、その記録を使う旧版固有の操作の記述を外す。プロジェクト独自の運用は保持する。
+修正後に `H instructions` を回す。失敗の `errors` に出たファイルと参照を照合して修正し、再検査する。旧版スキル名のエラーはファイル名までを返すため、該当する行はファイル内で探す。承認の範囲外の修正が要る場合は停止し、対象のパスと理由を示す。対象リポに残す指示ファイルが無い場合は、この修正と検査を省く。
 
 ## 9. 検査と結果の確認
 
-1. `node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml` と、次の表の検査を回す。通常の決定、機能一覧、画面、基盤、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。
+1. `node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml --json` と、次の表の検査を回す。通常の決定、機能一覧、画面、基盤、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。
 
    | 当てはまる場合 | 回す検査 |
    |---|---|
    | すべて | `X verifyCopies --phase final --only documents,use-cases,contracts,issues`、`H decisions`、`H contracts`、`H cross-cutting`、`H issues`、通常の決定・非機能・機能一覧の検査 |
    | 画面を取り込んだ | `H screens` と通常の画面の検査 |
-   | 準備まで・実装あり | `X verifyCopies --phase final --only scenarios`、`X verifyUnchanged --scope <scope>`、`H instructions`、`node scripts/check.mjs --mode ci`、テスト結果の比較 |
+   | 対象リポに残す指示ファイルがある | `H instructions` |
+   | 準備まで・実装あり | `X verifyCopies --phase final --only scenarios`、`X verifyUnchanged --scope <scope>`、`node scripts/check.mjs --mode ci`、テスト結果の比較 |
    | 実装あり | `X verifyCopies --phase final --only records` と完了済み機能ごとの実装記録の検査 |
 
    テスト結果の比較では、手順 2 で控えた旧版と同じテスト選択を使う。 `mkdir -p .distillery/logs/adoption/after` の後、その下にレポートを出し、前と同じ工程名で `.distillery/logs/adoption/after/reports.json` を作る。 `node <skills>/d2-adopt/scripts/testResults.js --repo <repo> --mode compare --reports .distillery/logs/adoption/after/reports.json --before .distillery/logs/adoption/before.json` で比較する。新しく足したテストは一括チェックで実行し、旧版の結果との比較には混ぜない。
-2. `X removeLegacy --scope <scope> --dry-run` の一覧とページ 1 の承認範囲を照合する。 `git diff --name-only <tag> --` で既存設定の差分、`git diff --name-only --diff-filter=A <tag> --` で追加ファイル、`git status --porcelain=v1 --ignored=matching --untracked-files=all` で残す未追跡ファイルを読む。未 commit の成果も含め、検査の全 JSON、当てはまった検査と該当しない理由を管理外の控えにまとめる。
+2. `X removeLegacy --scope <scope> --dry-run` の一覧とページ 1 の承認範囲を照合する。差し戻し後に新しい成果を足した場合は、その差分を名指しでステージしてから一覧を取る。`git diff --name-only <tag> --` で既存設定の差分、`git diff --name-only --diff-filter=A <tag> --` で追加ファイル、`git status --porcelain=v1 --ignored=matching --untracked-files=all` で残す未追跡ファイルを読む。未 commit の成果も含め、検査の全 JSON、当てはまった検査と該当しない理由を管理外の控えにまとめる。
 3. [ページ 3](pages.md#ページ-3-写しと検査の結果) で削除と取り込みの承認を人から得る。回答待ちは上の「ページ 2・3 の回答待ち」のとおり。**commit** は決定ログと、回答処理の結果の進行記録（`A update --step 9 --pending-page null`）。差し戻しで直した成果も再検査してから含める。
 
 ## 10. 旧版の削除と再検査
@@ -130,7 +138,7 @@
 2. 文書だけ、または `deliverPr.js mode` が `local` を返す場合は `A integrate`。準備まで・実装ありで `pr` の場合は `R open` → `R wait` → `R merge`。[通常の PR](../../d2-run/references/pr-delivery.md) の前提と検査結果の扱いに従い、取り込み可能と確認したときに `R merge` を呼ぶ。タイムアウトなら控えた同じ PR の待ちから続ける。作成が途中なら `R open` を再実行する。リモートで取り込み済みの片付けは `R merge`。
 3. 取り込みに失敗したら出力を読む。main が進み、既存の取り込みの口で更新できない場合は、ブランチを手で操作せず、開始時の commit と取り込み先を示して停止する。取り込み済みの変更は通常の流れで扱う。
 4. 完了報告に復旧用のタグ名と開始 commit、各件数、残った課題、人が片付ける未追跡ファイル、手動の trust 設定を載せる。PR 側の片付けでタグが消えた場合も、開始 commit を復旧の起点として示す。中ハーネスの trust は `python3 <mh>/scripts/trust_status.py .` の結果を載せる。
-5. 通常の起動の前提を確認し、名指しを付けずに `node <skills>/d2-common/scripts/nextAction.js <repo>` を回す。文書だけは基盤の段、準備までは最初の機能、実装ありは次の機能へ進む。乗り換えで登録した課題は通常の上流の直しで扱う。
+5. 通常の起動の前提を確認し、名指しを付けずに `node <skills>/d2-common/scripts/nextAction.js <repo>` を回し、返った結果に従う。先に片付ける未処理の課題などが無い場合は、文書だけは基盤の段、準備までは最初の機能、実装ありは次の機能へ進む。
 
 ## 取りやめ
 

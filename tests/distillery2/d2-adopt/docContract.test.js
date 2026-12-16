@@ -31,7 +31,10 @@ test('3 つの場合は契約の移し方と取り込み後の段が異なる', 
   includesAll(rows[0], ['documents-only', '正本へ 1 件も移さず', '通常の契約のコンパイルは回さない', '手元の main', '基盤の段']);
   includesAll(rows[1], ['prepared', '既存の移行ファイルが作る表', '最初の機能']);
   includesAll(rows[2], ['implemented', '完了済み機能が使う契約', '次の機能']);
-  assert.ok(flow.indexOf('英語名と slug を受け取り') < flow.indexOf('確定済みの機能一覧、要求と ADR'));
+  const slug = flow.indexOf('英語名と slug を受け取り');
+  const screen = flow.indexOf('確定済みの機能一覧、要求と ADR');
+  assert.ok(slug >= 0 && screen >= 0, '機能名の確定と画面の対応づけの両方が必要');
+  assert.ok(slug < screen, '機能名の確定を画面の対応づけより先に行う');
   includesAll(flow, ['deliverPr.js mode <repo>', 'R open', 'R wait', 'R merge', 'A integrate']);
 });
 
@@ -39,12 +42,15 @@ test('確認ページは範囲、決定、結果の順で必要な確認と戻�
   const sections = pages.split(/^## ページ \d /m).slice(1);
   assert.equal(sections.length, 3);
   includesAll(sections[0], ['まだ何も変えていません', '文書だけ、準備まで、実装あり', '写すもの、消すもの、残すもの、足りないもの', '行き先案', '変更してよい既存設定', '未確認事項', 'YAML ライブラリ']);
-  includesAll(sections[1], ['最初に、複数の元の規則', '1 つの元の決定を複数に分けた', '非機能の表に足した項目', 'テストコマンドの写し', '全件の対応', '取りやめ']);
-  includesAll(sections[2], ['最初に、検査が確かめていないもの', 'unchecked_details', 'review', '変えた設定のファイル', '足したファイル', '残した未追跡のファイル', 'その後に、写した件数', '消すファイル', '課題', 'テストの結果の前後', '取りやめ']);
+  includesAll(sections[1], ['最初に、複数の元の規則', '複数の元の決定を 1 つの ADR にまとめた', 'review.merged_decisions', '非機能の表に足した項目', 'テストコマンドの写し', '全件の対応', '[取りやめ](flow.md#取りやめ)']);
+  includesAll(sections[2], ['最初に、検査が確かめていないもの', 'unchecked_details', 'review', '変えた設定のファイル', '足したファイル', '残した未追跡のファイル', 'その後に、写した件数', '消すファイル', '登録・転記した課題', 'テストの結果の前後', '[取りやめ](flow.md#取りやめ)']);
+  const choices = sections[2].split('\n').find((line) => line.startsWith('- 選択肢は'));
+  assert.ok(choices, 'ページ 3 の選択肢が必要');
+  includesAll(choices, ['「削除して取り込む」', '「直す箇所を返す」', '「取りやめる」']);
 });
 
 test('保護対象の変更が必要なら停止し、開始後の戻し方は abort に従う', () => {
-  includesAll(adopt, ['確認ページ 1 の承認まではプロジェクトを読むだけ', '本番コード・既存のテスト・step 定義・移行ファイルを変える必要が出た場合は先へ進まず', 'adoptionState.js abort', '進行の記録を手で書かない']);
+  includesAll(adopt, ['確認ページ 1 の承認まではプロジェクトを読むだけ', '本番コード・既存のテスト・既存の step 定義・移行ファイルを変える必要が出た場合は先へ進まず', 'adoptionState.js abort', '進行の記録を手で書かない']);
   const abort = flow.split('## 取りやめ\n')[1];
   includesAll(abort, ['開始前は何もしない', 'A abort', 'core.hooksPath', '未 commit の変更', 'リモートに同名ブランチ', '別の worktree']);
 });
