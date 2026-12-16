@@ -83,14 +83,14 @@ contracts/
 | 順 | すること | 内容 |
 |---|---|---|
 | 1 | 読む | `docs/requirements/use-cases.yaml` の該当行、`features/<業務>/<slug>.feature`、RDRA の関連する条件/状態行、決定の記録 (`docs/adr/*.md` の `rules`)・開発ルール (`docs/rules/**`)・基盤の決めごと (`docs/foundation/conventions.md`) |
-| 2 | 契約を編集する | この UC が提供/利用する operation、message、table、コマンドを分割ファイルに足す。触るのは分割ファイル (`openapi/` `asyncapi/` `db/domains/` `cli/`) だけである |
+| 2 | 契約を編集する | この UC が提供/利用する operation、message、table、コマンドを分割ファイルに足す。編集の範囲は下の「手順 2 で編集するもの」に従う |
 | 3 | examples を書く | requestBody と、各 2xx/4xx response に example を付ける。コマンドには、起動するコマンドと、終了コードごとの例を付ける。下の「examples の書き方」に従う |
 | 4 | uc-index を更新する | `uc-index.yaml` の該当 `slug` に `operations` / `messages` / `tables` / `commands` を書く |
 | 5 | compile と validate をする | 先に、入口ファイルと `uc-index.yaml` の basis の行を書き換える (下の「basis の行」)。次に `compileContracts.js` → `compileRdbSchema.js` → `validateUcIndex.js`。examples の不足や参照のずれは、validate が exit 1 で止める |
 | 6 | 整形の検査を通す | 書いた・変えた `contracts/**` のファイル (生成物 `contracts/generated/**` は除く) に、実行設定 (`.distillery/config.yaml`) の `commands.format` を回して通す (`{files}` があればそのファイルを入れる)。落ちたら、その整形器でそのファイルだけを整形して直す。`commands.format` が無い構成では、この手順を飛ばす。ファイルを選べないコマンド (`{files}` が無い) では、`contracts/**` のファイルへの指摘だけを見る (ほかのファイルへの指摘は、この段では直さず、完了の条件にもしない)。直すのも完了の条件にするのも、どちらの場合も、今回書いた・変えたファイルへの指摘だけである。整形の検査は実装の後のゲートで初めて回るので、ここで通さないと、実装の後に契約の段まで巻き戻る |
 | 7 | 変えた要素を報告する | 足した・変えた・消した要素 (operation・メッセージ・表・コマンド) の ID を、報告に書く。機能の担当が、その要素の契約テストと移行ファイルを書く・直す |
 
-手順 2 で足すもの:
+### 手順 2 で編集するもの
 
 | 種別 | 足すもの |
 |---|---|
@@ -99,7 +99,10 @@ contracts/
 | RDB | 該当する `db/domains/<id>.yaml` に、テーブル、列、FK を足す |
 | コマンド | `cli/` の分割ファイルの `commands` に、コマンドの名前、提供するティア (`tier`)、終了コード、引数とオプション、標準入力・標準出力・標準エラーの決まりを足す |
 
-`contracts/planned/` にこの機能が使う要素があれば、手順 2 で既に正本にあるものを再利用し、ほかは写して [移管の表](../d2-adopt/references/adopt-contract.md#予定から正本へ移す) の該当行に `moved` を記録する。中身を変えるときは通常の契約の変更として扱う。
+手順 2 で編集するのは、上の分割ファイル (`openapi/`、`asyncapi/`、`db/domains/`、`cli/`) と次のファイルに限る。
+
+- この機能が使う予定の要素は、正本にあれば再利用する。新たに写した要素は `contracts/planned/transfers.json` の該当行に `moved` を記録する。中身を変えるときは通常の契約の変更として扱う。
+- 最初の DB 表を移して正本を作るときは、`contracts/contracts.json` に RDB 契約を加え、`contracts/db/rdb-schema.yaml` に入口を書く。
 
 やり直しで新しい受入基準が添えてあれば、既存の operation の応答・スキーマも直してよい。
 
@@ -158,7 +161,7 @@ mode=uc は、契約の中身を変えない呼び出しでも書き換える。
 | スクリプト | 役割 |
 |---|---|
 | `compileContracts.js <contracts-dir> [--check]` | OpenAPI / AsyncAPI / コマンドの契約を bundle し、UC ごとの contract-slice.json を生成 |
-| `compileRdbSchema.js <contracts-dir> [--check]` | RDB を bundle し、table-index と UC ごとの rdb-slice.yaml を生成 |
+| `compileRdbSchema.js <contracts-dir> [--check]` | カタログに RDB 契約があるときだけ DB を読み、bundle・table-index・UC ごとの rdb-slice.yaml を生成 |
 | `validateUcIndex.js <contracts-dir>` | 参照実在性と examples 必須ルールを検査 |
 | `classifyContractChanges.js --uc <slug> [--json]` | 変わった契約の生成物と契約テストを、この UC の分、他 UC の分、共有の分に分ける。d2-run が contract 段の受理時に使う |
 

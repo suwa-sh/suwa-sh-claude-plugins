@@ -36,10 +36,14 @@
    進行役は、対象リポに道具や依存を入れない。契約のまとめの道具 (OpenAPI か AsyncAPI の契約を持つ構成だけ) は、2 の契約の骨格の担当が入れる。ほかの道具は、5 の基盤の担当が入れる
 2. sub `d2-contract mode=skeleton`。担当が契約のまとめの道具を入れたとき (依存の一覧と lockfile が作業ツリーに増えたとき) は、受理の後すぐに、その 2 つだけを commit する: `git add package.json package-lock.json` → `git commit -m "foundation: contract bundle tools" -m "<attribution 行>"`
    (次の担当の受理で、前の担当の変更が範囲の外の変更に見えないようにする。`delivery: pr` のときは、pr-delivery.md のとおり、この commit の前に `git switch -c foundation/bootstrap`)
-3. (画面のティアがあれば) sub `d2-design`。design が部品を生成したときだけ `ui=true` とする。
-   派遣の前に、`docs/design/screens.yaml` に元の名前と経路を記録した画面があり、`docs/design/storybook-app` と合わせて `validateScreens.js` が通る場合は、既に移した画面部品を再生成せず `ui=true` として手順 4 へ進む。
-   画面のティアが無い (design を派遣しない) か、design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`
-   (前の実行の `docs/design/` が残っていても取り込まない)。design の完了報告が届くまで先へ進まない (subagent-template.md の例外)
+3. 画面のティアと移した画面の検査結果で分ける。
+
+   | 条件 | すること |
+   |---|---|
+   | 画面のティアが無い | `ui=false`。画面担当の派遣と完了報告の待機を省き、手順 4 へ進む |
+   | 画面のティアがあり、検査済みの移した画面がある | 元の名前と経路のある `docs/design/screens.yaml` と `docs/design/storybook-app` が `validateScreens.js` を通る場合。画面を再利用し、`ui=true`。画面担当の派遣と完了報告の待機を省き、手順 4 へ進む |
+   | 画面のティアがあり、検査済みの移した画面が無い | sub `d2-design`。完了報告が届くまで待ち、部品の生成を報告したら `ui=true`、画面を持たないため skip と報告したら `ui=false` |
+
 4. 契約の骨格と画面部品だけを先に commit する: `git add contracts docs/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`
    (`docs/design` が無ければ `contracts` だけ。変更が無ければ飛ばす)
 5. 進行役が、契約込みで作り直してから、基盤の担当を派遣する。
@@ -56,7 +60,7 @@
    4. 受理の検査をする (下の「受理の検査 (手順 5)」)。満たさなければ、結果を添えて担当に差し戻す。3 回続けて満たさなければ、報告を添えて人に見せ、先へ進まない。
       前の段の担当のファイルが整形か lint で落ちたときは、下の「前の段の担当のファイルが整形で落ちたとき」と「lint で落ちたとき」で直す。
       落ちたのが `full_check` だけで、担当が原因を止める課題として返したときは、差し戻さずに、下の「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」に従う
-6. 3 つの派遣 (契約の骨格・画面部品・基盤) の引き継ぎファイルを処理する。目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) を確かめ、基盤のレビュー (`--point foundation`) を回す。
+6. 実際に派遣した担当の引き継ぎファイルだけを処理する。目で確かめる項目 (`<skills>/d2-foundation/references/acceptance.md`) を確かめ、基盤のレビュー (`--point foundation`) を回す。
    レビュー後に契約や画面部品を直すときは、下の「契約・画面を直した後の手順」に従う。受理と当てはまる目視の項目を確かめてから、レビューの残りと確認へ進む。基盤の担当が直したものは手順 6 の commit にまとめる。
    `.distillery/config.yaml` の tiers / contracts / commands / capabilities と、受理の検査の結果を確認ページに載せ (モードの規則で人に返す問いがあるときだけ止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」。次の起動は、担当を派遣し直さずに、受理の検査の結果の確認から続ける)、
    承認後に `node <skills>/d2-common/scripts/genDocsReadme.js` で `docs/README.md` を更新し、`git add -A` → `git commit -m "foundation: skeleton, tests, ci" -m "<attribution 行>"`

@@ -179,7 +179,7 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.match(s3, /\| 開発ルール、依存の向きの検査の設定、実行設定、一括チェックと hook、`\.gitignore` の管理ブロック、構成図、入口の文書 \| 進行役 \(distillery2 のスクリプトを回す\) \|/);
   assert.match(s3, /\| ティアの骨格、テストの土台、qlty の設定、CI の定義、hook の導入、契約テスト、最初の移行ファイル、道具の導入 \| 基盤の担当 \(sub `d2-foundation`\) \|/);
   // 順: スクリプト → 契約の骨格 → 画面部品 → commit → 契約込みの作り直しと commit → 基盤の担当 → 受理の検査
-  const order = ['genRules.js --adr docs/adr --out docs/rules --cwd .', 'genGitignore.js --cwd .', '2. sub `d2-contract mode=skeleton`', '3. (画面のティアがあれば) sub `d2-design`', 'foundation: contracts and design', 'genArchitectureDoc.js docs/adr docs/adr/architecture.md', 'foundation: rules and config', 'sub `d2-foundation`。派遣文に `受理の検査の --base:', 'foundation: skeleton, tests, ci'];
+  const order = ['genRules.js --adr docs/adr --out docs/rules --cwd .', 'genGitignore.js --cwd .', '2. sub `d2-contract mode=skeleton`', '3. 画面のティアと移した画面の検査結果で分ける', 'foundation: contracts and design', 'genArchitectureDoc.js docs/adr docs/adr/architecture.md', 'foundation: rules and config', 'sub `d2-foundation`。派遣文に `受理の検査の --base:', 'foundation: skeleton, tests, ci'];
   let last = -1;
   for (const o of order) { const i = s3.indexOf(o); assert.ok(i > last, `③ の順: ${o}`); last = i; }
   // 手順から呼ばない生成器 (TypeScript 向けの骨格・テストの土台・CI・qlty・依存の導入・契約テスト) が、手順に無い
@@ -191,9 +191,8 @@ test('③ 基盤: 進行役がスクリプトを回し、契約の骨格と画�
   assert.ok(!s3.includes('npm install'), '③ の手順に、進行役が回す npm install が残っている');
   const contractSkill = raw('skills/d2-contract/SKILL.md');
   assert.match(contractSkill, /`npm install --save-dev --save-exact @redocly\/cli@2\.51\.1`[^\n]*`npm install --save-dev --save-exact @apidevtools\/json-schema-ref-parser@14\.2\.1`[^\n]*進行役は入れない。`mode=uc` では入れない/);
-  // 画面部品を取り込むかは、d2-run が design を派遣したかで決める (古い docs/design の有無で決めない)
-  assert.match(s3, /design が「画面を持たないプロダクトのため skip」と報告したら `ui=false`/);
-  assert.match(s3, /design の完了報告が届くまで先へ進まない/);
+  // 新規派遣で skip と報告したときも、画面を取り込まない。
+  assert.match(s3, /画面を持たないため skip と報告したら `ui=false`/);
   assert.match(s3, /画面部品の取り込み \(最後の行\) は `ui=true` のときだけ/);
   // 契約と画面部品は先に commit する (未 commit だと、実行設定などの basis が空になる。0.1.23)
   assert.match(s3, /`git add contracts docs\/design` → `git commit -m "foundation: contracts and design" -m "<attribution 行>"`/);
