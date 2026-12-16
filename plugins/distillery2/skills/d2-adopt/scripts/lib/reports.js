@@ -232,13 +232,13 @@ function compare(root, beforeFile, manifestFile, retryFile) {
   const retryRequired = [];
   const flaky = [];
   const previouslyFailed = [];
+  const added = [];
   const beforeSuites = new Set(before.suites.map(({ suite }) => suite));
   const index = new Map(after.suites.map((report) => [report.suite, report]));
   const retryIndex = new Map(retry?.suites.map(({ suite, format, tests }) =>
     [suite, { format, tests: testsByIdentity(tests) }]));
-  if (before.total !== after.total) errors.push(`テストの件数が変わりました (前: ${before.total}、後: ${after.total})`);
-  for (const { suite } of after.suites) {
-    if (!beforeSuites.has(suite)) errors.push(`${suite}: 前のレポートにありません`);
+  for (const { suite, tests } of after.suites) {
+    if (!beforeSuites.has(suite)) added.push(...tests.map((test) => ({ suite, ...test })));
   }
   for (const { suite, tests, format } of before.suites) {
     if (!index.has(suite)) { errors.push(`${suite}: 後のレポートにありません`); continue; }
@@ -247,12 +247,10 @@ function compare(root, beforeFile, manifestFile, retryFile) {
     for (const test of tests) {
       demand(hasName(test.name) && statuses.has(test.status), '前の記録のテスト結果が不正です: ' + suite);
     }
-    if (tests.length !== current.tests.length && before.total === after.total) {
-      errors.push(`${suite}: テストの件数が変わりました (前: ${tests.length}、後: ${current.tests.length})`);
-    }
     const currentGroups = testsByIdentity(current.tests);
+    const originalGroups = testsByIdentity(tests);
     const rerun = retryIndex.get(suite);
-    for (const [key, originals] of testsByIdentity(tests)) {
+    for (const [key, originals] of originalGroups) {
       const matches = currentGroups.get(key) ?? [];
       const remaining = new Map();
       for (const { status } of matches) remaining.set(status, (remaining.get(status) ?? 0) + 1);
@@ -267,6 +265,7 @@ function compare(root, beforeFile, manifestFile, retryFile) {
           remaining.set('passed', remaining.get('passed') - 1);
           previouslyFailed.push({ ...details, before: 'failed', after: 'passed' });
         } else if (status === 'passed' && remaining.get('failed') && originals.length === 1 && matches.length === 1) {
+          remaining.set('failed', remaining.get('failed') - 1);
           if (!retryFile) {
             retryRequired.push({ ...details, before: 'passed', after: 'failed' });
           } else {
@@ -281,12 +280,24 @@ function compare(root, beforeFile, manifestFile, retryFile) {
           errors.push(`${suite} / ${name} の結果が変わったか消えました (前: ${status})`);
         }
       }
+      // 同名の結果は、変更の無かった行を先に対応づける。余りは追加分だけを数える。
+      let extras = matches.length - originals.length;
+      for (const test of matches) {
+        const count = remaining.get(test.status) ?? 0;
+        if (extras <= 0 || count === 0) continue;
+        added.push({ suite, ...test });
+        extras--;
+        remaining.set(test.status, count - 1);
+      }
+    }
+    for (const [key, matches] of currentGroups) {
+      if (!originalGroups.has(key)) added.push(...matches.map((test) => ({ suite, ...test })));
     }
   }
   const list = (items) => ({ count: items.length, items });
   return {
     ok: !errors.length && !retryRequired.length, errors, before: before.total, after: after.total,
-    retry_required: list(retryRequired), flaky: list(flaky), previously_failed: list(previouslyFailed),
+    retry_required: list(retryRequired), flaky: list(flaky), previously_failed: list(previouslyFailed), added: list(added),
   };
 }
 

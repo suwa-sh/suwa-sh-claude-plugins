@@ -1722,7 +1722,7 @@ test('課題は完了した変更要求を除き、一部が保留の要求を�
   assert.match(call(repo, 'verifyCopies', [...ref, '--only', 'issues'], 1).errors[0], /件数/);
 });
 
-test('レポートを控え、件数・名前・スキップ状態が変わると比較を止める', (t) => {
+test('レポートを名前で比べ、追加を報告し、欠落やスキップ状態の変化で止まる', (t) => {
   const { repo } = fixture(t, { implemented: false });
   const manifest = 'reports.json';
   write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'report.tap', format: 'tap' }]));
@@ -1734,11 +1734,28 @@ test('レポートを控え、件数・名前・スキップ状態が変わる�
   write(repo, 'report.tap', '1..2\nok 1 外部 # SKIP\nok 2 送信\n');
   assert.equal(call(repo, 'testResults', compare).after, 2);
   write(repo, 'report.tap', '1..3\nok 1 外部 # SKIP\nok 2 追加\nok 3 送信\n');
-  assert.match(call(repo, 'testResults', compare, 1).errors[0], /件数/);
+  const added = call(repo, 'testResults', compare);
+  assert.deepEqual([added.before, added.after], [2, 3]);
+  assert.deepEqual(added.added, {
+    count: 1, items: [{ suite: '単体', name: '追加', path: ['追加'], status: 'passed' }],
+  });
+  write(repo, 'report.tap', '1..3\nok 1 外部 # SKIP\nok 2 追加\nok 3 別件\n');
+  assert.match(call(repo, 'testResults', compare, 1).errors[0], /送信.*消えました/);
   write(repo, 'report.tap', '1..1\nok 1 送信\n');
-  assert.match(call(repo, 'testResults', compare, 1).errors[0], /件数/);
+  assert.match(call(repo, 'testResults', compare, 1).errors[0], /外部.*消えました/);
   write(repo, 'report.tap', '1..2\nok 1 外部\nok 2 別件\n');
   assert.equal(call(repo, 'testResults', compare, 1).errors.length, 2);
+  write(repo, 'report.tap', '1..3\nok 1 送信\nok 2 外部 # SKIP\nnot ok 3 送信\n');
+  assert.deepEqual(call(repo, 'testResults', compare).added, {
+    count: 1, items: [{ suite: '単体', name: '送信', path: ['送信'], status: 'failed' }],
+  });
+  write(repo, 'second.tap', '1..1\nok 1 新工程\n');
+  write(repo, manifest, JSON.stringify([
+    { suite: '単体', file: 'report.tap', format: 'tap' },
+    { suite: '契約', file: 'second.tap', format: 'tap' },
+  ]));
+  assert.deepEqual(call(repo, 'testResults', compare).added.items.map(({ suite, name }) => [suite, name]),
+    [['契約', '新工程'], ['単体', '送信']]);
 });
 
 test('前後とも失敗したテストは同じ結果とし、前だけ失敗したテストは名前を返す', (t) => {
