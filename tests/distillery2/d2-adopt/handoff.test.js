@@ -459,6 +459,10 @@ test('詳細仕様と全体横断文書の下書きを登録し、衝突時は�
   write(requirements, [{ ...draft, file: requested, evidence: 'spec.md#運用' }]);
   assert.deepEqual(register('requirements').registered, ['docs/feedback/運用-2.md']);
   assert.equal(check('issues').issues, 1);
+  write(cross, [{ path: original, action: 'issue', to: 'docs/feedback/新規.md', draft }]);
+  check('cross-cutting', /通常ファイルがありません: docs\/feedback\/新規\.md/);
+  assert.deepEqual(register('cross-cutting').registered, ['docs/feedback/新規.md']);
+  assert.equal(check('cross-cutting').files, 1);
   write(cross, [{ path: original, action: 'issue', to: requested, draft }]);
   assert.deepEqual(register('cross-cutting').registered, ['docs/feedback/運用-3.md']);
   assert.equal(check('cross-cutting').files, 1);

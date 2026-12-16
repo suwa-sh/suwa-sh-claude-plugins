@@ -84,7 +84,7 @@
 
 1. `X copyContracts` と `X verifyCopies --phase copied --only contracts`。元に機能一覧が無い場合は `node <skills>/d2-requirements/scripts/genUseCases.js docs/requirements/requirements.yaml docs/requirements/rdra/BUC.tsv docs/requirements/use-cases.yaml` で候補を生成し、旧版の仕様イベントに機能一覧があれば元の業務・BUC・機能との一致を確かめる。
 2. 派遣表「乗り換え 要求」で [要求の担当](adopt-requirements.md) の機能名確定を行う。旧版の仕様、要求・RDRA、ADR、点検の未確定欄、予定の契約、機能一覧を渡す。確定した機能の英語名と slug を受け取り、[機能一覧の検査](scripts.md#担当の成果の受け取り) を通す。`X verifyCopies --phase final --only use-cases` も通す。画面の対応づけと課題の登録はこの後に行う。
-3. 派遣表「乗り換え 契約」で [全体横断文書](adopt-contract.md#全体横断文書) の行き先の表を受け取る。点検の一覧と承認済みの行き先、`copyContracts.js` の結果、予定の契約、ADR 対応表、機能一覧を渡す。登録済み課題を参照する行があれば手順 6 の登録後に `H cross-cutting`、無ければここで回す。文書だけでは同じ派遣で、契約の移管の表と予定の対応も受け取る。`H contracts` と `X verifyCopies --phase final --only contracts` を通し、すべての契約を予定の状態に留める。正本に移す処理は次回の基盤へ渡す。
+3. 派遣表「乗り換え 契約」で [全体横断文書](adopt-contract.md#全体横断文書) の行き先の表を受け取る。点検の一覧と承認済みの行き先、`copyContracts.js` の結果、予定の契約、ADR 対応表、機能一覧を渡す。課題にする行 (`action: "issue"`) が 1 件でもあれば、新しい下書きだけの場合も手順 6 の登録後に `H cross-cutting` を回す。その行が無ければここで回す。文書だけでは同じ派遣で、契約の移管の表と予定の対応も受け取る。`H contracts` と `X verifyCopies --phase final --only contracts` を通し、すべての契約を予定の状態に留める。正本に移す処理は次回の基盤へ渡す。
 4. 点検に旧版の画面があれば、派遣表「乗り換え 画面」で [画面の担当](adopt-design.md) に旧版の画面と Storybook、確定済みの機能一覧、要求と ADR を渡す。`H screens` と [通常の画面の検査](scripts.md#担当の成果の受け取り) を回す。旧版に画面が無ければ派遣と画面の検査を省く。
 5. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` を回す。**commit** は予定の契約、移管の表と予定の対応、全体横断文書の行き先の表と写し、機能一覧、`docs/design/**`、登録した課題、入口文書と課題一覧。
 
