@@ -98,7 +98,7 @@
 | 乗り換え 要求 | `docs/requirements/**` |
 | 乗り換え 契約 | `contracts/**` |
 | 乗り換え 画面 | `docs/design/**` |
-| 乗り換え 基盤 | `<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>`、`features/**/*.feature`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md`、`.gitignore`、`docs/README.md`、`<run>/reports/**`、既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。本番コード・既存のテスト・step 定義・移行ファイルは保護する |
+| 乗り換え 基盤 | `<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>`、`features/**/*.feature`、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md`、`.gitignore`、`docs/README.md`、`<run>/reports/**`、既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する |
 | 乗り換え 実装の記録 | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**`、`<run>/reports/**`、`<run>/issues/<ts>_asbuilt_<slug>.md` |
 | ① 要求の差分 (画面部品) | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ② 決定の差分 (ADR) | `docs/adr/**`、`docs/nfr/**`、`.distillery/logs/decide-<issue>.result.json` |

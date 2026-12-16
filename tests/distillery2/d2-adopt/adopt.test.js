@@ -1686,6 +1686,21 @@ test('実行設定は保護を緩めず、控えの設定一覧と新規ファ�
   assert.match(call(repo, 'verifyUnchanged', scoped, 1).errors.join(' '), /保護対象.*package\.json.*保護対象.*service\/src/);
 });
 
+test('見本の step 定義を新規ファイルに列挙し、既存の定義への変更は拒む', (t) => {
+  const existing = 'features/step_definitions/existing.steps.js';
+  const sample = 'features/step_definitions/foundation-sample.steps.js';
+  const { repo } = fixture(t, { implemented: false, change(target) {
+    write(target, existing, '// 既存の定義\n');
+  } });
+  const { scoped } = inspectScope(t, repo);
+  call(repo, 'copyUseCases', ref);
+  call(repo, 'tagScenarios', ref);
+  write(repo, sample, '// 見本の定義\n');
+  assert.ok(call(repo, 'verifyUnchanged', scoped).new_files.includes(sample));
+  write(repo, existing, '// 既存の定義を変更\n');
+  assert.ok(call(repo, 'verifyUnchanged', scoped, 1).errors.includes(`保護対象が変わりました: ${existing}`));
+});
+
 test('課題は完了した変更要求を除き、一部が保留の要求を残す', (t) => {
   const { repo } = fixture(t, { implemented: false, change(target) {
     write(target, 'docs/pipeline/feedback-requests/sample.md',
