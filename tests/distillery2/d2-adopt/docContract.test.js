@@ -46,11 +46,24 @@ test('commit を作る乗り換え操作は略記でも再試行でも attributi
 });
 
 test('要求の形式と写しを確認し、決定を承認する前に非機能の理由を照合する', () => {
-  const step = number => flow.split(`## ${number}.`)[1].split(`## ${number + 1}.`)[0];
   assert.match(step(3), /validateRequirements\.js docs\/requirements\/requirements\.yaml --json/);
   assert.match(step(4), /verifyCopies --phase final --only documents[^\n]+H decisions[\s\S]+ページ 2/);
   assert.match(step(5), /verifyCopies --phase final --only use-cases[\s\S]+H contracts[^\n]+verifyCopies --phase final --only contracts/);
   assert.match(step(7), /verifyCopies --phase final --only contracts[^\n]+手順 4 と同じ決定の検査・レビュー・承認/);
+  assert.match(step(4), /reviewStep\.js run[^\n]+ページ 2 の提示や推奨による承認の前にこの項の検査を回し直す/);
+  assert.match(step(7), /レビューで契約や ADR の行き先を直したら、承認の前にこの項の契約の検査も回し直す/);
+  assert.match(step(7), /手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける/);
+});
+
+test('DB の入口の元の版を同じ正本からたどれる別の欄に移す', () => {
+  const items = contract.split('DB の入口の `schema_version` は')[1].split('\n')[0];
+  includesAll(items, [
+    '正本の形式の値を保つ',
+    '正本の入口からたどれる YAML・JSON の別の欄 (`/metadata/legacy/schema_version` など) に移し',
+    '`destination` にその欄の JSON Pointer を書く',
+    'この値の行き先に ADR や規約の写しは指定できない',
+    '分割ファイルの直下にある `schema_version` は、元と同じ欄の値も保つ',
+  ]);
 });
 
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
@@ -181,6 +194,8 @@ test('派遣の種類ごとに課題下書きの置き場と登録方法を示�
   const step8 = flow.split('## 8.')[1].split('## 9.')[0];
   assert.match(step8, /課題下書きの一覧[^\n]+feedbackBatch\.js file-issues <run>[^\n]+登録先の[^\n]+ステージ[^\n]+課題一覧を作り直す/);
   assert.match(flow, /copyIssues --drafts requirements[^\n]+copyIssues --drafts cross-cutting/);
+  assert.match(step(5), /課題にする行 \(`action: "issue"`\) が 1 件でもあれば、新しい下書きだけの場合も手順 6 の登録後に `H cross-cutting` を回す。その行が無ければここで回す/);
+  assert.match(step(6), /copyIssues --drafts cross-cutting[\s\S]+H cross-cutting/);
   assert.match(read('d2-adopt/references/adopt-requirements.md'), /進行役は `X copyIssues --drafts requirements`/);
   assert.match(read('d2-adopt/references/adopt-contract.md'), /進行役は `X copyIssues --drafts cross-cutting`/);
 });
@@ -267,4 +282,133 @@ test('手順・分岐・再開の説明は各節の行を保つ', () => {
     ['---', 8], ['## 流れ', 14], ['## 乗り換えの範囲', 7],
     ['## 再開', 13], ['## 止まる条件と取りやめ', 6], ['## 細目の文書', 7],
   ]);
+});
+
+// 受け取りと再開に必要な指示を、実行する節の中で確認する。
+const instructions = [
+  ["../CHANGELOG.md", "### Fixed (この版の実地確認で見つかった問題)", [
+    "### Fixed (この版の実地確認で見つかった問題)",
+    "**乗り換えの準備が対象リポを変えないようにした**。",
+    "旧版の YAML を読むライブラリは、スクリプトが返すリポの外の置き場に入れ、スクリプトがそこから自動で読む。",
+    "最初の確認ページと範囲の控えも同じ置き場に保存する。",
+    "**公開しない確認ページでも答え待ちから再開する**。",
+    "答え待ちの記録は、URL またはローカルの絶対パスのどちらかで受け付ける。",
+    "**乗り換えの commit に共同作成者の行を付ける**。",
+    "進行役が `--co-author` で値を渡した開始・手順ごと・完了の commit が対象。",
+    "**旧版の文書との一致を、人が決定を承認する前に確かめる**。",
+    "非機能の理由の書き換えは、決定の受け取りの時点で差し戻す。",
+    "**課題の下書きの登録と、派遣の前後の照合をスクリプトにした**。",
+    "進行役が自作の道具で補う必要をなくした。",
+    "**文書だけの乗り換えの後の基盤で、DB の契約の照合が必ず落ちる問題を直した**。",
+    "DB の入口の版は正本の形式の値のままにし、元の値は担当が書いた行き先の欄で照合する。",
+  ]],
+  ["d2-adopt/references/adopt-contract.md", "## 全体横断文書", [
+    "新規の課題は同じ行に `draft: {target_step, title, body, from_uc}` を付ける。",
+    "戻し先は `requirements` または `contract`、機能を特定できなければ `from_uc` は省く。",
+    "登録した課題の `evidence` に元の `path` が入る。",
+  ]],
+  ["d2-adopt/references/dispatch.md", "# 派遣の成果の受け取り", [
+    "引き継ぎとレポートも実際のパスを `--path` に渡す。",
+    "控えには `.distillery/logs/adoption/` 配下で今回の派遣に専用の JSON パスを使う。",
+    "前から差分があるファイルをさらに変えた場合も `changed` に返す。",
+    "範囲外の変更や通常ファイル以外の変更があれば差し戻す。",
+    "今回の無視対象外の未追跡ファイルは `untracked` に返る。",
+  ]],
+  ["d2-adopt/references/flow.md", "# 乗り換えの手順", [
+    "受け取り時は `node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。",
+    "今回の変更を派遣ごとの書き込み範囲と照合する。",
+    "成果が本当に 0 件と確かめた場合だけ、`--path` に代えて `--empty` を使う。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 1. 点検と範囲の確認", [
+    "点検がほかの理由で失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 2. 開始と前提の展開", [
+    "開始前の新しい承認で以前の控えが残っている場合は、別名に移してから新しい控えを書き出す。",
+    "開始済みの再開では承認時の控えを使う。",
+  ]],
+  ["d2-adopt/references/flow.md", "### ページ 2・3 の回答待ち", [
+    "ページを開いた出力の `opened.asks` と `opened.log_lines`",
+    "`--path` はページの検査に使った入力ファイルごとに渡す。",
+    "`A update` は通常の控えにある開いたページと同じ実在ファイルを受け付ける。",
+    "ページ 3 なら `number` は 3。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 5. 予定の契約、機能の名前と画面", [
+    "正本に移す処理は次回の基盤へ渡す。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 6. 課題", [
+    "衝突した登録先は別のパスに割り当てられ、対応する一覧も更新される。",
+    "確定前に `S capture --kind accepted --receipt <手順 6 の控え> --path <検査した入力のパス> ...` で控える。",
+    "`--path` には上記の課題下書きの一覧、課題ファイル、行き先の表のパスを個別に渡す。",
+    "再開時に `S compare` で入力が一致すれば、派遣と写しを省き、この項の検査から続ける。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 7. 正本、実行設定と完了済み機能の証拠", [
+    "`to` が `docs/adr/` 配下を指す行があれば",
+    "契約の検査は ADR への転記が無い場合もこの時点で行う。",
+    "一致すれば、契約担当と決定の担当の再派遣を省き、正本と対応の検査を回し直す。",
+    "受け取り済みの入力は `S capture --kind accepted --receipt <契約の控え> --path <契約の入力のパス> ...` で控える。",
+    "`--path` には上記の正本と各表、依存一覧と lockfile、登録した課題のうち今回の入力になったパスを個別に渡す。",
+    "再承認が無い場合も、再開時に `S compare` で入力が一致すれば再派遣を省き、先の契約の検査から続ける。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 8. 基盤と実装の記録", [
+    "`--path` には受理した実装の記録、エビデンス、引き継ぎ、該当する課題下書きと登録記録・課題ファイルのパスを個別に渡す。",
+    "基盤のツリー、検査結果、下書きと登録先の対応も管理外に保存する。",
+  ]],
+  ["d2-adopt/references/flow.md", "## 9. 検査と結果の確認", [
+    "確定した入力は `S capture --kind accepted --receipt <生成の控え> --path <確定した生成器の入力のパス> ...` で控え",
+    "`--path` は [作り直す生成物](regeneration.md) の表で今回使う入力ファイルごとに渡す。",
+    "差し戻しの途中から再開したら `S compare` で入力を照合する。",
+  ]],
+  ["d2-adopt/references/scripts.md", "# スクリプトの入出力", [
+    "見つからなければ同じ順で `js-yaml` を探す。",
+    "どちらも見つからなければ作業用の置き場の `node_modules/yaml` を探す。",
+    "解決した実体が探索先の `node_modules` 内にある場合だけ読み込む。",
+    "すべて見つからない場合は理由と導入コマンドを表示して停止する。",
+    "省略時は旧版の実装設定の `specs_root` を使い、その設定も無ければリポ内の `docs` を見る。",
+    "引数または `specs_root` で指定した置き場から要求を読めないときは、リポ内の `docs` に切り替えずに停止する。",
+    "`copyIssues.js`",
+    "下書きの登録は `--drafts requirements\\|cross-cutting`",
+    "`files`、`count`。",
+    "下書き登録では登録先の一覧 `registered` も返し",
+  ]],
+  ["d2-adopt/references/scripts.md", "## 起動と進行の記録", [
+    "値を渡すと作成する commit に `Co-Authored-By` を付ける。",
+    "`workspace`",
+    "絶対パスを `directory` に返す。",
+    "同じ worktree では再開時も同じ場所を使う",
+    "答え待ちはページ番号 `number` (2 または 3) と",
+    "両方を指定できる。",
+    "`decisionLog.js page-open` の控えにある開いたページと同じ実在の通常ファイルを渡す。",
+    "答えを処理したら `null`",
+    "| `await-page` | `state.pending_page` の `file` または `url` が指す確認ページの答えを読む |",
+  ]],
+  ["d2-adopt/references/scripts.md", "## 派遣と検査済み成果の控え", [
+    "## 派遣と検査済み成果の控え",
+    "`dispatchState.js <操作> --repo <repo> --ref <復旧用タグ> --receipt <リポ相対の JSON>` で呼ぶ。",
+    "控えは Git の管理外の `.distillery/logs/adoption/` に置く。",
+    "| 操作 | 引数 | 主な出力 |",
+    "`capture`",
+    "`--kind dispatch` と",
+    "検査後は `--kind accepted` と成果ごとの `--path` を渡す。",
+    "成果が本当に 0 件の場合は `--path` の代わりに `--empty` を渡す",
+    "`receipt`、`kind`、`head`、記録した `paths`。",
+    "同じパスの異なる控えは上書きできない",
+    "`compare`",
+    "共通の引数のみ",
+    "`kind`、`changed`、`errors`。",
+    "派遣の控えとの比較は変更のうち `untracked` と `new_files` も返す。",
+    "範囲外の変更、index や HEAD の変更、検査済み成果の不一致があれば `ok: false` と終了コード 1",
+  ]],
+  ["d2-requirements/references/use-cases.md", "### 再生成で引き継がれるもの", [
+    "既存の use-cases.yaml があれば",
+    "既存の行に名前の組が無い場合だけ、uc_id の一致で引き継ぐ。",
+  ]],
+];
+
+test('乗り換えの修正に必要な手順が、実行する節にすべてある', () => {
+  for (const [file, heading, required] of instructions) {
+    const sections = read(file).split(/(?=^#+ )/m);
+    const section = sections.find(body => body.split('\n')[0] === heading);
+    assert.ok(section, `節が必要: ${file} ${heading}`);
+    includesAll(section, required);
+  }
 });
