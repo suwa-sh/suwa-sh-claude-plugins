@@ -926,10 +926,11 @@ test('CI のログ: 全体の状態のファイル (pr-status.json) そのもの
   const p = path.join(r.root, '.distillery/logs/pr-status.json');
   fs.rmSync(p, { force: true });
   fs.symlinkSync(outside, p);
-  assert.equal(r.run('status', r.root).json.prs[0].state, 'ci_failed');
+  const status = r.run('status', r.root).json;
+  assert.equal(status.prs[0].state, 'ci_failed');
+  assert.match(status.file_error, /通常ファイル/);
   assert.equal(fs.readFileSync(outside, 'utf8'), 'keep\n');
-  assert.equal(fs.lstatSync(p).isSymbolicLink(), false, 'リポの中のふつうのファイルに置き換わる');
-  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).prs[0].state, 'ci_failed');
+  assert.equal(fs.readlinkSync(p), outside);
 });
 
 test('wait: 1 回の呼び出しの中で、ほかの CI が終わるまで照会を繰り返してから、落ちた状態とログの末尾を返す', () => {
@@ -1072,7 +1073,7 @@ test('CI のログ: 置き場が symlink でリポの外を指す・同じ名前
   assert.ok(out.checks.failing[0].log_tail);
   assert.equal('failure_file' in out, false);
   assert.deepEqual(fs.readdirSync(outside), []);
-  // ファイルと同じ名前の symlink が外のファイルを指す: 指す先は変えず、symlink を通常のファイルに置き換える
+  // ファイルと同じ名前の symlink が外のファイルを指す場合は、両方を保持する。
   fs.rmSync(path.join(r.root, '.distillery/logs/ci-failure'));
   fs.mkdirSync(path.join(r.root, '.distillery/logs/ci-failure'));
   const victim = path.join(outside, 'victim.txt');
@@ -1080,9 +1081,9 @@ test('CI のログ: 置き場が symlink でリポの外を指す・同じ名前
   const file = path.join(r.root, '.distillery/logs/ci-failure/upstream__i1.json');
   fs.symlinkSync(victim, file);
   const out2 = r.run('status', r.root).json.prs[0];
-  assert.equal(out2.failure_file, '.distillery/logs/ci-failure/upstream__i1.json');
+  assert.equal('failure_file' in out2, false);
   assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n');
-  assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
+  assert.equal(fs.readlinkSync(file), victim);
 });
 
 test('CI のログ: CI が落ちていないときに前の失敗のファイルを消す所でも、置き場が symlink で外を指していたら、指す先のファイルを消さない', () => {
@@ -1108,15 +1109,33 @@ test('CI のログ: 置き場の親 (.distillery/logs) が symlink で外を指�
   const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'd2pr-outside-parent-')), 'logs');
   fs.renameSync(path.join(r.root, '.distillery/logs'), outside);
   fs.symlinkSync(outside, path.join(r.root, '.distillery/logs'));
-  const out = r.run('status', r.root).json.prs[0];
+  const status = r.run('status', r.root).json;
+  const out = status.prs[0];
   assert.equal(out.state, 'ci_failed');
   assert.ok(out.checks.failing[0].log_tail);
   assert.equal('failure_file' in out, false);
   assert.equal(fs.existsSync(path.join(outside, 'ci-failure')), false);
-  // 全体の状態のファイル (pr-status.json) も同じ置き場にある。状態は書くが、CI のログの末尾は外へ書かない
-  const written = JSON.parse(fs.readFileSync(path.join(outside, 'pr-status.json'), 'utf8')).prs[0];
-  assert.equal(written.state, 'ci_failed');
-  assert.equal(written.checks.failing[0].log_tail, null);
-  assert.match(written.checks.failing[0].log_note, /置き場が symlink/);
-  assert.equal(fs.readFileSync(path.join(outside, 'pr-status.json'), 'utf8').includes(out.checks.failing[0].log_tail.split('\n')[0]), false);
+  assert.match(status.file_error, /置き場の親/);
+  assert.equal(fs.existsSync(path.join(outside, 'pr-status.json')), false);
+});
+
+test('PR の状態と CI ログを保存するとき、同じ名前の利用者の JSON は保持する', () => {
+  const r = makeRepo();
+  const name = 'feature/book-room';
+  const head = branch(r.root, name);
+  assert.equal(r.run('open', r.root, '--branch', name).code, 0);
+  const statusPath = '.distillery/logs/pr-status.json';
+  const failurePath = '.distillery/logs/ci-failure/feature__book-room.json';
+  const personal = '{"purpose":"user"}\n';
+  w(r.root, statusPath, personal);
+  w(r.root, failurePath, personal);
+  for (const result of ['fail', 'pass']) {
+    checks(r, head, result);
+    const status = r.run('status', r.root).json;
+    assert.match(status.file_error, /以前の出力/);
+    assert.equal('failure_file' in status.prs[0], false);
+    for (const file of [statusPath, failurePath]) {
+      assert.equal(fs.readFileSync(path.join(r.root, file), 'utf8'), personal);
+    }
+  }
 });

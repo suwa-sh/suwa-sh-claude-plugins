@@ -85,6 +85,33 @@ function prepareBody(root, branch, content) {
   return newTempFile(`${record}.body`, content);
 }
 
+function updateOutput(root, file, owns, contents) {
+  const read = () => {
+    if (!safeFile(root, file)) return null;
+    const raw = fs.readFileSync(file, { encoding: 'utf8', flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW });
+    if (!owns(JSON.parse(raw))) throw new Error(`以前の出力だと確認できません: ${file}`);
+    return raw;
+  };
+  const previous = read();
+  const unchanged = () => {
+    if (read() !== previous) throw new Error(`以前の出力が変わりました: ${file}`);
+  };
+  if (contents === undefined) {
+    if (previous !== null) {
+      unchanged();
+      fs.unlinkSync(file);
+    }
+    return;
+  }
+  safeFile(root, file, { mkdir: true });
+  const temporary = newTempFile(file, contents);
+  try {
+    unchanged();
+    if (previous === null) fs.linkSync(temporary.file, file);
+    else fs.renameSync(temporary.file, file);
+  } finally { temporary.remove(); }
+}
+
 /** 控えのファイルが、別のブランチのものなら誤りにする (ファイル名が重なる 2 つのブランチ) */
 function requireSameBranch(rec, branch, p) {
   if (rec && rec.branch !== undefined && rec.branch !== branch) {
@@ -135,4 +162,4 @@ function removeRecord(root, branch, previous = readRecord(root, branch)) {
   if (previous) fs.unlinkSync(recordPath(root, branch));
 }
 
-module.exports = { MODES, DEFAULT_MODE, ADOPTION_PREFIX, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord, prepareBody, newTempFile };
+module.exports = { MODES, DEFAULT_MODE, ADOPTION_PREFIX, KINDS, deliveryMode, kindOf, recordsDir, recordPath, statusPath, readRecord, readRecords, writeRecord, removeRecord, prepareBody, updateOutput };
