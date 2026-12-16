@@ -404,6 +404,10 @@ test('指示ファイルに旧版のスキル名と削除するパスが残っ�
     write('AGENTS.md', `${ref}\n`);
     assert.equal(check('instructions').files, 1);
   }
+  write('AGENTS.md', '設計は docs/arch/latest/ を読む。\n');
+  check('instructions', /削除予定/);
+  write('docs/arch/latest/new-grade.yaml', 'version: 2\n');
+  assert.equal(check('instructions').files, 1, '新しいファイルが残るフォルダへの参照は通す');
 });
 
 test('詳細仕様の課題は通常の戻し先、本文、元の根拠を持つ', (t) => {

@@ -1059,7 +1059,8 @@ test('第3回・指摘2: API カタログの空欄は同じ機能の DB・コマ
 
 test('第3回・指摘1: 実行属性が無くても旧版の配置で設定指定を拒む', (t) => {
   const paths = ['service/src/main.txt', 'service/test/main.test', 'service/features/steps/main.steps',
-    'features/uc/steps/main.steps', 'features/atdd/steps/main.steps', 'service/migrations/001.sql'];
+    'features/uc/steps/main.steps', 'features/atdd/steps/main.steps', 'features/step_definitions/main.steps',
+    'service/migrations/001.sql'];
   const { repo } = fixture(t, { implemented: false, change(target) {
     for (const file of paths) write(target, file, '保護');
     edit(target, CONF, (text) => text + 'datastore_owner: service\n');

@@ -468,12 +468,18 @@ function mentionsPath(body, path, directory) {
 function instructions(source) {
   const { target, baseline } = source;
   const removed = new Set(removalPaths(source, [...baseline.entries.keys()]));
-  const candidates = new Set([...baseline.entries.keys(), ...listGit(source, ['--cached', '--others', '--exclude-standard'])]);
+  const current = listGit(source, ['--cached', '--others', '--exclude-standard']);
+  const candidates = new Set([...baseline.entries.keys(), ...current]);
   const directories = new Set();
   const keptParents = new Set();
   for (const entry of baseline.entries.keys()) {
     const parents = removed.has(entry) ? directories : keptParents;
     for (let dir = posix.dirname(entry); dir !== '.'; dir = posix.dirname(dir)) parents.add(dir);
+  }
+  // 消した後に新しいファイルが残るフォルダ (例: 非機能の表の置き場) は、消す予定のフォルダではない。
+  for (const entry of current) {
+    if (removed.has(entry)) continue;
+    for (let dir = posix.dirname(entry); dir !== '.'; dir = posix.dirname(dir)) keptParents.add(dir);
   }
   const paths = [...[...removed].map((path) => ({ path, directory: false })),
     ...[...directories].filter((dir) => !keptParents.has(dir)).map((path) => ({ path, directory: true }))];
