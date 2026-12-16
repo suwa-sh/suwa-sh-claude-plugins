@@ -31,15 +31,17 @@
 ## 2. 開始と前提の展開
 
 1. 承認された設定一覧で `node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source> --write-scope <scope> --allow-setting <パス> ...` を回す。`--allow-setting` は承認済みの既存ファイルごとに 1 回。空なら付けない。`<scope>` は対象リポと仕様の置き場の外にある今回専用の絶対パスで、再開できるようページの控えに残す。点検結果が承認した範囲と異なれば手順 1 に戻る。
-2. `A begin --source <source>` を呼ぶ。読み取れるリモートに同名ブランチがあると停止する。リモートが読めない状態で開始できた場合は PR の送信時に照合される。`state.start_commit` と控えの `commit` が異なれば取りやめる。開始が済んでいれば同じ `begin` の結果に従う。
+2. ページ 1 の問い・承認の答え・範囲の控えのパスを、今回のリポ外の作業用ディレクトリに控えてから `A begin --source <source>` を呼ぶ。読み取れるリモートに同名ブランチがあると停止する。リモートが読めない状態で開始できた場合は PR の送信時に照合される。`state.start_commit` と控えの `commit` が異なれば取りやめる。開始が済んでいれば同じ `begin` の結果に従う。
 3. 準備まで・実装ありでは、旧版の CI と同じコマンドと選択条件で旧版のテストを回す。コマンド、工程名、作業ディレクトリ、タグなどの選択条件を値まで控え、削除後も同じ条件を渡せるようにする。 `mkdir -p .distillery/logs/adoption/before` を実行し、工程ごとにテスト名と結果を含むレポートをその下へ出す。旧版の CI の条件で実行対象が空の工程は、理由を控えて前後ともレポートの一覧から除く。[一覧の形式](scripts.md#起動と進行の記録)で `.distillery/logs/adoption/before/reports.json` を作る。 `node <skills>/d2-adopt/scripts/testResults.js --repo <repo> --mode capture --reports .distillery/logs/adoption/before/reports.json` の JSON を `.distillery/logs/adoption/before.json` に控える。結果を確定できない、コマンドが選択条件を再現できない場合は取りやめる。文書だけではこの処理を省く。
 4. ページ 1 の前提の確認で `harness.applied: false` なら、作業ブランチで中ハーネスを展開する。信頼済みの `<mh>` の解決、Python と PyYAML の確認は [中ハーネスの展開](../../d2-run/references/startup.md#中ハーネスの展開) のとおり。 `mkdir -p .distillery/logs/mid-harness` の後、`python3 <mh>/scripts/inventory.py . --out .distillery/logs/mid-harness/inventory.json` を実行してページ 1 の配置と照合する。 `python3 <mh>/scripts/scaffold.py . --targets claude-code,codex`、`python3 <mh>/scripts/gen_adapters.py .`、`python3 <mh>/scripts/check_drift.py .` の順に回す。既存の指示は承認された配置を使い、対象外の資産を保持する。手書きの agent や既存の adapter と衝突し、生成が止まった場合はパスを示して取りやめる。通常の main 用の branch 判定と単独 commit に代えて、作業ブランチで今回の `update` に含める。 `harness.applied: true` なら既存の構成を使う。
-5. `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` でログを管理外にし、控えと検査結果を `.distillery/logs/adoption/` に置く。中ハーネスのファイルが無視対象になっていないことを確かめる。ページ 1 の答えを `D add --page page:adopt-scope:approve --question <問い> --answer <回答> --by human` で記録する。
-6. **commit** は中ハーネス、承認済みの既存設定の差分、`.gitignore`、決定ログ。 `A update --step 2` 後に `node <skills>/d2-common/scripts/prereq.js <repo>` が exit 0 であることを確かめる。
+5. `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` でログを管理外にし、控えと検査結果を `.distillery/logs/adoption/` に置く。中ハーネスのファイルが無視対象になっていないことを確かめる。ページ 1 の答えを `D add --page page:adopt-scope:approve --question <問い> --answer <回答> --by human` で記録する。再開時は `D list --format json` で同じ問いと答えが記録済みかを確かめ、記録済みならその行を使う。
+6. **commit** は中ハーネス、承認済みの既存設定の差分、`.gitignore`、決定ログ。
 
 再開で手順 2 が未完了なら、同じ範囲の控えと `before.json` を読み、保存済みの結果があれば取得を繰り返さない。旧版以降の設定変更があり、変更前のテストの結果が残っていない場合は取りやめる。
 
 ## 3. 要求と機能一覧の写し
+
+写しを始める前に `node <skills>/d2-common/scripts/prereq.js <repo>` が exit 0 であることを確かめる。失敗したら `harness` と不足する前提を示して止まる。手順 2 の commit の直後から再開した場合もこの検査を行う。
 
 1. `X copyDocuments`、`X copyUseCases`。前者の `regenerate` が返した各配列の先頭のスクリプトを `<skills>` 基準で解決し、残りを引数として `node` で回す。
 2. `X verifyCopies --phase copied --only documents,use-cases`。元の機能一覧が無い場合は手順 5 の生成を待つ。転記直後の未確定欄はここで機械が許した範囲に限る。
@@ -112,7 +114,7 @@
 
 ## 9. 検査と結果の確認
 
-1. `node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml --json` と、次の表の検査を回す。要求の検査は標準出力の人向け要約に続く JSON を控える。通常の決定、機能一覧、画面、基盤、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。
+1. 差し戻しで入口文書や課題一覧の元になる成果が変わった場合は、`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で更新する。`node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml --json` と、次の表の検査を回す。要求の検査は標準出力の人向け要約に続く JSON を控える。通常の決定、機能一覧、画面、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。基盤の受理は手順 8 で行い、ここでは下表の一括チェックを回す。
 
    | 当てはまる場合 | 回す検査 |
    |---|---|
