@@ -3,7 +3,7 @@
 const { posix } = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
-const { resolvePointer } = require('./contractShape');
+const { contractFiles, resolvePointer } = require('./contractShape');
 const { PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING, UC_OUT, contractPaths,
   contractEntries, contractTypes, plannedMappings } = require('./artifacts');
 const { migrationFiles } = require('./protection');
@@ -20,14 +20,14 @@ const elementKey = (type, id) => JSON.stringify([type, id]);
 const itemKey = (file, pointer) => JSON.stringify([file, pointer]);
 const escapePointer = (value) => String(value).replaceAll('~', '~0').replaceAll('/', '~1');
 
-function contractReader(tree, root) {
+function contractReader(tree, root, rewrite = (value) => value) {
   const documents = new Map();
   function read(file) {
     demand(file.startsWith(`${root}/`), `契約の置き場の外を参照しています: ${file}`);
     if (!documents.has(file)) documents.set(file, yaml(tree, file));
     return documents.get(file);
   }
-  function resolve(file, ref, seen = new Set()) {
+  function resolve(file, ref, seen = new Set(), optional = false) {
     const i = ref.indexOf('#');
     const path = decodeURIComponent(i < 0 ? ref : ref.slice(0, i));
     const fragment = decodeURIComponent(i < 0 ? '' : ref.slice(i + 1));
@@ -47,11 +47,11 @@ function contractReader(tree, root) {
       result.value = resolvePointer(result.value, `/${encodeURIComponent(part)}`);
       result.pointer += `/${part}`;
     }
-    demand(result.value !== undefined, `契約の参照が切れています: ${file} → ${ref}`);
+    demand(optional || result.value !== undefined, `契約の参照が切れています: ${file} → ${ref}`);
     return result;
   }
   function expand(value, file, seen = new Set()) {
-    if (!value || typeof value !== 'object') return value;
+    if (!value || typeof value !== 'object') return rewrite(value, file);
     demand(!seen.has(value), `循環する YAML エイリアスは展開できません: ${file}`);
     const nextSeen = new Set(seen).add(value);
     if (Array.isArray(value)) return value.map((item) => expand(item, file, nextSeen));
@@ -81,8 +81,8 @@ function contractReader(tree, root) {
     }
     return { value, file, chain };
   }
-  const at = (file, pointer) => resolve(file, `#${encodeURIComponent(pointer)}`);
-  return { read, expand, referenceChain, at };
+  const at = (file, pointer, optional) => resolve(file, `#${encodeURIComponent(pointer)}`, new Set(), optional);
+  return { read, expand, referenceChain, at, rewrite };
 }
 
 function commonFields(data, file, item, excluded, prefix = '') {
@@ -162,12 +162,16 @@ function apiElements(kind, file, reader, add, item) {
   }
 }
 
-function legacyRdb(file, reader, add, item) {
+function rdbElements(file, reader, add, item) {
   const doc = reader.read(file);
   demand(object(doc) && (Array.isArray(doc.tables) || Array.isArray(doc.domains)), `DB 契約の表を読めません: ${file}`);
-  commonFields(doc, file, item, RDB_ENTRY);
+  if (item) commonFields(doc, file, item, RDB_ENTRY);
   function tables(list, path) {
     for (const [i, table] of rows(list, path).entries()) {
+      if (!item) {
+        add(table.name, reader.rewrite(table, path));
+        continue;
+      }
       const pointer = `/tables/${i}`;
       commonFields(table, path, item, TABLE, pointer);
       const normalized = Object.fromEntries(Object.entries(table).filter(([key]) => TABLE.has(key)));
@@ -179,15 +183,15 @@ function legacyRdb(file, reader, add, item) {
         }
         return Object.fromEntries(Object.entries(index).filter(([key]) => INDEX.has(key)));
       });
-      add(table.name, normalized, undefined, uses.length ? uses : undefined);
+      add(table.name, reader.rewrite(normalized, path), undefined, uses.length ? uses : undefined);
     }
   }
   if (doc.tables !== undefined) tables(doc.tables, file);
   if (doc.domains !== undefined) for (const [i, domain] of rows(doc.domains, file).entries()) {
-    commonFields(domain, file, item, new Set(['id', 'file']), `/domains/${i}`);
+    if (item) commonFields(domain, file, item, new Set(['id', 'file']), `/domains/${i}`);
     const path = posix.join(posix.dirname(file), relative(domain.file));
     const part = reader.read(path);
-    commonFields(part, path, item, new Set(['subdomain_id', 'tables']));
+    if (item) commonFields(part, path, item, new Set(['subdomain_id', 'tables']));
     tables(part.tables, path);
   }
 }
@@ -197,34 +201,44 @@ function cliElements(file, reader, add, item) {
   const parts = entry.command_files === undefined ? [] : rows(entry.command_files, file);
   demand(entry.commands !== undefined || parts.length, `コマンド契約の commands を読めません: ${file}`);
   if (item) commonFields(entry, file, item, new Set(['commands', 'command_files']));
-  for (const command of rows(entry.commands ?? [], file)) add(command.id ?? command.name, command);
+  for (const command of rows(entry.commands ?? [], file)) add(command.id ?? command.name, reader.rewrite(command, file));
   for (const part of parts) {
     const path = posix.join(posix.dirname(file), relative(part));
     const doc = reader.read(path);
     if (item) commonFields(doc, path, item, new Set(['commands']));
-    for (const command of rows(doc.commands, path)) add(command.id ?? command.name, command);
+    for (const command of rows(doc.commands, path)) add(command.id ?? command.name, reader.rewrite(command, path));
   }
 }
 
-function inventory(source) {
+const canonicalFile = (file) => file.startsWith('contracts/') && !/^contracts\/(?:planned|generated)\//.test(file);
+
+function canonicalEntries(target) {
+  const file = 'contracts/contracts.json';
+  const catalog = target.has(file) ? rows(json(target, file).contracts, file) : [];
+  return new Map([...keyed(catalog, (row) => row.type, file)].map(([type, row]) => {
+    demand(KINDS.includes(type), `契約の要素を読めない種類です: ${type}`);
+    const entry = `contracts/${relative(row.source)}`;
+    return [type, { entry, members: contractFiles(target, entry, type, canonicalFile) }];
+  }));
+}
+
+function inventory(source, { catalog = canonicalEntries(source.target), rewritePlanned, rewriteCurrent } = {}) {
   const old = new Map();
   const canonical = new Map();
   const residual = new Map();
-  const put = (map, type, file) => (id, value, messages, uses) => {
+  const put = (map, type) => (id, value, messages, uses) => {
     const key = elementKey(type, id);
     demand(nonempty(id) && !map.has(key), `契約要素の ID が空か重複しています: ${key}`);
-    map.set(key, { id, type, file, value, messages, uses });
+    map.set(key, { id, type, value, messages, uses });
   };
-  const catalogPath = 'contracts/contracts.json';
-  const catalog = source.target.has(catalogPath) ? rows(json(source.target, catalogPath).contracts, catalogPath) : [];
-  const planned = contractReader(source.target, PLANNED);
-  const current = contractReader(source.target, 'contracts');
-  const addResidual = (file, pointer) => residual.set(itemKey(file, pointer), { file, pointer });
+  const planned = contractReader(source.target, PLANNED, rewritePlanned);
+  const current = contractReader(source.target, 'contracts', rewriteCurrent);
   for (const [type, { file }] of contractEntries(source)) {
     const path = `${PLANNED}/${file}`;
-    const add = put(old, type, file);
+    const add = put(old, type);
+    const addResidual = (file, pointer) => residual.set(itemKey(file, pointer), { file, pointer, type });
     if (type === 'rdb-schema') {
-      legacyRdb(path, planned, add, addResidual);
+      rdbElements(path, planned, add, addResidual);
     } else if (['kvs-schema', 'object-storage-schema'].includes(type)) {
       const doc = planned.read(path);
       const field = type === 'kvs-schema' ? 'key_patterns' : 'buckets';
@@ -243,16 +257,14 @@ function inventory(source) {
       apiElements(type, path, planned, add, addResidual);
     }
   }
-  for (const { type } of catalog) {
-    const canonicalPath = `contracts/generated/${type}.bundle.yaml`;
-    demand(KINDS.includes(type), `契約の要素を読めない種類です: ${type}`);
-    const addCurrent = put(canonical, type, canonicalPath);
+  for (const [type, { entry }] of catalog) {
+    const addCurrent = put(canonical, type);
     if (type === 'rdb-schema') {
-      for (const table of rows(current.read(canonicalPath).tables, canonicalPath)) addCurrent(table.name, table);
+      rdbElements(entry, current, addCurrent);
     } else if (type === 'cli-command') {
-      cliElements(canonicalPath, current, addCurrent);
+      cliElements(entry, current, addCurrent);
     } else {
-      apiElements(type, canonicalPath, current, addCurrent);
+      apiElements(type, entry, current, addCurrent);
     }
   }
   return { old, canonical, residual };
@@ -306,12 +318,27 @@ function embeddedUses(element, useCases) {
   return { ids, unresolved };
 }
 
+function referenceComparison(target) {
+  const copies = new Map((target.has(PLANNED_CROSS_CUTTING) ? rows(json(target, PLANNED_CROSS_CUTTING), PLANNED_CROSS_CUTTING) : [])
+    .filter((row) => row.action === 'copy').map((row) => [row.path, row.to]));
+  const destinations = new Map([...copies.values()].map((file) => [file, file]));
+  const rewrite = (value, file, map, exact) =>
+    rewriteCopiedReferences(value, file, 'contracts/comparison.yaml', map, target, { exact, compare: true });
+  return {
+    copies,
+    rewritePlanned: (value, file) => rewrite(value, file.slice(PLANNED.length + 1), copies, false),
+    rewriteCurrent: (value, file) => rewrite(value, file, destinations, true),
+  };
+}
+
 function contracts(source) {
   const { target } = source;
   for (const [file, tree] of contractPaths(source)) {
     demand(target.read(`${PLANNED}/${file}`).equals(tree.read(file)), `予定の契約が元と一致しません: ${file}`);
   }
-  const { old, canonical, residual } = inventory(source);
+  const catalog = canonicalEntries(target);
+  const comparison = referenceComparison(target);
+  const { old, canonical, residual } = inventory(source, { catalog, ...comparison });
   const doc = old.size || residual.size || target.has(PLANNED_TRANSFERS)
     ? json(target, PLANNED_TRANSFERS) : { elements: [], db_items: [] };
   const mapped = keyed(doc.elements, (row) => elementKey(row.type, row.id), PLANNED_TRANSFERS);
@@ -409,14 +436,20 @@ function contracts(source) {
   }
   for (const key of canonical.keys()) demand(movedKeys.has(key), `正本の要素に移した印がありません: ${key}`);
 
-  const copies = new Map((target.has(PLANNED_CROSS_CUTTING) ? rows(json(target, PLANNED_CROSS_CUTTING), PLANNED_CROSS_CUTTING) : [])
-    .filter((row) => row.action === 'copy').map((row) => [row.path, row.to]));
-  const planned = contractReader(target, PLANNED);
-  const current = contractReader(target, 'contracts');
+  const planned = contractReader(target, PLANNED, comparison.rewritePlanned);
+  const current = contractReader(target, 'contracts', comparison.rewriteCurrent);
   for (const [key, row] of dbItems) {
     demand(relative(row.to).startsWith('docs/adr/') || (row.to.startsWith('contracts/') && !row.to.startsWith(`${PLANNED}/`)),
       `契約の項目の行き先は正本の契約か決定の記録に指定してください: ${key}`);
     const marker = `${row.file}#${row.pointer}`;
+    const origin = planned.at(row.file, row.pointer);
+    const original = planned.expand(origin.value, origin.file);
+    const canonicalContract = catalog.get(residual.get(key).type);
+    if (canonicalContract) {
+      const slot = current.at(canonicalContract.entry, row.pointer, true);
+      demand(slot.value === undefined || isDeepStrictEqual(original, current.expand(slot.value, slot.file)),
+        `正本の同じ欄の値が元と一致しません: ${key}`);
+    }
     if (/^docs\/adr\/[^/]+\.md$/.test(row.to)) {
       const section = adrSection(target, row.to, row.destination);
       demand(nonempty(row.destination) && section !== undefined, `契約の項目の行き先の節が実在しません: ${key}`);
@@ -424,18 +457,18 @@ function contracts(source) {
         `契約の項目の行き先の節に元の項目がありません: ${key}`);
       adrItems.push({ from: marker, to: row.to, heading: row.destination });
     } else {
-      const origin = planned.at(row.file, row.pointer);
       const from = origin.file.slice(PLANNED.length + 1);
       if (/\.md$/i.test(row.to) && row.destination === 'copy') {
-        const copy = typeof origin.value === 'string' && copiedReference(from, origin.value, copies);
+        const copy = typeof origin.value === 'string' && copiedReference(from, origin.value, comparison.copies);
         demand(copy?.to === row.to && !copy.fragment && target.has(row.to), `コピーした規約への参照が元と一致しません: ${key}`);
         continue;
       }
       demand(/^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to)
         && typeof row.destination === 'string' && (!row.destination || row.destination.startsWith('/')),
       `契約の項目の行き先の形式が不正です: ${key}`);
+      demand(!canonicalContract || canonicalContract.members.has(row.to),
+        `契約の項目の行き先を正本の入口からたどれません: ${key} → ${row.to}`);
       const next = current.at(row.to, row.destination);
-      const original = rewriteCopiedReferences(planned.expand(origin.value, origin.file), from, next.file, copies, target);
       const value = current.expand(next.value, next.file);
       demand(isDeepStrictEqual(original, value), `契約の項目の行き先の値が元と一致しません: ${key}`);
     }

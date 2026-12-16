@@ -202,7 +202,7 @@ function localLink(file, link, tree) {
   return { destination, fragment, fragmentText: i < 0 ? '' : link.slice(i) };
 }
 
-function copiedReference(file, value, destinations) {
+function copiedReference(file, value, destinations, exact = false) {
   if (remote(value)) return undefined;
   const i = value.indexOf('#');
   let name;
@@ -210,25 +210,29 @@ function copiedReference(file, value, destinations) {
   if (!name || posix.isAbsolute(name)) return undefined;
   const adjacent = posix.normalize(posix.join(posix.dirname(file), name));
   const aliases = [...destinations.keys()].filter((candidate) => candidate.endsWith(`/${name.replace(/^\.\//, '')}`));
-  const to = destinations.get(adjacent) || destinations.get(name) || (aliases.length === 1 && destinations.get(aliases[0]));
+  const to = destinations.get(adjacent) || (!exact && (destinations.get(name)
+    || (aliases.length === 1 && destinations.get(aliases[0]))));
   return to && { to, fragment: i < 0 ? '' : value.slice(i) };
 }
 
-function rewriteCopiedReferences(value, from, to, destinations, target) {
-  if (Array.isArray(value)) return value.map((item) => rewriteCopiedReferences(item, from, to, destinations, target));
+function rewriteCopiedReferences(value, from, to, destinations, target, options = {}) {
+  if (Array.isArray(value)) return value.map((item) => rewriteCopiedReferences(item, from, to, destinations, target, options));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) =>
-    [key, rewriteCopiedReferences(item, from, to, destinations, target)]));
+    [key, rewriteCopiedReferences(item, from, to, destinations, target, options)]));
   if (typeof value !== 'string') return value;
   const rewrite = (ref) => {
-    const copy = copiedReference(from, ref, destinations);
+    const copy = copiedReference(from, ref, destinations, options.exact);
     if (!copy) return ref;
-    const result = posix.relative(posix.dirname(to), copy.to) + copy.fragment;
-    localLink(to, result, target);
-    return result;
+    const destination = posix.relative(posix.dirname(to), copy.to).split('/').map(encodeURIComponent).join('/');
+    localLink(to, destination + copy.fragment, target);
+    // 照合時は未解決の文字列と区別し、双方が対応表の同じコピー先を指すことを求める。
+    return (options.compare ? '\u0000' : '') + destination + copy.fragment;
   };
-  const withLinks = rewrite(value).replace(link, (whole, a, b, c, d, e, f, g, h, i) =>
-    (a || d || g) + rewrite(b || e || h) + (c || f || i || ''));
-  return withLinks.replace(fileReference, rewrite);
+  const wholeValue = rewrite(value);
+  if (wholeValue !== value) return wholeValue;
+  return value.replace(new RegExp(`${link.source}|(${fileReference.source})`, 'gi'),
+    (whole, a, b, c, d, e, f, g, h, i, bare) => bare ? rewrite(bare)
+      : (a || d || g) + rewrite(b || e || h) + (c || f || i || ''));
 }
 
 function sameCopy(source, from, to, destinations, removed) {
