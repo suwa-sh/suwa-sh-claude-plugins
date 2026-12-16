@@ -30,6 +30,7 @@ const fullId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const tagName = /^distillery2\/pre-adopt\/[0-9a-f-]{36}$/;
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+const commitMessage = (subject, coAuthor) => coAuthor ? `${subject}\n\nCo-Authored-By: ${coAuthor.trim()}` : subject;
 const noLazyFetch = { GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' };
 
 function command(root, args, { allow = [], input, env, encoding = 'utf8' } = {}) {
@@ -372,7 +373,7 @@ function begin(opts) {
   demand(command(root, ['check-ignore', '--quiet', '--', FILE], { allow: [1] }) === null,
     `乗り換えの記録が gitignore の対象です: ${FILE}`);
   locate(root, FILE);
-  const commit = initialCommit(root, state);
+  const commit = initialCommit(root, state, opts['co-author']);
   demand(branch(root) === 'main' && !symref(root, MAIN) && rawRef(root, MAIN) === start, '点検中に main が変わりました');
   requireClean(root);
   // タグと進行記録を持つブランチを同時に公開する。切り替え前に止まっても main から見つけられる。
@@ -388,7 +389,7 @@ function changeRefs(root, changes) {
   });
 }
 
-function initialCommit(root, state) {
+function initialCommit(root, state, coAuthor) {
   const dir = fs.mkdtempSync(path.join(gitDir(root), 'd2-adopt-'));
   const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
   try {
@@ -396,7 +397,8 @@ function initialCommit(root, state) {
     const blob = command(root, ['hash-object', '-w', '--stdin'], { input: json(state) }).trim();
     command(root, ['update-index', '--add', '--cacheinfo', `100644,${blob},${FILE}`], { env });
     const tree = command(root, ['write-tree'], { env }).trim();
-    return command(root, ['commit-tree', tree, '-p', state.start_commit, '--no-gpg-sign', '-m', 'chore: distillery2 adoption started']).trim();
+    const message = commitMessage('chore: distillery2 adoption started', coAuthor);
+    return command(root, ['commit-tree', tree, '-p', state.start_commit, '--no-gpg-sign', '-m', message]).trim();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -509,7 +511,8 @@ function update(opts) {
     state.pending_page = JSON.parse(opts['pending-page']);
     demand(validPage(state.pending_page), '--pending-page は number (2 または 3) と url (http(s)) または file (絶対パス) を持つ JSON か null を指定してください');
   }
-  commitState(root, previous, state, `chore: distillery2 adoption step ${state.step}`, { stagedWork: true });
+  const message = commitMessage(`chore: distillery2 adoption step ${state.step}`, opts['co-author']);
+  commitState(root, previous, state, message, { stagedWork: true });
   return currentAdoption(root);
 }
 
@@ -575,7 +578,7 @@ function finish(opts) {
     '手順 10 の終了を記録し、確認ページの答え待ちを閉じてください');
   const completed = { version: 1, status: 'completed', kind: state.kind, source_tag: state.source_tag, counts };
   demand(state.status !== 'completed' || isDeepStrictEqual(state, completed), 'すでに別の件数で完了しています');
-  commitState(root, state, completed, 'chore: distillery2 adoption completed');
+  commitState(root, state, completed, commitMessage('chore: distillery2 adoption completed', opts['co-author']));
   return currentAdoption(root);
 }
 

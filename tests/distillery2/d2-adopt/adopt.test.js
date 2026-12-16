@@ -670,6 +670,24 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   assert.deepEqual(resumed.state.pending_page, page);
 });
 
+test('開始・更新・完了の commit に attribution を付け、改行入りは状態を変えず拒む', (t) => {
+  const { repo } = fixture(t);
+  adoptionRepo(repo);
+  const before = adoptionSnapshot(repo);
+  const author = 'Adopt Assistant <assistant@example.test>';
+  const flag = ['--co-author', author];
+  assert.match(adoption(repo, 'begin', ['--co-author', author + '\nInjected: value'], 1).errors[0], /1 行/);
+  assert.deepEqual(adoptionSnapshot(repo), before);
+  const begun = adoption(repo, 'begin', flag);
+  adoption(repo, 'update', ['--step', '10', ...flag]);
+  adoption(repo, 'finish', ['--counts', '{"completed":1}', ...flag]);
+  const trailers = git(repo, ['log', '--format=%(trailers:key=Co-Authored-By,valueonly)', `${begun.state.start_commit}..HEAD`]);
+  assert.deepEqual(trailers.trim().split('\n').filter(Boolean), [author, author, author]);
+  const head = git(repo, ['rev-parse', 'HEAD']);
+  adoption(repo, 'integrate');
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), head);
+});
+
 test('進行記録と成果を一緒に commit し、記録の書き込み・ステージの後の中断を再試行できる', (t) => {
   const { repo } = fixture(t);
   adoptionRepo(repo);

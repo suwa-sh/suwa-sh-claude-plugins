@@ -39,6 +39,10 @@ test('公開しない確認ページの控えと再表示にローカルパス�
   assert.match(adopt, /await-page[^\n]+URL とローカルパスのうち控えたもの/);
 });
 
+test('commit を作る乗り換え操作は略記でも再試行でも attribution を渡す', () => {
+  assert.match(flow, /`A begin`、`A update`、`A finish`[^\n]+必ず `--co-author "<attribution の値>"`[^\n]+再開と再試行/);
+});
+
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
   const expected = Array.from({ length: 11 }, (_, i) => i + 1);
   assert.deepEqual([...adopt.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1])), expected);

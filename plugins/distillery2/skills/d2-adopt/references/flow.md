@@ -12,6 +12,7 @@
 | 表記 | 実行するコマンド |
 |---|---|
 | `A <操作> <引数>` | `node <skills>/d2-adopt/scripts/adoptionState.js <操作> --repo <repo> <引数>` |
+| `A begin`、`A update`、`A finish` | 上の引数に必ず `--co-author "<attribution の値>"` を足す。再開と再試行も同じ値を渡す |
 | `X <ファイル> <引数>` | `node <skills>/d2-adopt/scripts/<ファイル>.js --repo <repo> --source <source> --ref <tag> <引数>` |
 | `H <検査>` | `node <skills>/d2-adopt/scripts/checkHandoff.js <検査> --repo <repo> --source <source> --ref <tag>` |
 | `R <操作> <引数>` | `node <skills>/d2-common/scripts/deliverPr.js <操作> <repo> --branch adopt/legacy <引数>` |

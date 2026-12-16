@@ -27,6 +27,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 ## 起動と進行の記録
 
 `node <skills>/d2-adopt/scripts/adoptionState.js <操作> --repo <リポのルート>` で呼ぶ。進行の記録を手で編集しない。
+`begin`、`update`、`finish` は `--co-author "<attribution の値>"` を受け付け、値を渡すと作成する commit に `Co-Authored-By` を付ける。
 
 | 操作 | 追加の引数 | 主な出力と使い方 |
 |---|---|---|
