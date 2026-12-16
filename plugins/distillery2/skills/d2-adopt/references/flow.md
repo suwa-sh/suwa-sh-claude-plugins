@@ -19,6 +19,7 @@
 生成する課題一覧は課題が 0 件なら削除される。今回の差分にある場合にステージする。
 パスが多い場合は同じ個別パスを NUL 区切りで標準入力へ渡し、`git --literal-pathspecs add -A --pathspec-from-file=- --pathspec-file-nul` を使う。
 進行記録はスクリプトに任せる。確認ページ、点検の控え、生の検査結果、引き継ぎファイルは管理外に置き、通常の段が追跡する決定ログと記憶の変更は該当手順に含める。
+範囲の控えを作ったら、その SHA-256 をページ 1 の承認の記録と一緒に保存する。以降、`--scope` を渡す前にこの値を照合し、異なれば取りやめる。
 派遣は [派遣のテンプレート](../../d2-run/references/subagent-template.md) の乗り換えの行を使い、同じ手順の担当も順に派遣する。派遣前後の変更パスを照合し、`node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。課題下書きの引き継ぎは `node <skills>/d2-common/scripts/handoff.js file-drafts <引き継ぎ> --root <repo>` で処理する。課題の確定が手順 6 まで待つものは、そこでまとめる。
 [派遣の成果の受け取り](dispatch.md) で、今回の変更を派遣ごとの書き込み範囲と照合する。許可した新規ファイルは、該当する検査の後に進行役が名指しでステージする。範囲外の変更または検査の失敗があれば、成果と出力を担当に返してその手順で直す。担当が直せない、または同じ受け取りが 3 回失敗したら [取りやめ](#取りやめ)。
 保護対象の変更が必要と判明した時点で作業を止め、変更理由を示して [取りやめ](#取りやめ)。
@@ -43,6 +44,7 @@
 5. `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` でログを管理外にし、控えと検査結果を `.distillery/logs/adoption/` に置く。中ハーネスのファイルが無視対象になっていないことを確かめる。ページ 1 の答えを `D add --page page:adopt-scope:approve --question <問い> --answer <回答> --by human` で記録する。再開時は `D list --format json` で同じ問いと答えが記録済みかを確かめ、記録済みならその行を使う。
 6. **commit** は中ハーネス、承認済みの既存設定の差分、`.gitignore`、決定ログ。
 
+旧版のテストを回す前後に、`git diff --quiet <tag> -- . ':(exclude).distillery/adoption.json'` が exit 0 であることを確かめる。`git ls-files --others --exclude-standard -z` に今回のレポートの保存先以外のパスがあれば、旧版の結果を確定する前に止まる。
 旧版のテスト結果は後続の比較に使う前に、対象リポと `state.start_commit`、コマンドと選択条件、保存した `before.json` の SHA-256 を控えと照合する。控えが使えず、手順 2 の展開や設定変更の前なら旧版の結果を取り直す。旧版の状態で取り直せなければ取りやめる。
 
 ## 3. 要求と機能一覧の写し

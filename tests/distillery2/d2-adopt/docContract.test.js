@@ -119,6 +119,8 @@ test('回答待ちの解除前に決定ログをステージし、再開時は�
   includesAll(flow, [
     '初回、再開、差し戻し後のどの場合も', '保存先を空にして初回から回し直す',
     '再開して承認の答えを得た場合は、この手順の検査を回し直し',
+    '旧版のテストを回す前後に', 'git diff --quiet <tag>', 'before.json` の SHA-256 を控えと照合',
+    '範囲の控えを作ったら、その SHA-256', '`--scope` を渡す前にこの値を照合',
     'details.unverified', 'details.loaded', '目視確認](../../d2-run/references/stage-foundation.md#手順)',
   ]);
 });
