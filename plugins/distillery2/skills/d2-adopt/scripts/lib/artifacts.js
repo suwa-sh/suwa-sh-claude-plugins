@@ -201,35 +201,43 @@ function contractEntries(source) {
   return entries;
 }
 
-function contractOwnership(source) {
-  const ownership = new Map();
-  for (const [type, { file, tree }] of contractEntries(source)) {
-    for (const member of contractFiles(tree, file, type)) {
-      if (!ownership.has(member)) ownership.set(member, { tree, types: new Set() });
-      const owner = ownership.get(member);
-      demand(owner.tree === tree, `契約の参照先が複数の置き場にあります: ${member}`);
-      owner.types.add(type);
+function splitContractFiles(source) {
+  const { specs, specPath } = source;
+  const api = specPath(API);
+  const datastore = specPath(DATASTORE);
+  const files = new Map();
+  for (const file of specs.list(api)) {
+    const name = file.slice(api.length + 1);
+    const kind = /^(openapi|asyncapi)\//.exec(name)?.[1];
+    if (kind || /^(?:generated\/|contracts\.json$|\.contracts-build\.json$)/.test(name)) {
+      files.set(file, kind ?? /^generated\/(openapi|asyncapi)[./]/.exec(name)?.[1]);
     }
   }
+  for (const file of specs.list(datastore)) {
+    if (/^(?:domains\/|generated\/)/.test(file.slice(datastore.length + 1))) files.set(file, 'rdb-schema');
+  }
+  return files;
+}
+
+function contractOwnership(source) {
+  const ownership = new Map();
+  function collect(type, file, tree, fromEntry = false) {
+    if (ownership.get(file)?.tree === tree && ownership.get(file).types.has(type)) return;
+    for (const member of contractFiles(tree, file, type)) {
+      if (!ownership.has(member)) ownership.set(member, { tree, types: new Set(), entryTypes: new Set() });
+      const owner = ownership.get(member);
+      demand(owner.tree === tree, `契約の参照先が複数の置き場にあります: ${member}`);
+      if (type) owner.types.add(type);
+      if (fromEntry) owner.entryTypes.add(type);
+    }
+  }
+  for (const [type, { file, tree }] of contractEntries(source)) collect(type, file, tree, true);
+  for (const [file, type] of splitContractFiles(source)) collect(type, file, source.specs);
   return ownership;
 }
 
 function contractPaths(source, ownership = contractOwnership(source)) {
-  const { specs, specPath } = source;
-  const api = specPath(API);
-  const datastore = specPath(DATASTORE);
-  const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
-  const files = new Map();
-  for (const file of specs.list(api)) {
-    const name = file.slice(api.length + 1);
-    if (splitApi.test(name)) files.set(file, specs);
-  }
-  for (const file of specs.list(datastore)) {
-    const name = file.slice(datastore.length + 1);
-    if (/^(?:domains\/|generated\/)/.test(name)) files.set(file, specs);
-  }
-  for (const [file, { tree }] of ownership) files.set(file, tree);
-  return files;
+  return new Map([...ownership].map(([file, { tree }]) => [file, tree]));
 }
 
 function plannedMappings(source) {

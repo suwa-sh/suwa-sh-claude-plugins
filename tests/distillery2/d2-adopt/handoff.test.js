@@ -537,7 +537,64 @@ test('分割 HTTP の共通型は、同じ定義の型を別々の名前で保�
   assert.equal(check('contracts').db_items, 1);
 });
 
-test('分割コマンドが指す規約にはコピーが要り、未知の共通の欄も行き先と値を照合する', (t) => {
+test('分割コマンドだけが指す規約にもコピーが要る', (t) => {
+  const entry = `${old}/api/cli-command.yml`;
+  const part = `${old}/api/commands/run.yaml`;
+  const rule = `${old}/usage.md`;
+  const notes = 'contracts/notes/usage.md';
+  const { write, check, copyContracts } = repo(t, (put) => {
+    put(entry, { command_files: ['commands/run.yaml'] });
+    put(part, { commands: [{ name: 'run', description: '[規約](../../usage.md)' }] });
+    put(rule, '# 規約\n');
+  });
+  copyContracts();
+  const cross = `${plan}/cross-cutting.json`;
+  const planned = [entry, part].map((path) => ({ path, action: 'planned' }));
+  write(cross, [...planned, { path: rule, action: 'remove', reason: '不要' }]);
+  check('cross-cutting', /規約はコピー/);
+  write(cross, [...planned, { path: rule, action: 'copy', to: notes }]);
+  write(notes, '# 規約\n');
+  assert.equal(check('cross-cutting').copies, 1);
+});
+
+test('入口から未参照の分割契約を起点に、構造の参照先と規約を引き継ぐ', (t) => {
+  const entry = `${old}/api/openapi/openapi.yaml`;
+  const part = `${old}/api/openapi/components/unused.yaml`;
+  const policy = `${old}/shared/policy.yaml`;
+  const rule = `${old}/usage.md`;
+  const notes = 'contracts/notes/usage.md';
+  const { write, check, copyContracts, cli, dir } = repo(t, (put) => {
+    const api = { openapi: '3.1.0', paths: {} };
+    put(entry, api);
+    put(`${old}/api/contracts.json`, { openapi: 'openapi/openapi.yaml', use_cases: [] });
+    put(`${old}/api/generated/openapi.bundle.yaml`, api);
+    put(part, { $ref: '../../../shared/policy.yaml', description: '[規約](../../../usage.md)' });
+    put(policy, { type: 'string' });
+    put(rule, '# 規約\n');
+  });
+  copyContracts();
+  assert.ok(fs.existsSync(path.join(dir, plan, policy)));
+  const cross = `${plan}/cross-cutting.json`;
+  const planned = [entry, part, `${old}/api/contracts.json`, `${old}/api/generated/openapi.bundle.yaml`]
+    .map((path) => ({ path, action: 'planned' }));
+  const copy = { path: rule, action: 'copy', to: notes };
+  const remove = (path) => ({ path, action: 'remove', reason: '不要' });
+  write(notes, '# 規約\n');
+  const policyRow = { path: policy, action: 'planned' };
+  write(cross, [...planned, policyRow, remove(rule)]);
+  check('cross-cutting', /規約はコピー.*usage\.md/);
+  write(cross, [...planned, remove(policy), copy]);
+  check('cross-cutting', /予定の契約に残して.*policy\.yaml/);
+  write(cross, [...planned, policyRow, copy]);
+  assert.equal(check('cross-cutting').copies, 1);
+  assert.equal(cli('verifyCopies.js', ['--phase', 'final', '--only', 'contracts']).status, 0);
+  fs.unlinkSync(path.join(dir, plan, policy));
+  const result = cli('verifyCopies.js', ['--phase', 'final', '--only', 'contracts']);
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).errors.join('\n'), /policy\.yaml|ファイル集合/);
+});
+
+test('未知の共通の欄も行き先と値を照合する', (t) => {
   const entry = `${old}/api/cli-command.yml`;
   const part = `${old}/api/commands/run.yaml`;
   const rule = `${old}/usage.md`;
@@ -551,22 +608,19 @@ test('分割コマンドが指す規約にはコピーが要り、未知の共�
   });
   copyContracts();
   const cross = `${plan}/cross-cutting.json`;
-  const planned = [entry, part].map((path) => ({ path, action: 'planned' }));
-  write(cross, [...planned, { path: rule, action: 'remove', reason: '不要' }]);
-  check('cross-cutting', /規約はコピー/);
-  write(cross, [...planned, { path: rule, action: 'copy', to: notes }]);
+  write(cross, [{ path: rule, action: 'copy', to: notes }]);
   write(notes, '# 規約\n');
-  assert.equal(check('cross-cutting').copies, 1);
   const ledger = `${plan}/transfers.json`;
   write(ledger, { elements: [], db_items: [] });
   check('contracts', /行がありません/);
   const db_items = [[entry, 'conventions'], [part, 'extra_rules']].map(([file, key]) =>
     ({ file: `${plan}/${file}`, pointer: `/${key}`, to: target, destination: `/${key}` }));
   write(ledger, { elements: [], db_items });
-  write(target, { conventions: { ...conventions, exits: [{ code: 0, class: '失敗' }] },
+  const rewritten = { ...conventions, guide: '規約は \`../notes/usage.md\`' };
+  write(target, { conventions: { ...rewritten, exits: [{ code: 0, class: '失敗' }] },
     extra_rules: '規約は \`../notes/usage.md\`' });
   check('contracts', /値が元と一致しません/);
-  write(target, { conventions: { ...conventions, guide: '規約は \`../notes/usage.md\`' },
+  write(target, { conventions: rewritten,
     extra_rules: '規約は \`../notes/usage.md\`' });
   assert.equal(check('contracts').db_items, 2);
 });

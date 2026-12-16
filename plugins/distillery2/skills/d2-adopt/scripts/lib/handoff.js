@@ -269,10 +269,10 @@ function sameCopy(source, from, to, destinations, removed) {
   demand(before === after && index === oldLinks.length, `コピーの本文が一致しません: ${from} → ${to}`);
 }
 
-function sourceContractReferences(expected, ownership) {
+function sourceContractReferences(expected, ownership, types) {
   return new Map([...expected].map(([file, row]) => [file, ownership.has(file) && !file.endsWith('.md')
     ? [] : [...new Set(row.referenced_by.flatMap((ref) =>
-      /\.(?:ya?ml|json)$/i.test(ref) ? [...(ownership.get(ref)?.types || [])] : []))]]));
+      /\.(?:ya?ml|json)$/i.test(ref) ? [...(ownership.get(ref)?.[types] || [])] : []))]]));
 }
 
 function verifyCanonicalReferences(target, catalog, required, destinations) {
@@ -313,12 +313,14 @@ function crossCutting(source) {
   const ownership = contractOwnership(source);
   const copiedPaths = contractPaths(source, ownership);
   const entries = contractEntries(source);
-  const required = sourceContractReferences(expected, ownership);
+  const required = sourceContractReferences(expected, ownership, 'types');
   const destinations = new Map();
   const catalogPath = 'contracts/contracts.json';
   const catalog = source.target.has(catalogPath) ? rows(json(source.target, catalogPath).contracts, catalogPath) : [];
   for (const [file, row] of actual) {
     demand(!required.get(file).length || row.action === 'copy', `契約が指す規約はコピーしてください: ${file}`);
+    demand(!copiedPaths.has(file) || row.action === (required.get(file).length ? 'copy' : 'planned'),
+      `契約の参照先は予定の契約に残してください: ${file}`);
     if (row.action === 'copy') {
       demand(relative(row.to).startsWith('contracts/') && !row.to.startsWith('contracts/planned/'),
         `規約は正本の契約の横に置いてください: ${file}`);
@@ -348,7 +350,7 @@ function crossCutting(source) {
   }
   const removed = new Set(removalPaths(source, [...source.baseline.entries.keys()]));
   for (const [file, row] of actual) if (row.action === 'copy') sameCopy(source, file, row.to, destinations, removed);
-  verifyCanonicalReferences(source.target, catalog, required, destinations);
+  verifyCanonicalReferences(source.target, catalog, sourceContractReferences(expected, ownership, 'entryTypes'), destinations);
   return { files: expected.size, copies: [...actual.values()].filter((row) => row.action === 'copy').length,
     ...unchecked('cross-cutting') };
 }
