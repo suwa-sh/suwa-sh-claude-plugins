@@ -43,6 +43,7 @@
 ## type: rdb-schema
 
 - **正本**: 入口 `contracts/db/rdb-schema.yaml` (domains の一覧) と `db/domains/<id>.yaml`。`compileRdbSchema.js` がまとめ、列、型、外部キーを確かめる。
+- **実行条件**: `compileRdbSchema.js` はカタログに `rdb-schema` の宣言があるときに DB の入口を読み込む。宣言が無いときは、生成済みの DB のまとめと切り出しが残っていないことを `--check` で確かめる。
 - **切り出し**: `rdb-slice.yaml` に、機能の表の全文と、外部キーの参照先 (キーの列だけ。読み取り専用) を入れる。
 - **検査**: 機能が使う表が、まとめにあること。
 - **契約テスト** (担当が書く): 渡された接続先の DB (ゲートが、空の DB を用意して移行を流したもの) を、まとめと突き合わせる。照合する項目は [contract-tests.md](../../d2-common/references/contract-tests.md) の「表の契約テスト」。

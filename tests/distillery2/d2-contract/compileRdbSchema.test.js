@@ -24,6 +24,21 @@ test('bundle・table-index・rdb-slice を生成する', () => {
   assert.deepEqual(slice.tables.map(t => t.name), ['books', 'loans']);
 });
 
+test('正本のカタログに DB があるときだけ入口を読み、以前の生成物も照合する', () => {
+  const { contractsDir } = freshContracts();
+  compileRdbSchema.run(contractsDir);
+  const file = path.join(contractsDir, 'contracts.json');
+  const withDb = contracts.readCatalog(contractsDir);
+  const withoutDb = { ...withDb, contracts: withDb.contracts.filter(({ type }) => type !== 'rdb-schema') };
+  fs.writeFileSync(file, JSON.stringify(withoutDb));
+  fs.rmSync(path.join(contractsDir, 'db/rdb-schema.yaml'));
+  assert.throws(() => compileRdbSchema.run(contractsDir, true), /obsolete/);
+  assert.equal(compileRdbSchema.run(contractsDir).files, 0);
+  assert.equal(compileRdbSchema.run(contractsDir, true).files, 0);
+  fs.writeFileSync(file, JSON.stringify(withDb));
+  assert.throws(() => compileRdbSchema.run(contractsDir, true), /missing or symlink/);
+});
+
 test('UC が一部テーブルだけ使う場合、FK 参照先は external_tables にキー列だけで載る', () => {
   const { contractsDir } = freshContracts();
   // uc-index を loans だけ使う形へ書き換える

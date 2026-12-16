@@ -28,7 +28,8 @@ const kinds = () => K.kindsCompiledBy('compileRdbSchema');
 function compile(contractsDir) {
   const files = new Map();
   let ucIndex = null;
-  for (const kind of kinds()) {
+  const catalog = C.readCatalog(contractsDir);
+  for (const kind of kinds().filter(({ type }) => C.contractsOfType(catalog, type).length)) {
     const r = kind.compile(contractsDir);
     ucIndex = r.ucIndex;
     for (const [rel, text] of r.files) files.set(rel, text);
@@ -53,6 +54,12 @@ function run(contractsDir, check = false) {
   // 要素を空にした / 消えた UC の slice は、生成で削除し --check で stale とする。
   // slices/<uc>/ 配下の contract-slice.json は compileContracts の所有物なので触らない。
   const sliceNames = kinds().map(k => k.slice.file);
+  for (const rel of kinds().flatMap((kind) => [kind.bundleFile, 'table-index.yaml'])) {
+    if (!files.has(rel) && fs.existsSync(path.join(genDir, rel))) {
+      if (check) stale.push(`generated/${rel} (obsolete)`);
+      else { fs.rmSync(path.join(genDir, rel)); removed.push(`generated/${rel}`); }
+    }
+  }
   const expected = new Set([...files.keys()].filter(rel => sliceNames.some(n => rel.endsWith(`/${n}`))));
   const slicesDir = path.join(genDir, 'slices');
   if (fs.existsSync(slicesDir)) for (const name of fs.readdirSync(slicesDir)) for (const sliceName of sliceNames) {
