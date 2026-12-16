@@ -56,6 +56,7 @@ function capture(root, target, file, base, opts) {
   demand(['dispatch', 'accepted'].includes(opts.kind), '--kind は dispatch または accepted を指定してください');
   const paths = [...new Set((opts.path || []).map(relative))].sort();
   const globs = opts.glob || [];
+  demand(!opts.empty || opts.kind === 'accepted', '--empty は検査済み成果の控えにだけ使えます');
   const tip = head(root);
   let receipt;
   if (opts.kind === 'dispatch') {
@@ -65,7 +66,10 @@ function capture(root, target, file, base, opts) {
     demand(index(root) === beforeIndex, '派遣前の控えを取る間に index が変わりました');
   } else {
     demand(!globs.length, '検査済み成果は --path で個別に指定してください');
-    receipt = { kind: opts.kind, base, files: Object.fromEntries(paths.map(name => [name, fingerprint(root, name)])) };
+    demand(opts.empty ? !paths.length : paths.length > 0,
+      '検査済み成果は --path を指定してください。成果が 0 件と確認した場合だけ --empty を単独で指定してください');
+    receipt = { kind: opts.kind, base, files: Object.fromEntries(paths.map(name => [name, fingerprint(root, name)])),
+      ...(opts.empty ? { empty: true } : {}) };
     demand(Object.values(receipt.files).every(entry => !entry || entry.type === 'file'), '検査済み成果に通常ファイル以外があります');
   }
   demand(head(root) === tip, '控えを取る間に HEAD が変わりました');
@@ -78,7 +82,9 @@ function compare(root, receipt, baseline) {
   const before = receipt.files;
   const errors = [];
   if (receipt.kind === 'accepted') {
-    const changed = Object.keys(before).filter(file => !isDeepStrictEqual(before[file], fingerprint(root, file)));
+    const paths = Object.keys(before);
+    demand(paths.length || receipt.empty === true, '成果のパスが無い控えです。--path または --empty で控え直してください');
+    const changed = paths.filter(file => !isDeepStrictEqual(before[file], fingerprint(root, file)));
     return { kind: receipt.kind, changed, errors: changed.map(file => `検査済み成果が変わりました: ${file}`) };
   }
   demand(receipt.kind === 'dispatch', '控えの種類が不明です');
@@ -107,7 +113,7 @@ function main() {
     const [command, ...args] = process.argv.slice(2);
     const options = { repo: { type: 'string' }, ref: { type: 'string' }, receipt: { type: 'string' } };
     if (command === 'capture') Object.assign(options, { kind: { type: 'string' },
-      path: { type: 'string', multiple: true }, glob: { type: 'string', multiple: true } });
+      path: { type: 'string', multiple: true }, glob: { type: 'string', multiple: true }, empty: { type: 'boolean' } });
     const { values: opts } = parseArgs({ args, options });
     demand(['capture', 'compare'].includes(command) && opts.repo && opts.ref && opts.receipt,
       'dispatchState.js capture|compare --repo <repo> --ref <tag> --receipt <JSON> を指定してください');

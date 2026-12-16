@@ -520,6 +520,15 @@ test('派遣前からの差分、許可範囲、Git の index と検査済み成
   fs.symlinkSync(path.join(dir, outside), link);
   assert.match(state('compare', dispatch, [], 1).errors.join(' '), /通常ファイル以外/);
   fs.unlinkSync(link);
+  assert.match(state('capture', accepted, ['--kind', 'accepted'], 1).errors[0], /--path/);
+  assert.match(state('capture', accepted, ['--kind', 'accepted', '--empty', '--path', newFile], 1).errors[0], /--empty/);
+  assert.match(state('capture', accepted, ['--kind', 'dispatch', '--empty'], 1).errors[0], /--empty/);
+  write(accepted, { kind: 'accepted', base: JSON.parse(fs.readFileSync(path.join(dir, dispatch))).base, files: {} });
+  assert.match(state('compare', accepted, [], 1).errors[0], /成果のパスが無い/);
+  fs.unlinkSync(path.join(dir, accepted));
+  assert.deepEqual(state('capture', accepted, ['--kind', 'accepted', '--empty']).paths, []);
+  assert.deepEqual(state('compare', accepted).changed, []);
+  fs.unlinkSync(path.join(dir, accepted));
   state('capture', accepted, ['--kind', 'accepted', '--path', newFile]);
   git('add', '--', file, newFile);
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '検査済み');

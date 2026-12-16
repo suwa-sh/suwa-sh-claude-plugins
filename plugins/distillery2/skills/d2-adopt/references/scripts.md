@@ -92,7 +92,7 @@ Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名
 
 | 操作 | 引数 | 主な出力 |
 |---|---|---|
-| `capture` | `--kind dispatch` と、担当に許可する `--path <個別のパス>`、`--glob <Git の glob>` を必要な数だけ指定する。検査後は `--kind accepted` と成果ごとの `--path` を渡す | `receipt`、`kind`、`head`、記録した `paths`。同じパスの異なる控えは上書きできない |
+| `capture` | `--kind dispatch` と、担当に許可する `--path <個別のパス>`、`--glob <Git の glob>` を必要な数だけ指定する。検査後は `--kind accepted` と成果ごとの `--path` を渡す。成果が本当に 0 件の場合は `--path` の代わりに `--empty` を渡す | `receipt`、`kind`、`head`、記録した `paths`。同じパスの異なる控えは上書きできない |
 | `compare` | 共通の引数のみ | `kind`、`changed`、`errors`。派遣の控えとの比較は変更のうち `untracked` と `new_files` も返す。範囲外の変更、index や HEAD の変更、検査済み成果の不一致があれば `ok: false` と終了コード 1 |
 
 ## 点検で作る範囲の控え
