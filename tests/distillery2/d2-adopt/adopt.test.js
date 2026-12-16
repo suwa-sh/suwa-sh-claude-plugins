@@ -610,6 +610,7 @@ test('記録の更新は作業ブランチで行い、確認ページから再�
   adoptionRepo(repo);
   adoption(repo, 'update', ['--step', '3'], 1);
   const begun = adoption(repo, 'begin');
+  openDecidePage(repo);
   const page = { number: 2, url: 'https://example.test/review' };
   const waiting = adoption(repo, 'update', ['--step', '3', '--pending-page', JSON.stringify(page)]);
   assert.equal(waiting.next, 'await-page');
@@ -634,21 +635,71 @@ test('記録の更新は作業ブランチで行い、確認ページから再�
   assert.equal(adoption(repo, 'abort').action, 'unchanged');
 });
 
+function pageDecision(repo, command, args = [], status = 0) {
+  const decision = path.join(PLUGIN, 'd2-common/scripts/decisionLog.js');
+  const result = spawnSync(process.execPath, [decision, command, '--root', repo, ...args],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  return status ? result.stderr : JSON.parse(result.stdout);
+}
+
+function openDecidePage(repo) {
+  const local = '.distillery/logs/reviews/決定の確認.html';
+  const file = path.join(repo, local);
+  write(repo, '.git/info/exclude', '.distillery/logs/\n');
+  write(repo, local, '<html lang="ja"></html>');
+  return pageDecision(repo, 'page-open', ['--stage', 'decide', '--file', file, '--ask', 'page:decide:approve']);
+}
+
+test('答え待ちを新しく記録する組をローカルと公開ページの両方で照合する', (t) => {
+  const { repo } = fixture(t, { change: target =>
+    edit(target, '.gitignore', text => text + '\n.distillery/logs/\n') });
+  adoptionRepo(repo);
+  adoption(repo, 'begin');
+  const local = '.distillery/logs/reviews/承認.html';
+  const file = path.join(repo, local);
+  write(repo, local, '<html lang="ja"></html>');
+  const open = (stage, ask) => pageDecision(repo, 'page-open', ['--stage', stage, '--file', file, '--ask', ask]);
+  const decide = 'page:decide:approve';
+  const approve = 'page:adopt-result:approve';
+  const setPage = (page, status = 0) => adoption(repo, 'update', ['--pending-page', JSON.stringify(page)], status);
+  open('decide', decide);
+  assert.match(setPage({ number: 2, file }, 1).errors[0], /手順.*ページ番号/);
+  for (const [step, number, stage, ask] of [[3, 2, 'decide', decide], [6, 2, 'decide', decide], [8, 3, 'adopt-result', approve]]) {
+    adoption(repo, 'update', ['--step', String(step)]);
+    for (const page of [{ number, file }, { number, url: 'https://example.test/review' }]) {
+      const before = adoptionSnapshot(repo);
+      open(stage, ask);
+      assert.match(setPage({ ...page, number: 5 - number }, 1).errors[0], /手順.*ページ番号/);
+      open(stage === 'decide' ? 'adopt-result' : 'decide', ask);
+      assert.match(setPage(page, 1).errors[0], /段.*問いの ID/);
+      open(stage, 'page:decide:another-question');
+      assert.match(setPage(page, 1).errors[0], /段.*問いの ID/);
+      assert.deepEqual(adoptionSnapshot(repo), before);
+      open(stage, ask);
+      const waiting = setPage(page);
+      assert.equal(waiting.next, 'await-page');
+      assert.equal(waiting.state.step, step);
+      assert.deepEqual(waiting.state.pending_page, page);
+      assert.match(adoption(repo, 'update', ['--step', String(step + 1)], 1).errors[0], /答え待ちを解除/);
+      setPage(null);
+    }
+  }
+});
+
 test('公開しない確認ページを通常の控えと進行記録に残し、次の起動で待つ', (t) => {
   const { repo } = fixture(t, { change: target =>
     edit(target, '.gitignore', text => text + '\n.distillery/logs/\n') });
   adoptionRepo(repo);
-  const begun = adoption(repo, 'begin');
+  adoption(repo, 'begin');
+  adoption(repo, 'update', ['--step', '3']);
   const local = '.distillery/logs/reviews/決定の確認.html';
   write(repo, local, '<html lang="ja"></html>');
   const page = { number: 2, file: path.join(repo, local) };
   const setPage = (value, status = 0) => adoption(repo, 'update', ['--pending-page', JSON.stringify(value)], status);
   assert.match(setPage(page, 1).errors[0], /答え待ちの控え/);
-  const decision = path.join(PLUGIN, 'd2-common/scripts/decisionLog.js');
-  const openedPage = spawnSync(process.execPath, [decision, 'page-open', '--root', repo,
-    '--stage', 'decide', '--file', path.join(repo, local), '--ask', 'page:decide:approve'], { cwd: repo, encoding: 'utf8' });
-  assert.equal(openedPage.status, 0, openedPage.stdout + openedPage.stderr);
-  const { opened } = JSON.parse(openedPage.stdout);
+  const { opened } = pageDecision(repo, 'page-open',
+    ['--stage', 'decide', '--file', page.file, '--ask', 'page:decide:approve']);
   for (const invalid of [{ number: 2 }, { number: 2, file: opened.file }, { number: 2, url: 'file:///tmp/page.html' }]) {
     assert.match(adoption(repo, 'update', ['--pending-page', JSON.stringify(invalid)], 1).errors[0], /絶対パス/);
   }
@@ -666,7 +717,7 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   fs.unlinkSync(page.file);
   const resumed = adoption(repo, 'detect');
   assert.equal(resumed.next, 'await-page');
-  assert.equal(resumed.state.step, begun.state.step);
+  assert.equal(resumed.state.step, 3);
   assert.deepEqual(resumed.state.pending_page, page);
 });
 
@@ -700,14 +751,15 @@ test('進行記録と成果を一緒に commit し、記録の書き込み・ス
   assert.match(adoption(repo, 'update', ['--step', '2'], 1).errors[0], /new-work\.txt/);
   assert.deepEqual(adoptionSnapshot(repo), before);
   git(repo, ['add', 'new-work.txt']);
+  openDecidePage(repo);
   const page = { number: 2, url: 'https://example.test/confirm' };
-  const args = ['--step', '2', '--pending-page', JSON.stringify(page)];
-  writeRecord({ ...begun.state, step: 2, pending_page: page });
+  const args = ['--step', '3', '--pending-page', JSON.stringify(page)];
+  writeRecord({ ...begun.state, step: 3, pending_page: page });
   assert.equal(adoption(repo, 'detect').next, 'retry-update');
   assert.equal(adoption(repo, 'detect').state.step, 1);
-  assert.deepEqual(adoption(repo, 'detect').retry, { step: 2, pending_page: page });
+  assert.deepEqual(adoption(repo, 'detect').retry, { step: 3, pending_page: page });
   const afterWrite = adoptionSnapshot(repo);
-  assert.match(adoption(repo, 'update', ['--step', '3'], 1).errors[0], /同じ引数/);
+  assert.match(adoption(repo, 'update', ['--step', '2'], 1).errors[0], /同じ引数/);
   assert.deepEqual(adoptionSnapshot(repo), afterWrite);
   const updated = adoption(repo, 'update', args);
   assert.equal(updated.next, 'await-page');

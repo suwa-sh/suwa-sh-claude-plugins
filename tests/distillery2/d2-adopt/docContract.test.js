@@ -41,6 +41,17 @@ test('公開しない確認ページの控えと再表示にローカルパス�
   assert.match(adopt, /await-page[^\n]+URL とローカルパスのうち控えたもの/);
 });
 
+test('答え待ちの手順・ページ番号・段・承認の問いの組が実装と一致する', () => {
+  const { PENDING_PAGE_STEPS } = require(path.join(skills, 'd2-adopt/scripts/lib/adoptionState'));
+  const section = step(4).split('### ページ 2・3 の回答待ち')[1];
+  const table = [...section.matchAll(/^\| (\d+)\. [^|]+\| (\d+) \| (\d+) \| `([^`]+)` \| `([^`]+)` \|$/gm)];
+  assert.deepEqual(table.map(([, label]) => Number(label)), [4, 7, 9]);
+  assert.deepEqual(table.map(([, label, completed]) => Number(label) - Number(completed)), [1, 1, 1]);
+  assert.deepEqual(Object.fromEntries(table.map(([, , completed, number, stage, approval]) =>
+    [completed, { number: Number(number), stage, approval }])), PENDING_PAGE_STEPS);
+  assert.match(section, /新しく答え待ちを記録するときは、ローカルと公開のどちらも次の組に従う/);
+});
+
 test('commit を作る乗り換え操作は略記でも再試行でも attribution を渡す', () => {
   assert.match(flow, /`A begin`、`A update`、`A finish`[^\n]+必ず `--co-author "<attribution の値>"`[^\n]+再開と再試行/);
 });
@@ -271,7 +282,7 @@ test('手順・分岐・再開の説明は各節の行を保つ', () => {
     ['## 1. 点検と範囲の確認', 6],
     ['## 2. 開始と前提の展開', 10],
     ['## 3. 要求と機能一覧の写し', 6],
-    ['## 4. 決定', 11],
+    ['## 4. 決定', 16],
     ['## 5. 予定の契約、機能の名前と画面', 7],
     ['## 6. 課題', 6],
     ['## 7. 正本、実行設定と完了済み機能の証拠', 19],

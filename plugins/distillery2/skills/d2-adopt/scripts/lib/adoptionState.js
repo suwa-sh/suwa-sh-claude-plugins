@@ -25,6 +25,11 @@ const CONFIG = `${IMPL}/impl-config.yaml`;
 const USE_CASES = 'docs/requirements/use-cases.yaml';
 const KINDS = ['documents-only', 'prepared', 'implemented'];
 const LAST_STEP = 10;
+const PENDING_PAGE_STEPS = Object.freeze({
+  3: { number: 2, stage: 'decide', approval: 'page:decide:approve' },
+  6: { number: 2, stage: 'decide', approval: 'page:decide:approve' },
+  8: { number: 3, stage: 'adopt-result', approval: 'page:adopt-result:approve' },
+});
 const HOOKS = 'core.hooksPath';
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
 const fullId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -74,14 +79,21 @@ function validPage(page) {
   return (validUrl || validFile) && (page.url === undefined || validUrl) && (page.file === undefined || validFile);
 }
 
-function checkLocalPage(root, file) {
+function checkPendingPage(root, step, page) {
+  const expectedPage = PENDING_PAGE_STEPS[step];
+  demand(expectedPage?.number === page.number, '現在の手順と答え待ちのページ番号が一致しません');
   const receipt = locate(root, `${REVIEWS_REL}/pending.json`);
   demand(lstat(receipt)?.isFile(), '確認ページの答え待ちの控えがありません。先に decisionLog.js page-open を呼んでください');
-  const { file: opened } = readPending(root) ?? {};
-  demand(opened?.startsWith(`${REVIEWS_REL}/`), '答え待ちの控えが確認ページの置き場を指していません');
-  const expected = locate(root, opened);
+  const opened = readPending(root);
+  demand(opened?.stage === expectedPage.stage && opened.asks.includes(expectedPage.approval),
+    '確認ページの控えの段または承認の問いの ID が手順と一致しません');
+  demand(opened.file.startsWith(`${REVIEWS_REL}/`), '答え待ちの控えが確認ページの置き場を指していません');
+  const expected = locate(root, opened.file);
   demand(lstat(expected)?.isFile(), '控えた確認ページは実在する通常ファイルである必要があります');
-  demand(lstat(file)?.isFile() && fs.realpathSync(file) === expected, '--pending-page の file が控えた確認ページと一致しません');
+  if (page.file) {
+    demand(lstat(page.file)?.isFile() && fs.realpathSync(page.file) === expected,
+      '--pending-page の file が控えた確認ページと一致しません');
+  }
 }
 
 function parseRecord(text) {
@@ -521,7 +533,10 @@ function update(opts) {
   if (opts['pending-page'] !== undefined) {
     state.pending_page = JSON.parse(opts['pending-page']);
     demand(validPage(state.pending_page), '--pending-page は number (2 または 3) と url (http(s)) または file (絶対パス) を持つ JSON か null を指定してください');
-    if (state.pending_page?.file) checkLocalPage(root, state.pending_page.file);
+  }
+  if (state.pending_page) {
+    demand(!previous.pending_page || state.step === previous.step, '答え待ちを解除してから手順を進めてください');
+    if (!isDeepStrictEqual(state.pending_page, previous.pending_page)) checkPendingPage(root, state.step, state.pending_page);
   }
   const message = commitMessage(`chore: distillery2 adoption step ${state.step}`, opts['co-author']);
   commitState(root, previous, state, message, { stagedWork: true });
@@ -758,6 +773,6 @@ function abort(opts) {
   return { action: 'aborted', commit: saved.start_commit, left_untracked };
 }
 
-module.exports = { workspace: openWorkspace, detect, begin, update, finish, abort, integrate, requireCompleted, abortStarted,
+module.exports = { PENDING_PAGE_STEPS, workspace: openWorkspace, detect, begin, update, finish, abort, integrate, requireCompleted, abortStarted,
   beginningOfCompletedAdoption, readRemoteBranch, remoteAdoptionBranch, remoteIntegration, cleanupMessage,
   requireWorktree, cleanupAdoptionRefs };
