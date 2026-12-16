@@ -71,18 +71,21 @@ test('予定のファイルの一致検査は担当が作った表を除き、�
 test('決定の ID と規則の ID の対応は全件一度ずつで、ADR と規則の実在を求める', (t) => {
   const { dir, write, check } = repo(t, (put) => {
     put('docs/arch/latest/decisions/sort.yaml', { artifact_id: 'arch-decision-sort' });
+    put('docs/arch/latest/decisions/order.yaml', { artifact_id: 'arch-decision-order' });
     put(`${old}/technical-rules.md`, '## TR-SORT 並び順\n## TR-TITLE 表題\n');
   });
   const adr = 'docs/adr/0010-sort.md';
-  const decisions = [{ id: 'arch-decision-sort', adr }];
+  const decisions = [{ id: 'arch-decision-sort', adr }, { id: 'arch-decision-order', adr }];
   const rules = [{ id: 'TR-SORT', adr, rule: 1 }, { id: 'TR-TITLE', adr, rule: 1 }];
   write(adr, '---\nid: "0010"\nrules:\n  - text: 名前で並べる\n---\n本文\n');
   write('docs/adr/adoption-map.json', { decisions, rules });
   check('decisions', /ADR の元 ID に行がありません/);
-  const body = '---\nid: "0010"\nlegacy_decision_ids: [arch-decision-sort]\nrules:\n  - text: 名前で並べる\n    legacy_rule_ids: [TR-SORT, TR-TITLE]\n---\n本文\n';
+  const body = '---\nid: "0010"\nlegacy_decision_ids: [arch-decision-sort, arch-decision-order]\nrules:\n  - text: 名前で並べる\n    legacy_rule_ids: [TR-SORT, TR-TITLE]\n---\n本文\n';
   write(adr, body);
   const out = check('decisions', undefined, true);
-  assert.deepEqual(out.counts, { decisions: 1, rules: 2 });
+  assert.deepEqual(out.counts, { decisions: 2, rules: 2 });
+  assert.deepEqual(out.review.merged_decisions,
+    { count: 1, items: [{ adr, legacy_decision_ids: ['arch-decision-sort', 'arch-decision-order'] }] });
   assert.deepEqual(out.review.merged_rules, { count: 1, items: [{ adr, rule: 1, legacy_rule_ids: ['TR-SORT', 'TR-TITLE'] }] });
   const { loadAdrDir } = require(path.join(skills, 'd2-decide/scripts/validateAdr'));
   const standard = body.replace('id: "0010"\n', 'id: "0010"\ntitle: 名前で並べる\nstatus: proposed\ndate: 2026-12-16\nbasis: requirements@abc\nscope: [infra]\n')
@@ -91,7 +94,7 @@ test('決定の ID と規則の ID の対応は全件一度ずつで、ADR と�
   assert.deepEqual(loadAdrDir(path.join(dir, 'docs/adr')).errors, []);
   write(adr, standard.replace('[TR-SORT, TR-TITLE]', 'TR-SORT'));
   assert.ok(loadAdrDir(path.join(dir, 'docs/adr')).errors.some(({ message }) => message.includes('legacy_rule_ids')));
-  write(adr, body.replace('arch-decision-sort]', 'arch-decision-sort, extra]'));
+  write(adr, body.replace('arch-decision-order]', 'arch-decision-order, extra]'));
   check('decisions', /元にない行/);
   write(adr, body);
   write('docs/adr/adoption-map.json', { decisions: decisions.concat(decisions), rules });

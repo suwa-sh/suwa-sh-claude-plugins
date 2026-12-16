@@ -210,7 +210,7 @@ adopted/
 
 | 検査と確認ページ | 件数の出力 | 一覧の出力・成果物 |
 |---|---|---|
-| `decisions`、2 | `counts.decisions`、`counts.rules`、`review.merged_rules.count` | `docs/adr/adoption-map.json` の `decisions` と `rules`、`review.merged_rules.items` |
+| `decisions`、2 | `counts.decisions`、`counts.rules`、`review.merged_rules.count`、`review.merged_decisions.count` | `docs/adr/adoption-map.json` の `decisions` と `rules`、`review.merged_rules.items`、`review.merged_decisions.items` (複数の元の決定をまとめた決定の記録) |
 | `contracts`、3 | `counts` と各 `unchecked_details.*.count` | `contracts/planned/transfers.json` の `elements` から移行の根拠、文書だけの場合は `db_items` から基盤に引き継ぐ項目、各 `unchecked_details.*.items` から補った対応・一意に決まらない名前・対応の無い要素・ADR に組み直した項目 |
 | `cross-cutting`、1 と 3 | 1 は `inspect.js` の `cross_cutting` の長さ。3 は `counts.files` と `counts.copies` | 1 は `inspect.js` の `cross_cutting`。3 は `contracts/planned/cross-cutting.json` の行き先、規則 ID、理由、課題のパス |
 | `screens`、3 | `counts.screens` と `counts.files` | `docs/design/screens.yaml` の `screens` から画面名、元の名前、`story`、`variants` |

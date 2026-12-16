@@ -147,6 +147,7 @@ function decisions(source) {
   }
   const recorded = { decisions: new Map(), rules: new Map() };
   const merged = [];
+  const mergedDecisions = [];
   function record(group, ids, location) {
     for (const id of rows(ids, 'legacy_ids')) {
       demand(nonempty(id) && !recorded[group].has(id), `ADR に元 ID が重複しているか空です: ${id}`);
@@ -156,7 +157,9 @@ function decisions(source) {
   for (const adr of target.list('docs/adr').filter((file) => /^docs\/adr\/[^/]+\.md$/.test(file))) {
     const data = parseFrontMatter(text(target, adr));
     if (!data) continue;
-    record('decisions', data.legacy_decision_ids ?? [], { adr });
+    const decisionIds = data.legacy_decision_ids ?? [];
+    record('decisions', decisionIds, { adr });
+    if (decisionIds.length > 1) mergedDecisions.push({ adr, legacy_decision_ids: decisionIds });
     for (const [index, entry] of (data.rules || []).entries()) {
       const rule = index + 1;
       const ids = entry.legacy_rule_ids ?? [];
@@ -172,7 +175,8 @@ function decisions(source) {
     }
   }
   return { decisions: expected.decisions.size, rules: expected.rules.size,
-    review: { merged_rules: { count: merged.length, items: merged } }, ...unchecked('decisions') };
+    review: { merged_rules: { count: merged.length, items: merged },
+      merged_decisions: { count: mergedDecisions.length, items: mergedDecisions } }, ...unchecked('decisions') };
 }
 
 // Markdown の明示リンク、インラインコードのファイル参照、YAML/JSON の $ref を比較する。
