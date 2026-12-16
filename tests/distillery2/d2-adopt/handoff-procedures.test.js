@@ -33,3 +33,21 @@ test('基盤の画面はティアなし・移した部品・新規派遣のい�
   assert.match(doc, /実際に派遣した担当の引き継ぎファイルだけを処理する/);
   assert.doesNotMatch(doc, /3 つの派遣.*引き継ぎファイルを処理/);
 });
+
+test('受け取りの 3 区分で、予定の照合と正本の検査の時期を区別する', () => {
+  const scripts = fs.readFileSync(path.join(skills, 'd2-adopt/references/scripts.md'), 'utf8');
+  const adopt = fs.readFileSync(path.join(skills, 'd2-adopt/references/adopt-contract.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(skills, 'd2-contract/SKILL.md'), 'utf8');
+  assert.match(scripts, /\| 文書だけ \| 回す。[^|\n]* \| 次回の基盤の段/);
+  assert.match(scripts, /\| 準備まで \| 回す。[^|\n]* \| 正本を作った段/);
+  assert.match(scripts, /\| 実装あり \| 回す。[^|\n]* \| 正本を作った段/);
+  assert.doesNotMatch(scripts, /先に通常の compile/);
+  assert.match(adopt, /\[契約の検査を回す時期\]\(scripts\.md#契約の検査を回す時期\)/);
+  assert.match(contract, /契約の担当は、基盤の骨格または機能の契約の段で[^\n]+通常の検査[^\n]+`moved`/);
+});
+
+test('新しい DB ドメインの追加は入口を更新し、最初の DB 契約だけをカタログへ足す', () => {
+  const contract = fs.readFileSync(path.join(skills, 'd2-contract/SKILL.md'), 'utf8');
+  assert.match(contract, /新しい DB ドメイン[^\n]+`contracts\/db\/rdb-schema.yaml` の `domains`/);
+  assert.match(contract, /最初の DB 表を移して正本を作るときだけ、`contracts\/contracts.json` に RDB 契約を加え/);
+});

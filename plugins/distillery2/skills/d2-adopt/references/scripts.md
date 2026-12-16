@@ -166,12 +166,12 @@ adopted/
 
 ## 担当の成果の受け取り
 
-`node <skills>/d2-adopt/scripts/checkHandoff.js <検査> --repo <Git リポのルート> --ref <復旧用参照>` を回す。仕様の置き場が別なら、点検と同じ `--source <仕様の置き場>` を付ける。標準出力に `{ok, counts, errors}` を 1 件出す。失敗は `ok: false` と最初の誤りを `errors` に出し、終了コード 1。ファイルは書き換えない。
+`node <skills>/d2-adopt/scripts/checkHandoff.js <検査> --repo <Git リポのルート> --ref <復旧用参照>` を回す。仕様の置き場が別なら、点検と同じ `--source <仕様の置き場>` を付ける。標準出力に JSON を 1 件出す。失敗は `{ok: false, errors: [最初の誤り]}` と終了コード 1。ファイルは書き換えない。
 
 | 検査 | 担当の手順 | 入力と成功時の `counts` |
 |---|---|---|
 | `decisions` | [決定](adopt-decide.md) | `docs/adr/adoption-map.json` と ADR。元の `decisions` と `rules` の件数 |
-| `contracts` | [契約](adopt-contract.md) | 予定の元ファイル、移管の表、機能の対応、正本の生成物。 `moved`、`pending`、`db_items`、`unmapped_db_items`。先に通常の compile・検査を通す |
+| `contracts` | [契約](adopt-contract.md) | 予定の元ファイル、移管の表、機能の対応、正本を作った場合はその生成物。 `moved`、`pending`、`db_items` (共通の項目を含む)、`unmapped_db_items` |
 | `cross-cutting` | [全体横断文書](adopt-contract.md#全体横断文書) | 点検と同じ一覧、行き先の表、コピー先、決定の対応表、登録済みの課題。全体の `files` と `copies` |
 | `screens` | [画面](adopt-design.md) | 旧版の画面一覧と Storybook、写した Storybook、`screens.yaml` と機能一覧。元の `screens` と `files` |
 | `instructions` | [基盤](adopt-foundation.md) | 旧版のスキル名と復旧用参照から求めた削除予定パス。検査した指示ファイルの `files` |
@@ -180,6 +180,16 @@ adopted/
 [実装の記録](adopt-asbuilt.md) は、証拠の `verifyCopies.js --phase final --only records` と通常の `checkAsBuilt.js` で受け取る。
 
 `verifyCopies.js` の契約の照合は、担当が後から書く移管の表と横断文書の行き先の表を別に扱う。旧版から写したファイルは全件を照合し、2 つの表は `checkHandoff.js` で確かめる。
+
+### 契約の検査を回す時期
+
+[通常の検査の実行条件](../../d2-common/references/contract-tests.md#正本を検査する時期) に従う。
+
+| 場合 | 乗り換え時の予定の契約・移管の表・予定の対応の照合 | 通常のコンパイル・正本の対応表の検査 |
+|---|---|---|
+| 文書だけ | 回す。正本への移管は 0 件 | 次回の基盤の段で正本を作ってから回す |
+| 準備まで | 回す。既存の移行ファイルが作る表を移した場合は、正本とも照合する | 正本を作った段で回す。乗り換えで作った場合は予定との照合の前に回す |
+| 実装あり | 回す。完了済みの機能の要素と、既存の移行ファイルが作る表を正本とも照合する | 正本を作った段で回す。乗り換えで作った場合は予定との照合の前に回す |
 
 通常の検査は次を回す。パスは対象リポのルートを基準にする。
 
@@ -194,6 +204,18 @@ adopted/
 
 ### 確認ページに渡す結果
 
-成功時は `{ok, counts, errors, unchecked, unchecked_details}` を出す。`unchecked` は [確認ページで扱う項目](handoff-coverage.md) の文字列配列。`contracts` の `unchecked_details` は `contract_uses` (元に記録が無い組)、`contract_elements_without_source` (機能との対応を元・移管先ともに持たない要素)、`db_adr_meaning` ごとに `{count, items}` を持つ。`decisions` は確認ページ 2 に載せる規則の統合を `review.merged_rules: {count, items}` に出す。
+成功時は `{ok: true, counts, errors: [], unchecked, unchecked_details}` を出す。`unchecked` は [確認ページで扱う項目](handoff-coverage.md) の文字列配列。検査ごとに次の件数と一覧を確認ページに載せる。
+
+| 検査と確認ページ | 件数の出力 | 一覧の出力・成果物 |
+|---|---|---|
+| `decisions`、2 | `counts.decisions`、`counts.rules`、`review.merged_rules.count` | `docs/adr/adoption-map.json` の `decisions` と `rules`、`review.merged_rules.items` |
+| `contracts`、3 | `counts` と各 `unchecked_details.*.count` | `contracts/planned/transfers.json` の `elements` から移行の根拠、各 `unchecked_details.*.items` から補った対応・一意に決まらない名前・対応の無い要素・ADR に組み直した項目 |
+| `cross-cutting`、1 と 3 | 1 は `inspect.js` の `cross_cutting` の長さ。3 は `counts.files` と `counts.copies` | 1 は `inspect.js` の `cross_cutting`。3 は `contracts/planned/cross-cutting.json` の行き先、規則 ID、理由、課題のパス |
+| `screens`、3 | `counts.screens` と `counts.files` | `docs/design/screens.yaml` の `screens` から画面名、元の名前、`story`、`variants` |
+| `instructions`、3 | `counts.files` は検査した件数。変更件数は復旧用参照との指示ファイルの差分から数える | 変更した `CLAUDE.md`・`AGENTS.md` のパスと差分 |
+| `issues`、3 | `counts.issues` | `docs/requirements/adoption-issues.json` から `file`、`title`、`evidence`、`from_uc` |
+| 実装の記録、3 | `verifyCopies.js --phase final --only records` の `counts.records`、`counts.legacy_decisions` と、機能ごとの `checkAsBuilt.js` の件数 | 完了済みの機能一覧、各実装記録の旧版の証拠への参照と `adopted/index.yaml` |
+
+`contracts` の `unchecked_details` には `contract_uses`、`contract_source_names`、`contract_elements_without_source`、`db_adr_meaning` がある。ほかの 5 検査では `unchecked_details` は空のマッピング。
 
 点検が `migration_files` に列挙するファイルを、既存の DB 表を移す根拠に使う。規約への参照は正本の契約を作った後にも `cross-cutting` で照合する。
