@@ -233,6 +233,7 @@ function compare(root, beforeFile, manifestFile, retryFile) {
   const flaky = [];
   const previouslyFailed = [];
   const added = [];
+  const ambiguous = [];
   const beforeSuites = new Set(before.suites.map(({ suite }) => suite));
   const index = new Map(after.suites.map((report) => [report.suite, report]));
   const retryIndex = new Map(retry?.suites.map(({ suite, format, tests }) =>
@@ -254,6 +255,14 @@ function compare(root, beforeFile, manifestFile, retryFile) {
       const matches = currentGroups.get(key) ?? [];
       const remaining = new Map();
       for (const { status } of matches) remaining.set(status, (remaining.get(status) ?? 0) + 1);
+      if (matches.length > originals.length && remaining.size > 1) {
+        const { name, path, kind } = originals[0];
+        ambiguous.push({
+          suite, name, path, kind, before: originals.length, after: Object.fromEntries(remaining),
+        });
+        errors.push(`${suite} / ${name}: 同名のテストが増え、旧版の結果を特定できません`);
+        continue;
+      }
       const changed = originals.filter(({ status }) => {
         const count = remaining.get(status) ?? 0;
         if (count) remaining.set(status, count - 1);
@@ -298,6 +307,7 @@ function compare(root, beforeFile, manifestFile, retryFile) {
   return {
     ok: !errors.length && !retryRequired.length, errors, before: before.total, after: after.total,
     retry_required: list(retryRequired), flaky: list(flaky), previously_failed: list(previouslyFailed), added: list(added),
+    ambiguous: list(ambiguous),
   };
 }
 

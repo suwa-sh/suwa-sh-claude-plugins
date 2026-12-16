@@ -68,7 +68,7 @@ test('確認ページは範囲、決定、結果の順で必要な確認と戻�
     ['写しと検査の結果',
       ['最初に、検査が確かめていないもの', '件数と一覧', 'unchecked', 'unchecked_details', 'review', 'skipped', 'counts.record_notes', '担当が補った機能と契約の対応', '文章へ組み直した項目', '削除・再生成する全体横断文書'],
       ['sample_steps.details.unverified', 'sample_steps.details.loaded', 'null', 'note', '目視確認の結果', '一括チェック', '対象外', '項目の名前と理由', 'commands.details.not_run', 'gates.details.contract_elements.on_hold', '警告'],
-      ['不安定としたテスト', '前だけ落ちていたテスト', '足したテスト', 'flaky', 'previously_failed', 'added', '件数と一覧', '初回と再実行'],
+      ['不安定としたテスト', '前だけ落ちていたテスト', '足したテスト', 'flaky', 'previously_failed', 'added', '件数と一覧', '初回と再実行', 'ambiguous', 'ページ提示の前に止まる'],
       ['変えた設定のファイル', '足したファイル', '残した未追跡のファイル', '保護対象の検査'],
       ['その後に、写した件数', '一致を確かめた件数', '適用した検査と結果', '該当しない検査とその理由'],
       ['消すファイルの一覧', '残すファイル', '登録・転記した課題', 'テストの結果の前後', '文書だけの場合'],
@@ -140,6 +140,7 @@ test('回答待ちの解除前に決定ログをステージし、再開時は�
   assert.match(flow, /差し戻しでは、今回追記した決定ログを `git --literal-pathspecs add -- \.distillery\/decisions\.jsonl`[^\n]+A update --pending-page null[^\n]+ページを閉じた直後から再開した場合も/);
   includesAll(flow, [
     '初回、再開、差し戻し後のどの場合も', '保存先を空にして初回から回し直す',
+    'ambiguous.count', '旧版の選択条件を保ったまま', '件数と一覧を人に示して停止',
     '再開して承認の答えを得た場合は、この手順の検査を回し直し',
     '旧版のテストを回す前後に', 'git diff --quiet <tag>', 'before.json` の SHA-256 を控えと照合',
     '範囲の控えを作ったら、その SHA-256', '`--scope` を渡す前にこの値を照合',

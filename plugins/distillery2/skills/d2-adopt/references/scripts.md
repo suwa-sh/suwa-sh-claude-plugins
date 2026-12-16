@@ -19,7 +19,7 @@
 | `copyIssues.js` | 同上 | `files`、`count` |
 | `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
 | `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
-| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>`。再実行後の比較には `--retry-reports <リポ相対の JSON>` も渡す | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` と下の 4 一覧 |
+| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>`。再実行後の比較には `--retry-reports <リポ相対の JSON>` も渡す | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` と下の 5 一覧 |
 | `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
@@ -80,6 +80,7 @@ Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名
 | `flaky` | 後の初回だけ落ち、再実行で通ったテスト。行に `retry: "passed"` も入る |
 | `previously_failed` | 前は落ち、後は通ったテスト |
 | `added` | 後にだけあるテスト。追加分の結果で比較は止まらない。一括チェックで通常の合格条件を適用する |
+| `ambiguous` | 同じ識別情報の件数が増え、後の結果が複数種類あるため旧版との対応を特定できないテスト。行の `before` は前の件数、`after` は結果ごとの件数。空でなければ比較は失敗し、該当する識別情報は `added` に含めない |
 
 再実行のレポート一覧は通常の一覧と同じ形式とし、元と同じ工程名・レポート形式を使う。テストを選べない道具では、その工程全体のレポートを渡す。対象を一意に照合できない、または再実行の成功が確認できない場合は `errors` と exit 1 で止まる。前後とも失敗した同じテストは一致として扱う。
 

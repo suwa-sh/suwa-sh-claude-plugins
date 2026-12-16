@@ -1745,9 +1745,19 @@ test('レポートを名前で比べ、追加を報告し、欠落やスキッ�
   assert.match(call(repo, 'testResults', compare, 1).errors[0], /外部.*消えました/);
   write(repo, 'report.tap', '1..2\nok 1 外部\nok 2 別件\n');
   assert.equal(call(repo, 'testResults', compare, 1).errors.length, 2);
-  write(repo, 'report.tap', '1..3\nok 1 送信\nok 2 外部 # SKIP\nnot ok 3 送信\n');
+  for (const [extra, status] of [['not ok 3 送信', 'failed'], ['ok 3 送信 # SKIP', 'skipped']]) {
+    write(repo, 'report.tap', `1..3\nok 1 送信\nok 2 外部 # SKIP\n${extra}\n`);
+    const ambiguous = call(repo, 'testResults', compare, 1);
+    assert.equal(ambiguous.ok, false);
+    assert.equal(ambiguous.added.count, 0);
+    assert.equal(ambiguous.retry_required.count, 0);
+    assert.deepEqual(ambiguous.ambiguous, {
+      count: 1, items: [{ suite: '単体', name: '送信', path: ['送信'], before: 1, after: { passed: 1, [status]: 1 } }],
+    });
+  }
+  write(repo, 'report.tap', '1..3\nok 1 送信\nok 2 外部 # SKIP\nok 3 送信\n');
   assert.deepEqual(call(repo, 'testResults', compare).added, {
-    count: 1, items: [{ suite: '単体', name: '送信', path: ['送信'], status: 'failed' }],
+    count: 1, items: [{ suite: '単体', name: '送信', path: ['送信'], status: 'passed' }],
   });
   write(repo, 'second.tap', '1..1\nok 1 新工程\n');
   write(repo, manifest, JSON.stringify([
