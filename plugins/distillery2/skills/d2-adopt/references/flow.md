@@ -124,11 +124,13 @@
 
 文書だけの場合は、下の「指示ファイルの修正と検査」を行い、入口文書と課題一覧を `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で生成する。**commit** は修正した指示ファイルと生成した文書。基盤の派遣・受理と実装記録の作成を省き、`A update --step 8` で次へ。
 
-1. 手順 7 の commit ID を `git rev-parse HEAD` で読み、`.distillery/logs/adoption/` に控える。再開では `A detect` が手順 8 を返し、現在の HEAD と一致する値を使う。控えが無い場合はその HEAD を控え直す。派遣表「乗り換え 基盤」で [基盤の担当](adopt-foundation.md) に、派遣直前の commit、`<tag>`、点検の控えと指示ファイル、実行設定・開発ルール・一括チェック、既存のテストと CI、見本の slug を渡す。
+1. 手順 8 の最初の派遣の前に、手順 7 の commit ID を `git rev-parse HEAD` で読み、復旧用タグとともに `.distillery/logs/adoption/` に控える。再開時はこの比較元を保持し、下の基盤の受理の控えを照合してから派遣する。派遣表「乗り換え 基盤」で [基盤の担当](adopt-foundation.md) に、派遣直前の commit、`<tag>`、点検の控えと指示ファイル、実行設定・開発ルール・一括チェック、既存のテストと CI、見本の slug を渡す。
    準備までで見本に step 定義が要る場合は、`features/step_definitions/**` に新規ファイルだけを追加してよい。既存の step 定義は保護対象で、変更が必要なら取りやめる。
 2. 下の「指示ファイルの修正と検査」を行う。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で入口文書と課題一覧を更新してから、派遣直前の commit と引き継ぎを渡す [通常の基盤の検査](scripts.md#担当の成果の受け取り) と `X verifyUnchanged --scope <scope>` を回す。基盤の検査の `checks` で `id: sample_steps` の `details.unverified` が真、または `details.loaded` が null なら、[通常の基盤の段の目視確認](../../d2-run/references/stage-foundation.md#手順) の項目 11 を実施する。`details.note` と目視の結果を控える。基盤を受理する前に通常の段の目視確認を済ませる。
-3. 実装ありでは、完了済み機能ごとに派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) に、`adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを渡す。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。 担当の報告から直接作った課題下書きの一覧（無ければ空）を受け取り、`<run>/issues/` の今回の差分と照合する。`<run>` は `.distillery/runs/<slug>`。登録済みの下書きは `<run>/events.jsonl` の `feedback_filed` の `issue_path` と `ref` で照合する。未登録の下書きが報告と一致すれば、`node <skills>/d2-common/scripts/feedbackBatch.js file-issues <run>` でまとめて登録する。中断後もこの登録を続け、出力の `filed` と既存の登録記録で報告の全件を確かめる。下書き、`<run>/events.jsonl`、登録先の `docs/feedback/` の課題ファイルを名指しでステージし、次の項で課題一覧を作り直す。
-4. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .`。**commit** は受理した基盤、指示ファイル、実装の記録、登録した課題、入口文書と課題一覧。受理の控えに、手順 7 の比較元、手順 8 の commit ID、基盤検査の JSON、目視結果をそろえて保存する。
+3. 実装の記録に着手する前に、基盤、指示ファイル、基盤の受け取りで登録した課題を入力とし、入口文書と課題一覧も含めて [途中の確定](regeneration.md) の決まりで `A update --step 7` を呼ぶ。呼ぶ前に、復旧用タグ、手順 7 の比較元、確定する `git write-tree` の値、基盤検査の JSON と目視結果を管理外に保存する。入力に差分が無ければ、検査した基盤が HEAD にあることを確かめ、`git rev-parse HEAD^{tree}` の値を受理の控えに使う。
+4. 再開時は受理の控えのタグ・比較元を照合し、基盤を確定したツリーが HEAD にあるか確かめる。確定後の差分が実装記録、今回の課題下書き・登録記録と課題ファイル、入口文書と課題一覧だけなら、基盤検査を省き、次の項から続ける。基盤の成果に未 commit の差分がある場合は、最初の比較元で基盤の検査と目視確認を回し直し、受理を確定する。受理の控えが照合できず、実装の記録に着手している場合や、基盤と実装の記録の両方に差分がある場合は、両担当の成果のパスを示して停止する。
+5. 実装ありでは、機能一覧の順に、まだ受理していない完了済み機能を派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) に渡す。この派遣には `adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを添える。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。 担当の報告から直接作った課題下書きの一覧（無ければ空）を受け取り、`<run>/issues/` の今回の差分と照合する。`<run>` は `.distillery/runs/<slug>`。登録済みの下書きは `<run>/events.jsonl` の `feedback_filed` の `issue_path` と `ref` で照合する。未登録の下書きが報告と一致すれば、`node <skills>/d2-common/scripts/feedbackBatch.js file-issues <run>` でまとめて登録する。中断後もこの登録を続け、出力の `filed` と既存の登録記録で報告の全件を確かめる。下書き、`<run>/events.jsonl`、登録先の `docs/feedback/` の課題ファイルを名指しでステージし、次の項で課題一覧を作り直す。受理を終えた機能の slug、基盤のツリー、成果のパスと内容の SHA-256、検査結果、下書きと登録先の対応を管理外に控える。再開時に一致する機能は再派遣を省く。書きかけや照合できない成果は同じ担当の受け取りから続ける。
+6. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .`。**commit** は実装の記録、登録した課題と登録記録、入口文書と課題一覧の残りの差分。基盤の受理の控えに手順 8 の完了 commit ID を併記する。
 
 ### 指示ファイルの修正と検査
 

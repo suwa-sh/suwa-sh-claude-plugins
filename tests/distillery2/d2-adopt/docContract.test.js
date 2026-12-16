@@ -147,6 +147,13 @@ test('回答待ちの解除前に決定ログをステージし、再開時は�
   ]);
 });
 
+test('基盤を途中で確定し、再開時は未受理の実装記録を続ける', () => {
+  const step8 = flow.split('## 8.')[1].split('## 9.')[0];
+  assert.match(step8, /基盤の検査[\s\S]+\[途中の確定\]\(regeneration\.md\).*A update --step 7[\s\S]+まだ受理していない完了済み機能/);
+  assert.match(step8, /ツリーが HEAD にあるか確かめる.*差分が実装記録.*基盤検査を省き.*基盤の成果に未 commit の差分.*検査と目視確認を回し直し/);
+  assert.match(step8, /成果のパスと内容の SHA-256.*一致する機能は再派遣を省く/);
+});
+
 test('保護対象の変更が必要なら停止し、開始後の戻し方は abort に従う', () => {
   includesAll(adopt, ['確認ページ 1 の承認まではプロジェクトを読むだけ', '本番コード・既存のテスト・既存の step 定義・移行ファイルを変える必要が出た場合は先へ進まず', 'adoptionState.js abort', '進行の記録を手で書かない']);
   const abort = flow.split('## 取りやめ\n')[1];
