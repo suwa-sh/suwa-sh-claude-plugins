@@ -79,6 +79,8 @@ function validPage(page) {
   return (validUrl || validFile) && (page.url === undefined || validUrl) && (page.file === undefined || validFile);
 }
 
+const missingLocalPage = (page) => page && !page.url && !lstat(page.file);
+
 function checkPendingPage(root, step, page) {
   const expectedPage = PENDING_PAGE_STEPS[step];
   demand(expectedPage?.number === page.number, '現在の手順と答え待ちのページ番号が一致しません');
@@ -328,7 +330,8 @@ function currentAdoption(root) {
           : { next: 'retry-update', ...(retryState && { retry: { step: retryState.step, pending_page: retryState.pending_page } }) };
         return { action: 'resume', file: FILE, branch: BRANCH, state, ...recovery };
       } else if (state.status === 'completed') next = 'integrate';
-      else next = state.pending_page ? 'await-page' : state.step === LAST_STEP ? 'finish' : state.step + 1;
+      else if (state.pending_page) next = missingLocalPage(state.pending_page) ? 'reopen-page' : 'await-page';
+      else next = state.step === LAST_STEP ? 'finish' : state.step + 1;
     }
     return { action: 'resume', file: FILE, branch: BRANCH, state, next };
   }
@@ -536,7 +539,14 @@ function update(opts) {
   }
   if (state.pending_page) {
     demand(!previous.pending_page || state.step === previous.step, '答え待ちを解除してから手順を進めてください');
-    if (!isDeepStrictEqual(state.pending_page, previous.pending_page)) checkPendingPage(root, state.step, state.pending_page);
+    if (!isDeepStrictEqual(state.pending_page, previous.pending_page)) {
+      if (previous.pending_page) {
+        demand(missingLocalPage(previous.pending_page) && state.pending_page.file
+          && state.pending_page.number === previous.pending_page.number,
+        '答え待ちを書き直せるのは URL が無く、控えたファイルが失われたときだけです。同じ手順の確認ページを指定してください');
+      }
+      checkPendingPage(root, state.step, state.pending_page);
+    }
   }
   const message = commitMessage(`chore: distillery2 adoption step ${state.step}`, opts['co-author']);
   commitState(root, previous, state, message, { stagedWork: true });

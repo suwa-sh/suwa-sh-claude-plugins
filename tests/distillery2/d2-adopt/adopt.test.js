@@ -640,7 +640,7 @@ function pageDecision(repo, command, args = [], status = 0) {
   const result = spawnSync(process.execPath, [decision, command, '--root', repo, ...args],
     { cwd: repo, encoding: 'utf8' });
   assert.equal(result.status, status, result.stdout + result.stderr);
-  return status ? result.stderr : JSON.parse(result.stdout);
+  return JSON.parse(result.stdout);
 }
 
 function openDecidePage(repo) {
@@ -691,15 +691,22 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   const { repo } = fixture(t, { change: target =>
     edit(target, '.gitignore', text => text + '\n.distillery/logs/\n') });
   adoptionRepo(repo);
-  adoption(repo, 'begin');
+  const begun = adoption(repo, 'begin');
   adoption(repo, 'update', ['--step', '3']);
   const local = '.distillery/logs/reviews/決定の確認.html';
   write(repo, local, '<html lang="ja"></html>');
   const page = { number: 2, file: path.join(repo, local) };
   const setPage = (value, status = 0) => adoption(repo, 'update', ['--pending-page', JSON.stringify(value)], status);
   assert.match(setPage(page, 1).errors[0], /答え待ちの控え/);
-  const { opened } = pageDecision(repo, 'page-open',
-    ['--stage', 'decide', '--file', page.file, '--ask', 'page:decide:approve']);
+  const approval = 'page:decide:approve';
+  const layout = 'page:decide:layout';
+  const answer = (ask, choice) => pageDecision(repo, 'add',
+    ['--page', ask, '--question', '確認', '--answer', choice, '--by', 'human']);
+  answer(approval, '前回の承認');
+  git(repo, ['add', '.distillery/decisions.jsonl']);
+  const open = (file, flags = [], ask = layout, status = 0) => pageDecision(repo, 'page-open',
+    [...flags, '--stage', 'decide', '--file', file, '--ask', approval, '--ask', ask], status);
+  const { opened } = open(page.file);
   for (const invalid of [{ number: 2 }, { number: 2, file: opened.file }, { number: 2, url: 'file:///tmp/page.html' }]) {
     assert.match(adoption(repo, 'update', ['--pending-page', JSON.stringify(invalid)], 1).errors[0], /絶対パス/);
   }
@@ -713,12 +720,52 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   write(repo, local, '<html lang="ja"></html>');
   assert.equal(adoption(repo, 'detect').state.pending_page, null);
   assert.equal(path.resolve(repo, opened.file), page.file);
+  const receipt = '.distillery/logs/adoption/page2.json';
+  const input = REQ;
+  const capture = spawnSync(process.execPath, [path.join(PLUGIN, 'd2-adopt/scripts/dispatchState.js'), 'capture',
+    '--repo', repo, '--ref', begun.state.source_tag, '--kind', 'accepted', '--path', input, '--receipt', receipt],
+  { encoding: 'utf8' });
+  assert.equal(capture.status, 0, capture.stdout + capture.stderr);
   setPage(page);
+  assert.equal(adoption(repo, 'detect').next, 'await-page');
+  answer(layout, '一覧で表示');
+  git(repo, ['add', '.distillery/decisions.jsonl']);
+  const newPage = { ...page, file: path.join(repo, other) };
+  const flags = ['--replace-missing'];
+  assert.match(open(newPage.file, flags, layout, 1).error, /まだ存在/);
+
+  assert.match(setPage(newPage, 1).errors[0], /URL が無く.*ファイルが失われた/);
+
   fs.unlinkSync(page.file);
   const resumed = adoption(repo, 'detect');
-  assert.equal(resumed.next, 'await-page');
+  assert.equal(resumed.next, 'reopen-page');
   assert.equal(resumed.state.step, 3);
   assert.deepEqual(resumed.state.pending_page, page);
+  const compare = spawnSync(process.execPath, [path.join(PLUGIN, 'd2-adopt/scripts/dispatchState.js'), 'compare',
+    '--repo', repo, '--ref', begun.state.source_tag, '--receipt', receipt], { encoding: 'utf8' });
+  assert.equal(compare.status, 0, compare.stdout + compare.stderr);
+  write(repo, other, '<html lang="ja"><p>検査済みの成果から再作成した確認ページ</p></html>');
+  assert.match(open(newPage.file, flags, 'page:decide:unexpected', 1).error, /問い/);
+  const reopened = open(newPage.file, flags).opened;
+  assert.deepEqual(reopened.log_lines, opened.log_lines);
+  const stillMissing = pageDecision(repo, 'page-status');
+  assert.deepEqual(stillMissing.missing, [approval]);
+  assert.deepEqual(stillMissing.answers.find(entry => entry.id === layout),
+    { id: layout, answer: '一覧で表示', by: 'human' });
+  assert.equal(adoption(repo, 'detect').next, 'reopen-page');
+  const waiting = setPage(newPage);
+  assert.equal(waiting.next, 'await-page');
+  assert.deepEqual(waiting.state.pending_page, newPage);
+  assert.deepEqual(setPage(newPage), waiting);
+  assert.deepEqual(adoption(repo, 'detect'), waiting);
+
+  setPage(null);
+  setPage({ ...newPage, url: 'https://example.test/review' });
+  fs.unlinkSync(newPage.file);
+  assert.equal(adoption(repo, 'detect').next, 'await-page');
+  write(repo, local, '<html lang="ja"></html>');
+  open(page.file);
+  assert.match(setPage(page, 1).errors[0], /URL が無く.*ファイルが失われた/);
 });
 
 test('開始・更新・完了の commit に attribution を付け、改行入りは状態を変えず拒む', (t) => {
