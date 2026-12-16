@@ -62,6 +62,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 | `scope` | ✓ | `system` / `app` / `data` / `infra` / `ui` / `testing` から 1 つ以上 |
 | `confidence` | | `high` / `medium` / `low`。auto-adopt で推奨案を採ったものは `low` を付け、レビューで人が確認する |
 | `rules` | | 機械可読ルール配列。下記 |
+| `legacy_decision_ids` | | 旧版から移した元の決定 ID の配列。元 ID を持つ ADR に記録する |
 
 ## rules[] の形
 
@@ -69,6 +70,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 
 - `scope`: `common` (全ティア) / `testing` / `tier:<kind>` (`tier:frontend` `tier:backend` `tier:worker` 等)。
 - `text`: `docs/rules/*.md` に転記される 1 文。
+- `legacy_rule_ids`: 旧版から移した元の規則 ID の配列。元 ID を持つ規則に記録する。
 - `arch_test` (任意): `from` / `to` (glob。書き方は下の「glob の書き方」) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
   - `level`: `arch_test` があるとき**必須**。`tier` = ティア間の依存方向規則 (例: frontend → backend-api の内部)、
     `layer` = ティア内のレイヤ依存規則 (例: domain → infrastructure)。段階③の `genArchTests` は `level` を読まない

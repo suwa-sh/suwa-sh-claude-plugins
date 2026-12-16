@@ -15,6 +15,7 @@ const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { KINDS, kindOf } = require('../../../d2-contract/scripts/lib/contractKinds');
 const { catalogMetricIds } = require('../../../d2-decide/scripts/validateNfrGrade');
+const { migrationFiles } = require('./protection');
 
 const size = (value) => value.length;
 const listGit = (source, flags) => nulList(git(source.target.root, ['ls-files', '-z', ...flags]));
@@ -214,7 +215,8 @@ function inspect(source) {
   const output = {
     ok: !errors.length, kind: source.kind, source: { root: source.specs.root, prefix: source.prefix },
     repo: source.target.root, errors, old_shape: shape, dirty, cross_cutting: cross, instructions, unchecked,
-    remove, retain: tracked.filter((file) => legacyPath(file) && !removal.has(file)), missing: {}, copy: {},
+    remove, retain: tracked.filter((file) => legacyPath(file) && !removal.has(file)),
+    migration_files: migrationFiles(source), missing: {}, copy: {},
   };
   if (errors.length) return output;
   if (source.kind === 'implemented') {

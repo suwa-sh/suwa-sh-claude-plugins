@@ -177,3 +177,9 @@ adopted/
 | 基盤 | `node <skills>/d2-foundation/scripts/checkFoundation.js --base <派遣直前のcommit> --handoff <引き継ぎ> --cwd .`、`verifyUnchanged.js --repo . --ref <復旧用参照> --scope <範囲の控え>` | 基盤の検査ごとの結果と終了コード 0、保護の検査は `ok: true` |
 | 実装の記録 | `node <skills>/d2-asbuilt/scripts/checkAsBuilt.js 'docs/as-built/<業務>/<機能>/index.md'` | 節・要約ブロック・課題の行の件数と終了コード 0 |
 | 機能の一覧 | `node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-cases.yaml docs/requirements/requirements.yaml --json` | `status: pass` |
+
+### 確認ページに渡す結果
+
+成功時は `{ok, counts, errors, unchecked, unchecked_details}` を出す。`unchecked` は [確認ページで扱う項目](handoff-coverage.md) の文字列配列。`contracts` の `unchecked_details` は `contract_uses` (元に記録が無い組)、`contract_elements_without_source` (機能との対応を元・移管先ともに持たない要素)、`db_adr_meaning` ごとに `{count, items}` を持つ。`decisions` は確認ページ 2 に載せる規則の統合を `review.merged_rules: {count, items}` に出す。
+
+点検が `migration_files` に列挙するファイルを、既存の DB 表を移す根拠に使う。規約への参照は正本の契約を作った後にも `cross-cutting` で照合する。

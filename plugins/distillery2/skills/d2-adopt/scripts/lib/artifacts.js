@@ -173,30 +173,59 @@ function targetUseCases(source, { allowIncomplete = false } = {}) {
   return actual;
 }
 
-function contractPaths(source) {
+function contractEntries(source) {
+  const entries = new Map();
   const { specs, specPath, config } = source;
-  const api = specPath(API);
-  const datastore = specPath(DATASTORE);
-  const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
-  const files = new Map();
-  for (const file of specs.list(api)) {
-    const name = file.slice(api.length + 1);
-    if (splitApi.test(name) || /^(?:openapi|asyncapi|cli-command(?:-contract)?)\.ya?ml$/.test(name)) files.set(file, specs);
+  const add = (type, file, tree) => {
+    const previous = entries.get(type);
+    demand(!previous || (previous.file === file && previous.tree === tree), `同じ種類の契約入口が複数あります: ${type}`);
+    entries.set(type, { file, tree });
+  };
+  for (const file of specs.list(specPath(API))) {
+    const name = file.slice(specPath(API).length + 1);
+    const api = name.match(/^(?:(openapi|asyncapi)\/)?(openapi|asyncapi)\.ya?ml$/);
+    if (api && (!api[1] || api[1] === api[2])) add(api[2], file, specs);
+    if (/^cli-command(?:-contract)?\.ya?ml$/.test(name)) add('cli-command', file, specs);
   }
-  for (const file of specs.list(datastore)) {
-    const name = file.slice(datastore.length + 1);
-    if (/^(?:domains\/|generated\/|(?:rdb|kvs|object-storage)-schema\.ya?ml$)/.test(name)) files.set(file, specs);
+  for (const file of specs.list(specPath(DATASTORE))) {
+    const name = file.slice(specPath(DATASTORE).length + 1);
+    const db = name.match(/^(rdb|kvs|object-storage)-schema\.ya?ml$/);
+    if (db) add(`${db[1]}-schema`, file, specs);
   }
-  for (const { source: declaration, id } of config?.contracts || []) {
+  for (const { source: declaration, id, type } of config?.contracts || []) {
     const input = typeof declaration === 'string' ? declaration : declaration?.path;
     demand(typeof input === 'string', `契約の入力パスがありません: ${id}`);
     const { file, tree } = resolveContractInput(source, input);
-    files.set(file, tree);
+    add(type, file, tree);
   }
+  return entries;
+}
+
+function contractPaths(source) {
+  const { specs, specPath } = source;
+  const api = specPath(API);
+  const datastore = specPath(DATASTORE);
+  const splitApi = /^(?:openapi\/|asyncapi\/|generated\/|contracts\.json$|\.contracts-build\.json$)/;
+  const entries = contractEntries(source);
+  const entryTypes = new Map([...entries].map(([type, { file }]) => [file, type]));
+  const files = new Map();
+  for (const file of specs.list(api)) {
+    const name = file.slice(api.length + 1);
+    if (splitApi.test(name)) files.set(file, specs);
+  }
+  for (const file of specs.list(datastore)) {
+    const name = file.slice(datastore.length + 1);
+    if (/^(?:domains\/|generated\/)/.test(name)) files.set(file, specs);
+  }
+  for (const { file, tree } of entries.values()) files.set(file, tree);
   // 分割契約から相対参照される共有ファイルも、元の相対配置のまま保存する。
   for (const [file, tree] of files) {
     if (!/\.(?:ya?ml|json)$/i.test(file)) continue;
-    for (const ref of localReferences(yaml(tree, file))) {
+    const doc = yaml(tree, file);
+    const refs = localReferences(doc);
+    if (entryTypes.get(file) === 'cli-command' && Array.isArray(doc.command_files)) refs.push(...doc.command_files.map(relative));
+    if (entryTypes.get(file) === 'rdb-schema' && Array.isArray(doc.domains)) refs.push(...doc.domains.map(({ file }) => relative(file)));
+    for (const ref of refs) {
       demand(!path.posix.isAbsolute(ref), `契約の絶対パス参照は移せません: ${file} → ${ref}`);
       const next = relative(path.posix.normalize(path.posix.join(path.posix.dirname(file), ref)));
       demand(tree.has(next), `契約の参照先がありません: ${file} → ${next}`);
@@ -363,4 +392,4 @@ function issueData(source) {
 module.exports = { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING,
   NFR, documentPaths, specCaseIds, specCases,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, unique, contractPair,
-  contractTypes, missingDocuments };
+  contractTypes, contractEntries, missingDocuments };

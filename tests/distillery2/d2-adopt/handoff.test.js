@@ -35,14 +35,15 @@ function repo(t, setup) {
   function cli(script, args) {
     return spawnSync(process.execPath, [path.join(adopt, script), ...args, '--repo', dir, '--ref', 'before'], { encoding: 'utf8' });
   }
-  function check(name, expected) {
+  function check(name, expected, envelope = false) {
     const result = cli('checkHandoff.js', [name]);
     assert.ifError(result.error);
     const out = JSON.parse(result.stdout);
     assert.equal(result.status, expected ? 1 : 0, JSON.stringify(out));
     assert.equal(out.ok, !expected);
     if (expected) assert.match(out.errors.join('\n'), expected);
-    return out.counts;
+    if (!expected) assert.ok(out.unchecked.length > 0);
+    return envelope ? out : out.counts;
   }
   function copyContracts() {
     const result = cli('copyContracts.js', []);
@@ -68,19 +69,34 @@ test('予定のファイルの一致検査は担当が作った表を除き、�
 });
 
 test('決定の ID と規則の ID の対応は全件一度ずつで、ADR と規則の実在を求める', (t) => {
-  const { write, check } = repo(t, (put) => {
+  const { dir, write, check } = repo(t, (put) => {
     put('docs/arch/latest/decisions/sort.yaml', { artifact_id: 'arch-decision-sort' });
-    put(`${old}/technical-rules.md`, '## TR-SORT 並び順\n');
+    put(`${old}/technical-rules.md`, '## TR-SORT 並び順\n## TR-TITLE 表題\n');
   });
   const adr = 'docs/adr/0010-sort.md';
   const decisions = [{ id: 'arch-decision-sort', adr }];
-  const rules = [{ id: 'TR-SORT', adr, rule: 1 }];
+  const rules = [{ id: 'TR-SORT', adr, rule: 1 }, { id: 'TR-TITLE', adr, rule: 1 }];
   write(adr, '---\nid: "0010"\nrules:\n  - text: 名前で並べる\n---\n本文\n');
   write('docs/adr/adoption-map.json', { decisions, rules });
-  assert.deepEqual(check('decisions'), { decisions: 1, rules: 1 });
+  check('decisions', /ADR の元 ID に行がありません/);
+  const body = '---\nid: "0010"\nlegacy_decision_ids: [arch-decision-sort]\nrules:\n  - text: 名前で並べる\n    legacy_rule_ids: [TR-SORT, TR-TITLE]\n---\n本文\n';
+  write(adr, body);
+  const out = check('decisions', undefined, true);
+  assert.deepEqual(out.counts, { decisions: 1, rules: 2 });
+  assert.deepEqual(out.review.merged_rules, { count: 1, items: [{ adr, rule: 1, legacy_rule_ids: ['TR-SORT', 'TR-TITLE'] }] });
+  const { loadAdrDir } = require(path.join(skills, 'd2-decide/scripts/validateAdr'));
+  const standard = body.replace('id: "0010"\n', 'id: "0010"\ntitle: 名前で並べる\nstatus: proposed\ndate: 2026-12-16\nbasis: requirements@abc\nscope: [infra]\n')
+    .replace('  - text:', '  - scope: common\n    text:');
+  write(adr, standard);
+  assert.deepEqual(loadAdrDir(path.join(dir, 'docs/adr')).errors, []);
+  write(adr, standard.replace('[TR-SORT, TR-TITLE]', 'TR-SORT'));
+  assert.ok(loadAdrDir(path.join(dir, 'docs/adr')).errors.some(({ message }) => message.includes('legacy_rule_ids')));
+  write(adr, body.replace('arch-decision-sort]', 'arch-decision-sort, extra]'));
+  check('decisions', /元にない行/);
+  write(adr, body);
   write('docs/adr/adoption-map.json', { decisions: decisions.concat(decisions), rules });
   check('decisions', /重複/);
-  write('docs/adr/adoption-map.json', { decisions, rules: [{ ...rules[0], rule: 2 }] });
+  write('docs/adr/adoption-map.json', { decisions, rules: [{ ...rules[0], rule: 2 }, rules[1]] });
   check('decisions', /実在/);
   write('docs/adr/adoption-map.json', { decisions, rules: [] });
   check('decisions', /TR-SORT/);
@@ -106,6 +122,49 @@ test('横断文書の全件に行き先を求め、コピーは参照先が変�
   check('cross-cutting', /本文が一致しません/);
   write(`${plan}/cross-cutting.json`, rows.slice(0, 1));
   check('cross-cutting', /行がありません/);
+});
+
+test('契約が参照する規約はコピーし、正本の参照を保持する', (t) => {
+  const from = `${old}/api/cli-command.yaml`;
+  const rule = `${old}/usage.md`;
+  const to = 'contracts/notes/usage.md';
+  const ledger = `${plan}/cross-cutting.json`;
+  const { write, check, copyContracts } = repo(t, (put) => {
+    put(from, 'conventions: "規約は `../usage.md` にある"\ncommands: []\n');
+    put(rule, '# 使い方\n実行すると `note.json` ができる。\n');
+  });
+  copyContracts();
+  const planned = { path: from, action: 'planned' };
+  const copy = { path: rule, action: 'copy', to };
+  write(ledger, [planned, { path: rule, action: 'remove', reason: '不要' }]);
+  check('cross-cutting', /規約はコピー/);
+  write(ledger, [planned, copy]);
+  write(to, '# 使い方\n実行すると `note.json` ができる。\n');
+  assert.deepEqual(check('cross-cutting'), { files: 2, copies: 1 });
+  write('contracts/contracts.json', { contracts: [{ type: 'cli-command', source: 'cli/commands.yaml' }] });
+  write('contracts/cli/commands.yaml', 'conventions: 規約なし\ncommands: []\n');
+  check('cross-cutting', /規約への参照がありません/);
+  write('contracts/cli/commands.yaml', 'conventions: "規約は `../notes/usage.md` にある"\ncommands: []\n');
+  assert.equal(check('cross-cutting').copies, 1);
+});
+
+test('KVS と Object Storage の各項目も移管先の値と照合する', (t) => {
+  const dir = `${old}/datastore`;
+  const { write, copyContracts, check } = repo(t, (put) => {
+    put(`${dir}/kvs-schema.yml`, { key_patterns: [{ pattern: 'note:{id}' }] });
+    put(`${dir}/object-storage-schema.yaml`, { buckets: [{ name: 'notices' }] });
+  });
+  copyContracts();
+  const target = 'contracts/db/datastores.yaml';
+  const db_items = [
+    { file: `${plan}/${dir}/kvs-schema.yml`, pointer: '/key_patterns/0', to: target, destination: '/keys/0' },
+    { file: `${plan}/${dir}/object-storage-schema.yaml`, pointer: '/buckets/0', to: target, destination: '/buckets/0' },
+  ];
+  write(`${plan}/transfers.json`, { elements: [], db_items });
+  write(target, { keys: [{ pattern: 'note:{id}' }], buckets: [{ name: 'wrong' }] });
+  check('contracts', /値が元と一致しません/);
+  write(target, { keys: [{ pattern: 'note:{id}' }], buckets: [{ name: 'notices' }] });
+  assert.equal(check('contracts').db_items, 2);
 });
 
 test('移した表・索引の内容と印、未着手の機能、DB の残りの項目の行き先を確かめる', (t) => {
@@ -134,6 +193,19 @@ test('移した表・索引の内容と印、未着手の機能、DB の残り�
   const ledger = `${plan}/transfers.json`;
   write(ledger, { elements, db_items });
   assert.deepEqual(check('contracts'), { moved: 1, pending: 1, db_items: 2, unmapped_db_items: 0 });
+  write('contracts/db/metadata.yaml', { roles: ['writer'], entity: 'CARD' });
+  check('contracts', /値が元と一致しません/);
+  write('contracts/db/metadata.yaml', { roles: ['reader'], entity: 'CARD' });
+  const adr = 'docs/adr/0001-roles.md';
+  const destination = '権限';
+  write(ledger, { elements, db_items: [{ ...db_items[0], to: adr, destination }, db_items[1]] });
+  write(adr, '---\nid: "0001"\n---\n本文に権限と書く\n');
+  check('contracts', /節が実在しません/);
+  write(adr, '---\nid: "0001"\n---\n## 権限\n本文\n');
+  check('contracts', /元の項目がありません/);
+  write(adr, `---\nid: "0001"\n---\n## 権限\n- 元の項目: \`${file}#/roles\`\n`);
+  assert.equal(check('contracts', undefined, true).unchecked_details.db_adr_meaning.count, 1);
+  write(ledger, { elements, db_items });
   write(bundle, { tables: [{ ...table, indexes: [{ ...table.indexes[0], unique: false }] }] });
   check('contracts', /要素が一致しません/);
   write(bundle, { tables: [table] });
@@ -146,27 +218,62 @@ test('移した表・索引の内容と印、未着手の機能、DB の残り�
   check('contracts', /未着手/);
 });
 
-test('移した HTTP の例とコマンドのテスト例を認め、完了済み機能の対応を照合する', (t) => {
-  const command = { name: 'send-letter', exit_codes: [{ code: 0 }] };
-  const operation = { operationId: 'sendLetter', responses: { 200: { description: '送信済み' } } };
+test('移した HTTP の例とコマンドのテスト例を認め、完了済み機能と未着手機能の対応を照合する', (t) => {
+  const later = 'baae0001';
+  const command = { name: 'send-letter', defined_in_uc: '郵便/手紙/送る',
+    used_by_ucs: ['郵便/手紙/再送する(テストで起動: 再試行を確認)'], exit_codes: [{ code: 0 }] };
+  const media = { schema: { type: 'object', properties: { id: { type: 'integer' } } } };
+  const operation = { operationId: 'sendLetter', responses: { 200: { description: '送信済み',
+    content: { 'application/json': media } } } };
   const http = (item) => ({ openapi: '3.1.0', paths: { '/letters': { post: item } } });
   const { write, check, copyContracts } = repo(t, (put) => {
-    put('docs/impl/latest/uc-map.yaml', { use_cases: [{ uc_id: same }] });
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [
+      { uc_id: same, business: '郵便', buc: '手紙', uc: '送る' },
+      { uc_id: later, business: '郵便', buc: '手紙', uc: '再送する' },
+    ] });
     put(`docs/impl/latest/${same}/status.yaml`, { state: 'completed' });
     put(`${old}/api/cli-command.yaml`, { commands: [command] });
-    put(`${old}/api/openapi.yaml`, http(operation));
+    put(`${old}/api/openapi.yml`, http(operation));
   });
   copyContracts();
-  write(uc, { use_cases: [{ uc_id: same, slug: 'send-letter', status: 'done' }] });
+  write(uc, { use_cases: [
+    { uc_id: same, slug: 'send-letter', status: 'done', business: '郵便', buc: '手紙', uc: '送る' },
+    { uc_id: later, slug: 'resend-letter', status: 'todo', business: '郵便', buc: '手紙', uc: '再送する' },
+  ] });
   write('contracts/contracts.json', { contracts: [{ type: 'cli-command' }, { type: 'openapi' }] });
   write('contracts/generated/cli-command.bundle.yaml', { commands: [{ ...command, tier: 'service', 'x-test-command': ['send-letter'] }] });
-  write('contracts/generated/openapi.bundle.yaml', http({ ...operation, 'x-test-requests': { 200: { body: {} } } }));
+  const withExamples = { ...operation, 'x-test-requests': { 200: { body: {} } } };
+  const response = withExamples.responses[200];
+  response.content['application/json'] = { ...media, example: { id: 1 } };
+  write('contracts/generated/openapi.bundle.yaml', http(withExamples));
   write('contracts/uc-index.yaml', { ucs: [{ slug: 'send-letter', commands: ['send-letter'], operations: ['sendLetter'] }] });
-  write(`${plan}/transfers.json`, { elements: [
-    { type: 'cli-command', id: 'send-letter', uc_ids: [same], status: 'moved', canonical_id: 'send-letter' },
+  const elements = [
+    { type: 'cli-command', id: 'send-letter', uc_ids: [same, later], status: 'moved', canonical_id: 'send-letter' },
     { type: 'openapi', id: 'sendLetter', uc_ids: [same], status: 'moved', canonical_id: 'sendLetter' },
-  ], db_items: [] });
-  assert.equal(check('contracts').moved, 2);
+  ];
+  const ledger = `${plan}/transfers.json`;
+  write(ledger, { elements: [{ ...elements[0], status: 'planned', uc_ids: [later] }, elements[1]], db_items: [] });
+  check('contracts', /旧版の機能対応がありません/);
+  write(ledger, { elements, db_items: [] });
+  check('contracts', /未着手の機能との予定の対応/);
+  write(`${plan}/uc-index.yaml`, { mappings: [{ uc_id: later, contract: 'cli-command', element: 'send-letter' }] });
+  const result = check('contracts', undefined, true);
+  assert.equal(result.counts.moved, 2);
+  assert.deepEqual(result.unchecked_details.contract_uses, {
+    count: 1, items: [{ type: 'openapi', id: 'sendLetter', uc_id: same }],
+  });
+  write('contracts/uc-index.yaml', { ucs: [
+    { slug: 'send-letter', commands: ['send-letter'], operations: ['sendLetter'] },
+    { slug: 'resend-letter', commands: ['send-letter'] },
+  ] });
+  check('contracts', /移管一覧にない正本の機能対応/);
+  write('contracts/uc-index.yaml', { ucs: [{ slug: 'send-letter', commands: ['send-letter'], operations: ['sendLetter'] }] });
+  response.content['application/json'] = { ...media, schema: { ...media.schema,
+    properties: { ...media.schema.properties, example: { type: 'integer' } } } };
+  write('contracts/generated/openapi.bundle.yaml', http(withExamples));
+  check('contracts', /要素が一致しません/);
+  response.content['application/json'] = media;
+  write('contracts/generated/openapi.bundle.yaml', http(withExamples));
   write('contracts/uc-index.yaml', { ucs: [{ slug: 'send-letter', operations: ['sendLetter'] }] });
   check('contracts', /完了済み機能との対応/);
 });
@@ -210,16 +317,26 @@ test('分割された非同期契約の参照をたどり、正本では機能�
 test('Storybook のバイト列と元の画面名・経路・機能の対応を確かめる', (t) => {
   const list = 'docs/design/screens.yaml';
   const app = 'storybook-app/src/Plain.stories.tsx';
-  const screen = { name: '閲覧画面', route: '/read', uc: '読む' };
+  const other = 'storybook-app/src/Other.stories.jsx';
+  const story = 'const meta = { parameters: {title: "別の値"}, title: "Pages/閲覧画面" };\nexport default meta;\nexport const Default = {};\n';
+  const otherStory = 'export default { title: "Pages/別画面" };\nexport const Default = {};\n';
+  const screen = { name: '閲覧画面', route: '/read', uc: '読む', story: 'Pages/閲覧画面' };
   const { write, check } = repo(t, (put) => {
     put('docs/design/latest/design-event.yaml', { screens: [screen] });
-    put(`docs/design/latest/${app}`, 'export const Default = {};\n');
+    put(`docs/design/latest/${app}`, story);
+    put(`docs/design/latest/${other}`, otherStory);
   });
   write(uc, { use_cases: [{ slug: 'read', uc: '読む' }] });
-  const entry = { original_name: screen.name, original_route: screen.route, uc_slugs: ['read'] };
+  const entry = { original_name: screen.name, original_route: screen.route, uc_slugs: ['read'], story: 'Plain.stories.tsx' };
   write(list, { screens: [entry] });
-  write(`docs/design/${app}`, 'export const Default = {};\n');
-  assert.deepEqual(check('screens'), { screens: 1, files: 1 });
+  write(`docs/design/${app}`, story);
+  write(`docs/design/${other}`, otherStory);
+  assert.deepEqual(check('screens'), { screens: 1, files: 2 });
+  write(list, { screens: [{ ...entry, story: 'Other.stories.jsx' }] });
+  check('screens', /表示名が一致しません/);
+  write(uc, { use_cases: [{ slug: `uc-${same}`, uc: '読む' }] });
+  check('screens', /仮の slug/);
+  write(uc, { use_cases: [{ slug: 'read', uc: '読む' }] });
   write(list, { screens: [{ ...entry, original_route: '/wrong' }] });
   check('screens', /組が一致しません/);
   write(list, { screens: [entry] });
@@ -239,19 +356,74 @@ test('指示ファイルに旧版のスキル名と削除するパスが残っ�
   check('instructions', /旧版のスキル名/);
   write('AGENTS.md', '[設計](docs/arch/latest/arch-design.yaml)\n');
   check('instructions', /削除予定/);
+  for (const ref of ['@docs/arch/latest/arch-design.yaml', '**docs/arch/latest/arch-design.yaml**',
+    '**@docs/arch/latest/arch-design.yaml**', '__docs/arch/latest/arch-design.yaml__']) {
+    write('AGENTS.md', `${ref}\n`);
+    check('instructions', /削除予定/);
+  }
 });
 
 test('詳細仕様の課題は通常の戻し先、本文、元の根拠を持つ', (t) => {
   const { write, check } = repo(t, () => {});
   const file = 'docs/feedback/01-notice.md';
   const ledger = 'docs/requirements/adoption-issues.json';
-  write(ledger, [{ file, target_step: 'requirements', evidence: 'spec.md#表示条件' }]);
-  write(file, '---\nkind: requirement\ntarget_step: requirements\ntitle: 表示条件\nstatus: open\n---\n根拠を転記する。\n');
+  const draft = { file, target_step: 'requirements', evidence: 'spec.md#表示条件',
+    title: '表示条件', body: '根拠を転記する。', from_uc: 'read' };
+  const registered = '---\nkind: requirement\ntarget_step: requirements\ntitle: 表示条件\nstatus: open\nevidence: spec.md#表示条件\nfrom_uc: read\n---\n根拠を転記する。\n';
+  write(uc, { use_cases: [{ slug: 'read' }, { slug: 'write' }] });
+  write(ledger, [draft]);
+  write(file, registered);
   assert.equal(check('issues').issues, 1);
+  write(file, registered.replace('from_uc: read', 'from_uc: nonexistent'));
+  check('issues', /未知の機能/);
+  for (const [before, after] of [['from_uc: read', 'from_uc: write'], ['title: 表示条件', 'title: 別件'],
+    ['根拠を転記する。', '別の本文。'], ['spec.md#表示条件', 'other.md#表示条件']]) {
+    write(file, registered.replace(before, after));
+    check('issues', /下書きと一致しません/);
+  }
+  write(file, registered);
+  write(uc, { use_cases: [{ slug: `uc-${same}` }] });
+  check('issues', /仮の slug/);
+  write(uc, { use_cases: [{ slug: 'read' }] });
   write(ledger, [{ file, target_step: 'requirements' }]);
   check('issues', /根拠/);
   write(file, '---\nkind: requirement\ntarget_step: invalid\ntitle: 表示条件\nstatus: open\n---\n本文\n');
   check('issues', /戻し先/);
+});
+
+test('コピーされた契約入口を要素として読めなければ停止する', (t) => {
+  const { check, copyContracts } = repo(t, (put) => {
+    put(`${old}/api/openapi.yml`, { openapi: '3.1.0', info: { title: '受付' } });
+  });
+  copyContracts();
+  check('contracts', /paths を読めません/);
+});
+
+test('既存の保護された移行ファイルに表名がある場合だけ移管根拠にできる', (t) => {
+  const table = { name: 'receipts', columns: [] };
+  const { write, check, copyContracts } = repo(t, (put) => {
+    put('docs/impl/latest/impl-config.yaml', { datastore_owner: 'data', tiers: [{ id: 'data', dir: 'storage' }] });
+    put('storage/migrations/init.txt', 'receipts_backup\n');
+    put('storage/migrations/add.txt', 'receipts\n');
+    put('README.md', 'receipts\n');
+    put(`${old}/datastore/rdb-schema.yaml`, { tables: [table] });
+  });
+  copyContracts();
+  write(uc, { use_cases: [] });
+  write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema' }] });
+  write('contracts/generated/rdb-schema.bundle.yaml', { tables: [table] });
+  const ledger = `${plan}/transfers.json`;
+  const transfer = (migration) => write(ledger, { elements: [
+    { type: 'rdb-schema', id: 'receipts', status: 'moved', canonical_id: 'receipts', uc_ids: [], migration },
+  ], db_items: [] });
+  transfer('README.md');
+  check('contracts', /既存の移行ファイルがありません/);
+  transfer('storage/migrations/init.txt');
+  check('contracts', /表の名前がありません/);
+  transfer('storage/migrations/add.txt');
+  assert.equal(check('contracts').moved, 1);
+  write('storage/migrations/add.txt', 'receipts\n後から変更\n');
+  check('contracts', /既存の移行ファイルが変更されています/);
 });
 
 test('旧版の完了済み機能は実装記録から元の証拠を参照し、新しい試行を作らない', (t) => {

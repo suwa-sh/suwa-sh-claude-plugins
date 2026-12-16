@@ -6,20 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, git, locate, locateWritable, lstat, relative, disk, inside, snapshot, writeAll, rootDir } = require('./io');
 const { removalPaths } = require('./source');
 const { equalBytes, scenarioContext, scenarioContent, listGit, copyInventory } = require('./checks');
-const protectedLayout = require('./protected-layout.json');
-
-const plainFile = ({ mode }) => /^100[67]/.test(mode);
-
-function protectedDirectories(config) {
-  const tiers = config?.tiers || [];
-  const dataTiers = new Set([config?.datastore_owner,
-    ...(config?.contracts || []).filter(({ type }) => type === 'rdb-schema').map(({ provider }) => provider)].filter(Boolean));
-  return protectedLayout.flatMap(({ scope, dir }) => {
-    if (scope === 'repo') return [dir];
-    return tiers.filter((tier) => scope === 'tier' || dataTiers.has(tier.id))
-      .map((tier) => tier.dir === '.' ? dir : `${relative(tier.dir)}/${dir}`);
-  });
-}
+const { plainFile, protectedDirectories } = require('./protection');
 
 function settingFiles(source, paths, entries, removal) {
   demand(Array.isArray(paths), '設定を変更できるパスの一覧が不正です');

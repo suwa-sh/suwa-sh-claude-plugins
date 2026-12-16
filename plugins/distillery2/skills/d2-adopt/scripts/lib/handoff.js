@@ -5,8 +5,10 @@ const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
 const { crossCutting: crossInventory, listGit } = require('./checks');
 const { removalPaths } = require('./source');
-const { UC_OUT, PLANNED_CROSS_CUTTING } = require('./artifacts');
+const { UC_OUT, PLANNED_CROSS_CUTTING, contractPaths, contractEntries } = require('./artifacts');
+const { API, DATASTORE, localReferences } = require('./contractShape');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
+const { parseFrontMatter, ADR_FILE_RE } = require('../../../d2-decide/scripts/validateAdr');
 
 const ADR_MAP = 'docs/adr/adoption-map.json';
 const SCREENS = 'docs/design/screens.yaml';
@@ -16,6 +18,23 @@ const LEGACY_INSTRUCTIONS = /(?<![\w-])(?:distillery-impl|distillery)(?=[:/])|(?
 const text = (tree, file) => tree.read(file).toString('utf8');
 const json = (tree, file) => JSON.parse(text(tree, file));
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
+const uncheckedLabels = {
+  decisions: { decision_meaning: '旧版の決定・規則と ADR の文の意味、統合の妥当性' },
+  contracts: {
+    contract_uses: '元に対応の情報が無い契約要素と機能の対応',
+    db_adr_meaning: 'ADR に組み直した DB 項目の文の意味',
+    migration_effect: '移行ファイルが実際に表を作ること',
+  },
+  'cross-cutting': { disposition_meaning: '規則・課題への組み直しの意味と削除・再生成の妥当性' },
+  screens: { design_meaning: '新しい画面名と画面状態の選び方の妥当性' },
+  instructions: { instruction_meaning: 'プロジェクト独自の指示の意味の保持' },
+  issues: { issue_meaning: '詳細仕様から拾った決めごとの意味と網羅性' },
+};
+
+function unchecked(check, details = {}) {
+  return { unchecked: Object.values(uncheckedLabels[check]),
+    unchecked_details: Object.fromEntries(Object.entries(details).map(([key, items]) => [key, { count: items.length, items }])) };
+}
 
 function rows(value, label) {
   demand(Array.isArray(value), `${label} は配列で書いてください`);
@@ -38,6 +57,32 @@ function sameKeys(expected, actual, label) {
 }
 
 const frontmatter = (body) => parseYaml(body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '');
+const markdownBody = (body) => body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim();
+
+function adrSection(tree, file, heading) {
+  const body = text(tree, file);
+  demand(ADR_FILE_RE.test(posix.basename(file)) && nonempty(parseFrontMatter(body)?.id),
+    `決定の記録ではありません: ${file}`);
+  const lines = markdownBody(body).split(/\r?\n/);
+  const headings = [];
+  let fence;
+  for (const [index, line] of lines.entries()) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker?.[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      lines[index] = '';
+      continue;
+    }
+    if (marker) { fence = marker[1]; continue; }
+    const match = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (match) headings.push({ index, level: match[1].length, title: match[2] });
+  }
+  const matches = headings.filter(({ title }) => title === heading);
+  if (matches.length !== 1) return undefined;
+  const start = matches[0];
+  const end = headings.find(({ index, level }) => index > start.index && level <= start.level);
+  return lines.slice(start.index + 1, end?.index).join('\n');
+}
 
 function markdownIds(body) {
   return new Set([...body.matchAll(/^#{1,6}\s+`?([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)`?(?=\s|$)/gm)]
@@ -81,26 +126,55 @@ function decisionInventory({ specs, specPath }) {
 }
 
 function decisions(source) {
+  const { target } = source;
   const expected = decisionInventory(source);
-  const doc = json(source.target, ADR_MAP);
+  const doc = json(target, ADR_MAP);
+  const actual = {};
   for (const group of ['decisions', 'rules']) {
-    const actual = keyed(doc[group], (row) => row.id, group);
-    sameKeys(expected[group], actual, group);
-    for (const [id, { adr, rule }] of actual) {
+    actual[group] = keyed(doc[group], (row) => row.id, group);
+    sameKeys(expected[group], actual[group], group);
+    for (const [id, { adr, rule }] of actual[group]) {
       demand(/^docs\/adr\/[^/]+\.md$/.test(relative(adr)), `ADR のパスが不正です: ${id}`);
-      const data = frontmatter(text(source.target, adr));
-      demand(nonempty(data?.id), `決定の記録ではありません: ${id} → ${adr}`);
+      const data = parseFrontMatter(text(target, adr));
+      demand(ADR_FILE_RE.test(posix.basename(adr)) && nonempty(data?.id), `決定の記録ではありません: ${id} → ${adr}`);
       if (group === 'rules') {
         demand(Number.isInteger(rule) && rule > 0 && nonempty(data.rules?.[rule - 1]?.text),
           `決定の規則が実在しません: ${id} → ${adr} の ${rule} 番`);
       }
     }
   }
-  return { decisions: expected.decisions.size, rules: expected.rules.size };
+  const recorded = { decisions: new Map(), rules: new Map() };
+  const merged = [];
+  function record(group, ids, location) {
+    for (const id of rows(ids, 'legacy_ids')) {
+      demand(nonempty(id) && !recorded[group].has(id), `ADR に元 ID が重複しているか空です: ${id}`);
+      recorded[group].set(id, location);
+    }
+  }
+  for (const adr of target.list('docs/adr').filter((file) => /^docs\/adr\/[^/]+\.md$/.test(file))) {
+    const data = parseFrontMatter(text(target, adr));
+    if (!data) continue;
+    record('decisions', data.legacy_decision_ids ?? [], { adr });
+    for (const [index, entry] of (data.rules || []).entries()) {
+      const rule = index + 1;
+      const ids = entry.legacy_rule_ids ?? [];
+      record('rules', ids, { adr, rule });
+      if (ids.length > 1) merged.push({ adr, rule, legacy_rule_ids: ids });
+    }
+  }
+  for (const group of ['decisions', 'rules']) {
+    sameKeys(actual[group], recorded[group], 'ADR の元 ID');
+    for (const [id, location] of recorded[group]) {
+      const { adr, rule } = actual[group].get(id);
+      demand(location.adr === adr && location.rule === rule, `ADR の元 ID が対応表と一致しません: ${id}`);
+    }
+  }
+  return { decisions: expected.decisions.size, rules: expected.rules.size,
+    review: { merged_rules: { count: merged.length, items: merged } }, ...unchecked('decisions') };
 }
 
-// Markdown の明示リンクと YAML/JSON の $ref を比較する。インラインコードや URL 本文は保持する。
-const link = /(!?\[[^\]\n]*\]\(<?)([^\s<>\n)]+)(>?[^)\n]*\))|((?:"\$ref"|\$ref)\s*:\s*["']?)([^\s"',}\n]+)()/g;
+// Markdown の明示リンク、インラインコードのファイル参照、YAML/JSON の $ref を比較する。
+const link = /(!?\[[^\]\n]*\]\(<?)([^<>\n)]+?)(>?\s*(?:["'][^\n)]*["'])?\))|((?:"\$ref"|\$ref)\s*:\s*["']?)([^\s"',}\n]+)()|(`)([^\s`<>]+\.(?:md|ya?ml|json)(?:#[^`\n]*)?)(`)/g;
 const remote = (value) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value);
 
 function localLink(file, link, tree) {
@@ -128,28 +202,90 @@ function localLink(file, link, tree) {
 
 function sameCopy(source, from, to, destinations, removed) {
   const oldLinks = [];
-  const replacement = (body, rewrite) => body.replace(link, (whole, a, b, c, d, e, f) => {
-    const value = b || e;
+  const inlineReference = (file, value, tree, paths) => {
+    const name = decodeURIComponent(value.split('#')[0]);
+    const destination = posix.normalize(posix.join(posix.dirname(file), name));
+    return name.startsWith('.') || tree.has(destination)
+      || [...paths].some((candidate) => candidate.endsWith(`/${name}`));
+  };
+  const replacement = (body, file, tree, paths, rewrite) => body.replace(link, (whole, a, b, c, d, e, f, g, h, i) => {
+    const value = b || e || h;
     if (remote(value)) return whole;
-    return (a || d) + rewrite(value) + (c || f || '');
+    // 実行時に生成されるファイルの名前など、単なるファイル名の記載は本文として比較する。
+    if (h && !inlineReference(file, value, tree, paths)) return whole;
+    return (a || d || g) + rewrite(value) + (c || f || i || '');
   });
-  const before = replacement(text(source.specs, from), (value) => {
+  const before = replacement(text(source.specs, from), from, source.specs, [...destinations.keys()], (value) => {
     const i = value.indexOf('#');
     oldLinks.push({ name: decodeURIComponent(i < 0 ? value : value.slice(0, i)), suffix: i < 0 ? '' : value.slice(i) });
     return '#';
   });
   let index = 0;
-  const after = replacement(text(source.target, to), (value) => {
+  const after = replacement(text(source.target, to), to, source.target, [...destinations.values()], (value) => {
     const old = oldLinks[index++];
     const next = localLink(to, value, source.target);
     demand(!removed.has(next.destination), `削除予定のパスを参照しています: ${to} → ${value}`);
     demand(old && old.suffix === next.fragmentText, `参照の断片が変わっています: ${to} → ${value}`);
     const oldFile = old.name ? posix.normalize(posix.join(posix.dirname(from), old.name)) : from;
-    const expected = destinations.get(oldFile);
-    demand(!expected || expected === next.destination, `参照が対応表と一致しません: ${to} → ${value}`);
+    const aliases = [...destinations.keys()].filter((file) => file.endsWith(`/${old.name.replace(/^\.\//, '')}`));
+    const oldApp = source.specPath('design/latest/storybook-app');
+    const expected = destinations.get(oldFile) || (aliases.length === 1 && !source.specs.has(oldFile) && destinations.get(aliases[0]))
+      || (oldFile.startsWith(`${oldApp}/`) && `${APP}/${oldFile.slice(oldApp.length + 1)}`) || oldFile;
+    demand(expected === next.destination,
+      `参照が対応表と一致しません: ${to} → ${value}`);
     return '#';
   });
   demand(before === after && index === oldLinks.length, `コピーの本文が一致しません: ${from} → ${to}`);
+}
+
+function sourceContractReferences(source, expected, copiedPaths, entries) {
+  function contractTypesFor(file) {
+    if (!copiedPaths.has(file) || !/\.(?:ya?ml|json)$/i.test(file)) return [];
+    return [...entries].filter(([type, entry]) => entry.file === file
+      || (type === 'rdb-schema' && file.startsWith(`${source.specPath(DATASTORE)}/domains/`))
+      || (['openapi', 'asyncapi'].includes(type) && file.startsWith(`${source.specPath(API)}/${type}/`)))
+      .map(([type]) => type);
+  }
+  return new Map([...expected].map(([file, row]) => [file, copiedPaths.has(file) && !file.endsWith('.md')
+    ? [] : [...new Set(row.referenced_by.flatMap(contractTypesFor))]]));
+}
+
+function verifyCanonicalReferences(target, catalog, required, destinations) {
+  for (const { type, source } of catalog) {
+    const regulations = [...required].filter(([, types]) => types.includes(type));
+    if (!regulations.length) continue;
+    const copies = regulations.map(([file]) => destinations.get(file));
+    const names = new Set([...regulations.map(([file]) => file), ...copies].map((file) => posix.basename(file)));
+    const root = `contracts/${relative(source)}`;
+    const files = new Set([root]);
+    const references = new Set();
+    for (const file of files) {
+      demand(file.startsWith('contracts/') && !file.startsWith('contracts/planned/'), `契約の参照が正本の外を指しています: ${file}`);
+      const body = text(target, file);
+      if (/\.(?:ya?ml|json)$/i.test(file)) {
+        const doc = yaml(target, file);
+        const refs = localReferences(doc);
+        if (file === root && type === 'rdb-schema') refs.push(...(doc.domains || []).map((domain) => domain.file));
+        if (file === root && type === 'cli-command') refs.push(...(doc.command_files || []));
+        for (const ref of refs) if (/\.(?:ya?ml|json)$/i.test(ref)) files.add(localLink(file, ref, target).destination);
+      }
+      for (const token of body.matchAll(/[^\s`"'<>()[\]|#]+\.(?:md|ya?ml|json)(?:#[^\s`"'<>()[\]|]+)?/g)) {
+        if (remote(token[0])) continue;
+        const name = decodeURIComponent(token[0].split('#')[0]);
+        if (!names.has(posix.basename(name))) continue;
+        references.add(localLink(file, token[0], target).destination);
+      }
+      for (const match of body.matchAll(link)) {
+        const value = match[2] || match[5] || match[8];
+        if (remote(value)) continue;
+        const name = decodeURIComponent(value.split('#')[0]);
+        const resolved = posix.normalize(posix.join(posix.dirname(file), name));
+        if (copies.includes(resolved)) references.add(localLink(file, value, target).destination);
+      }
+    }
+    for (const [file] of regulations) demand(references.has(destinations.get(file)),
+      `正本の契約からコピーした規約への参照がありません: ${type} → ${file}`);
+  }
 }
 
 function crossCutting(source) {
@@ -157,33 +293,90 @@ function crossCutting(source) {
   const actual = expected.size || source.target.has(PLANNED_CROSS_CUTTING)
     ? keyed(json(source.target, PLANNED_CROSS_CUTTING), (row) => row.path, PLANNED_CROSS_CUTTING) : new Map();
   sameKeys(expected, actual, PLANNED_CROSS_CUTTING);
+  const copiedPaths = contractPaths(source);
+  const entries = contractEntries(source);
+  const required = sourceContractReferences(source, expected, copiedPaths, entries);
   const destinations = new Map();
+  const catalogPath = 'contracts/contracts.json';
+  const catalog = source.target.has(catalogPath) ? rows(json(source.target, catalogPath).contracts, catalogPath) : [];
   for (const [file, row] of actual) {
+    demand(!required.get(file).length || row.action === 'copy', `契約が指す規約はコピーしてください: ${file}`);
     if (row.action === 'copy') {
       demand(relative(row.to).startsWith('contracts/') && !row.to.startsWith('contracts/planned/'),
         `規約は正本の契約の横に置いてください: ${file}`);
       demand(![...destinations.values()].includes(row.to), `規約のコピー先が重複しています: ${row.to}`);
       destinations.set(file, row.to);
     } else if (row.action === 'planned') {
+      demand(copiedPaths.has(file), `予定の契約の対象ではありません: ${file}`);
       const planned = `contracts/planned/${file}`;
       demand(source.target.read(planned).equals(source.specs.read(file)), `予定の契約が一致しません: ${file}`);
-      destinations.set(file, planned);
+      const type = [...entries].find(([, entry]) => entry.file === file)?.[0];
+      const entry = catalog.find((contract) => contract.type === type);
+      destinations.set(file, entry?.source ? `contracts/${relative(entry.source)}` : planned);
     } else if (row.action === 'rules') {
       const ids = markdownIds(text(source.specs, file));
       const rules = keyed(json(source.target, ADR_MAP).rules, (rule) => rule.id, ADR_MAP);
       const listed = keyed(row.ids.map((id) => ({ id })), (rule) => rule.id, file);
       demand(listed.size > 0, `規則 ID がありません: ${file}`);
-      if (ids.size) sameKeys(new Map([...ids].map((id) => [id])), listed, file);
+      sameKeys(new Map([...ids].map((id) => [id])), listed, file);
       for (const id of listed.keys()) demand(rules.has(id), `決定の対応表に規則がありません: ${file} → ${id}`);
     } else if (row.action === 'issue') {
-      checkIssue(source.target, row.to);
+      const issue = checkIssue(source.target, row.to);
+      demand(issue.evidence === file || issue.evidence?.startsWith(`${file}#`),
+        `登録した課題に元の文書への参照がありません: ${file}`);
     } else {
       demand(['remove', 'regenerate'].includes(row.action) && nonempty(row.reason), `行き先または理由がありません: ${file}`);
     }
   }
   const removed = new Set(removalPaths(source, [...source.baseline.entries.keys()]));
   for (const [file, row] of actual) if (row.action === 'copy') sameCopy(source, file, row.to, destinations, removed);
-  return { files: expected.size, copies: [...actual.values()].filter((row) => row.action === 'copy').length };
+  verifyCanonicalReferences(source.target, catalog, required, destinations);
+  return { files: expected.size, copies: [...actual.values()].filter((row) => row.action === 'copy').length,
+    ...unchecked('cross-cutting') };
+}
+
+function namedUseCases(target) {
+  const useCases = keyed(rows(parseYaml(text(target, UC_OUT)).use_cases, UC_OUT), (row) => row.slug, UC_OUT);
+  for (const slug of useCases.keys()) demand(!/^uc-(?:[a-f\d]{8}|[a-f\d]{12})$/i.test(slug),
+    `機能の仮の slug が残っています: ${slug}`);
+  return useCases;
+}
+
+function storyTitle(body) {
+  body = body.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+    (token) => token.startsWith('/') ? token.replace(/[^\r\n]/g, ' ') : token);
+  const exported = [...body.matchAll(/^\s*export\s+default\s+(\{|[$\w]+\b)/gm)];
+  if (exported.length !== 1) return undefined;
+  const [statement, name] = exported[0];
+  let meta = body.slice(exported[0].index + statement.length);
+  if (name !== '{') {
+    const declaration = new RegExp(`^\\s*(?:const|let)\\s+${name.replaceAll('$', '\\$')}(?:\\s*:[^=\\n]+)?\\s*=\\s*\\{`, 'm');
+    const match = declaration.exec(body);
+    if (!match) return undefined;
+    meta = body.slice(match.index + match[0].length);
+  }
+  // 既定 export のオブジェクト直下にある文字列の title だけを読む。ソースは実行しない。
+  const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[$\w]+|[^\s]/g;
+  const parts = [];
+  const titles = [];
+  let depth = 0;
+  for (const [token] of meta.matchAll(tokens)) {
+    if (/^\/[/\*]/.test(token)) continue;
+    if (depth === 0 && (token === ',' || token === '}')) {
+      if (parts.length && (parts[0] === '...' || parts[0] === '.' || parts[0] === '[')) return undefined;
+      if (['title', '"title"', "'title'"].includes(parts[0])) {
+        if (parts.length !== 3 || parts[1] !== ':' || !/^(['"])[^\\]*\1$/.test(parts[2])) return undefined;
+        titles.push(parts[2].slice(1, -1));
+      }
+      parts.length = 0;
+      if (token === '}') return titles.length === 1 ? titles[0] : undefined;
+      continue;
+    }
+    if (!depth) parts.push(token);
+    if (['{', '[', '('].includes(token)) depth++;
+    if (['}', ']', ')'].includes(token)) depth--;
+  }
+  return undefined;
 }
 
 function screens({ specs, specPath, target }) {
@@ -193,15 +386,14 @@ function screens({ specs, specPath, target }) {
   demand(specs.has(event) && oldFiles.length, '旧版の画面一覧と Storybook が必要です');
   const before = rows(yaml(specs, event).screens, event);
   const after = rows(parseYaml(text(target, SCREENS)).screens, SCREENS);
-  const uc = rows(parseYaml(text(target, UC_OUT)).use_cases, UC_OUT);
-  const bySlug = keyed(uc, (row) => row.slug, UC_OUT);
+  const bySlug = namedUseCases(target);
   const key = (name, route, useCase) => JSON.stringify([name, route, useCase].map((value) => value?.normalize('NFC') ?? null));
-  const expected = before.map((row) => key(row.name, row.route, row.uc));
-  const actual = after.flatMap((row) => (row.uc_slugs.length ? row.uc_slugs : [null]).map((slug) => {
+  const expected = keyed(before, (row) => key(row.name, row.route, row.uc), event);
+  const actual = after.flatMap((row) => (rows(row.uc_slugs, 'uc_slugs').length ? row.uc_slugs : [null]).map((slug) => {
     demand(slug === null || bySlug.has(slug), `未知の機能です: ${slug}`);
     return key(row.original_name, row.original_route, bySlug.get(slug)?.uc);
   }));
-  demand(isDeepStrictEqual([...new Set(actual)].sort(), [...new Set(expected)].sort())
+  demand(isDeepStrictEqual([...new Set(actual)].sort(), [...expected.keys()].sort())
     && actual.length === new Set(actual).size, '元の画面名・経路・機能の組が一致しません');
   const outputFiles = target.list(APP, { skip: storybookOutput });
   const paths = oldFiles.map((file) => `${APP}/${file.slice(oldApp.length + 1)}`).sort();
@@ -210,7 +402,18 @@ function screens({ specs, specPath, target }) {
     const to = `${APP}/${file.slice(oldApp.length + 1)}`;
     demand(target.read(to).equals(specs.read(file)), `Storybook の内容が一致しません: ${to}`);
   }
-  return { screens: before.length, files: oldFiles.length };
+  for (const row of after) {
+    const file = `${APP}/src/${relative(row.story)}`;
+    demand(paths.includes(file) && /\.stories\.[cm]?[jt]sx?$/.test(file), `Story のファイルを特定できません: ${row.story}`);
+    const title = storyTitle(text(target, file));
+    const slugs = row.uc_slugs.length ? row.uc_slugs : [null];
+    for (const slug of slugs) {
+      const original = expected.get(key(row.original_name, row.original_route, bySlug.get(slug)?.uc));
+      demand(nonempty(original.story) && nonempty(title) && title.normalize('NFC') === original.story.normalize('NFC'),
+        `旧版の画面と Story の表示名が一致しません: ${row.original_name} → ${row.story}`);
+    }
+  }
+  return { screens: before.length, files: oldFiles.length, ...unchecked('screens') };
 }
 
 function instructions(source) {
@@ -226,8 +429,10 @@ function instructions(source) {
     for (const [token] of body.matchAll(/[^\s`"'<>()[\]|#]+\/[^\s`"'<>()[\]|#]*/g)) {
       if (remote(token)) continue;
       const value = token.replace(/[.,:;、。]+$/, '').replace(/\/\*.*$/, '').replace(/\/$/, '');
-      const variants = [value];
-      try { variants.push(decodeURIComponent(value)); } catch { /* 文字として扱う */ }
+      const variants = [value, value.replace(/^[@*_~]+|[*_~]+$/g, '')];
+      for (const form of variants.slice()) {
+        try { variants.push(decodeURIComponent(form)); } catch { /* 文字として扱う */ }
+      }
       const candidates = variants.flatMap((variant) => [
         variant.startsWith(`${target.root}/`) ? variant.slice(target.root.length + 1) : variant.replace(/^\//, ''),
         posix.normalize(posix.join(posix.dirname(file), variant)),
@@ -242,7 +447,7 @@ function instructions(source) {
     }
     files++;
   }
-  return { files };
+  return { files, ...unchecked('instructions') };
 }
 
 function checkIssue(tree, file) {
@@ -251,21 +456,25 @@ function checkIssue(tree, file) {
   const issue = frontmatter(body);
   demand(nonempty(issue?.title) && nonempty(issue.kind) && issue.status === 'open'
     && ['requirements', 'decide', 'foundation', 'scenario', 'contract', 'implementation'].includes(issue.target_step)
-    && nonempty(body.replace(/^---\r?\n[\s\S]*?\r?\n---/, '')), `課題に表題、戻し先、本文が必要です: ${file}`);
+    && nonempty(markdownBody(body)), `課題に表題、戻し先、本文が必要です: ${file}`);
   return issue;
 }
 
 function issues({ target }) {
   const ledger = 'docs/requirements/adoption-issues.json';
   const files = keyed(json(target, ledger), (row) => row.file, ledger);
+  const useCases = namedUseCases(target);
   for (const [file, row] of files) {
     const issue = checkIssue(target, file);
     demand(['requirements', 'contract'].includes(issue.target_step)
       && row.target_step === issue.target_step && nonempty(row.evidence), `課題に元の根拠と行き先が必要です: ${file}`);
-    demand(issue.target_step !== 'contract' || /^[a-z\d]+(?:-[a-z\d]+)*$/.test(issue.from_uc || ''),
-      `契約の課題には対象の機能の slug が必要です: ${file}`);
+    demand(useCases.has(issue.from_uc) && useCases.has(row.from_uc), `課題が未知の機能を参照しています: ${file}`);
+    demand(row.from_uc === issue.from_uc && row.title === issue.title && row.evidence === issue.evidence
+      && nonempty(row.body) && row.body.trim() === markdownBody(text(target, file)),
+    `課題の表題・本文・根拠・機能が下書きと一致しません: ${file}`);
   }
-  return { issues: files.size };
+  return { issues: files.size, ...unchecked('issues') };
 }
 
-module.exports = { decisions, decisionInventory, crossCutting, screens, instructions, issues, rows, keyed, sameKeys, json, nonempty };
+module.exports = { decisions, decisionInventory, crossCutting, screens, instructions, issues, rows, keyed, sameKeys,
+  json, nonempty, adrSection, unchecked };
