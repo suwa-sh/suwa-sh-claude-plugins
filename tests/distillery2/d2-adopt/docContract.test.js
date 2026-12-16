@@ -10,6 +10,9 @@ const read = (file) => fs.readFileSync(path.join(skills, file), 'utf8');
 const adopt = read('d2-adopt/SKILL.md');
 const flow = read('d2-adopt/references/flow.md');
 const pages = read('d2-adopt/references/pages.md');
+const regeneration = read('d2-adopt/references/regeneration.md');
+const dispatch = read('d2-adopt/references/dispatch.md');
+const { GENERATORS } = require(path.join(skills, 'd2-common/scripts/lib/generators'));
 const run = read('d2-run/SKILL.md');
 const startup = read('d2-run/references/startup.md');
 
@@ -41,14 +44,83 @@ test('3 つの場合は契約の移し方と取り込み後の段が異なる', 
 });
 
 test('確認ページは範囲、決定、結果の順で必要な確認と戻し方を載せる', () => {
-  const sections = pages.split(/^## ページ \d /m).slice(1);
+  const [intro, ...sections] = pages.split(/\n\n(?=## ページ )/);
   assert.equal(sections.length, 3);
-  includesAll(sections[0], ['まだ何も変えていません', '文書だけ、準備まで、実装あり', '写すもの、消すもの、残すもの、足りないもの', '行き先案', '変更してよい既存設定', '未確認事項', 'YAML ライブラリ']);
-  includesAll(sections[1], ['最初に、複数の元の規則', '複数の元の決定を 1 つの ADR にまとめた', 'review.merged_decisions', '非機能の表に足した項目', 'テストコマンドの写し', '全件の対応', '[取りやめ](flow.md#取りやめ)']);
-  includesAll(sections[2], ['最初に、検査が確かめていないもの', 'unchecked_details', 'review', '変えた設定のファイル', '足したファイル', '残した未追跡のファイル', 'その後に、写した件数', '消すファイル', '登録・転記した課題', 'テストの結果の前後', 'flaky', 'previously_failed', '[取りやめ](flow.md#取りやめ)']);
-  const choices = sections[2].split('\n').find((line) => line.startsWith('- 選択肢は'));
-  assert.ok(choices, 'ページ 3 の選択肢が必要');
-  includesAll(choices, ['「削除して取り込む」', '「直す箇所を返す」', '「取りやめる」']);
+  assert.match(intro, /^# 確認ページに載せる項目\n\n/);
+  includesAll(intro, ['d2-run の確認ページの決まり', '[手順の細目](flow.md)']);
+  const expected = [
+    ['乗り換えの範囲',
+      ['まだ何も変えていません', '復旧用タグ', '作業ブランチ', '取りやめても'],
+      ['文書だけ', '準備まで', '実装あり', '判定した根拠'],
+      ['写すもの', '消すもの', '残すもの', '足りないもの', 'どちらのリポ'],
+      ['行き先案', '根拠', '移す', 'ADR に入れる', '作り直す', '削除する', '課題にする'],
+      ['変更してよい既存設定', 'AGENTS.md', 'CLAUDE.md', '独自の指示', '別の仕様リポ'],
+      ['正本に移す OpenAPI または AsyncAPI', '道具が足りない', '依存一覧', 'lockfile', '導入理由', '追加予定'],
+      ['未確認事項', '点検範囲', 'clean な main', '進行中の機能', '準備途中', 'YAML ライブラリ'],
+      ['範囲を承認する', '範囲を直す', '取りやめる', '表示した一覧']],
+    ['決定の承認',
+      ['最初に、複数の元の規則', '複数の元の決定を 1 つの ADR にまとめた', 'review.merged_decisions', 'count', 'items', '非機能の表に足した項目', 'テストコマンドの写し', '結果出力先'],
+      ['受け取りの検査', 'review', 'unchecked', 'unchecked_details', '件数と一覧', '機械で照合した範囲', '人が見る箇所'],
+      ['1 対 1 の対応の件数', '全件の対応', '別の表'],
+      ['通常の決定の確認', '同じ承認の扱い'],
+      ['「決定を承認する」', '「直す箇所を返す」', '「取りやめる」'],
+      ['[取りやめ](flow.md#取りやめ)', '復旧用タグ', '残るファイル', '処理を再開する条件']],
+    ['写しと検査の結果',
+      ['最初に、検査が確かめていないもの', '件数と一覧', 'unchecked', 'unchecked_details', 'review', 'skipped', 'counts.record_notes', '担当が補った機能と契約の対応', '文章へ組み直した項目', '削除・再生成する全体横断文書'],
+      ['sample_steps.details.unverified', 'sample_steps.details.loaded', 'null', 'note', '目視確認の結果', '一括チェック', '対象外', '項目の名前と理由', 'commands.details.not_run', 'gates.details.contract_elements.on_hold', '警告'],
+      ['不安定としたテスト', '前だけ落ちていたテスト', '足したテスト', 'flaky', 'previously_failed', 'added', '件数と一覧', '初回と再実行'],
+      ['変えた設定のファイル', '足したファイル', '残した未追跡のファイル', '保護対象の検査'],
+      ['その後に、写した件数', '一致を確かめた件数', '適用した検査と結果', '該当しない検査とその理由'],
+      ['消すファイルの一覧', '残すファイル', '登録・転記した課題', 'テストの結果の前後', '文書だけの場合'],
+      ['「削除して取り込む」', '「直す箇所を返す」', '「取りやめる」'],
+      ['取り込み方式', 'nextAction.js', '結果に従う', '先に片付ける未処理の課題などが無い場合', '文書だけは基盤の段', '準備までは最初の機能', '実装ありは次の機能'],
+      ['[取りやめ](flow.md#取りやめ)', '削除後の再検査', '取り込み前']],
+  ];
+  for (const [index, section] of sections.entries()) {
+    const [title, ...items] = expected[index];
+    const [heading, body] = section.split('\n\n');
+    assert.equal(heading, `## ページ ${index + 1} ${title}`);
+    const bullets = body.trimEnd().split('\n');
+    assert.equal(bullets.length, items.length, heading);
+    for (const [i, bullet] of bullets.entries()) {
+      assert.match(bullet, /^- /);
+      includesAll(bullet, items[i]);
+    }
+  }
+  assert.match(pages, /\n$/);
+});
+
+test('生成物の表は一括チェックの正本と一致し、各手順に作り直す時点がある', () => {
+  const ids = [...regeneration.matchAll(/^\| `([^\n]+?)` \|/gm)].map((match) => match[1]);
+  assert.deepEqual(ids.filter((id) => /^[a-z-]+$/.test(id)), GENERATORS.map(({ id }) => id));
+  for (const step of flow.split(/^## \d+\. /m).slice(1)) {
+    assert.match(step, /^この手順で作り直すもの。.+\[入力と時点\]\(regeneration\.md\)/m);
+  }
+  const step6 = flow.split('## 6.')[1].split('## 7.')[0];
+  assert.match(step6, /A update --step 5[\s\S]*genAdrIndex\.js/);
+  const step7 = flow.split('## 7.')[1].split('## 8.')[0];
+  assert.match(step7, /A update --step 6 --pending-page null[\s\S]*genRules\.js[\s\S]*genArchTests\.js/);
+  includesAll(step7, ['delivery` 欄', '.distillery/distillery2.lock.json']);
+  assert.match(adopt, /^\| 7 .*ADR への転記後.*確認ページ 2/m);
+});
+
+test('派遣の受け取りは今回の差分と書き込み範囲を照合し、進行役がステージする', () => {
+  includesAll(dispatch, [
+    'git ls-files --others --exclude-standard -z', 'git write-tree', ':(top,literal)', ':(top,glob)',
+    'new_files', '今回の変更を交差', '派遣前に存在しなかった通常ファイル', 'settings_files',
+    '範囲に入らないもの', '差し戻す', 'git --literal-pathspecs add -A --', '進行役が',
+  ]);
+  assert.deepEqual([...dispatch.matchAll(/^\| (決定|要求|契約|画面|基盤|実装の記録) \|/gm)].map((match) => match[1]),
+    ['決定', '要求', '契約', '画面', '基盤', '実装の記録']);
+});
+
+test('回答待ちの解除前に決定ログをステージし、再開時は検査結果を取り直す', () => {
+  assert.match(flow, /差し戻しでは、今回追記した決定ログを `git --literal-pathspecs add -- \.distillery\/decisions\.jsonl`[^\n]+A update --pending-page null[^\n]+ページを閉じた直後から再開した場合も/);
+  includesAll(flow, [
+    '初回、再開、差し戻し後のどの場合も', '保存先を空にして初回から回し直す',
+    '再開して承認の答えを得た場合は、この手順の検査を回し直し',
+    'details.unverified', 'details.loaded', '目視確認](../../d2-run/references/stage-foundation.md#手順)',
+  ]);
 });
 
 test('保護対象の変更が必要なら停止し、開始後の戻し方は abort に従う', () => {
