@@ -20,7 +20,7 @@
 パスが多い場合は同じ個別パスを NUL 区切りで標準入力へ渡し、`git --literal-pathspecs add -A --pathspec-from-file=- --pathspec-file-nul` を使う。
 進行記録はスクリプトに任せる。確認ページ、点検の控え、生の検査結果、引き継ぎファイルは管理外に置き、通常の段が追跡する決定ログと記憶の変更は該当手順に含める。
 範囲の控えを作ったら、その SHA-256 をページ 1 の承認の記録と一緒に保存する。以降、`--scope` を渡す前にこの値を照合し、異なれば取りやめる。
-派遣は [派遣のテンプレート](../../d2-run/references/subagent-template.md) の乗り換えの行を使い、同じ手順の担当も順に派遣する。派遣前後の変更パスを照合し、`node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。課題下書きの引き継ぎは `node <skills>/d2-common/scripts/handoff.js file-drafts <引き継ぎ> --root <repo>` で処理する。課題の確定が手順 6 まで待つものは、そこでまとめる。
+派遣は [派遣のテンプレート](../../d2-run/references/subagent-template.md) の乗り換えの行を使い、同じ手順の担当も順に派遣する。派遣前後の変更パスを照合し、`node <skills>/d2-common/scripts/handoff.js validate <引き継ぎ>` を通す。課題下書きの引き継ぎは `node <skills>/d2-common/scripts/handoff.js file-drafts <引き継ぎ> --root <repo>` で処理する。登録を行う手順は [担当ごとの表](dispatch.md) のとおり。進行役は登録の結果に出た課題ファイルをその手順の成果として名指しでステージする。
 [派遣の成果の受け取り](dispatch.md) で、今回の変更を派遣ごとの書き込み範囲と照合する。許可した新規ファイルは、該当する検査の後に進行役が名指しでステージする。範囲外の変更または検査の失敗があれば、成果と出力を担当に返してその手順で直す。担当が直せない、または同じ受け取りが 3 回失敗したら [取りやめ](#取りやめ)。
 保護対象の変更が必要と判明した時点で作業を止め、変更理由を示して [取りやめ](#取りやめ)。
 
@@ -99,10 +99,10 @@
 文書だけは取り込む契約を 0 件とし、この手順の以降の処理を省く。通常の契約のコンパイルは回さない。`A update --step 7` で次へ。
 
 1. 派遣表「乗り換え 契約」で [契約の担当](adopt-contract.md) に、手順 5 の資料、点検が列挙した既存の移行ファイル、既存シナリオとコードを渡す。準備まで・実装ありで既存の移行ファイルが作る DB 表を移す。表が 0 件なら DB 契約を置かない。実装ありでは完了済み機能が使う HTTP・コマンド・非同期の要素も移す。元に対応が無い箇所は担当が根拠を付ける。ページ 1 で道具の導入を承認した構成では、正本を作る契約に必要な道具が足りないことを再確認し、承認済みの依存一覧と lockfile のパスを渡す。
-2. `contracts/planned/transfers.json` の `db_items` を読み、`to` が `docs/adr/` 配下を指す行があれば、同じ決定の担当に渡す。転記後、手順 4 と同じ決定の検査・レビュー・承認を通す。再承認の答え待ちもページ 2 として控える。手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける。人の承認でも推奨による承認でも、承認を得たら ADR、非機能の表、対応表、契約担当の成果、決定ログとレビュー記録を入力とし、[途中の確定](regeneration.md) の決まりで、既に書き出した生成物の差分も名指しでステージする。`git write-tree` の値と復旧用タグを今回の再承認の控えに保存し、`A update --step 6 --pending-page null` で確定する。
+2. `contracts/planned/transfers.json` の `db_items` を読み、`to` が `docs/adr/` 配下を指す行があれば、同じ決定の担当に渡す。転記後、手順 4 と同じ決定の検査・レビュー・承認を通す。再承認の答え待ちもページ 2 として控える。手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける。人の承認でも推奨による承認でも、承認を得たら ADR、非機能の表、対応表、契約担当の成果、登録した課題、決定ログとレビュー記録を入力とし、[途中の確定](regeneration.md) の決まりで、既に書き出した生成物の差分も名指しでステージする。`git write-tree` の値と復旧用タグを今回の再承認の控えに保存し、`A update --step 6 --pending-page null` で確定する。
    再開時は同じ復旧用タグの控えを使う。`git diff --quiet <控えた tree> HEAD -- docs/adr docs/nfr contracts/planned/transfers.json .distillery/decisions.jsonl` が exit 0 なら、承認した入力と答えが commit にある。契約担当と決定の担当の再派遣を省き、正本と対応の検査から続ける。照合できないときは、差分とページ 2 の承認から確かめ直す。
    正本をこの手順で作った場合は、`node <skills>/d2-contract/scripts/compileContracts.js contracts`、`node <skills>/d2-contract/scripts/compileRdbSchema.js contracts` の順に実行し、生成物を書き出す。その後、[受け取りの表](scripts.md#担当の成果の受け取り) の条件に従い、正本と機能対応の検査、`H contracts`、`H cross-cutting` を回す。
-3. 正本、移管・機能対応の表、依存一覧と lockfile の変更を契約の入力とする。[途中の確定](regeneration.md) の決まりで `A update --step 6` を呼ぶ。契約の生成物は途中の確定にも含める。入力の確定後、次を順に回す。 `<sample>` は準備までなら `foundation-sample`、実装ありなら機能一覧で最初の完了済み機能の slug。画面の取り込みは手順 5 で画面を受け取った場合に実行する。正本のカタログが無い場合は `genConfig.js` の `--contracts` とその値、`genArchitectureDoc.js` の `--contracts` とその値、`contracts=contracts` を省く。非機能の表を変更した場合は、手順 4 と同じ `generateNfrGradeMd.js` を回す。
+3. 正本、移管・機能対応の表、依存一覧と lockfile、ここで登録した課題の変更を契約の入力とする。[途中の確定](regeneration.md) の決まりで `A update --step 6` を呼ぶ。契約の生成物は途中の確定にも含める。入力の確定後、次を順に回す。 `<sample>` は準備までなら `foundation-sample`、実装ありなら機能一覧で最初の完了済み機能の slug。画面の取り込みは手順 5 で画面を受け取った場合に実行する。正本のカタログが無い場合は `genConfig.js` の `--contracts` とその値、`genArchitectureDoc.js` の `--contracts` とその値、`contracts=contracts` を省く。非機能の表を変更した場合は、手順 4 と同じ `generateNfrGradeMd.js` を回す。
 
    ```text
    node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd .
@@ -127,7 +127,7 @@
 1. 手順 7 の commit ID を `git rev-parse HEAD` で読み、`.distillery/logs/adoption/` に控える。再開では `A detect` が手順 8 を返し、現在の HEAD と一致する値を使う。控えが無い場合はその HEAD を控え直す。派遣表「乗り換え 基盤」で [基盤の担当](adopt-foundation.md) に、派遣直前の commit、`<tag>`、点検の控えと指示ファイル、実行設定・開発ルール・一括チェック、既存のテストと CI、見本の slug を渡す。
    準備までで見本に step 定義が要る場合は、`features/step_definitions/**` に新規ファイルだけを追加してよい。既存の step 定義は保護対象で、変更が必要なら取りやめる。
 2. 下の「指示ファイルの修正と検査」を行う。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で入口文書と課題一覧を更新してから、派遣直前の commit と引き継ぎを渡す [通常の基盤の検査](scripts.md#担当の成果の受け取り) と `X verifyUnchanged --scope <scope>` を回す。基盤の検査の `checks` で `id: sample_steps` の `details.unverified` が真、または `details.loaded` が null なら、[通常の基盤の段の目視確認](../../d2-run/references/stage-foundation.md#手順) の項目 11 を実施する。`details.note` と目視の結果を控える。基盤を受理する前に通常の段の目視確認を済ませる。
-3. 実装ありでは、完了済み機能ごとに派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) に、`adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを渡す。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。
+3. 実装ありでは、完了済み機能ごとに派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) に、`adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを渡す。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。 担当の報告から直接作った課題下書きの一覧（無ければ空）を受け取り、`<run>/issues/` の今回の差分と照合する。`<run>` は `.distillery/runs/<slug>`。登録済みの下書きは `<run>/events.jsonl` の `feedback_filed` の `issue_path` と `ref` で照合する。未登録の下書きが報告と一致すれば、`node <skills>/d2-common/scripts/feedbackBatch.js file-issues <run>` でまとめて登録する。中断後もこの登録を続け、出力の `filed` と既存の登録記録で報告の全件を確かめる。下書き、`<run>/events.jsonl`、登録先の `docs/feedback/` の課題ファイルを名指しでステージし、次の項で課題一覧を作り直す。
 4. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .`。**commit** は受理した基盤、指示ファイル、実装の記録、登録した課題、入口文書と課題一覧。受理の控えに、手順 7 の比較元、手順 8 の commit ID、基盤検査の JSON、目視結果をそろえて保存する。
 
 ### 指示ファイルの修正と検査

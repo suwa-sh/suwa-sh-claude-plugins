@@ -121,6 +121,21 @@ test('派遣の受け取りは今回の差分と書き込み範囲を照合し�
     ['決定', '要求', '契約', '画面', '基盤', '実装の記録']);
 });
 
+test('派遣の種類ごとに課題下書きの置き場と登録方法を示す', () => {
+  const rows = new Map([...dispatch.matchAll(/^\| (決定|要求|契約|画面|基盤|実装の記録) \|[^\n]+/gm)]
+    .map(([line, name]) => [name, line]));
+  for (const [name, cues] of [
+    ['決定', ['手順 4・7', 'handoff.js file-drafts --root']],
+    ['要求', ['adoption-issues.json', '手順 6']],
+    ['契約', ['行き先の表', '手順 5 の分は手順 6', '手順 7 の分はその受け取り']],
+    ['画面', ['手順 5', 'handoff.js file-drafts --root']],
+    ['基盤', ['手順 8', 'handoff.js file-drafts --root']],
+    ['実装の記録', ['<run>/issues/<ts>_asbuilt_<slug>.md', 'feedbackBatch.js file-issues <run>', '下書きもステージ']],
+  ]) includesAll(rows.get(name), ['upstream_issues', ...cues]);
+  const step8 = flow.split('## 8.')[1].split('## 9.')[0];
+  assert.match(step8, /課題下書きの一覧[^\n]+feedbackBatch\.js file-issues <run>[^\n]+登録先の[^\n]+ステージ[^\n]+課題一覧を作り直す/);
+});
+
 test('回答待ちの解除前に決定ログをステージし、再開時は検査結果を取り直す', () => {
   assert.match(flow, /差し戻しでは、今回追記した決定ログを `git --literal-pathspecs add -- \.distillery\/decisions\.jsonl`[^\n]+A update --pending-page null[^\n]+ページを閉じた直後から再開した場合も/);
   includesAll(flow, [
