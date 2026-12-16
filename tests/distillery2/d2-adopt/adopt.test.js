@@ -560,7 +560,7 @@ test('起動は仕様を指定順に読み、読めない指定・YAML は通常
   assert.equal(missingDependency.status, 1, missingDependency.stdout + missingDependency.stderr);
   const missing = JSON.parse(missingDependency.stdout);
   assert.equal(missing.action, 'stop');
-  assert.match(missing.errors[0], /ライブラリ .*見つかりません.*npm install --no-save yaml/);
+  assert.match(missing.errors[0], /ライブラリ .*見つかりません.*npm install --prefix <directory> --no-save yaml/);
 
   const persisted = () => git(repo, ['status', '--porcelain=v1']) + git(repo, ['show-ref']);
   const before = persisted();
@@ -1176,7 +1176,8 @@ alias: *details
   delete env.NODE_OPTIONS;
   function run(script, args = [], status = 0) {
     const file = path.join(isolated, 'skills/d2-adopt/scripts', script + '.js');
-    const result = spawnSync(process.execPath, ['--no-global-search-paths', file, '--repo', repo, ...args],
+    const command = script === 'adoptionState' ? args.splice(0, 1) : [];
+    const result = spawnSync(process.execPath, ['--no-global-search-paths', file, ...command, '--repo', repo, ...args],
       { encoding: 'utf8', env });
     assert.equal(result.status, status, result.stderr || result.stdout);
     return JSON.parse(result.stdout);
@@ -1185,7 +1186,7 @@ alias: *details
   for (const script of ['inspect', 'copyUseCases']) {
     const failed = run(script, [], 1);
     assert.equal(failed.ok, false);
-    assert.match(failed.errors[0], /ライブラリ .* が見つかりません.*npm install --no-save yaml/);
+    assert.match(failed.errors[0], /ライブラリ .* が見つかりません.*npm install --prefix <directory> --no-save yaml/);
   }
 
   const results = [];
@@ -1196,6 +1197,17 @@ alias: *details
     fs.rmSync(module, { recursive: true, force: true });
   }
   assert.deepEqual(results[0], results[1]);
+  const { directory } = run('adoptionState', ['workspace']);
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const outsideModule = path.join(directory, 'node_modules/yaml');
+  fs.mkdirSync(path.dirname(outsideModule), { recursive: true });
+  fs.symlinkSync(path.dirname(require.resolve('yaml/package.json')), outsideModule);
+  assert.match(run('inspect', [], 1).errors[0], /シンボリックリンク/);
+  fs.unlinkSync(outsideModule);
+  fs.cpSync(path.dirname(require.resolve('yaml/package.json')), outsideModule, { recursive: true });
+  assert.deepEqual(run('inspect'), results[0]);
+  assert.equal(git(repo, ['status', '--porcelain']), '');
+  fs.rmSync(outsideModule, { recursive: true });
 
   for (const name of ['yaml', 'js-yaml']) {
     const module = path.join(repo, 'node_modules', name);

@@ -171,7 +171,7 @@ flowchart TD
 |---|---|
 | 旧版の成果物 | `dist-migre` で仕様を現在の形にそろえる。実装の成果物もある場合は続けて `dist-impl-migre` でそろえる。同じ種類の契約が複数ある場合や、旧版の実装準備や機能が進行中の場合は点検で止まる |
 | Git の状態 | 実装リポの `main` に移り、未確定の変更を片付ける。仕様が別の Git リポにある場合は、その作業ツリーも変更のない状態にする |
-| 旧版を読む YAML ライブラリ | Node.js から `yaml` または `js-yaml` を読み込める状態にする。どちらも見つからないときは、対象リポで `npm install --no-save yaml` を実行するか、`D2_YAML_MODULE` にモジュールの絶対パスを指定する |
+| 旧版を読む YAML ライブラリ | Node.js から `yaml` または `js-yaml` を読み込める状態にする。どちらも見つからないときは、`adoptionState.js workspace --repo <repo>` が返す `directory` に `npm install --prefix <directory> --no-save yaml` で導入するか、`D2_YAML_MODULE` にモジュールの絶対パスを指定する |
 | 確認ページと中ハーネス | 上のインストールの節にある `human-html-review` と `mid-harness` を用意する。中ハーネスの展開には信頼済みの `mid-harness`、Python 3.11 以上、PyYAML が要る。展開は 1 枚目の承認後に作業ブランチで行う |
 | 旧版のテスト環境 | 準備までと実装ありでは、旧版の CI と同じコマンドと選択条件で回せる環境が要る。実行対象がある工程は、テスト名と結果を含むレポートを出せることが条件 |
 

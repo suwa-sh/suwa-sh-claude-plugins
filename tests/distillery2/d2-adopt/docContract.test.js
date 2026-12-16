@@ -26,6 +26,13 @@ test('開始と再開で同じリポ外の置き場から範囲とページ 1 �
   assert.match(startup, /書き込み先を絞って起動する場合[^\n]+への書き込みを許可する/);
 });
 
+test('YAML の導入先は案内のすべてでリポ外の置き場になる', () => {
+  assert.match(flow, /npm install --prefix <workspace> --no-save yaml/);
+  for (const file of ['d2-adopt/references/scripts.md', '../README.md']) {
+    assert.match(read(file), /workspace --repo <repo>[^\n]+npm install --prefix <directory> --no-save yaml/);
+  }
+});
+
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
   const expected = Array.from({ length: 11 }, (_, i) => i + 1);
   assert.deepEqual([...adopt.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1])), expected);
