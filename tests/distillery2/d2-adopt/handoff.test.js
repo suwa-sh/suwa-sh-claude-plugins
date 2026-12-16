@@ -357,7 +357,8 @@ test('指示ファイルに旧版のスキル名と削除するパスが残っ�
   write('AGENTS.md', '[設計](docs/arch/latest/arch-design.yaml)\n');
   check('instructions', /削除予定/);
   for (const ref of ['@docs/arch/latest/arch-design.yaml', '**docs/arch/latest/arch-design.yaml**',
-    '**@docs/arch/latest/arch-design.yaml**', '__docs/arch/latest/arch-design.yaml__']) {
+    '**@docs/arch/latest/arch-design.yaml**', '__docs/arch/latest/arch-design.yaml__',
+    '参照：@docs/arch/latest/arch-design.yaml', '@docs/arch/latest/arch-design.yaml:12']) {
     write('AGENTS.md', `${ref}\n`);
     check('instructions', /削除予定/);
   }
@@ -383,6 +384,10 @@ test('詳細仕様の課題は通常の戻し先、本文、元の根拠を持�
   }
   write(file, registered);
   write(uc, { use_cases: [{ slug: `uc-${same}` }] });
+  for (const ref of ['.distillery/config.yaml', '@.distillery/runs/foo/adopted/index.yaml']) {
+    write('AGENTS.md', `${ref}\n`);
+    assert.equal(check('instructions').files, 1);
+  }
   check('issues', /仮の slug/);
   write(uc, { use_cases: [{ slug: 'read' }] });
   write(ledger, [{ file, target_step: 'requirements' }]);

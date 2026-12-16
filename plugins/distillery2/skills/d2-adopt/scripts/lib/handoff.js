@@ -14,7 +14,7 @@ const ADR_MAP = 'docs/adr/adoption-map.json';
 const SCREENS = 'docs/design/screens.yaml';
 const APP = 'docs/design/storybook-app';
 const storybookOutput = (part) => ['node_modules', 'storybook-static'].includes(part);
-const LEGACY_INSTRUCTIONS = /(?<![\w-])(?:distillery-impl|distillery)(?=[:/])|(?<![\w-])dist-(?:impl-(?:bootstrap|feedback|implement|migre|review|run|ui-review|verify)|architecture|design-system|harvest|infrastructure|migre|pipeline|quality-attributes|requirements|spec-stories|spec)(?![\w-])/;
+const LEGACY_INSTRUCTIONS = /(?<![\w.-])(?:distillery-impl|distillery)(?=[:/])|(?<![\w.-])dist-(?:impl-(?:bootstrap|feedback|implement|migre|review|run|ui-review|verify)|architecture|design-system|harvest|infrastructure|migre|pipeline|quality-attributes|requirements|spec-stories|spec)(?![\w-])/;
 const text = (tree, file) => tree.read(file).toString('utf8');
 const json = (tree, file) => JSON.parse(text(tree, file));
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
@@ -426,10 +426,12 @@ function instructions(source) {
     if (removed.has(file) || file.startsWith(`${APP}/`) || file.split('/').includes('node_modules')) continue;
     const body = text(target, file);
     demand(!LEGACY_INSTRUCTIONS.test(body), `旧版のスキル名が残っています: ${file}`);
-    for (const [token] of body.matchAll(/[^\s`"'<>()[\]|#]+\/[^\s`"'<>()[\]|#]*/g)) {
+    for (const [token] of body.matchAll(/[^\s`"'<>()[\]|#：、。！？；「」『』（）【】]+\/[^\s`"'<>()[\]|#：、。！？；「」『』（）【】]*/g)) {
       if (remote(token)) continue;
-      const value = token.replace(/[.,:;、。]+$/, '').replace(/\/\*.*$/, '').replace(/\/$/, '');
-      const variants = [value, value.replace(/^[@*_~]+|[*_~]+$/g, '')];
+      const value = token.replace(/[.,:;]+$/, '').replace(/\/\*.*$/, '').replace(/\/$/, '');
+      const trimMarkup = (value) => value.replace(/^[@*_~]+|[*_~]+$/g, '').replace(/:\d+(?::\d+)?$/, '');
+      const variants = [value, trimMarkup(value),
+        trimMarkup(value.replace(/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+(?=[@.\w/])/u, ''))];
       for (const form of variants.slice()) {
         try { variants.push(decodeURIComponent(form)); } catch { /* 文字として扱う */ }
       }
