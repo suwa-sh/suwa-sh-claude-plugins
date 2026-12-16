@@ -370,6 +370,7 @@ test('指示ファイルに旧版のスキル名と削除するパスが残っ�
   const { write, check } = repo(t, (put) => {
     put('AGENTS.md', '独自の決まり\n');
     put('docs/arch/latest/arch-design.yaml', 'version: 1\n');
+    put('docs/arch/latest/利用規約.yaml', 'version: 1\n');
     put('docs/infra/keep.md', '保持する\n');
   });
   write('AGENTS.md', '独自の決まり。docs/infra/keep.md と d2-decide を使う。\n');
@@ -380,11 +381,16 @@ test('指示ファイルに旧版のスキル名と削除するパスが残っ�
   check('instructions', /削除予定/);
   for (const ref of ['@docs/arch/latest/arch-design.yaml', '**docs/arch/latest/arch-design.yaml**',
     '**@docs/arch/latest/arch-design.yaml**', '__docs/arch/latest/arch-design.yaml__',
-    '参照：@docs/arch/latest/arch-design.yaml', '@docs/arch/latest/arch-design.yaml:12']) {
+    '参照：@docs/arch/latest/arch-design.yaml', '参照：@docs/arch/latest/arch-design.yaml:12',
+    '@docs/arch/latest/arch-design.yamlを参照', '参照先はdocs/arch/latest/arch-design.yamlです。',
+    '参照:docs/arch/latest/arch-design.yaml', '次は@docs/arch/latest/利用規約.yamlを参照',
+    '~~docs/arch/latest/利用規約.yaml~~', './docs/arch/latest/**']) {
     write('AGENTS.md', `${ref}\n`);
     check('instructions', /削除予定/);
   }
-  for (const ref of ['.distillery/config.yaml', '@.distillery/runs/foo/adopted/index.yaml']) {
+  for (const ref of ['.distillery/config.yaml', '@.distillery/runs/foo/adopted/index.yaml',
+    'other/docs/arch/latest/arch-design.yaml', 'docs/arch/latest/arch-design.yaml.bak',
+    'docs/arch/latest/利用規約.yaml別版.json', 'https://example.org/docs/arch/latest/arch-design.yaml']) {
     write('AGENTS.md', `${ref}\n`);
     assert.equal(check('instructions').files, 1);
   }

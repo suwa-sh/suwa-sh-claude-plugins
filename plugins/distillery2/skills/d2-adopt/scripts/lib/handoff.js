@@ -436,36 +436,51 @@ function screens({ specs, specPath, target }) {
   return { screens: before.length, files: oldFiles.length, ...unchecked('screens') };
 }
 
+function mentionsPath(body, path, directory) {
+  for (let index = body.indexOf(path); index >= 0; index = body.indexOf(path, index + 1)) {
+    const before = body.slice(0, index);
+    const after = body.slice(index + path.length);
+    // 日本語はパスに続く本文にも使われる。別のパスの区切りと拡張子は先に除く。
+    const left = /^(?:__|_(?!_)|~~)/.exec(after)?.[0];
+    const prefix = left && before.endsWith(left) ? before.slice(0, -left.length) : before;
+    if (/[a-z\d._/%+~-]$/i.test(prefix)
+      || /\/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u.test(prefix)) continue;
+    if (after.startsWith('/')) {
+      if (directory && /^\/(?:\*+)?(?=$|[\s`"'<>()[\]|#、。）」』】])/u.test(after)) return true;
+      continue;
+    }
+    if (/^(?:[a-z\d%+-]|\.[a-z\d]|\p{L}+[/.])/iu.test(after)
+      || (/^_/.test(after) && !/^_+(?![\w/])/.test(after))) continue;
+    return true;
+  }
+  return false;
+}
+
 function instructions(source) {
   const { target, baseline } = source;
   const removed = new Set(removalPaths(source, [...baseline.entries.keys()]));
   const candidates = new Set([...baseline.entries.keys(), ...listGit(source, ['--cached', '--others', '--exclude-standard'])]);
-  const directories = new Map();
+  const directories = new Set();
+  const keptParents = new Set();
+  for (const entry of baseline.entries.keys()) {
+    const parents = removed.has(entry) ? directories : keptParents;
+    for (let dir = posix.dirname(entry); dir !== '.'; dir = posix.dirname(dir)) parents.add(dir);
+  }
+  const paths = [...[...removed].map((path) => ({ path, directory: false })),
+    ...[...directories].filter((dir) => !keptParents.has(dir)).map((path) => ({ path, directory: true }))];
   let files = 0;
   for (const file of [...candidates].filter((file) => /(?:^|\/)(?:CLAUDE|AGENTS)\.md$/.test(file))) {
     if (removed.has(file) || file.startsWith(`${APP}/`) || file.split('/').includes('node_modules')) continue;
     const body = text(target, file);
     demand(!LEGACY_INSTRUCTIONS.test(body), `旧版のスキル名が残っています: ${file}`);
-    for (const [token] of body.matchAll(/[^\s`"'<>()[\]|#：、。！？；「」『』（）【】]+\/[^\s`"'<>()[\]|#：、。！？；「」『』（）【】]*/g)) {
-      if (remote(token)) continue;
-      const value = token.replace(/[.,:;]+$/, '').replace(/\/\*.*$/, '').replace(/\/$/, '');
-      const trimMarkup = (value) => value.replace(/^[@*_~]+|[*_~]+$/g, '').replace(/:\d+(?::\d+)?$/, '');
-      const variants = [value, trimMarkup(value),
-        trimMarkup(value.replace(/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+(?=[@.\w/])/u, ''))];
-      for (const form of variants.slice()) {
-        try { variants.push(decodeURIComponent(form)); } catch { /* 文字として扱う */ }
-      }
-      const candidates = variants.flatMap((variant) => [
-        variant.startsWith(`${target.root}/`) ? variant.slice(target.root.length + 1) : variant.replace(/^\//, ''),
-        posix.normalize(posix.join(posix.dirname(file), variant)),
-      ]);
-      for (const entry of candidates) {
-        if (!directories.has(entry)) {
-          const children = entry === '.' ? [] : baseline.list(entry);
-          directories.set(entry, children.length > 0 && children.every((path) => removed.has(path)));
-        }
-        demand(!removed.has(entry) && !directories.get(entry), `削除予定のパスへの参照が残っています: ${file} → ${token}`);
-      }
+    const decoded = body.replace(/(?:%[\da-f]{2})+/gi, (part) => {
+      try { return decodeURIComponent(part); } catch { return part; }
+    });
+    for (const { path, directory } of paths) {
+      const adjacent = posix.relative(posix.dirname(file), path);
+      const aliases = [path, `./${path}`, `/${path}`, `${target.root}/${path}`, adjacent, `./${adjacent}`];
+      demand(!aliases.some((alias) => alias !== '' && mentionsPath(decoded, alias, directory)),
+        `削除予定のパスへの参照が残っています: ${file} → ${path}`);
     }
     files++;
   }
