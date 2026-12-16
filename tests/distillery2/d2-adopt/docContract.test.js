@@ -23,6 +23,8 @@ test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指�
   assert.deepEqual([...flow.matchAll(/^## (\d+)\./gm)].map((m) => Number(m[1])), expected);
   const steps = flow.split(/^## \d+\. /m).slice(2);
   for (const [index, step] of steps.entries()) assert.match(step, /\*\*commit\*\*/, `手順 ${index + 2}`);
+  assert.match(steps[6], /^文書だけの場合は、[^\n]+\*\*commit\*\*/m);
+  assert.match(steps[6], /^\d+\. [^\n]+\*\*commit\*\*/m, '準備まで・実装ありの手順 8 の commit が必要');
 });
 
 test('3 つの場合は契約の移し方と取り込み後の段が異なる', () => {
@@ -43,7 +45,7 @@ test('確認ページは範囲、決定、結果の順で必要な確認と戻�
   assert.equal(sections.length, 3);
   includesAll(sections[0], ['まだ何も変えていません', '文書だけ、準備まで、実装あり', '写すもの、消すもの、残すもの、足りないもの', '行き先案', '変更してよい既存設定', '未確認事項', 'YAML ライブラリ']);
   includesAll(sections[1], ['最初に、複数の元の規則', '複数の元の決定を 1 つの ADR にまとめた', 'review.merged_decisions', '非機能の表に足した項目', 'テストコマンドの写し', '全件の対応', '[取りやめ](flow.md#取りやめ)']);
-  includesAll(sections[2], ['最初に、検査が確かめていないもの', 'unchecked_details', 'review', '変えた設定のファイル', '足したファイル', '残した未追跡のファイル', 'その後に、写した件数', '消すファイル', '登録・転記した課題', 'テストの結果の前後', '[取りやめ](flow.md#取りやめ)']);
+  includesAll(sections[2], ['最初に、検査が確かめていないもの', 'unchecked_details', 'review', '変えた設定のファイル', '足したファイル', '残した未追跡のファイル', 'その後に、写した件数', '消すファイル', '登録・転記した課題', 'テストの結果の前後', 'flaky', 'previously_failed', '[取りやめ](flow.md#取りやめ)']);
   const choices = sections[2].split('\n').find((line) => line.startsWith('- 選択肢は'));
   assert.ok(choices, 'ページ 3 の選択肢が必要');
   includesAll(choices, ['「削除して取り込む」', '「直す箇所を返す」', '「取りやめる」']);
@@ -52,7 +54,8 @@ test('確認ページは範囲、決定、結果の順で必要な確認と戻�
 test('保護対象の変更が必要なら停止し、開始後の戻し方は abort に従う', () => {
   includesAll(adopt, ['確認ページ 1 の承認まではプロジェクトを読むだけ', '本番コード・既存のテスト・既存の step 定義・移行ファイルを変える必要が出た場合は先へ進まず', 'adoptionState.js abort', '進行の記録を手で書かない']);
   const abort = flow.split('## 取りやめ\n')[1];
-  includesAll(abort, ['開始前は何もしない', 'A abort', 'core.hooksPath', '未 commit の変更', 'リモートに同名ブランチ', '別の worktree']);
+  includesAll(abort, ['開始前は何もしない', 'A abort', 'core.hooksPath', '| 未 commit の変更', '| リモートに同名ブランチがある |', '| リモートに同名ブランチが無く、PR の控えだけがある |', '| 別の worktree']);
+  includesAll(flow, ['取りやめの答えは作業ブランチへ記録せず', '同じページを示し、人にもう一度答えてもらう']);
 });
 
 test('起動の判定は normal・adopt・resume・stop と取りやめを分ける', () => {
