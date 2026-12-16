@@ -134,7 +134,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 [startup.md](references/startup.md) の `adoptionState.js detect` を最初に回す。
 `normal` は手順 0、`adopt` は [d2-adopt](../d2-adopt/SKILL.md) の手順 1、`resume` は同スキルの `next` へ。
-`stop` は [起動時の判定表](references/startup.md#乗り換えの判定) に従う。取りやめの途中は `abort` を再実行する。
+`stop` は起動の判定表に従う。取りやめの途中は `abort` を再実行する。
 
 | 順 | すること |
 |---|---|

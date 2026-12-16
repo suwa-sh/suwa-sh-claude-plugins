@@ -228,7 +228,7 @@ test('保護対象の変更が必要なら停止し、開始後の戻し方は a
 
 test('起動時に YAML が不足した場合は導入と再判定に進み、ほかの失敗では止まる', () => {
   includesAll(run, ['adoptionState.js detect', '`normal` は手順 0', '`adopt` は', '`resume` は',
-    '`stop` は [起動時の判定表](references/startup.md#乗り換えの判定) に従う', '取りやめの途中は `abort`']);
+    '`stop` は起動の判定表に従う', '取りやめの途中は `abort`']);
   const section = startup.split('## 手順 0')[0];
   assert.deepEqual(
     [...section.matchAll(/^\| `(normal|adopt|resume|stop)`.*?\| (.+) \|$/gm)].map((m) => m[1]),
