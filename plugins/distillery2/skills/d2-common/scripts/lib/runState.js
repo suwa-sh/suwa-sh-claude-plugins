@@ -170,6 +170,10 @@ function readDone(runDir, stage) {
   return isDone(runDir, stage) ? parseYaml(fs.readFileSync(doneFile(runDir, stage), 'utf8')) : null;
 }
 
+function isAdoptedDelivery(runDir) {
+  return readDone(runDir, 'deliver')?.adopted_from?.kind === 'distillery-impl';
+}
+
 /**
  * UC の受入基準の指紋 (0.1.35 R3)。use-cases.yaml の spec_ids (昇順) ごとに、requirements.yaml の受入基準の文面を並べた sha256。
  * main マージの done に残し、要求の差分で受入基準の文面だけが変わった main マージ済みの UC を見つける (checkScenario は番号しか見ない)。
@@ -681,7 +685,7 @@ function reopen(root, slug, detail = {}, { from = 'scenario', issues = [], overr
   const reopens = fs.existsSync(archiveDir) ? fs.readdirSync(archiveDir).filter(s => fs.statSync(path.join(archiveDir, s)).isDirectory()).length : 0;
   if (reopens >= MAX_REOPENS && !overrideLimit) throw new LimitError(`同じ UC の開き直しが上限 (${MAX_REOPENS} 回) に達した (${reopens} 回)。人に返す`);
   const runDir = runDirOf(root, slug);
-  if (!fs.existsSync(path.join(runDir, 'events.jsonl'))) throw new Error(`run が無い: ${runDir}`);
+  if (!fs.existsSync(path.join(runDir, 'events.jsonl')) && !isAdoptedDelivery(runDir)) throw new Error(`run が無い: ${runDir}`);
   const inGit = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: root, encoding: 'utf8' });
   if (inGit.status !== 0) throw new Error(`git のリポジトリでない: ${root}`);
   const branch = spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/feature/${slug}`], { cwd: root, encoding: 'utf8' });
@@ -731,7 +735,7 @@ function status(runDir) {
   const stages = {};
   for (const s of STAGES) stages[s] = isDone(runDir, s) ? 'done' : 'pending';
   const legacy = isLegacyOrder(runDir);
-  const next = legacy ? null : (STAGES.find(s => stages[s] === 'pending') || null);
+  const next = legacy || isAdoptedDelivery(runDir) ? null : (STAGES.find(s => stages[s] === 'pending') || null);
   const last = events[events.length - 1] || null;
   const rewinds = events.filter(e => e.type === 'rewound').length;
   const paused = pausedEvent(events);

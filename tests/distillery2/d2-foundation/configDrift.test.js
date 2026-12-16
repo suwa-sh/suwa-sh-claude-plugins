@@ -44,6 +44,20 @@ test('決定の記録が変わっていなければ差は無い。今の実行�
   assert.ok(!fs.existsSync(path.join(c, 'docs/feedback')), '差が無ければ課題を書かない');
 });
 
+test('見本を指定しても同じ決定の記録からの再生成には差が出ない', (t) => {
+  const c = repo();
+  t.after(() => fs.rmSync(c, { recursive: true, force: true }));
+  fs.appendFileSync(path.join(c, '.distillery/config.yaml'), '\nfoundation_sample: send-notice\n');
+  const unchanged = drift(c, '--file-issue');
+  assert.equal(unchanged.code, 0, unchanged.err);
+  assert.deepEqual(unchanged.json.paths, []);
+  assert.equal(unchanged.json.issue, null);
+  editAdr(c, '"build":{"cmd":"npm run build -w {dir}"}', '"build":{"cmd":"npm run build:all -w {dir}"}');
+  assert.deepEqual(drift(c).json.paths, [
+    'tiers[backend-api].commands.build', 'tiers[frontend].commands.build', 'tiers[worker].commands.build',
+  ]);
+});
+
 test('決定の記録が CI の準備とコマンドを変えたら、変わった欄を出す。--file-issue で基盤への課題を 1 件書き、回し直しても重ねない', () => {
   const c = repo();
   editAdr(c, '"ci":{"setup":[]}', '"ci":{"setup":[{"name":"Node.js を入れる","uses":"actions/setup-node@v4"}]}');

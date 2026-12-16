@@ -11,7 +11,7 @@
  *   node checkFoundation.js --base <rev> [--cwd <repo>] [--sample <slug>] [--config .distillery/config.yaml] [--only <項目,項目>] [--handoff <基盤の担当の引き継ぎファイル> ...]
  *
  *   --base    担当を派遣する前の commit。この commit から作業ツリーまでの変更を、担当の変更として範囲を確かめる (必須)
- *   --sample  見本のシナリオのタグ @uc:<slug> の slug (既定 foundation-sample)。ゲートは、このタグでシナリオを選んで回す
+ *   --sample  見本のタグ @uc:<slug> の slug。省略時は実行設定の foundation_sample、欄も無ければ foundation-sample
  *   --only    項目を絞る (差し戻しの後の確かめ直し用)。絞った結果は partial: true で、受理には使えない
  *   --handoff 基盤の担当の引き継ぎファイル (担当を派遣したときは必ず渡す)。決めたこと (decisions) のうち後の段が頼るものが、
  *             基盤の決めごとの文書に載っていることを照合する (conventions の項目)
@@ -54,9 +54,10 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, globToRe, stepFilePath, acceptanceStepFilePath, templateGlob } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, globToRe, stepFilePath, acceptanceStepFilePath, templateGlob, validScenarioSlug } = require('../../d2-common/scripts/lib/scenarios');
 const { generatorsFor, matches } = require('../../d2-common/scripts/lib/generators');
 const { deliveryMode } = require('../../d2-common/scripts/lib/delivery');
+const { findUseCase, gateRecordReady, gateSucceeded, acceptanceExemption } = require('../../d2-common/scripts/lib/gateResults');
 const { unitTestGlobs, contractTestGlobs } = require('../../d2-common/scripts/checkScaffoldChanges');
 const { worktreeTree } = require('../../d2-common/scripts/runGates');
 const conventions = require('../../d2-common/scripts/lib/conventions');
@@ -90,19 +91,21 @@ const CHECK_IDS = CHECKS.map(([id]) => id);
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const o = { cwd: process.cwd(), base: null, sample: DEFAULT_SAMPLE, config: '.distillery/config.yaml', only: null, handoffs: [] };
+  const o = { cwd: process.cwd(), base: null, config: '.distillery/config.yaml', only: null, handoffs: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--cwd') o.cwd = path.resolve(next());
     else if (a === '--base') o.base = next();
-    else if (a === '--sample') o.sample = next();
+    else if (a === '--sample') {
+      o.sample = next();
+      if (!validScenarioSlug(o.sample)) throw new UsageError(`--sample は kebab-case の slug: ${o.sample}`);
+    }
     else if (a === '--config') o.config = next();
     else if (a === '--handoff') o.handoffs.push(next());
     else if (a === '--only') o.only = String(next() || '').split(',').map((s) => s.trim()).filter(Boolean);
     else throw new UsageError(`不明な引数: ${a}`);
   }
   if (!o.base) throw new UsageError('--base <担当を派遣する前の commit> が要る');
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(String(o.sample))) throw new UsageError(`--sample は kebab-case の slug: ${o.sample}`);
   if (o.only) {
     const unknown = o.only.filter((id) => !CHECK_IDS.includes(id));
     if (unknown.length || !o.only.length) throw new UsageError(`--only は ${CHECK_IDS.join(' / ')}: ${unknown.join(', ') || '(空)'}`);
@@ -336,8 +339,10 @@ function checkGates(ctx) {
   const elements = contract && contract.contract_elements ? contract.contract_elements : null;
   const details = { exit: r.status, gates, contract_elements: elements, failed_jobs: failedJobs };
   const problems = [];
-  const notPassed = gates.filter((g) => g.status !== 'pass');
-  if (r.status !== 0 || notPassed.length) problems.push(`通らなかったゲート: ${notPassed.map((g) => `${g.name} (${g.status}${g.note ? `。${g.note}` : ''})`).join(' / ') || `runGates.js が exit ${r.status}`}`);
+  if (r.status !== 0 || !gateRecordReady(summary, ctx.sampleUc, ctx.sample)) {
+    const notPassed = gates.filter((g) => !gateSucceeded(g, ctx.sampleUc));
+    problems.push(`通らなかったゲート: ${notPassed.map((g) => `${g.name} (${g.status}${g.note ? `。${g.note}` : ''})`).join(' / ') || `ゲートの記録が不完全です (runGates.js: exit ${r.status})`}`);
+  }
   // 表の契約テストは、基盤の時点で通す (移行ファイルだけで確かめられる)。保留にしてよいのは、実装が無いと確かめられない要素だけ
   const heldTables = elements && Array.isArray(elements.on_hold) ? elements.on_hold.filter((e) => DB_CONTRACT_TYPES.includes(e.type)) : [];
   if (heldTables.length) problems.push(`表の契約テストが通っていない (保留か、飛ばしている): ${heldTables.map((e) => e.id).join(', ')} (表は、移行を流した DB と照合して通す。保留にしてよいのは、コマンド・operation・メッセージの契約テストだけ)`);
@@ -382,7 +387,8 @@ function checkSampleSteps(ctx, gatesRan) {
   }
   // 受入の step 定義の置き場を別にした構成では、そちらにも見本を置く (機能の担当は、受入の step をそのひな形のパスに書く)
   const expectedAcceptance = acceptanceStepFilePath(layout, ctx.sample);
-  if (expectedAcceptance !== expected) {
+  const separateAcceptance = expectedAcceptance !== expected && !acceptanceExemption('acceptance', ctx.sampleUc);
+  if (separateAcceptance) {
     details.acceptance_template = layout.acceptance_steps;
     details.expected_acceptance = expectedAcceptance;
     details.acceptance_exists = ctx.files.includes(expectedAcceptance);
@@ -406,7 +412,7 @@ function checkSampleSteps(ctx, gatesRan) {
   }
   // 受入のシナリオ: 受入の step 定義 (置き場を別にした構成だけ)。機能のレポートの形とは別に判定する。
   // 読むのは、今の構成で回す受入のレポートだけ (画面を通す受入を回さない構成では、前の実行の古いレポートを読まない)
-  if (expectedAcceptance !== expected) {
+  if (separateAcceptance) {
     const browser = Boolean(ctx.config && ctx.config.capabilities && ctx.config.capabilities.browser);
     const files = ['acceptance-api.json', ...(browser ? ['acceptance-browser.json'] : [])];
     // レポートごとに読む: 場所を持つもの (配列) と、在るが場所を持たないもの (null)。無いレポート (回っていない) は数えない
@@ -450,9 +456,12 @@ function run(o) {
   if (!fs.existsSync(configPath)) throw new UsageError(`実行設定が無い: ${configPath}`);
   let config;
   try { config = parseYaml(fs.readFileSync(configPath, 'utf8')) || {}; } catch (e) { throw new UsageError(`実行設定を読めない: ${e.message}`); }
+  const sample = o.sample ?? (config.foundation_sample === undefined ? DEFAULT_SAMPLE : config.foundation_sample);
+  if (!validScenarioSlug(sample)) throw new UsageError(`foundation_sample は kebab-case の slug: ${sample}`);
   const { tree, files: changed } = changedSince(root, o.base);
   const handoffRels = o.handoffs || [];
-  const ctx = { root, config, configRel: o.config, sample: o.sample, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)), handoffRels, handoffs: handoffRels.map((h) => loadHandoff(root, h)) };
+  const sampleUc = findUseCase(root, config.docs_root || 'docs', sample) || { slug: sample };
+  const ctx = { root, config, configRel: o.config, sample, sampleUc, tree, changed, files: repoFiles(root), generators: generatorsFor(tiersOf(config), scenariosOf(config)), handoffRels, handoffs: handoffRels.map((h) => loadHandoff(root, h)) };
   const want = (id) => !o.only || o.only.includes(id);
   const results = {};
   const put = (id, fn) => { if (want(id)) { try { results[id] = fn(); } catch (e) { if (e instanceof UsageError) throw e; results[id] = fail(`検査の途中で誤り: ${e.message}`); } } };
@@ -470,9 +479,9 @@ function run(o) {
   put('full_check', () => checkFull(ctx));
   put('clean_tree', () => checkCleanTree(ctx, ['gates', 'full_check'].filter((id) => results[id])));
   const checks = CHECKS.filter(([id]) => results[id]).map(([id, title]) => ({ id, title, ...results[id] }));
-  const out = { ok: checks.every((c) => c.status !== 'fail'), partial: Boolean(o.only), base: o.base, sample: o.sample, checks };
+  const out = { ok: checks.every((c) => c.status !== 'fail'), partial: Boolean(o.only), base: o.base, sample, checks };
   // 結果を実行の記録にも残す (headless では標準出力を保存できない)。作業ツリーの比較の後に書く
-  const reportsDir = path.join(root, '.distillery', 'runs', o.sample, 'reports');
+  const reportsDir = path.join(root, '.distillery', 'runs', sample, 'reports');
   try { fs.mkdirSync(reportsDir, { recursive: true }); fs.writeFileSync(path.join(reportsDir, 'foundation.json'), `${JSON.stringify(out, null, 2)}\n`); } catch { /* 書けなくても結果は標準出力に出る */ }
   return out;
 }

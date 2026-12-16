@@ -190,7 +190,7 @@ function deliverMarker(source, { uc, status, approval, index }) {
   demand(typeof ts === 'string' && Number.isFinite(Date.parse(ts)), `承認時刻がありません: ${approval.event_id}`);
   return {
     stage: 'deliver', completed_at: status.completed_at || ts,
-    base_head: status.git_delivery?.base_head, acceptance_sha256: acceptanceDigest(uc, requirements),
+    acceptance_sha256: acceptanceDigest(uc, requirements),
     adopted_from: { kind: 'distillery-impl', uc_id: uc.uc_id, review_event: approval.event_id, attempt: index.attempt,
       index: 'adopted/index.yaml' },
   };
