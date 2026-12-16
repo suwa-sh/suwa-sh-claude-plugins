@@ -682,6 +682,19 @@ test('リモートを読めなくても開始でき、接続が戻るまで PR �
   assert.equal(runAdoption(r, 'abort').action, 'aborted');
 });
 
+test('リモートの接続を待つ間も、控えのない乗り換えを手元で取り込める', (t) => {
+  const r = legacyRepo(t);
+  g(r.root, 'remote', 'set-url', 'origin', path.join(r.bare, 'missing'));
+  const state = beginAdoption(r);
+  const head = finishAdoption(r);
+  assert.equal(runAdoption(r, 'abort').code, 1);
+  const result = runAdoption(r, 'integrate');
+  assert.equal(result.action, 'integrated', JSON.stringify(result));
+  assert.equal(g(r.root, 'rev-parse', 'main'), head);
+  assert.equal(g(r.root, 'rev-parse', LANDING), head);
+  assert.equal(g(r.root, 'rev-parse', state.source_tag), state.start_commit);
+});
+
 test('PR 作成直後に控えが無くても、リモートにブランチがある間は取りやめを止める', (t) => {
   const r = legacyRepo(t);
   beginAdoption(r);

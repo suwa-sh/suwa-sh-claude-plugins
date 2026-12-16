@@ -581,7 +581,7 @@ function requireNoPr(root) {
 
 function integrate(opts) {
   const root = repo(opts.repo);
-  demand(!remoteIntegration(root, { strict: true }), cleanupMessage);
+  demand(!remoteIntegration(root), cleanupMessage);
   requireNotAborting(root);
   const { head, saved, incorporated } = activeAdoption(root);
   if (incorporated && !head) return { action: 'integrated', commit: ref(root, MAIN) };
