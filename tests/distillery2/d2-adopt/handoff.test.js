@@ -543,6 +543,30 @@ test('派遣前からの差分、許可範囲、Git の index と検査済み成
   assert.match(state('capture', 'docs/requirements/untracked.json', ['--kind', 'accepted'], 1).errors[0], /置き場|--receipt/);
 });
 
+test('差し戻しからの受け取りは最初の派遣前を基準に範囲外の変更と復元を判定する', (t) => {
+  const { dir, write, cli } = repo(t, put => put('.gitignore', '.distillery/logs/\n'));
+  const first = '.distillery/logs/adoption/first.json';
+  const retaken = '.distillery/logs/adoption/retaken.json';
+  const run = (command, receipt, ...args) => {
+    const result = cli('dispatchState.js', [command, '--receipt', receipt, ...args]);
+    return { status: result.status, ...JSON.parse(result.stdout) };
+  };
+  const capture = receipt => run('capture', receipt, '--kind', 'dispatch', '--path', 'allowed.md');
+  const compare = receipt => run('compare', receipt);
+  assert.equal(capture(first).status, 0);
+  write('outside.md', '担当の範囲外\n');
+  assert.deepEqual(compare(first).errors, ['派遣の書き込み範囲外です: outside.md']);
+  assert.equal(capture(first).status, 1);
+  // 控えを取り直したときに結果が逆になることを、別名の控えで確かめる。
+  assert.equal(capture(retaken).status, 0);
+  assert.deepEqual(compare(retaken).errors, []);
+  fs.unlinkSync(path.join(dir, 'outside.md'));
+  assert.deepEqual(compare(retaken).errors, ['派遣の書き込み範囲外です: outside.md']);
+  write('allowed.md', '担当の成果\n');
+  assert.deepEqual(compare(first).errors, []);
+  assert.deepEqual(compare(first).changed, ['allowed.md']);
+});
+
 test('既存の保護された移行ファイルに表名がある場合だけ移管根拠にできる', (t) => {
   const table = { name: 'receipts', columns: [] };
   const { write, check, copyContracts } = repo(t, (put) => {

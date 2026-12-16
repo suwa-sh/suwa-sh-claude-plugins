@@ -161,7 +161,8 @@ test('派遣の受け取りは今回の差分と書き込み範囲を照合し�
   ]);
   assert.deepEqual([...dispatch.matchAll(/^\| (決定|要求|契約|画面|基盤|実装の記録) \|/gm)].map((match) => match[1]),
     ['決定', '要求', '契約', '画面', '基盤', '実装の記録']);
-  assert.match(dispatch, /差し戻したら、同じタグと担当の範囲を使って次の派遣の控えを取り直す/);
+  assert.match(dispatch, /同じ成果を差し戻したら最初の派遣前の控えを保ち、最後の受け取りもその控えと照らす/);
+  assert.match(dispatch, /受け取りが通って次の担当に進むときにだけ、新しい派遣の控えを取る/);
   assert.match(flow, /S capture --kind accepted --receipt[^\n]+再開時の `S compare --receipt/);
   assert.match(flow, /step_definitions\/\*\*` のうち復旧用タグに無い通常ファイルを作成・修正.*タグにある step 定義は保護対象/);
 });
