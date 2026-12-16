@@ -20,6 +20,12 @@ function includesAll(text, values) {
   for (const value of values) assert.ok(text.includes(value), `記載が必要: ${value}`);
 }
 
+test('開始と再開で同じリポ外の置き場から範囲とページ 1 を読む', () => {
+  includesAll(flow, ['`A workspace` が返す絶対パス', '開始後と再開時も同じ `<workspace>` から読む',
+    '`<workspace>/page1.html`', '`<workspace>/scope.json`', '`<workspace>/page1-approval.json`']);
+  assert.match(startup, /書き込み先を絞って起動する場合[^\n]+への書き込みを許可する/);
+});
+
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
   const expected = Array.from({ length: 11 }, (_, i) => i + 1);
   assert.deepEqual([...adopt.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1])), expected);

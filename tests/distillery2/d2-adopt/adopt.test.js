@@ -526,6 +526,21 @@ test('無関係な同名ブランチと docs/impl のリンクがあっても通
   assert.deepEqual(adoptionSnapshot(repo), before);
 });
 
+test('開始前の置き場はリポ外に作り、再開で同じ場所を返し、リンクは拒む', (t) => {
+  const parent = tmp(t);
+  const repo = path.join(parent, 'repo');
+  fs.mkdirSync(repo);
+  git(repo, ['init', '-q', '-b', 'main']);
+  adoptionRepo(repo);
+  const { directory } = adoption(repo, 'workspace');
+  assert.equal(path.dirname(directory), fs.realpathSync(parent));
+  assert.equal(adoption(repo, 'workspace').directory, directory);
+  assert.equal(git(repo, ['status', '--porcelain']), '');
+  fs.rmdirSync(directory);
+  fs.symlinkSync(repo, directory);
+  assert.match(adoption(repo, 'workspace', [], 1).errors[0], /通常のディレクトリ/);
+});
+
 test('起動は仕様を指定順に読み、読めない指定・YAML は通常の構築へ流さない', (t) => {
   const { repo, specs } = fixture(t, { sourceApart: true });
   adoptionRepo(repo);

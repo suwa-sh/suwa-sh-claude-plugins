@@ -11,6 +11,7 @@ const { demand, disk, gitRoot, locate, lstat, relative, rootDir, yaml } = requir
 const { IMPL, REQUIREMENTS, openSpecs, openSource } = require('./source');
 const { legacyYamlParser } = require('./legacyYaml');
 const { inspect } = require('./checks');
+const { workspace } = require('./workspace');
 const { ADOPTION_PREFIX, readRecord, recordPath } = require('../../../d2-common/scripts/lib/delivery');
 
 const BRANCH = `${ADOPTION_PREFIX}legacy`;
@@ -47,6 +48,8 @@ function repo(value) {
   demand(gitRoot(root) === root, '--repo は Git リポのルートを指定してください');
   return root;
 }
+
+const openWorkspace = opts => ({ directory: workspace(repo(opts.repo), { create: true }) });
 
 const ref = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`], { allow: [1] })?.trim();
 const rawRef = (root, name) => command(root, ['rev-parse', '--verify', '--quiet', name], { allow: [1] })?.trim();
@@ -738,6 +741,6 @@ function abort(opts) {
   return { action: 'aborted', commit: saved.start_commit, left_untracked };
 }
 
-module.exports = { detect, begin, update, finish, abort, integrate, requireCompleted, abortStarted,
+module.exports = { workspace: openWorkspace, detect, begin, update, finish, abort, integrate, requireCompleted, abortStarted,
   beginningOfCompletedAdoption, readRemoteBranch, remoteAdoptionBranch, remoteIntegration, cleanupMessage,
   requireWorktree, cleanupAdoptionRefs };

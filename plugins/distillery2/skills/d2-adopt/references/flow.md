@@ -3,6 +3,8 @@
 対象リポのルート `<repo>` を作業ディレクトリにする。仕様の置き場と実装リポが別なら、実装リポで `d2-run source=<仕様の置き場>` を起動する。
 `detect` が返す仕様の実体を `<source>` とし、下の `--source <source>` に毎回渡す。 `source.root` が対象リポの外なら、そのルートを渡してスクリプトに `source.prefix` を再解決させる。対象リポの中なら `source.root` と `source.prefix` を結合して渡す。再開時は進行記録の `source` から同じ値を得る。
 別の仕様リポは読み取り専用とし、削除の対象も実装リポに限る。文書だけなら仕様リポを対象リポにする。
+`A workspace` が返す絶対パス `directory` を `<workspace>` とする。
+開始前に保存した範囲の控えとページ 1（承認の記録を含む）は、開始後と再開時も同じ `<workspace>` から読む。
 `<tag>` は `begin` が返す `state.source_tag`。写しと検査はタグの時点を読む。
 
 以下の略記は、引数を一つずつ渡して実行する。値やファイルの一覧をシェルの式として展開しない。
@@ -32,14 +34,14 @@
 1. `git branch --show-current` で今のブランチを読む。`main` 以外（空欄を含む）なら停止する。`node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source>` を回す。失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。YAML ライブラリが見つからない場合は、[導入方法](scripts.md)を示して、再起動を待つ。
 2. `node <skills>/d2-common/scripts/prereq.js <repo>` でスキルの前提を読む。中ハーネスの未展開は手順 2 に回す。スキルが足りないときは [起動の前提](../../d2-run/references/startup.md#手順-0-前提の確認) に従って止まる。
 3. 点検結果と旧版の CI、設定、文書を読む。既存ファイルから、手順 2・7・8 が編集する設定をパスごとに列挙する。正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合に限り、採用済みの依存管理のリポ直下の依存一覧と lockfile をパスで列挙する。既存のものを承認と `--allow-setting` の対象にし、新規のものは追加予定として承認を得る。生成器で更新する `docs/README.md`・`docs/feedback/README.md` が既存ファイルなら、変更するパスに含める。既存の指示ファイルの扱いと全体横断文書の行き先案もここで示す。保護対象に当たるパスは設定に含めない。旧版の `design/latest/design-event.yaml` に画面があれば、画面一覧と Storybook のソースの置き場も控える。
-4. [ページ 1](pages.md#ページ-1-乗り換えの範囲) を提示する。プロジェクトを読み取り専用に保つため、まだ管理外のレビュー置き場が無ければリポ外の作業用ディレクトリに出す。承認の ID は `page:adopt-scope:approve`。答えは人に求める。範囲変更なら点検とページ提示を繰り返す。取りやめなら終了する。承認まで commit はない。
+4. [ページ 1](pages.md#ページ-1-乗り換えの範囲) を提示する。プロジェクトを読み取り専用に保つため、`<workspace>/page1.html` に出す。承認の ID は `page:adopt-scope:approve`。答えは人に求める。範囲変更なら点検とページ提示を繰り返す。取りやめなら終了する。承認まで commit はない。
 
 ## 2. 開始と前提の展開
 
 この手順で作り直すもの。なし（[入力と時点](regeneration.md)）。
 
-1. 承認された設定一覧で `node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source> --write-scope <scope> --allow-setting <パス> ...` を回す。`--allow-setting` は承認済みの既存ファイルごとに 1 回。空なら付けない。`<scope>` は対象リポと仕様の置き場の外にある今回専用の絶対パスで、再開できるようページの控えに残す。点検結果が承認した範囲と異なれば手順 1 に戻る。
-2. ページ 1 の問い・承認の答え・範囲の控えのパスを、今回のリポ外の作業用ディレクトリに控えてから `A begin --source <source>` を呼ぶ。読み取れるリモートに同名ブランチがあると停止する。リモートが読めない状態で開始できた場合は PR の送信時に照合される。`state.start_commit` と控えの `commit` が異なれば取りやめる。開始が済んでいれば同じ `begin` の結果に従う。再開時は控えの `repo`、`source`、`commit` と進行記録を照合する。別の仕様リポではページ 1 の提示時に仕様リポの HEAD と clean な作業ツリーを控え、各手順の開始と再開で一致を確認する。値が違う、または控えが無い場合は取りやめる。
+1. 承認された設定一覧で `node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source> --write-scope <scope> --allow-setting <パス> ...` を回す。`--allow-setting` は承認済みの既存ファイルごとに 1 回。空なら付けない。`<scope>` は`<workspace>/scope.json` とする。点検結果が承認した範囲と異なれば手順 1 に戻る。
+2. ページ 1 の問い・承認の答え・範囲の控えのパスを、`<workspace>/page1-approval.json` に控えてから `A begin --source <source>` を呼ぶ。読み取れるリモートに同名ブランチがあると停止する。リモートが読めない状態で開始できた場合は PR の送信時に照合される。`state.start_commit` と控えの `commit` が異なれば取りやめる。開始が済んでいれば同じ `begin` の結果に従う。再開時は控えの `repo`、`source`、`commit` と進行記録を照合する。別の仕様リポではページ 1 の提示時に仕様リポの HEAD と clean な作業ツリーを控え、各手順の開始と再開で一致を確認する。値が違う、または控えが無い場合は取りやめる。
 3. 準備まで・実装ありでは、旧版の CI と同じコマンドと選択条件で旧版のテストを回す。コマンド、工程名、作業ディレクトリ、タグなどの選択条件を値まで控え、削除後も同じ条件を渡せるようにする。 中ハーネスの展開などを始める前に、管理外の今回専用の保存先を空にして `mkdir -p .distillery/logs/adoption/before` を実行し、工程ごとにテスト名と結果を含むレポートをその下へ出す。旧版の CI の条件で実行対象が空の工程は、理由を控えて前後ともレポートの一覧から除く。[一覧の形式](scripts.md#起動と進行の記録)で `.distillery/logs/adoption/before/reports.json` を作る。 `node <skills>/d2-adopt/scripts/testResults.js --repo <repo> --mode capture --reports .distillery/logs/adoption/before/reports.json` の JSON を `.distillery/logs/adoption/before.json` に控える。結果の取り込みに成功した直後に、実行前後で一致を確認した `state.start_commit`、対象リポ、旧版のコマンドと選択条件、`before.json` の SHA-256 を同じ作業用ディレクトリに控える。結果または選択条件を確定できない場合は取りやめる。文書だけではこの処理を省く。
 4. ページ 1 の前提の確認で `harness.applied: false` なら、作業ブランチで中ハーネスを展開する。信頼済みの `<mh>` の解決、Python と PyYAML の確認は [中ハーネスの展開](../../d2-run/references/startup.md#中ハーネスの展開) のとおり。 `mkdir -p .distillery/logs/mid-harness` の後、`python3 <mh>/scripts/inventory.py . --out .distillery/logs/mid-harness/inventory.json` を実行してページ 1 の配置と照合する。 `python3 <mh>/scripts/scaffold.py . --targets claude-code,codex`、`python3 <mh>/scripts/gen_adapters.py .`、`python3 <mh>/scripts/check_drift.py .` の順に回す。既存の指示は承認された配置を使い、対象外の資産を保持する。手書きの agent や既存の adapter と衝突し、生成が止まった場合はパスを示して取りやめる。通常の main 用の branch 判定と単独 commit に代えて、作業ブランチで今回の `update` に含める。 `harness.applied: true` なら既存の構成を使う。
 5. `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` でログを管理外にし、控えと検査結果を `.distillery/logs/adoption/` に置く。中ハーネスのファイルが無視対象になっていないことを確かめる。ページ 1 の答えを `D add --page page:adopt-scope:approve --question <問い> --answer <回答> --by human` で記録する。再開時は `D list --format json` で同じ問いと答えが記録済みかを確かめ、記録済みならその行を使う。
