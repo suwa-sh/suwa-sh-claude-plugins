@@ -238,7 +238,7 @@ function inventory(source, { catalog = canonicalEntries(source.target), rewriteP
   for (const [type, { file }] of contractEntries(source)) {
     const path = `${PLANNED}/${file}`;
     const add = put(old, type);
-    const addResidual = (file, pointer) => residual.set(itemKey(file, pointer), { file, pointer, type });
+    const addResidual = (file, pointer) => residual.set(itemKey(file, pointer), { type, entry: path });
     if (type === 'rdb-schema') {
       rdbElements(path, planned, add, addResidual);
     } else if (['kvs-schema', 'object-storage-schema'].includes(type)) {
@@ -461,10 +461,21 @@ function verifyItemDestinations(target, residual, dbItems, catalog, comparison) 
     const marker = `${row.file}#${row.pointer}`;
     const origin = planned.at(row.file, row.pointer);
     const original = planned.expand(origin.value, origin.file);
-    const canonicalContract = catalog.get(residual.get(key).type);
-    // 正本の形式が値を決める欄は、同じ欄の一致を求めない (元の値は行き先の欄で照合する)
-    if (canonicalContract && !FORMAT_FIELDS[residual.get(key).type]?.has(row.pointer)) {
-      const slot = current.at(canonicalContract.entry, row.pointer, true);
+    const { type, entry } = residual.get(key);
+    const canonicalContract = catalog.get(type);
+    const formatPointer = FORMAT_FIELDS[type]?.has(row.pointer);
+    const formatField = row.file === entry && formatPointer;
+    const structuredDestination = /^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to)
+      && typeof row.destination === 'string' && (!row.destination || row.destination.startsWith('/'));
+    if (formatField) {
+      demand(canonicalContract && structuredDestination && row.destination
+        && (row.to !== canonicalContract.entry || row.destination !== row.pointer),
+      `入口の形式欄の元の値は正本の入口からたどれる別の欄に移してください: ${key}`);
+    } else if (canonicalContract) {
+      // 分割ファイルの同名欄は、入口の形式欄ではなく移管先のファイルで照合する。
+      const slotFile = formatPointer && structuredDestination && canonicalContract.members.has(row.to)
+        ? row.to : canonicalContract.entry;
+      const slot = current.at(slotFile, row.pointer, true);
       demand(slot.value === undefined || isDeepStrictEqual(original, current.expand(slot.value, slot.file)),
         `正本の同じ欄の値が元と一致しません: ${key}`);
     }
@@ -481,9 +492,7 @@ function verifyItemDestinations(target, residual, dbItems, catalog, comparison) 
         demand(copy?.to === row.to && !copy.fragment && target.has(row.to), `コピーした規約への参照が元と一致しません: ${key}`);
         continue;
       }
-      demand(/^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to)
-        && typeof row.destination === 'string' && (!row.destination || row.destination.startsWith('/')),
-      `契約の項目の行き先の形式が不正です: ${key}`);
+      demand(structuredDestination, `契約の項目の行き先の形式が不正です: ${key}`);
       demand(!canonicalContract || canonicalContract.members.has(row.to),
         `契約の項目の行き先を正本の入口からたどれません: ${key} → ${row.to}`);
       const next = current.at(row.to, row.destination);

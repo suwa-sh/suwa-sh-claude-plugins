@@ -877,19 +877,61 @@ test('DB の入口の版は正本の形式の値にし、元の値は行き先�
   };
   const db = 'contracts/db/rdb-schema.yaml';
   write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema', source: 'db/rdb-schema.yaml' }] });
-  const items = (destination) => write(ledger, { elements: [], db_items: [
-    { file, pointer: '/schema_version', to: db, destination }, { file, pointer: '/roles', to: db, destination: '/roles' }] });
+  const items = (destination, to = db) => write(ledger, { elements: [], db_items: [
+    { file, pointer: '/schema_version', to, destination }, { file, pointer: '/roles', to: db, destination: '/roles' }] });
   const entry = { schema_version: 'distillery2.rdb-split/v1', domains: [], roles: ['reader'] };
   items('/metadata/legacy/schema_version');
   write(db, { ...entry, metadata: { legacy: { schema_version: legacy } } });
   verify();
   write(db, { ...entry, metadata: { legacy: { schema_version: 'other' } } });
   verify(/行き先の値が元と一致しません/);
+  write(db, entry);
+  const adr = 'docs/adr/0001-db.md';
+  write(adr, `---\nid: "0001"\n---\n## 旧版\n- 元の項目: \`${file}#/schema_version\`\n`);
+  items('旧版', adr);
+  verify(/正本の入口からたどれる別の欄/);
   items('/schema_version');
-  verify(/行き先の値が元と一致しません/);
+  verify(/正本の入口からたどれる別の欄/);
+  items('copy', 'contracts/policy.md');
+  verify(/正本の入口からたどれる別の欄/);
+  const part = 'contracts/db/part.json';
+  write(part, { tables: [], schema_version: legacy });
+  items('/schema_version', part);
+  verify(/正本の入口からたどれません/);
+  write(db, { ...entry, domains: [{ id: 'part', file: 'part.json' }] });
+  verify();
   items('/metadata/legacy/schema_version');
   write(db, { ...entry, roles: ['writer'], metadata: { legacy: { schema_version: legacy } } });
   verify(/値が元と一致しません/);
+});
+
+test('DB の分割ファイル直下の版は入口の形式欄として扱わない', (t) => {
+  const dir = `${old}/datastore`;
+  const { write, copyContracts, cli, git } = repo(t, (put) => {
+    put(`${dir}/rdb-schema.yaml`, { domains: [{ id: 'items', file: 'items.yaml' }] });
+    put(`${dir}/items.yaml`, { tables: [], schema_version: '備品の版' });
+  });
+  copyContracts();
+  const ledger = `${plan}/transfers.json`;
+  const file = `${plan}/${dir}/items.yaml`;
+  const item = { file, pointer: '/schema_version' };
+  write(ledger, { elements: [], db_items: [item] });
+  git('add', 'contracts');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '予定の契約を取り込む');
+  const db = 'contracts/db/rdb-schema.yaml';
+  const part = 'contracts/db/items.yaml';
+  write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema', source: 'db/rdb-schema.yaml' }] });
+  write(db, { schema_version: 'distillery2.rdb-split/v1', domains: [{ id: 'items', file: 'items.yaml' }] });
+  write(part, { tables: [], schema_version: '変更した版', legacy_item_version: '備品の版' });
+  write(ledger, { elements: [], db_items: [{ ...item, to: part, destination: '/legacy_item_version' }] });
+  const verify = () => cli('checkHandoff.js', ['contract-items'], ['--base', 'HEAD']);
+  const wrong = verify();
+  assert.equal(wrong.status, 1, wrong.stdout);
+  assert.match(JSON.parse(wrong.stdout).errors[0], /正本の同じ欄の値が元と一致しません/);
+  write(part, { tables: [], schema_version: '備品の版' });
+  write(ledger, { elements: [], db_items: [{ ...item, to: part, destination: '/schema_version' }] });
+  const right = verify();
+  assert.equal(right.status, 0, right.stdout);
 });
 
 test('旧版の完了済み機能は実装記録から元の証拠を参照し、新しい試行を作らない', (t) => {
