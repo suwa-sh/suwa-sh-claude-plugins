@@ -102,6 +102,13 @@ test('生成物の表は一括チェックの正本と一致し、各手順に�
   assert.match(step7, /A update --step 6 --pending-page null[\s\S]*genRules\.js[\s\S]*genArchTests\.js/);
   includesAll(step7, ['delivery` 欄', '.distillery/distillery2.lock.json']);
   assert.match(adopt, /^\| 7 .*ADR への転記後.*確認ページ 2/m);
+  includesAll(regeneration, [
+    '入力に未 commit の差分があるときだけ', '既に書き出した生成物の差分をすべて名指しでステージ',
+    '生成物だけに差分があっても途中の確定を省き', '文書だけでは手順 7 を省く',
+  ]);
+  assert.match(step6, /\[途中の確定\]\(regeneration\.md\).*A update --step 5/);
+  assert.match(step7, /\[途中の確定\]\(regeneration\.md\).*A update --step 6`/);
+  assert.match(flow.split('## 9.')[1].split('## 10.')[0], /\[途中の確定\]\(regeneration\.md\).*A update --step 8/);
 });
 
 test('派遣の受け取りは今回の差分と書き込み範囲を照合し、進行役がステージする', () => {

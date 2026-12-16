@@ -89,7 +89,7 @@
 
 1. 派遣表「乗り換え 要求」で、[詳細仕様から残す決めごと](adopt-requirements.md) の課題下書きを作る。元の詳細仕様、写した要求・RDRA、決定、予定の契約、確定した機能一覧、点検の未確定欄を渡す。
 2. `X copyIssues`。要求の担当と全体横断文書の担当の下書きは、[課題の手順](adopt-requirements.md) の根拠と確定済みの slug を使って `docs/feedback/` の通常の課題に登録する。旧版から写した課題のパスと衝突する下書きは新しい課題パスに割り当て、行き先の表も同じパスにそろえる。
-3. `H issues`、`H cross-cutting`、`X verifyCopies --phase final --only issues`。課題の成果を名指しでステージし、`A update --step 5` で先に commit する。再開時も同じ検査と途中の確定を行う。変更が無ければ途中の確定は何もしない。
+3. `H issues`、`H cross-cutting`、`X verifyCopies --phase final --only issues`。課題下書きの一覧、課題ファイルと行き先の表を入力とし、[途中の確定](regeneration.md) の決まりで `A update --step 5` を呼ぶ。再開時に入力が確定済みなら、検査で照合してから生成へ進む。
 4. 手順 4 と同じ引数で `genAdrIndex.js`、`genArchitectureDoc.js`、`genDocsReadme.js` を回す。**commit** は課題下書きの一覧、登録と転記した課題、行き先の表の課題パスを途中で確定し、この最後の commit に索引、構成の文書、入口文書と課題一覧を入れる。
 
 ## 7. 正本、実行設定と完了済み機能の証拠
@@ -99,10 +99,10 @@
 文書だけは取り込む契約を 0 件とし、この手順の以降の処理を省く。通常の契約のコンパイルは回さない。`A update --step 7` で次へ。
 
 1. 派遣表「乗り換え 契約」で [契約の担当](adopt-contract.md) に、手順 5 の資料、点検が列挙した既存の移行ファイル、既存シナリオとコードを渡す。準備まで・実装ありで既存の移行ファイルが作る DB 表を移す。表が 0 件なら DB 契約を置かない。実装ありでは完了済み機能が使う HTTP・コマンド・非同期の要素も移す。元に対応が無い箇所は担当が根拠を付ける。ページ 1 で道具の導入を承認した構成では、正本を作る契約に必要な道具が足りないことを再確認し、承認済みの依存一覧と lockfile のパスを渡す。
-2. `contracts/planned/transfers.json` の `db_items` を読み、`to` が `docs/adr/` 配下を指す行があれば、同じ決定の担当に渡す。転記後、手順 4 と同じ決定の検査・レビュー・承認を通す。再承認の答え待ちもページ 2 として控える。手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける。人の承認でも推奨による承認でも、承認を得たら ADR、非機能の表、対応表、契約担当の成果、決定ログとレビュー記録を名指しでステージする。`git write-tree` の値と復旧用タグを今回の再承認の控えに保存し、`A update --step 6 --pending-page null` で確定する。
+2. `contracts/planned/transfers.json` の `db_items` を読み、`to` が `docs/adr/` 配下を指す行があれば、同じ決定の担当に渡す。転記後、手順 4 と同じ決定の検査・レビュー・承認を通す。再承認の答え待ちもページ 2 として控える。手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける。人の承認でも推奨による承認でも、承認を得たら ADR、非機能の表、対応表、契約担当の成果、決定ログとレビュー記録を入力とし、[途中の確定](regeneration.md) の決まりで、既に書き出した生成物の差分も名指しでステージする。`git write-tree` の値と復旧用タグを今回の再承認の控えに保存し、`A update --step 6 --pending-page null` で確定する。
    再開時は同じ復旧用タグの控えを使う。`git diff --quiet <控えた tree> HEAD -- docs/adr docs/nfr contracts/planned/transfers.json .distillery/decisions.jsonl` が exit 0 なら、承認した入力と答えが commit にある。契約担当と決定の担当の再派遣を省き、正本と対応の検査から続ける。照合できないときは、差分とページ 2 の承認から確かめ直す。
    正本をこの手順で作った場合は、`node <skills>/d2-contract/scripts/compileContracts.js contracts`、`node <skills>/d2-contract/scripts/compileRdbSchema.js contracts` の順に実行し、生成物を書き出す。その後、[受け取りの表](scripts.md#担当の成果の受け取り) の条件に従い、正本と機能対応の検査、`H contracts`、`H cross-cutting` を回す。
-3. 正本を作った場合は、正本と契約の生成物を名指しでステージし、`A update --step 6` で先に commit する。契約を確定した後で、次を順に回す。 `<sample>` は準備までなら `foundation-sample`、実装ありなら機能一覧で最初の完了済み機能の slug。画面の取り込みは手順 5 で画面を受け取った場合に実行する。正本のカタログが無い場合は `genConfig.js` の `--contracts` とその値、`genArchitectureDoc.js` の `--contracts` とその値、`contracts=contracts` を省く。非機能の表を変更した場合は、手順 4 と同じ `generateNfrGradeMd.js` を回す。
+3. 正本、移管・機能対応の表、依存一覧と lockfile の変更を契約の入力とする。[途中の確定](regeneration.md) の決まりで `A update --step 6` を呼ぶ。契約の生成物は途中の確定にも含める。入力の確定後、次を順に回す。 `<sample>` は準備までなら `foundation-sample`、実装ありなら機能一覧で最初の完了済み機能の slug。画面の取り込みは手順 5 で画面を受け取った場合に実行する。正本のカタログが無い場合は `genConfig.js` の `--contracts` とその値、`genArchitectureDoc.js` の `--contracts` とその値、`contracts=contracts` を省く。非機能の表を変更した場合は、手順 4 と同じ `generateNfrGradeMd.js` を回す。
 
    ```text
    node <skills>/d2-foundation/scripts/genRules.js --adr docs/adr --out docs/rules --cwd .
@@ -114,7 +114,7 @@
    node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --cwd .
    ```
 
-4. `node <skills>/d2-common/scripts/deliverPr.js mode <repo>` でJSON の `delivery` 欄で取り込み方式を読む。実行設定の `delivery` は承認済み ADR に基づき、`genConfig.js` が生成する。
+4. `node <skills>/d2-common/scripts/deliverPr.js mode <repo>` の JSON の `delivery` 欄から取り込み方式を読む。実行設定の `delivery` は承認済み ADR に基づき、`genConfig.js` が生成する。
 5. `X tagScenarios` と `X verifyCopies --phase final --only scenarios`。実装ありは `X copyRecords` も回し、`X verifyCopies --phase final --only records` を通す。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` を回す。
 6. **commit** は契約の正本とその生成物、移管の表、開発ルール、実行設定、一括チェック、hook、`.distillery/distillery2.lock.json`、派生文書、画面の取り込み、タグの差分、旧版の証拠と完了印、入口文書と課題一覧。依存一覧と lockfile を変えた場合も含める。追加の ADR と承認の記録、正本と契約の生成物は上の途中の commit に含める。
 
@@ -139,7 +139,7 @@
 
 この手順で作り直すもの。差し戻しで直した入力に対応する生成物（[入力と時点](regeneration.md)）。
 
-1. 差し戻しで成果を変えた場合は、元の担当と受け取りの手順で修正と検査を行う。[作り直す生成物](regeneration.md) の入力を照合し、変えた入力に対応するコマンドを手順 3〜8 と同じ順で回す。commit を基準とする入力の確定には `A update --step 8` を使う。基盤の検査の対象を直した場合は、手順 8 の基盤の検査と目視確認も取り直す。`node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml --json` と、次の表の検査を回す。要求の検査は標準出力の人向け要約に続く JSON を控える。通常の決定、機能一覧、画面、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。基盤の受理は手順 8 で行い、ここでは下表の一括チェックを回す。
+1. 差し戻しで成果を変えた場合は、元の担当と受け取りの手順で修正と検査を行う。[作り直す生成物](regeneration.md) の入力を照合し、変えた入力に対応するコマンドを手順 3〜8 と同じ順で回す。履歴を使う生成器の入力は [途中の確定](regeneration.md) の決まりで `A update --step 8` を呼んで確定する。基盤の検査の対象を直した場合は、手順 8 の基盤の検査と目視確認も取り直す。`node <skills>/d2-requirements/scripts/validateRequirements.js docs/requirements/requirements.yaml --json` と、次の表の検査を回す。要求の検査は標準出力の人向け要約に続く JSON を控える。通常の決定、機能一覧、画面、実装の記録のコマンドと出力は [受け取りの節の表](scripts.md#担当の成果の受け取り) のとおり。通常の契約のコンパイルを回す条件も同じ節の表に従う。基盤の受理は手順 8 で行い、ここでは下表の一括チェックを回す。
 
    | 当てはまる場合 | 回す検査 |
    |---|---|
