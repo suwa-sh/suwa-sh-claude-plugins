@@ -271,3 +271,9 @@ MIT
 変更の導入版と判断材料は[移行ガイド](skills/dist-migre/references/migration-catalog.md)に蓄積します。プラグインのインストール更新とは別の処理です。
 [ガイド適用例](../../samples/distillery/migrations/README.md)では、1.13.5からの移行で読む変更点と検証範囲を示します。
 実装出力も移行する場合は、spec移行後に`dist-impl-migre`を実行します。両スキルは移行先の版をそれぞれインストール済みpluginから読み取ります。
+
+## distillery2 への乗り換え
+
+distillery2 は distillery の要求や設計資料を引き継ぎ、基盤の作業から続けられます。
+実装準備や実装まで済んでいるプロジェクトでは、その成果物も引き継ぎの対象です。
+前提と確認ページの流れは [distillery2 の README](../distillery2/README.md#旧版からの乗り換え)を参照してください。
