@@ -73,7 +73,8 @@ contracts/
 | `cli/cli-commands.yaml` | `schema_version: distillery2.cli-command/v1`、全コマンドに共通の規約 (オプションの書き方、終了コードの意味、出力の形)、空の `commands: []`。コマンドを提供するティアがあるときだけ書く |
 
 `contracts/planned/` に表があれば、手順 2 で表と外部キーの参照先を写し、[移管の表](../d2-adopt/references/adopt-contract.md#予定から正本へ移す) に `moved` を記録する。
-契約の担当は、基盤の骨格または機能の契約の段で予定から写したら、通常の検査を回し、写した要素と正本 ID を移管の表の `moved` 行と照合する。
+契約の担当は、基盤・機能の契約で予定から写した要素を、通常の検査の後に正本 ID と `moved` 行で照合する。
+文書だけの乗り換え後の基盤では、契約担当が共通・DB の項目の行き先を書き、正本の通常の検査の後に [`contract-items`](../d2-adopt/references/adopt-contract.md#予定から正本へ移す) を回す。
 
 回し直すときの決まり:
 `contracts/uc-index.yaml` に UC が既にある (基盤の差分や基盤のレビューの反証で回し直す) ときは、既存の UC の operation と、その分割ファイル (`paths`・`components` の UC 固有の部分・`db/domains/*.yaml` の UC が使う表) を変えない・消さない。

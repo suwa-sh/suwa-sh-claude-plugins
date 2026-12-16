@@ -16,15 +16,17 @@
 - 非同期の旧版の対応が操作を指す場合は、その操作に属するメッセージの移管行にも同じ機能 ID を記録する。予定の対応は元の操作との組を保持し、正本の対応はメッセージ ID で記録する。
 - `contracts/planned/transfers.json` を `{elements, db_items}` で書く。`elements` の各行は `{type, id, uc_ids, status}`。種類は `openapi`、`asyncapi`、`cli-command`、`rdb-schema`、状態は `planned` または `moved`。移した行には `canonical_id` を書く。既存の DB 表を移した行は、それを作る旧版の移行ファイルをリポ相対の `migration` に書く。HTTP は operation ID、非同期は operation ID とメッセージ ID（旧版の publish/subscribe 形式では channel ID）、コマンドは ID または名前、DB は表名を使う。
 - `migration` には点検で保護対象とした移行ファイルの置き場にある、復旧用参照と一致するファイルを指定する。そのファイルに表名が必要。
-- KVS と Object Storage の定義も `db_items` に記録する。キーのパターンとバケットは 1 件ずつ記録し、ほかの欄も行き先を付ける。
-- HTTP・非同期・DB・コマンドの入口で、要素とその読み込みに使う欄以外は、共通の項目として `db_items` に記録する。DB の表・索引や分割ファイルで要素の定義に収まらない欄も記録する。非同期の操作はメッセージへの参照を保ち、共用のチャネルとメッセージ以外の `components` の欄に行き先を付ける。
-- 各項目は `{file, pointer, to, destination}` で書く。`file` は予定のファイルのリポ相対パス、`pointer` は元の項目への JSON Pointer。構造のある値を保つ行は `destination` に同じ値がある欄の JSON Pointer を書く (文書の根なら空文字列)。コピーした規約へのパスだけを持つ項目は `to` に対応表のコピー先、`destination` に `copy` を書く。ADR へ組み直す行は `destination` に見出しの文字列を書き、その節に ``- 元の項目: `<file>#<pointer>``` の形で元の項目を記録する。ADR の調整は決定の担当に渡す。
+- KVS と Object Storage の定義も `db_items` に記録する。キーのパターンとバケットは 1 件ずつ記録し、ほかの欄も記録する。
+- HTTP・非同期・DB・コマンドの入口で、要素とその読み込みに使う欄以外は、共通の項目として `db_items` に記録する。DB の表・索引や分割ファイルで要素の定義に収まらない欄も記録する。非同期の操作はメッセージへの参照を保ち、共用のチャネルとメッセージ以外の `components` の欄を記録する。
+- 文書だけの場合、`elements` はすべて `planned`、`db_items` は全件 `{file, pointer}` で書く。`file` は予定のファイルのリポ相対パス、`pointer` は元の項目への JSON Pointer。正本と正本の機能対応は次回の基盤まで作らない。
+- 次回の基盤では、契約担当が共通・DB の各項目に以下の形で行き先を書き、`checkHandoff.js contract-items` を回す。引数は [契約の検査を回す時期](scripts.md#契約の検査を回す時期) に従う。
+- 準備まで・実装ありの場合、各項目は `{file, pointer, to, destination}` で書く。構造のある値を保つ行の `to` は、同じ種類の正本があれば入口からたどれるファイルを指し、`destination` に元と同じ値がある欄の JSON Pointer を書く (文書の根なら空文字列)。正本の入口に元と同じ欄があれば、その値も保つ。コピーした規約へのパスだけを持つ項目は `to` に対応表のコピー先、`destination` に `copy` を書く。ADR へ組み直す行は `destination` に見出しの文字列を書き、その節に ``- 元の項目: `<file>#<pointer>``` の形で元の項目を記録する。ADR の調整は決定の担当に渡す。
 
 ## 全体横断文書
 
 1. 点検の `cross_cutting` の各 `path` を `contracts/planned/cross-cutting.json` の配列に 1 行ずつ書く。
 2. 契約が指す規約は `{path, action: "copy", to}` とし、正本の契約の横に写す。本文と見出しを保ち、移転で変わるローカル参照のパスを直す。正本を作った種類の契約では、参照が対応表のコピー先へ届くことを確かめる。
-3. 既に予定へ写した契約ファイルは `{path, action: "planned"}`。ADR の規則へ移した文書は `{path, action: "rules", ids}` とし、決定の担当が対応表に記録した元の ID を列挙する。
+3. 既に予定へ写した契約ファイルとその構造の参照先は `{path, action: "planned"}`。ADR の規則へ移した文書は `{path, action: "rules", ids}` とし、決定の担当が対応表に記録した元の ID を列挙する。
 4. 派生表は `{path, action: "regenerate", reason}`。元資料を読んで削除する場合は `{path, action: "remove", reason}`、課題にする場合は `{path, action: "issue", to}`。課題の下書きと根拠を進行役に渡し、登録済み課題の `evidence` に元の文書のパスを残す。
 
 書き込みは `contracts/**`。元の予定ファイルの本文と、元の対応が記録されている行を保持する。[契約の検査を回す時期](scripts.md#契約の検査を回す時期) に沿って進行役へ渡す。ライブラリ導入の範囲は通常の契約の骨格と同じ。

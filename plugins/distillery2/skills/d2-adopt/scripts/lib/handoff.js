@@ -26,6 +26,7 @@ const uncheckedLabels = {
     db_adr_meaning: 'ADR に組み直した契約項目の文の意味',
     migration_effect: '移行ファイルが実際に表を作ること',
   },
+  'contract-items': { db_adr_meaning: 'ADR に組み直した契約項目の文の意味' },
   'cross-cutting': { disposition_meaning: '規則・課題への組み直しの意味と削除・再生成の妥当性' },
   screens: { design_meaning: '新しい画面名と画面状態の選び方の妥当性' },
   instructions: { instruction_meaning: 'プロジェクト独自の指示の意味の保持' },

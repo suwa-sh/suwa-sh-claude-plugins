@@ -333,11 +333,12 @@ function referenceComparison(target) {
 
 function contracts(source) {
   const { target } = source;
+  const documentsOnly = source.kind === 'documents-only';
   for (const [file, tree] of contractPaths(source)) {
     demand(target.read(`${PLANNED}/${file}`).equals(tree.read(file)), `予定の契約が元と一致しません: ${file}`);
   }
-  const catalog = canonicalEntries(target);
-  const comparison = referenceComparison(target);
+  const catalog = documentsOnly ? new Map() : canonicalEntries(target);
+  const comparison = documentsOnly ? {} : referenceComparison(target);
   const { old, canonical, residual } = inventory(source, { catalog, ...comparison });
   const doc = old.size || residual.size || target.has(PLANNED_TRANSFERS)
     ? json(target, PLANNED_TRANSFERS) : { elements: [], db_items: [] };
@@ -345,8 +346,14 @@ function contracts(source) {
   const dbItems = keyed(doc.db_items, (row) => itemKey(row.file, row.pointer), '契約の項目の行き先');
   sameKeys(old, mapped, '契約の移管一覧');
   sameKeys(residual, dbItems, '契約の項目の行き先');
-  if (source.kind === 'documents-only') {
-    demand(![...mapped.values()].some((row) => row.status === 'moved'), '文書だけの場合、乗り換え中に契約要素を正本へ移せません');
+  if (documentsOnly) {
+    demand(!target.has('contracts/contracts.json') && !target.has('contracts/uc-index.yaml')
+      && [...mapped.values()].every((row) => row.status === 'planned'
+        && !Object.hasOwn(row, 'canonical_id') && !Object.hasOwn(row, 'migration')),
+    '文書だけの場合、乗り換え中に契約要素を正本へ移せません');
+    for (const [key, row] of dbItems) {
+      demand(Object.keys(row).length === 2, `文書だけの場合、契約の項目は元のファイルと項目だけを記録してください: ${key}`);
+    }
   }
 
   const useCases = old.size ? keyed(yaml(target, UC_OUT).use_cases, (row) => row.uc_id, UC_OUT) : new Map();
@@ -367,7 +374,6 @@ function contracts(source) {
   const missingUses = [];
   const unresolvedUses = [];
   const missingElements = [];
-  const adrItems = [];
   const complete = (id) => source.status.get(id)?.state === 'completed';
   const oldRows = [...oldMappings.planned, ...oldMappings.completed];
   const explicit = new Set(oldMappings.explicit_pairs.map((pair) => JSON.stringify(pair)));
@@ -436,9 +442,18 @@ function contracts(source) {
   }
   for (const key of canonical.keys()) demand(movedKeys.has(key), `正本の要素に移した印がありません: ${key}`);
 
+  const adrItems = documentsOnly ? [] : verifyItemDestinations(target, residual, dbItems, catalog, comparison);
+  return { moved: movedKeys.size, pending: old.size - movedKeys.size, db_items: residual.size, unmapped_db_items: 0,
+    ...unchecked('contracts', { contract_uses: missingUses, contract_source_names: unresolvedUses, contract_elements_without_source: missingElements,
+      db_adr_meaning: adrItems }) };
+}
+
+function verifyItemDestinations(target, residual, dbItems, catalog, comparison) {
+  const adrItems = [];
   const planned = contractReader(target, PLANNED, comparison.rewritePlanned);
   const current = contractReader(target, 'contracts', comparison.rewriteCurrent);
   for (const [key, row] of dbItems) {
+    demand(nonempty(row.to), `契約の項目の行き先がありません: ${key}`);
     demand(relative(row.to).startsWith('docs/adr/') || (row.to.startsWith('contracts/') && !row.to.startsWith(`${PLANNED}/`)),
       `契約の項目の行き先は正本の契約か決定の記録に指定してください: ${key}`);
     const marker = `${row.file}#${row.pointer}`;
@@ -473,9 +488,32 @@ function contracts(source) {
       demand(isDeepStrictEqual(original, value), `契約の項目の行き先の値が元と一致しません: ${key}`);
     }
   }
-  return { moved: movedKeys.size, pending: old.size - movedKeys.size, db_items: residual.size, unmapped_db_items: 0,
-    ...unchecked('contracts', { contract_uses: missingUses, contract_source_names: unresolvedUses, contract_elements_without_source: missingElements,
-      db_adr_meaning: adrItems }) };
+  return adrItems;
 }
 
-module.exports = { contracts, inventory };
+function contractItems(target, base) {
+  const files = base.list(PLANNED).filter((file) => ![PLANNED_TRANSFERS, PLANNED_INDEX, PLANNED_CROSS_CUTTING].includes(file));
+  const prefixes = new Set(files.map((file) => /^contracts\/planned\/((?:.*?\/)?)specs\/latest\/_cross-cutting\//.exec(file)?.[1])
+    .filter((prefix) => prefix !== undefined));
+  demand(prefixes.size === 1, '比較元の予定の契約の置き場を特定できません');
+  for (const file of files) {
+    demand(target.read(file).equals(base.read(file)), `予定の契約が比較元と一致しません: ${file}`);
+  }
+  if (base.has(PLANNED_CROSS_CUTTING)) {
+    demand(target.read(PLANNED_CROSS_CUTTING).equals(base.read(PLANNED_CROSS_CUTTING)), '規約のコピー先の表が比較元と一致しません');
+  }
+  const sources = files.map((file) => file.slice(PLANNED.length + 1));
+  const specs = { list: (dir) => sources.filter((file) => file.startsWith(`${dir}/`)) };
+  const [prefix] = prefixes;
+  const { residual } = inventory({ target, specs, specPath: (file) => prefix + file }, { catalog: new Map() });
+  const itemKeyOf = (row) => itemKey(row.file, row.pointer);
+  const dbItems = keyed(json(target, PLANNED_TRANSFERS).db_items, itemKeyOf, '契約の項目の行き先');
+  sameKeys(residual, dbItems, '契約の項目の行き先');
+  const baseItems = keyed(json(base, PLANNED_TRANSFERS).db_items, itemKeyOf, '比較元の契約の項目');
+  sameKeys(baseItems, dbItems, '比較元の契約の項目');
+  const catalog = canonicalEntries(target);
+  const adrItems = verifyItemDestinations(target, residual, dbItems, catalog, referenceComparison(target));
+  return { db_items: residual.size, unmapped_db_items: 0, ...unchecked('contract-items', { db_adr_meaning: adrItems }) };
+}
+
+module.exports = { contracts, contractItems, inventory };

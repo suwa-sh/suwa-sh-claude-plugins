@@ -39,11 +39,13 @@ test('受け取りの 3 区分で、予定の照合と正本の検査の時期�
   const adopt = fs.readFileSync(path.join(skills, 'd2-adopt/references/adopt-contract.md'), 'utf8');
   const contract = fs.readFileSync(path.join(skills, 'd2-contract/SKILL.md'), 'utf8');
   assert.match(scripts, /\| 文書だけ \| 回す。[^|\n]* \| 次回の基盤の段/);
+  assert.match(scripts, /\| 文書だけ \|[^|\n]*\{file, pointer\}[^|\n]* \|[^|\n]*`contract-items`/);
   assert.match(scripts, /\| 準備まで \| 回す。[^|\n]* \| 正本を作った段/);
   assert.match(scripts, /\| 実装あり \| 回す。[^|\n]* \| 正本を作った段/);
   assert.doesNotMatch(scripts, /先に通常の compile/);
   assert.match(adopt, /\[契約の検査を回す時期\]\(scripts\.md#契約の検査を回す時期\)/);
-  assert.match(contract, /契約の担当は、基盤の骨格または機能の契約の段で[^\n]+通常の検査[^\n]+`moved`/);
+  assert.match(contract, /契約の担当は、基盤・機能の契約で予定から写した要素を、通常の検査[^\n]+`moved`/);
+  assert.match(contract, /文書だけの乗り換え後の基盤では、契約担当が[^\n]+正本の通常の検査の後[^\n]+`contract-items`/);
 });
 
 test('新しい DB ドメインの追加は入口を更新し、最初の DB 契約だけをカタログへ足す', () => {

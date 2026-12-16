@@ -32,8 +32,8 @@ function repo(t, setup) {
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '旧版');
   git('tag', 'before');
-  function cli(script, args) {
-    return spawnSync(process.execPath, [path.join(adopt, script), ...args, '--repo', dir, '--ref', 'before'], { encoding: 'utf8' });
+  function cli(script, args, ref = ['--ref', 'before']) {
+    return spawnSync(process.execPath, [path.join(adopt, script), ...args, '--repo', dir, ...ref], { encoding: 'utf8' });
   }
   function check(name, expected, envelope = false) {
     const result = cli('checkHandoff.js', [name]);
@@ -49,7 +49,7 @@ function repo(t, setup) {
     const result = cli('copyContracts.js', []);
     assert.equal(result.status, 0, result.stdout);
   }
-  return { dir, write, check, copyContracts, cli };
+  return { dir, write, check, copyContracts, cli, git };
 }
 
 test('予定のファイルの一致検査は担当が作った表を除き、ほかの増減を止める', (t) => {
@@ -99,6 +99,7 @@ test('決定の ID と規則の ID の対応は全件一度ずつで、ADR と�
   write('docs/adr/adoption-map.json', { decisions, rules: [{ ...rules[0], rule: 2 }, rules[1]] });
   check('decisions', /実在/);
   write('docs/adr/adoption-map.json', { decisions, rules: [] });
+  write(adr, body.replace('legacy_rule_ids: [TR-SORT, TR-TITLE]', 'legacy_rule_ids: []'));
   check('decisions', /TR-SORT/);
 });
 
@@ -151,6 +152,7 @@ test('契約が参照する規約はコピーし、正本の参照を保持す�
 test('KVS と Object Storage の各項目も移管先の値と照合する', (t) => {
   const dir = `${old}/datastore`;
   const { write, copyContracts, check } = repo(t, (put) => {
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [] });
     put(`${dir}/kvs-schema.yml`, { key_patterns: [{ pattern: 'note:{id}' }] });
     put(`${dir}/object-storage-schema.yaml`, { buckets: [{ name: 'notices' }] });
   });
@@ -264,7 +266,7 @@ test('移した HTTP の例とコマンドのテスト例を認め、完了済�
   const db_items = [{ file: `${plan}/${old}/api/openapi.yml`, pointer: '/openapi',
     to: 'contracts/openapi/openapi.yaml', destination: '/openapi' }];
   write('contracts/openapi/openapi.yaml', http(withExamples));
-  write(ledger, { elements: [{ ...elements[0], status: 'planned', uc_ids: [later] }, elements[1]], db_items });
+  write(ledger, { elements: [{ ...elements[0], uc_ids: [same] }, elements[1]], db_items });
   check('contracts', /旧版の機能対応がありません/);
   write(ledger, { elements, db_items });
   check('contracts', /未着手の機能との予定の対応/);
@@ -478,8 +480,7 @@ test('文書だけの DB 表は乗り換えで移さず、利用機能の名前�
     { uc_id: second, uc: 'ノートを書く', slug: 'write-note' },
   ] });
   const file = `${plan}/${old}/datastore/rdb-schema.yml`;
-  write('contracts/db/metadata.json', { uses: [{ uc: 'カードを見る' }] });
-  const db_items = [{ file, pointer: '/tables/0/used_by', to: 'contracts/db/metadata.json', destination: '/uses' }];
+  const db_items = [{ file, pointer: '/tables/0/used_by' }];
   const writeTransfer = (uc_id, moved = false) => {
     write(`${plan}/uc-index.yaml`, { mappings: [{ uc_id, contract: 'rdb-schema', element: 'cards' }] });
     write(`${plan}/transfers.json`, { elements: [{ type: 'rdb-schema', id: 'cards', uc_ids: [uc_id],
@@ -491,9 +492,11 @@ test('文書だけの DB 表は乗り換えで移さず、利用機能の名前�
   const result = check('contracts', undefined, true);
   assert.equal(result.counts.pending, 1);
   assert.equal(result.unchecked_details.contract_uses.count, 0);
+  writeTransfer(same, true);
+  check('contracts', /文書だけ/);
+  writeTransfer(same);
   write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema', source: 'db/rdb-schema.yaml' }] });
   write('contracts/db/rdb-schema.yaml', { tables: [table] });
-  writeTransfer(same, true);
   check('contracts', /文書だけ/);
 });
 
@@ -504,6 +507,7 @@ test('一意に決まる DB の利用機能は照合し、重複する名前だ�
   const uses = [{ uc: 'カードを見る', operations: ['SELECT'] }, { uc: '編集する', operations: ['UPDATE'] }];
   const indexUses = ['履歴を見る'];
   const { write, check, copyContracts } = repo(t, (put) => {
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [] });
     put(path, { tables: [{ name: 'cards', columns: [], used_by: uses, indexes: [{ name: 'history', used_by: indexUses }] }] });
   });
   copyContracts();
@@ -534,6 +538,7 @@ test('分割 HTTP の共通型は、同じ定義の型を別々の名前で保�
   const entry = `${old}/api/openapi/openapi.yaml`;
   const schema = { type: 'string' };
   const { write, check, copyContracts } = repo(t, (put) => {
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [] });
     put(entry, { paths: {}, components: { schemas: { First: { $ref: 'types/first.yml' }, Second: { $ref: 'types/second.json' } } } });
     put(`${old}/api/openapi/types/first.yml`, schema);
     put(`${old}/api/openapi/types/second.json`, schema);
@@ -614,6 +619,7 @@ test('未知の共通の欄も行き先と値を照合する', (t) => {
   const alternate = 'contracts/cli/rules.json';
   const notes = 'contracts/notes/usage.md';
   const { write, check, copyContracts } = repo(t, (put) => {
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [] });
     put(entry, { command_files: ['commands/run.yaml'], conventions });
     put(part, { commands: [], extra_rules: '規約は \`../../usage.md\`' });
     put(rule, '# 規約\n');
@@ -627,12 +633,15 @@ test('未知の共通の欄も行き先と値を照合する', (t) => {
   check('contracts', /行がありません/);
   const db_items = [[entry, 'conventions'], [part, 'extra_rules']].map(([file, key]) =>
     ({ file: `${plan}/${file}`, pointer: `/${key}`, to: target, destination: `/${key}` }));
-  write(ledger, { elements: [], db_items });
   const rewritten = { ...conventions, guide: '規約は \`../notes/usage.md\`' };
   const current = { commands: [], conventions: rewritten, extra_rules: '規約は \`../notes/usage.md\`' };
   write('contracts/contracts.json', { contracts: [{ type: 'cli-command', source: 'cli/commands.yaml' }] });
-  write(target, { ...current, conventions: { ...rewritten, exits: [{ code: 0, class: '失敗' }] } });
+  write(ledger, { elements: [], db_items: [{ ...db_items[0], destination: '/shared_conventions' }, db_items[1]] });
+  write(target, { ...current, shared_conventions: { ...rewritten, exits: [{ code: 0, class: '失敗' }] } });
   check('contracts', /値が元と一致しません/);
+  write(target, { ...current, shared_conventions: rewritten });
+  assert.equal(check('contracts').db_items, 2);
+  write(ledger, { elements: [], db_items });
   write(target, current);
   assert.equal(check('contracts').db_items, 2);
   write(alternate, { conventions: rewritten });
@@ -685,12 +694,62 @@ test('移した分割要素の規約への参照を、参照を書いた元と�
   assert.equal(check('cross-cutting').copies, 1);
   write(currentPart, cli('../notes/guide.md'));
   check('contracts', /要素が一致しません.*cli-command/);
+  write(currentPart, cli('guide.md'));
+  check('contracts', /要素が一致しません.*cli-command/);
   write(currentPart, cli('../../notes/guide.md'));
   write(currentOperation, http('../notes/guide.md'));
   check('contracts', /要素が一致しません.*openapi/);
   write(currentOperation, http('../../notes/guide.md'));
   write(currentCli, { commands: [] });
   check('contracts', /移管先がありません.*cli-command/);
+});
+
+test('文書だけでは全項目を予定に置き、基盤の契約担当が行き先を照合する', (t) => {
+  const oldDb = `${old}/datastore/rdb-schema.yaml`;
+  const oldCli = `${old}/api/cli-command.yaml`;
+  const roles = ['reader'];
+  const conventions = { exits: [{ code: 0, class: '成功' }] };
+  const { write, check, copyContracts, cli, git } = repo(t, (put) => {
+    put(oldDb, { tables: [], roles });
+    put(oldCli, { commands: [], conventions });
+  });
+  copyContracts();
+  const ledger = `${plan}/transfers.json`;
+  const db_items = [{ file: `${plan}/${oldDb}`, pointer: '/roles' }, { file: `${plan}/${oldCli}`, pointer: '/conventions' }];
+  const transfer = (items) => write(ledger, { elements: [], db_items: items });
+  transfer(db_items.slice(0, 1));
+  check('contracts', /契約の項目の行き先 に行がありません.*conventions/);
+  transfer([...db_items, { ...db_items[0], pointer: '/unknown' }]);
+  check('contracts', /元にない行.*unknown/);
+  for (const attempt of [{ to: 'contracts/db/rdb-schema.yaml' }, { destination: '' }]) {
+    transfer([{ ...db_items[0], ...attempt }, db_items[1]]);
+    check('contracts', /元のファイルと項目だけ/);
+  }
+  transfer(db_items);
+  assert.deepEqual(check('contracts'), { moved: 0, pending: 0, db_items: 2, unmapped_db_items: 0 });
+  git('add', 'contracts');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '予定の契約を取り込む');
+  git('tag', '-d', 'before');
+  const basis = () => cli('checkHandoff.js', ['contract-items'], ['--base', 'HEAD']);
+  const verify = (error) => {
+    const result = basis();
+    assert.equal(result.status, error ? 1 : 0, result.stdout);
+    const out = JSON.parse(result.stdout);
+    if (error) assert.match(out.errors.join('\n'), error);
+    return out;
+  };
+  verify(/契約の項目の行き先がありません/);
+  const db = 'contracts/db/metadata.yaml';
+  const command = 'contracts/cli/commands.yaml';
+  write('contracts/contracts.json', { contracts: [{ type: 'cli-command', source: 'cli/commands.yaml' }] });
+  transfer([{ ...db_items[0], to: db, destination: '/roles' }, { ...db_items[1], to: command, destination: '/conventions' }]);
+  write(db, { roles: ['writer'] });
+  write(command, { commands: [], conventions });
+  verify(/値が元と一致しません/);
+  write(db, { roles });
+  assert.deepEqual(verify().counts, { db_items: 2, unmapped_db_items: 0 });
+  write(db_items[0].file, { tables: [], roles: ['writer'] });
+  verify(/予定の契約が比較元と一致しません/);
 });
 
 test('旧版の完了済み機能は実装記録から元の証拠を参照し、新しい試行を作らない', (t) => {
