@@ -10,8 +10,12 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 | 結果の `action` | すること |
 |---|---|
 | `normal` | 手順 0 を行う |
-| `adopt` / `resume` | [d2-adopt](../../d2-adopt/SKILL.md) に入り、同じ結果を渡す。前提の道具は乗り換えの作業ブランチで展開する |
+| `adopt` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、手順 1 から始める |
+| `resume` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、`next` が示す続きへ進む。取りやめの途中は `node <skills>/d2-adopt/scripts/adoptionState.js abort --repo .` を再実行する |
 | `stop` (exit 1) | `errors` の理由を示して止まる |
+
+乗り換えでは `normal` 用の手順 0 へ入らず、確認ページ 1 の承認を待つ。
+前提の道具は乗り換えの作業ブランチで展開する。
 
 ## 手順 0: 前提の確認
 

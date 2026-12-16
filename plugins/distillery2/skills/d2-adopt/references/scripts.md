@@ -19,7 +19,7 @@
 | `copyIssues.js` | 同上 | `files`、`count` |
 | `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
 | `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
-| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>` | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` |
+| `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>`。再実行後の比較には `--retry-reports <リポ相対の JSON>` も渡す | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` と下の 3 一覧 |
 | `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
@@ -71,6 +71,16 @@ Git の読み込み元では、存在確認・読み取り・列挙をコミッ�
 TAP は親を `kind: group` で区別し、親からの名前の配列を `path` に入れる。
 JUnit は親 suite の階層・クラス名・テスト名を、Vitest/Jest はリポ相対のテストファイル名とテスト名を `path` に入れる。Vitest/Jest に親グループ名とテスト名が分けて記録されていれば、階層を維持する。
 Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名、シナリオ名、step の名前を記録する。ファイルや step の名前がない控えでは該当箇所は空にする。step の結果を確定できないときは工程名とシナリオを表示し、控えの作成と比較を止める。
+
+比較は、工程・形式・テストの識別情報と件数を照合する。以下の一覧はそれぞれ `{count, items}`。各行に `suite`、`name`、記録にあれば `path` と `kind`、結果の `before` と `after` が入る。
+
+| 一覧 | 内容 |
+|---|---|
+| `retry_required` | 前は通り、後は落ちたテスト。空でなければ `ok: false` と exit 1。比較の `errors` が空なら、進行役が該当テストを 1 回再実行して比較を続ける |
+| `flaky` | 後の初回だけ落ち、再実行で通ったテスト。行に `retry: "passed"` も入る |
+| `previously_failed` | 前は落ち、後は通ったテスト |
+
+再実行のレポート一覧は通常の一覧と同じ形式とし、元と同じ工程名・レポート形式を使う。テストを選べない道具では、その工程全体のレポートを渡す。対象を一意に照合できない、再実行の成功が確認できない、前後で件数が違う場合は `errors` と exit 1 で止まる。前後とも失敗した同じテストは一致として扱う。
 
 ## 点検で作る範囲の控え
 

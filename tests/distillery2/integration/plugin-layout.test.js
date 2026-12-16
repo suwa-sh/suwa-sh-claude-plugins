@@ -139,7 +139,7 @@ test('0.1.29: skills/* を平置きした配置 (プラグインのルート無�
   checkLayout(flatCopy(), 'flat');
 });
 
-test('0.1.31 2-5: 参照の向き: d2-run と d2-common 以外のスキルは、他スキルの手順書 (SKILL.md・references/・templates/) を参照しない (scripts/ はよい。裸の d2-<他>/references/ も検出)', () => {
+test('0.1.31 2-5: 参照の向き: 進行役が使う手順と各担当の乗り換え手順への参照だけを許す (scripts/ は対象外)', () => {
   const skills = fs.readdirSync(path.join(plugin, 'skills')).filter(d => fs.statSync(path.join(plugin, 'skills', d)).isDirectory());
   const offenders = [];
   const adoptionRoles = new Set(['d2-asbuilt', 'd2-contract', 'd2-decide', 'd2-design', 'd2-foundation', 'd2-requirements']);
@@ -157,6 +157,9 @@ test('0.1.31 2-5: 参照の向き: d2-run と d2-common 以外のスキルは、
         const adoptionLink = `../d2-adopt/references/adopt-${skill.slice(3)}.md`;
         if (adoptionRoles.has(skill) && f === path.join(plugin, 'skills', skill, 'SKILL.md')
           && text.slice(m.index).startsWith(adoptionLink) && /^[)#]/.test(text[m.index + adoptionLink.length])) continue;
+        // 乗り換えの進行役は通常の確認、前提、派遣と取り込みの手順を使う。
+        if (skill === 'd2-adopt' && other === 'd2-run'
+          && /^(?:routing|stage-decide|startup|subagent-template|pr-delivery)\.md[)#]/.test(text.slice(m.index + m[0].length))) continue;
         offenders.push(`${path.relative(plugin, f)}: ${m[0]}`);
       }
     }

@@ -402,5 +402,156 @@
       "レビューした場所の派遣の行と同じ (その行をそのまま貼る)"
     ],
     "allowed_writes": []
+  },
+  "adopt.decide": {
+    "template_row": "乗り換え 決定",
+    "write_set": [
+      "`docs/adr/**`",
+      "`docs/nfr/**`"
+    ],
+    "notes": [],
+    "allowed_writes": [
+      {
+        "id": "adr-dir",
+        "path": "docs/adr/**"
+      },
+      {
+        "id": "nfr",
+        "path": "docs/nfr/**"
+      }
+    ]
+  },
+  "adopt.requirements": {
+    "template_row": "乗り換え 要求",
+    "write_set": [
+      "`docs/requirements/**`"
+    ],
+    "notes": [],
+    "allowed_writes": [
+      {
+        "id": "requirements-dir",
+        "path": "docs/requirements/**"
+      }
+    ]
+  },
+  "adopt.contract": {
+    "template_row": "乗り換え 契約",
+    "write_set": [
+      "`contracts/**`"
+    ],
+    "notes": [],
+    "allowed_writes": [
+      {
+        "id": "contracts-src",
+        "path": "contracts/**"
+      }
+    ]
+  },
+  "adopt.design": {
+    "template_row": "乗り換え 画面",
+    "write_set": [
+      "`docs/design/**`"
+    ],
+    "notes": [],
+    "allowed_writes": [
+      {
+        "id": "design",
+        "path": "docs/design/**"
+      }
+    ]
+  },
+  "adopt.foundation": {
+    "template_row": "乗り換え 基盤",
+    "write_set": [
+      "`<tier-dir>/<unit-tests>`",
+      "`<tier-dir>/<contract-tests>`",
+      "`features/**/*.feature`",
+      "`features/step_definitions/**`",
+      "`features/support/**`",
+      "`.github/workflows/**`",
+      "`.qlty/qlty.toml`",
+      "`docs/foundation/conventions.md`",
+      "`.gitignore`",
+      "`docs/README.md`",
+      "`<run>/reports/**`",
+      "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    ],
+    "notes": [
+      "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    ],
+    "allowed_writes": [
+      {
+        "id": "tier-src",
+        "path": "<tier-dir>/**"
+      },
+      {
+        "id": "contract-tests",
+        "path": "<tier-dir>/<contract-tests>"
+      },
+      {
+        "id": "feature",
+        "path": "features/<業務>/<slug>.feature"
+      },
+      {
+        "id": "steps",
+        "path": "features/step_definitions/**"
+      },
+      {
+        "id": "features-support",
+        "path": "features/support/**"
+      },
+      {
+        "id": "ci",
+        "path": ".github/workflows/**"
+      },
+      {
+        "id": "qlty-config",
+        "path": ".qlty/qlty.toml"
+      },
+      {
+        "id": "conventions",
+        "path": "docs/foundation/conventions.md"
+      },
+      {
+        "id": "gitignore",
+        "path": ".gitignore"
+      },
+      {
+        "id": "docs-readme",
+        "path": "docs/README.md"
+      },
+      {
+        "id": "reports",
+        "path": "<run>/reports/**"
+      }
+    ]
+  },
+  "adopt.asbuilt": {
+    "template_row": "乗り換え 実装の記録",
+    "write_set": [
+      "`docs/as-built/<業務>/<UC>/**`",
+      "`docs/as-built/_system/**`",
+      "`<run>/reports/**`",
+      "`<run>/issues/<ts>_asbuilt_<slug>.md`"
+    ],
+    "notes": [],
+    "allowed_writes": [
+      {
+        "id": "asbuilt-uc",
+        "path": "docs/as-built/<業務>/<UC>/**"
+      },
+      {
+        "id": "asbuilt-system",
+        "path": "docs/as-built/_system/**"
+      },
+      {
+        "id": "reports",
+        "path": "<run>/reports/**"
+      },
+      {
+        "id": "issues-asbuilt",
+        "path": "<run>/issues/<ts>_asbuilt_<slug>.md"
+      }
+    ]
   }
 }

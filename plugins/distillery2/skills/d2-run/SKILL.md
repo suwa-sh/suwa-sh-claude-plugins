@@ -132,11 +132,13 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 ## 起動シーケンス
 
-[startup.md](references/startup.md) を読み、先に乗り換えを判定する。`normal` なら手順 0 へ。
+[startup.md](references/startup.md) の `adoptionState.js detect` を最初に回す。
+`normal` は手順 0、`adopt` は [d2-adopt](../d2-adopt/SKILL.md) の手順 1、`resume` は同スキルの `next` へ。
+`stop` は理由を示して停止し、取りやめの途中は `abort` を再実行する。
 
 | 順 | すること |
 |---|---|
-| 0 | 前提 (使うスキルと、リポの中ハーネス) を確かめる: `node <skills>/d2-common/scripts/prereq.js .`。exit 0 でなければ、結果の `next` のとおりにする (startup.md「手順 0」) |
+| 0 | 前提の確認と中ハーネスの展開は startup.md「手順 0」に従う |
 | 1 | 引数を解釈し、上の自動選択で段階を決める (`uc=` / `stage=` の名指しも `nextAction.js` に渡す) |
 | 2 | `.distillery/config.yaml` があれば読み、`models.implementer` と `models.verifier` を解決する |
 | 3 | ④ なら UC を解決する |
@@ -165,7 +167,7 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 | 文書 | 読むとき | 内容 |
 |---|---|---|
-| [references/startup.md](references/startup.md) | 起動のたび (起動シーケンスの手順 2 の前) | モデルの解決、UC の解決、作業ツリーの clean 判定 (④ と上流の差分の開始時) |
+| [references/startup.md](references/startup.md) | 起動時 | 乗り換えの判定、前提の確認、モデルと UC の解決、作業ツリーの確認 |
 | [references/stage-requirements.md](references/stage-requirements.md) | ① 要求、要求の差分、やり直しの前 | 要求の段階の手順 |
 | [references/stage-decide.md](references/stage-decide.md) | ② 決定の前 | 決定の段階の手順 |
 | [references/stage-foundation.md](references/stage-foundation.md) | ③ 基盤の前 | 派遣と受理 |

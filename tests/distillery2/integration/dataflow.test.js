@@ -117,7 +117,7 @@ test('(d) 派遣ごとの write-set は正本の write_set から生成 (--check
   // 派遣表の表 (手書き) に write-set の列が無く、全行が正本に載っている
   const header = tmpl.find(l => l.startsWith('| 段階 | role |'));
   assert.ok(header && !header.includes('write-set'), '派遣表の表に write-set の列は置かない (正本から生成する)');
-  const rows = tmpl.filter(l => /^\| (?:[①②③④]|反証して直す)/.test(l) && !tmplText.slice(tmplText.indexOf(G.WS_BEGIN), tmplText.indexOf(G.WS_END)).includes(l)).map(l => cells(l)[0]);
+  const rows = tmpl.filter(l => /^\| (?:[①②③④]|反証して直す|乗り換え )/.test(l) && !tmplText.slice(tmplText.indexOf(G.WS_BEGIN), tmplText.indexOf(G.WS_END)).includes(l)).map(l => cells(l)[0]);
   for (const r of rows) if (!subagents.some(p => r === p.template_row || r.startsWith(p.template_row + ' '))) problems.push(`派遣表の行 ${r} が正本に無い`);
   // 逆向き: 正本の各派遣に手書きの行がちょうど 1 つある (行を落とすと d2-run が role・skill・指示を得られない。差分レビュー 3 ラウンド目)
   for (const p of subagents) {
@@ -205,7 +205,10 @@ test('(e) 各スキルの読む / 書くの節・d2-run の表と一致する', 
   }
   // 基盤の phase (スクリプトを派遣で回す形) は 0.5.0 で無くした: 言語に依存しないスクリプトは進行役が回し (d2-run の表)、残りは基盤の担当が作る
   assert.deepEqual(df.processes.filter(x => x.phase).map(x => x.id), []);
-  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [['foundation', 'subagent', '③ 基盤']]);
+  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [
+    ['foundation', 'subagent', '③ 基盤'],
+    ['adopt.foundation', 'subagent', '乗り換え 基盤'],
+  ]);
   // d2-run の表: 処理ごとに 1 行。行の「処理」列 = run_table_row
   const run = section('skills/d2-run/references/direct-io.md', /^# d2-run が直接読み書きするもの/).split('\n');
   const runProcs = df.processes.filter(p => p.run_table_row);

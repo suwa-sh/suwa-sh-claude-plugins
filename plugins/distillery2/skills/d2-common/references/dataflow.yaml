@@ -27,6 +27,8 @@
 schema_version: distillery2.dataflow/v1
 
 stages:
+  - id: adoption
+    name: 旧版からの乗り換え
   - id: requirements
     name: ① 要求
   - id: decide
@@ -91,6 +93,17 @@ store_groups:
     name: 進行の記録 (引き継ぎ・決めたこと・レビュー)
 
 stores:
+  - id: legacy-adoption
+    name: 旧版の成果物と点検の控え
+    group: input
+    path: "<復旧用参照と仕様の置き場>"
+    origin: external
+  - id: adoption-issues
+    name: 乗り換えで登録する課題の下書き
+    group: requirements
+    path: "docs/requirements/adoption-issues.json"
+    origin: produced
+    terminal: true
   # ---- 外部入力・同梱 ----
   - id: request-text
     name: 要望テキスト
@@ -801,6 +814,90 @@ processes:
     scripts: [checkAsBuilt.js]
     reads: [asbuilt-index]
     writes: []
+  # ================= 旧版からの乗り換え =================
+  - id: adopt.decide
+    name: 乗り換えの決定
+    skill: d2-decide
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 決定"
+    write_set:
+      - "`docs/adr/**`"
+      - "`docs/nfr/**`"
+    reads: [legacy-adoption, req-usdm, req-rdra, nfr]
+    writes: [adr, nfr]
+    allowed_writes: [adr-dir, nfr]
+  - id: adopt.requirements
+    name: 乗り換えの要求
+    skill: d2-requirements
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 要求"
+    write_set:
+      - "`docs/requirements/**`"
+    reads: [legacy-adoption, req-usdm, req-rdra, adr, contracts-src, use-cases]
+    writes: [use-cases, adoption-issues]
+    allowed_writes: [requirements-dir]
+  - id: adopt.contract
+    name: 乗り換えの契約
+    skill: d2-contract
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 契約"
+    write_set:
+      - "`contracts/**`"
+    reads: [legacy-adoption, adr, contracts-src, use-cases, feature, migrations]
+    writes: [contracts-src]
+    allowed_writes: [contracts-src]
+  - id: adopt.design
+    name: 乗り換えの画面
+    skill: d2-design
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 画面"
+    write_set:
+      - "`docs/design/**`"
+    reads: [legacy-adoption, req-rdra, adr, use-cases]
+    writes: [design]
+    allowed_writes: [design]
+  - id: adopt.foundation
+    name: 乗り換えの基盤
+    skill: d2-foundation
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 基盤"
+    write_set:
+      - "`<tier-dir>/<unit-tests>`"
+      - "`<tier-dir>/<contract-tests>`"
+      - "`features/**/*.feature`"
+      - "`features/step_definitions/**`"
+      - "`features/support/**`"
+      - "`.github/workflows/**`"
+      - "`.qlty/qlty.toml`"
+      - "`docs/foundation/conventions.md`"
+      - "`.gitignore`"
+      - "`docs/README.md`"
+      - "`<run>/reports/**`"
+      - "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    notes:
+      - "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    reads: [legacy-adoption, adr, config, rules, check-script, githooks, contracts-src, feature, ci, design, reports]
+    writes: [steps, ci, qlty-config, conventions, gitignore, reports]
+    allowed_writes: [tier-src, contract-tests, feature, steps, features-support, ci, qlty-config, conventions, gitignore, docs-readme, reports]
+  - id: adopt.asbuilt
+    name: 乗り換えの実装の記録
+    skill: d2-asbuilt
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 実装の記録"
+    write_set:
+      - "`docs/as-built/<業務>/<UC>/**`"
+      - "`docs/as-built/_system/**`"
+      - "`<run>/reports/**`"
+      - "`<run>/issues/<ts>_asbuilt_<slug>.md`"
+    reads: [legacy-adoption, config, use-cases, uc-index, contracts-src, tier-src, feature, reports]
+    writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
+    allowed_writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
   # ================= d2-run の直接作業 =================
   # run_table_row = d2-run/references/direct-io.md「d2-run が直接読み書きするもの」の表の「処理」列 (その行の読む / 書くと照合する)
   # 親 (run.early / run.foundation / run.uc) は d2-run 自身が直接読み書きするものだけ。図では子 (スクリプト) を親に畳む

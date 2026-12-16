@@ -207,9 +207,18 @@ function capture(root, manifestFile) {
   return { version: 3, suites, total: suites.reduce((sum, suite) => sum + suite.tests.length, 0) };
 }
 
-const resultKey = ({ name, status, kind, path }) => JSON.stringify([path ?? name, status, kind]);
+function testsByIdentity(tests) {
+  const groups = new Map();
+  for (const test of tests) {
+    const key = JSON.stringify([test.path ?? test.name, test.kind]);
+    const matches = groups.get(key) ?? [];
+    matches.push(test);
+    groups.set(key, matches);
+  }
+  return groups;
+}
 
-function compare(root, beforeFile, manifestFile) {
+function compare(root, beforeFile, manifestFile, retryFile) {
   const before = JSON.parse(disk(root).read(beforeFile));
   demand(before.version === 3 && Array.isArray(before.suites) && before.suites.length,
     '前の結果は現在の capture の JSON を指定してください');
@@ -218,26 +227,67 @@ function compare(root, beforeFile, manifestFile) {
     && before.total === before.suites.reduce((sum, { tests }) => sum + tests.length, 0),
   '前の結果の件数または識別名が不正です');
   const after = capture(root, manifestFile);
+  const retry = retryFile ? capture(root, retryFile) : null;
   const errors = [];
+  const retryRequired = [];
+  const flaky = [];
+  const previouslyFailed = [];
+  const beforeSuites = new Set(before.suites.map(({ suite }) => suite));
   const index = new Map(after.suites.map((report) => [report.suite, report]));
+  const retryIndex = new Map(retry?.suites.map(({ suite, format, tests }) =>
+    [suite, { format, tests: testsByIdentity(tests) }]));
+  if (before.total !== after.total) errors.push(`テストの件数が変わりました (前: ${before.total}、後: ${after.total})`);
+  for (const { suite } of after.suites) {
+    if (!beforeSuites.has(suite)) errors.push(`${suite}: 前のレポートにありません`);
+  }
   for (const { suite, tests, format } of before.suites) {
     if (!index.has(suite)) { errors.push(`${suite}: 後のレポートにありません`); continue; }
     const current = index.get(suite);
     if (current.format !== format) { errors.push(`${suite}: レポートの形式が変わりました`); continue; }
-    const remaining = new Map();
-    for (const test of current.tests) {
-      const key = resultKey(test);
-      remaining.set(key, (remaining.get(key) || 0) + 1);
-    }
     for (const test of tests) {
       demand(hasName(test.name) && statuses.has(test.status), '前の記録のテスト結果が不正です: ' + suite);
-      const key = resultKey(test);
-      const count = remaining.get(key) || 0;
-      if (!count) errors.push(`${suite} / ${test.name} の結果が変わったか消えました (前: ${test.status})`);
-      else remaining.set(key, count - 1);
+    }
+    if (tests.length !== current.tests.length && before.total === after.total) {
+      errors.push(`${suite}: テストの件数が変わりました (前: ${tests.length}、後: ${current.tests.length})`);
+    }
+    const currentGroups = testsByIdentity(current.tests);
+    const rerun = retryIndex.get(suite);
+    for (const [key, originals] of testsByIdentity(tests)) {
+      const matches = currentGroups.get(key) ?? [];
+      const remaining = new Map();
+      for (const { status } of matches) remaining.set(status, (remaining.get(status) ?? 0) + 1);
+      const changed = originals.filter(({ status }) => {
+        const count = remaining.get(status) ?? 0;
+        if (count) remaining.set(status, count - 1);
+        return !count;
+      });
+      for (const { name, status, path, kind } of changed) {
+        const details = { suite, name, path, kind };
+        if (status === 'failed' && remaining.get('passed')) {
+          remaining.set('passed', remaining.get('passed') - 1);
+          previouslyFailed.push({ ...details, before: 'failed', after: 'passed' });
+        } else if (status === 'passed' && remaining.get('failed') && originals.length === 1 && matches.length === 1) {
+          if (!retryFile) {
+            retryRequired.push({ ...details, before: 'passed', after: 'failed' });
+          } else {
+            const results = rerun?.tests.get(key);
+            if (rerun?.format === format && results?.length === 1 && results[0].status === 'passed') {
+              flaky.push({ ...details, before: 'passed', after: 'failed', retry: 'passed' });
+            } else {
+              errors.push(`${suite} / ${name} の再実行で成功を確認できません`);
+            }
+          }
+        } else {
+          errors.push(`${suite} / ${name} の結果が変わったか消えました (前: ${status})`);
+        }
+      }
     }
   }
-  return { ok: !errors.length, errors, before: before.total, after: after.total };
+  const list = (items) => ({ count: items.length, items });
+  return {
+    ok: !errors.length && !retryRequired.length, errors, before: before.total, after: after.total,
+    retry_required: list(retryRequired), flaky: list(flaky), previously_failed: list(previouslyFailed),
+  };
 }
 
 module.exports = { capture, compare };
