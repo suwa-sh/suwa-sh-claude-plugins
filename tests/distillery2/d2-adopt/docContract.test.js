@@ -153,13 +153,14 @@ test('生成物の表は一括チェックの正本と一致し、各手順に�
 
 test('派遣の受け取りは今回の差分と書き込み範囲を照合し、進行役がステージする', () => {
   includesAll(dispatch, [
-    'git ls-files --others --exclude-standard -z', 'git write-tree', ':(top,literal)', ':(top,glob)',
-    'new_files', '今回の変更を交差', '復旧用タグに無い通常ファイル', 'settings_files',
+    'S capture --kind dispatch', 'S compare --receipt', '前後の HEAD と index',
+    'new_files', '復旧用タグに無い通常ファイル', 'settings_files',
     '範囲に入らないもの', '差し戻す', 'git --literal-pathspecs add -A --', '進行役が',
   ]);
   assert.deepEqual([...dispatch.matchAll(/^\| (決定|要求|契約|画面|基盤|実装の記録) \|/gm)].map((match) => match[1]),
     ['決定', '要求', '契約', '画面', '基盤', '実装の記録']);
-  assert.match(dispatch, /差し戻し後も同じタグと同じ担当の範囲.*今回作ったファイルの修正を許す/);
+  assert.match(dispatch, /差し戻したら、同じタグと担当の範囲を使って次の派遣の控えを取り直す/);
+  assert.match(flow, /S capture --kind accepted --receipt[^\n]+再開時の `S compare --receipt/);
   assert.match(flow, /step_definitions\/\*\*` のうち復旧用タグに無い通常ファイルを作成・修正.*タグにある step 定義は保護対象/);
 });
 
@@ -168,14 +169,17 @@ test('派遣の種類ごとに課題下書きの置き場と登録方法を示�
     .map(([line, name]) => [name, line]));
   for (const [name, cues] of [
     ['決定', ['手順 4・7', 'handoff.js file-drafts --root']],
-    ['要求', ['adoption-issues.json', '手順 6']],
-    ['契約', ['行き先の表', '手順 5 の分は手順 6', '手順 7 の分はその受け取り']],
+    ['要求', ['adoption-issues.json', '手順 6', 'copyIssues --drafts requirements']],
+    ['契約', ['行き先の表', '手順 5 の分は手順 6', '手順 7 の分はその受け取り', 'copyIssues --drafts cross-cutting']],
     ['画面', ['手順 5', 'handoff.js file-drafts --root']],
     ['基盤', ['手順 8', 'handoff.js file-drafts --root']],
     ['実装の記録', ['<run>/issues/<ts>_asbuilt_<slug>.md', 'feedbackBatch.js file-issues <run>', '下書きもステージ']],
   ]) includesAll(rows.get(name), ['upstream_issues', ...cues]);
   const step8 = flow.split('## 8.')[1].split('## 9.')[0];
   assert.match(step8, /課題下書きの一覧[^\n]+feedbackBatch\.js file-issues <run>[^\n]+登録先の[^\n]+ステージ[^\n]+課題一覧を作り直す/);
+  assert.match(flow, /copyIssues --drafts requirements[^\n]+copyIssues --drafts cross-cutting/);
+  assert.match(read('d2-adopt/references/adopt-requirements.md'), /進行役は `X copyIssues --drafts requirements`/);
+  assert.match(read('d2-adopt/references/adopt-contract.md'), /進行役は `X copyIssues --drafts cross-cutting`/);
 });
 
 test('回答待ちの解除前に決定ログをステージし、再開時は検査結果を取り直す', () => {
@@ -185,7 +189,7 @@ test('回答待ちの解除前に決定ログをステージし、再開時は�
     'ambiguous.count', '旧版の選択条件を保ったまま', '件数と一覧を人に示して停止',
     '再開して承認の答えを得た場合は、この手順の検査を回し直し',
     '旧版のテストを回す前後に', 'git diff --quiet <tag>', 'before.json` の SHA-256 を控えと照合',
-    '範囲の控えを作ったら、その SHA-256', '`--scope` を渡す前にこの値を照合',
+    '範囲の控えを作ったら、`shasum -a 256 <scope>`', '`--scope` を渡す前に同じコマンドでこの値を照合',
     'details.unverified', 'details.loaded', '目視確認](../../d2-run/references/stage-foundation.md#手順)',
   ]);
 });
@@ -194,7 +198,7 @@ test('基盤を途中で確定し、再開時は未受理の実装記録を続�
   const step8 = flow.split('## 8.')[1].split('## 9.')[0];
   assert.match(step8, /基盤の検査[\s\S]+\[途中の確定\]\(regeneration\.md\).*A update --step 7[\s\S]+まだ受理していない完了済み機能/);
   assert.match(step8, /ツリーが HEAD にあるか確かめる.*差分が実装記録.*基盤検査を省き.*基盤の成果に未 commit の差分.*検査と目視確認を回し直し/);
-  assert.match(step8, /成果のパスと内容の SHA-256.*一致する機能は再派遣を省く/);
+  assert.match(step8, /S capture --kind accepted.*S compare.*一致する機能は再派遣を省く/);
 });
 
 test('保護対象の変更が必要なら停止し、開始後の戻し方は abort に従う', () => {
@@ -220,7 +224,7 @@ test('再開表は next ごとに操作と再開条件を示す', () => {
   const expectations = [
     ['手順番号', 'その手順から', '書き込み範囲と状態を照合', '受け取りまでやり直す'],
     ['`switch-branch`', '開始した worktree', '変更のない main', '手順 2 と同じ `begin`', '返った続き'],
-    ['`await-page`', '控えたページの答え', '`state.step + 1` の回答処理', '答えが揃うまで同じページを示して止まる'],
+    ['`await-page`', '控えたページの答え', '`state.step + 1` の回答処理', 'URL とローカルパスのうち控えたものを示して止まる'],
     ['`finish`', '手順 10 の検査の件数', '手順 11 の完了記録'],
     ['`retry-update`', '`retry.step`', '`retry.pending_page`', '同じ値で `update`', '中断時の引数', 'ステージ済みの成果', '照合できない場合は止まって報告'],
     ['`retry-finish`', '`retry.counts`', '同じ値で `finish`', '手順 10 の検査の控え', '中断時の引数', '進行記録以外の差分', '件数を確定できなければ止まって報告'],
@@ -239,14 +243,14 @@ test('手順・分岐・再開の説明は各節の行を保つ', () => {
     return [title, 1 + rest.filter((line) => line.trim()).length];
   });
   assert.deepEqual(lines(flow), [
-    ['# 乗り換えの手順', 22],
+    ['# 乗り換えの手順', 26],
     ['## 1. 点検と範囲の確認', 6],
     ['## 2. 開始と前提の展開', 10],
     ['## 3. 要求と機能一覧の写し', 6],
     ['## 4. 決定', 11],
     ['## 5. 予定の契約、機能の名前と画面', 7],
     ['## 6. 課題', 6],
-    ['## 7. 正本、実行設定と完了済み機能の証拠', 20],
+    ['## 7. 正本、実行設定と完了済み機能の証拠', 19],
     ['## 8. 基盤と実装の記録', 13],
     ['## 9. 検査と結果の確認', 16],
     ['## 10. 旧版の削除と再検査', 5],

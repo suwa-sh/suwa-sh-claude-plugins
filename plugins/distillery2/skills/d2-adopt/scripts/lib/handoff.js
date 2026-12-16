@@ -530,4 +530,4 @@ function issues({ target }) {
 
 module.exports = { decisions, decisionInventory, crossCutting, screens, instructions, issues, rows, keyed, sameKeys,
   copiedReference, rewriteCopiedReferences,
-  json, nonempty, adrSection, unchecked };
+  json, nonempty, namedUseCases, adrSection, unchecked };

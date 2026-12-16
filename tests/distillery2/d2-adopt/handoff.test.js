@@ -438,12 +438,96 @@ test('詳細仕様の課題は通常の戻し先、本文、元の根拠を持�
   check('issues', /戻し先/);
 });
 
+test('詳細仕様と全体横断文書の下書きを登録し、衝突時は表の登録先も直す', (t) => {
+  const original = `${old}/運用.md`;
+  const { dir, write, check, cli } = repo(t, put => put(original, '# 運用\n'));
+  const requested = 'docs/feedback/運用.md';
+  const requirements = 'docs/requirements/adoption-issues.json';
+  const cross = `${plan}/cross-cutting.json`;
+  const draft = { target_step: 'requirements', title: '運用', body: '一日に一度確認する。', from_uc: 'read' };
+  write(uc, { use_cases: [{ slug: 'read' }] });
+  write(requested, '既にある別の課題\n');
+  write(requirements, [{ ...draft, file: requested, evidence: 'spec.md#運用' },
+    { ...draft, file: 'docs/feedback/invalid.md', evidence: 'spec.md#運用', from_uc: 'missing' }]);
+  const register = (kind, status = 0) => {
+    const result = cli('copyIssues.js', ['--drafts', kind]);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.match(register('requirements', 1).errors[0], /未知の機能/);
+  assert.equal(fs.existsSync(path.join(dir, 'docs/feedback/運用-2.md')), false);
+  write(requirements, [{ ...draft, file: requested, evidence: 'spec.md#運用' }]);
+  assert.deepEqual(register('requirements').registered, ['docs/feedback/運用-2.md']);
+  assert.equal(check('issues').issues, 1);
+  write(cross, [{ path: original, action: 'issue', to: requested, draft }]);
+  assert.deepEqual(register('cross-cutting').registered, ['docs/feedback/運用-3.md']);
+  assert.equal(check('cross-cutting').files, 1);
+  assert.deepEqual(register('cross-cutting').files, []);
+  assert.deepEqual(register('requirements').files, []);
+  assert.equal(fs.readFileSync(path.join(dir, requested), 'utf8'), '既にある別の課題\n');
+  write(cross, [{ path: original, action: 'issue', to: 'docs/feedback/README.md', draft }]);
+  assert.match(register('cross-cutting', 1).errors[0], /置き場が不正/);
+});
+
 test('コピーされた契約入口を要素として読めなければ停止する', (t) => {
   const { check, copyContracts } = repo(t, (put) => {
     put(`${old}/api/openapi.yml`, { openapi: '3.1.0', info: { title: '受付' } });
   });
   copyContracts();
   check('contracts', /paths を読めません/);
+});
+
+test('派遣前からの差分、許可範囲、Git の index と検査済み成果を照合する', (t) => {
+  const { dir, write, cli, git } = repo(t, put => {
+    put('.gitignore', '.distillery/logs/\n');
+    put('docs/requirements/既存.md', '開始時\n');
+    put('outside.md', '保護する\n');
+  });
+  const file = 'docs/requirements/既存.md';
+  const newFile = 'docs/requirements/新規.md';
+  const outside = 'outside.md';
+  const report = '.distillery/logs/adoption/report.json';
+  const dispatch = '.distillery/logs/adoption/dispatch.json';
+  const accepted = '.distillery/logs/adoption/accepted.json';
+  function state(mode, receipt, args = [], status = 0) {
+    const result = cli('dispatchState.js', [mode, '--receipt', receipt, ...args]);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  write(file, '派遣前の差分\n');
+  const flags = ['--kind', 'dispatch', '--glob', 'docs/requirements/*.md', '--path', report];
+  state('capture', dispatch, flags);
+  assert.deepEqual(state('compare', dispatch).changed, []);
+  write(file, '派遣で追記\n');
+  write(newFile, '派遣で作成\n');
+  write(report, '{}');
+  const received = state('compare', dispatch);
+  assert.deepEqual(received.changed, [report, file, newFile].sort());
+  assert.deepEqual(received.new_files, [report, newFile]);
+  assert.deepEqual(received.untracked, [newFile]);
+  assert.match(state('capture', dispatch, flags, 1).errors[0], /別のファイル/);
+  write(outside, '範囲外の変更\n');
+  assert.match(state('compare', dispatch, [], 1).errors.join(' '), /書き込み範囲外.*outside\.md/);
+  git('restore', '--', outside);
+  git('add', '--', file);
+  assert.match(state('compare', dispatch, [], 1).errors.join(' '), /index が変わりました/);
+  git('restore', '--staged', '--', file);
+  const link = path.join(dir, 'docs/requirements/link.md');
+  fs.symlinkSync(path.join(dir, outside), link);
+  assert.match(state('compare', dispatch, [], 1).errors.join(' '), /通常ファイル以外/);
+  fs.unlinkSync(link);
+  state('capture', accepted, ['--kind', 'accepted', '--path', newFile]);
+  git('add', '--', file, newFile);
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '検査済み');
+  assert.deepEqual(state('compare', accepted).changed, []);
+  write(newFile, '検査後の差分\n');
+  const retried = '.distillery/logs/adoption/dispatch-retry.json';
+  state('capture', retried, flags);
+  git('restore', '--', newFile);
+  assert.deepEqual(state('compare', retried).new_files, [newFile]);
+  fs.chmodSync(path.join(dir, newFile), 0o755);
+  assert.deepEqual(state('compare', accepted, [], 1).changed, [newFile]);
+  assert.match(state('capture', 'docs/requirements/untracked.json', ['--kind', 'accepted'], 1).errors[0], /置き場|--receipt/);
 });
 
 test('既存の保護された移行ファイルに表名がある場合だけ移管根拠にできる', (t) => {

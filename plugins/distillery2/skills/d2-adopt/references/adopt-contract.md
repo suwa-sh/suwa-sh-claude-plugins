@@ -27,6 +27,6 @@
 1. 点検の `cross_cutting` の各 `path` を `contracts/planned/cross-cutting.json` の配列に 1 行ずつ書く。
 2. 契約が指す規約は `{path, action: "copy", to}` とし、正本の契約の横に写す。本文と見出しを保ち、移転で変わるローカル参照のパスを直す。正本を作った種類の契約では、参照が対応表のコピー先へ届くことを確かめる。
 3. 既に予定へ写した契約ファイルとその構造の参照先は `{path, action: "planned"}`。ADR の規則へ移した文書は `{path, action: "rules", ids}` とし、決定の担当が対応表に記録した元の ID を列挙する。
-4. 派生表は `{path, action: "regenerate", reason}`。元資料を読んで削除する場合は `{path, action: "remove", reason}`、課題にする場合は `{path, action: "issue", to}`。課題の下書きと根拠を進行役に渡し、登録済み課題の `evidence` に元の文書のパスを残す。
+4. 派生表は `{path, action: "regenerate", reason}`。元資料を読んで削除する場合は `{path, action: "remove", reason}`、課題にする場合は `{path, action: "issue", to}`。新規の課題は同じ行に `draft: {target_step, title, body, from_uc}` を付ける。戻し先は `requirements` または `contract`、機能を特定できなければ `from_uc` は省く。進行役は `X copyIssues --drafts cross-cutting` を呼ぶ。登録した課題の `evidence` に元の `path` が入る。
 
 書き込みは `contracts/**`。元の予定ファイルの本文と、元の対応が記録されている行を保持する。[契約の検査を回す時期](scripts.md#契約の検査を回す時期) に沿って進行役へ渡す。ライブラリ導入の範囲は通常の契約の骨格と同じ。

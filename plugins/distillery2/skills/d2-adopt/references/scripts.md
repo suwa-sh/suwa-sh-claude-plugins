@@ -16,7 +16,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 | `copyContracts.js` | 同上 | `files`、`count`、`mappings: {supplied, explicit_pairs, planned, completed}`。明示の範囲は `explicit_pairs: [[機能 ID, 契約の種類]]` |
 | `tagScenarios.js` | 同上。先に `copyUseCases.js` で機能一覧を写し、担当が点検で挙がった欄を補う | タグを足した `files`、確認したファイルの `count` |
 | `copyRecords.js` | 同上 | `files`、`counts`、承認判断のない判定の一覧 `notes`。現在の試行や人の承認を確かめられない場合は `errors` |
-| `copyIssues.js` | 同上 | `files`、`count` |
+| `copyIssues.js` | 同上。下書きの登録は `--drafts requirements\|cross-cutting` | `files`、`count`。下書き登録では登録先の一覧 `registered` も返し、パスが衝突したときは一覧の `file` または `to` を更新する |
 | `verifyCopies.js` | 同上。時点を `--phase copied\|final` で指定する。対象を絞る場合は `--only documents,use-cases,contracts,scenarios,records,issues` のうち検査する対象。シナリオの照合には `--ref` が必須 | `counts`、`errors`、比較を省略した理由の `skipped` |
 | `verifyUnchanged.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>` | 4 分類の `classified`、`changed_settings`、`new_files`、`errors` |
 | `testResults.js` | 必須の `--mode capture\|compare` と `--reports <リポ相対の JSON>`。比較時は `--before <リポ相対の capture JSON>`。再実行後の比較には `--retry-reports <リポ相対の JSON>` も渡す | 控えは `version: 3`、`suites: [{suite, format, tests}]`、`total`。比較は `before`、`after`、`errors` と下の 5 一覧 |
@@ -85,6 +85,15 @@ Cucumber の `path` には、仕様ファイルのリポ相対パス、機能名
 | `ambiguous` | 同じ識別情報の件数が増え、後の結果が複数種類あるため旧版との対応を特定できないテスト。行の `before` は前の件数、`after` は結果ごとの件数。空でなければ比較は失敗し、該当する識別情報は `added` に含めない |
 
 再実行のレポート一覧は通常の一覧と同じ形式とし、元と同じ工程名・レポート形式を使う。テストを選べない道具では、その工程全体のレポートを渡す。対象を一意に照合できない、または再実行の成功が確認できない場合は `errors` と exit 1 で止まる。前後とも失敗した同じテストは一致として扱う。
+
+## 派遣と検査済み成果の控え
+
+`dispatchState.js <操作> --repo <repo> --ref <復旧用タグ> --receipt <リポ相対の JSON>` で呼ぶ。控えは Git の管理外の `.distillery/logs/adoption/` に置く。
+
+| 操作 | 引数 | 主な出力 |
+|---|---|---|
+| `capture` | `--kind dispatch` と、担当に許可する `--path <個別のパス>`、`--glob <Git の glob>` を必要な数だけ指定する。検査後は `--kind accepted` と成果ごとの `--path` を渡す | `receipt`、`kind`、`head`、記録した `paths`。同じパスの異なる控えは上書きできない |
+| `compare` | 共通の引数のみ | `kind`、`changed`、`errors`。派遣の控えとの比較は変更のうち `untracked` と `new_files` も返す。範囲外の変更、index や HEAD の変更、検査済み成果の不一致があれば `ok: false` と終了コード 1 |
 
 ## 点検で作る範囲の控え
 

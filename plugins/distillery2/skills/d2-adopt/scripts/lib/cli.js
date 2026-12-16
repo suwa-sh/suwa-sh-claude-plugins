@@ -5,6 +5,7 @@ const { demand, git, rootDir } = require('./io');
 const C = require('./checks');
 const { checkRepo, verifyUnchanged, removeLegacy, saveScope } = require('./repository');
 const { capture, compare } = require('./reports');
+const { fileIssueDrafts } = require('./issueDrafts');
 
 const groups = ['documents', 'use-cases', 'contracts', 'scenarios', 'records', 'issues'];
 
@@ -27,7 +28,8 @@ const commands = {
     const { files, counts, notes } = C.completedRecords(source);
     return { files: C.writeAll(source.target, files), counts, notes };
   },
-  'copy-issues': (source) => {
+  'copy-issues': (source, opts) => {
+    if (opts.drafts !== undefined) return fileIssueDrafts(source, opts.drafts);
     const files = C.issueData(source);
     return { files: C.writeAll(source.target, files), count: files.size };
   },
@@ -53,6 +55,7 @@ function run(command) {
     if (['remove-legacy', 'verify-unchanged'].includes(command)) options.scope = { type: 'string' };
     if (command === 'remove-legacy') options['dry-run'] = { type: 'boolean' };
     if (command === 'verify-copies') Object.assign(options, { only: { type: 'string' }, phase: { type: 'string' } });
+    if (command === 'copy-issues') options.drafts = { type: 'string' };
     if (command === 'test-results') Object.assign(options, {
       mode: { type: 'string' }, reports: { type: 'string' }, before: { type: 'string' }, 'retry-reports': { type: 'string' },
     });
