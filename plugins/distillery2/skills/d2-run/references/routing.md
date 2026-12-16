@@ -50,7 +50,7 @@ human-html-review には、このパスを出力先として渡す。
 | 3 | 待ちの予約を消す (下の「止まる前に」) |
 | 4 | 確認ページの URL とパスを報告して止まる |
 
-承認の問いを載せない例外は、レビュー方法だけを聞くページ (「別系統のレビューを回せないとき」)、未確認の観点をどう確かめるかだけを聞くページ (「確かめていない観点が残ったとき」)、基盤の PR の一括チェックが落ちたときのページ (stage-foundation.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」)。
+承認の問いを載せない例外は、レビュー方法だけを聞くページ (「別系統のレビューを回せないとき」)、未確認の観点をどう確かめるかだけを聞くページ (「確かめていない観点が残ったとき」)、基盤の PR の一括チェックが落ちたときのページ (stage-foundation.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」)、基盤の段の中で、回避できないプラグインの不具合で止まるページ (「プラグインの不具合」の 3)。
 
 #### 止まる前に
 
@@ -175,14 +175,15 @@ human-html-review には、このパスを出力先として渡す。
 1. 課題ファイルが既にあれば、理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> [--workaround-file <回避の仕方のファイル>] --co-author "<attribution の値>"` (`kind: plugin` に書き換えて今の branch に commit。回避したら `workaround: true` が付く)。下書きなら `file-drafts` が `kind: plugin` (回避したら `workaround: true`) で書く
 2. **回避した (`workaround` がある)**: 止めない。機能の中なら下書きのまま続け、main マージで課題ファイルにする (squash に入る)。上流の段なら課題ファイルをその段の commit に入れて続ける。終わったときの完了報告に「回避して続けたプラグインの不具合」として載せる
 3. **回避できない**: 機能の中なら、その機能を「上流で止めるとき」の手順で止める (`blocked_on_upstream` の課題は `{"id": "<課題>", "target": "plugin"}`)。回避済みでない課題ファイルが main に残る間は写し直さない。
-   人に返す (`page:plugin:<課題>`。推奨: プラグインを直してから課題ファイルを `git rm` する)
+   基盤の段の中 (基盤の commit の前) なら、成果も課題ファイルも commit せずに作業ツリーに残し、承認の問いを載せずに止まる (次の起動は、残った成果から基盤を続ける)。
+   人に返す (`page:plugin:<課題>`。推奨: プラグインを直してから課題ファイルを消す (commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`))
 4. **進行役が自分で回避したとき** (担当ではなく進行役が、手順書に無い扱いやスクリプトの不足を自分で埋めた): 続ける前に `<D> add (--run <run> | --root .) --page page:workaround:<短い名前> --question "<詰まったこと>" --answer "<回避の仕方>" --by rule` で記録し、完了報告の「手順書に無い回避」に載せる (担当の回避は引き継ぎファイルの `workaround` に残るが、進行役の回避は記録しないと消える)
 5. `kind: plugin` の課題は自動選択のきっかけにしない。止まるかどうかは `FB scan` の `plugin_blocking` (回避していないもの) だけで決める (`plugin` は回避したものも含む一覧)
 6. **回避していない課題が main に残るとき** (自動選択が `plugin-blocked` を返す。`issues` が課題の一覧): 新しい機能も開き直しも始めず、人に返す (`page:plugin:<課題>`。課題ごとに 1 問)。進行中の機能と上流の差分は、自動選択が先に選ぶので止まらない。選択肢と、答えの後にすること:
 
    | 答え | すること |
    |---|---|
-   | プラグインを直してから続ける (推奨) | 止まって報告する。人が distillery2 を直して課題ファイルを `git rm` した後の起動で続く |
+   | プラグインを直してから続ける (推奨) | 止まって報告する。人が distillery2 を直して課題ファイルを消す (commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`)後の起動で続く |
    | リポの中で回避したので続ける | 回避の仕方をファイル (`.distillery/logs/` の下) に書き、`FB workaround <課題> --workaround-file <ファイル> --co-author "<attribution の値>"` で回避済みに変える (`workaround: true` を付けて今の branch に commit する。`delivery: pr` のときは pr-delivery.md「main の上で作る commit」の branch で回す)。自動選択をもう一度呼ぶ。その課題で止めた機能は、写し直し待ちになって続く |
    | 回避せずに、ほかの機能を進める | 止まって報告する。人が `uc=<slug>` の名指しで起動した機能だけを進める (名指しは `plugin-blocked` を返さない) |
 
@@ -327,7 +328,7 @@ STALE は「その UC を作り直す必要がある」ことを示さない (�
 5. 止める上流の課題 (`issues.upstream`) が 0 件で、プラグインの課題 (戻し先が `plugin`) があり、ここで直す記憶に置いた指摘が無いなら (点検が出した止めない課題 `issues.upstream_noted` が一緒にあっても、この手順で扱う: 回避できないものがあれば、下の main の上の commit に `<H> file-drafts <写し> --root .` で記憶に置いたものも入れる)、upstream の branch を切らない (記憶に置いた指摘を直すときは、4 のとおり branch を切る)。すべて回避できる (`route` の `issues.plugin_noted` だけ) なら止めない: ④ の branch を切って run を開き、2 の問いを記録し、各ティアの引き継ぎファイルを `<H> file-drafts .distillery/logs/precheck-<slug>/<tier>.handoff.json --run <run>` で下書きにする。作業ログの片付けは 3 と同じ (回避は機能の中でする: 下書きの絶対パスを、回避の仕方に合う段の派遣文に添える。シナリオの前ならシナリオ、実装の手当てならティアの実装。その段で回避できなかったら、担当が「回避できない: 」で始まる題名の課題を `workaround` 無しで返すので、「プラグインの不具合」の 3 で機能を止める)。
    回避できないもの (`issues.plugin`) があれば、**main の上で** (upstream の branch を切らずに) 次の順で課題ファイルにして止まる (`delivery: pr` のときは、pr-delivery.md「main の上で作る commit」の branch で commit して PR で取り込む):
    各ティアの引き継ぎファイルを `.distillery/handoff/precheck-<slug>-<tier>.json` に写す → `<H> file-drafts <写し> --root .` (`kind: plugin`) → 2 の問いを `--root .` で記録 →
-   `node <skills>/d2-common/scripts/genDocsReadme.js` → `git add -A -- docs .agents/memory .distillery/handoff .distillery/decisions.jsonl` → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 「プラグインの不具合」の 3 で人に返して止まる (この UC はまだ始めない。プラグインを直して課題ファイルを `git rm` した後の起動で、同じ UC が点検からやり直す)。
+   `node <skills>/d2-common/scripts/genDocsReadme.js` → `git add -A -- docs .agents/memory .distillery/handoff .distillery/decisions.jsonl` → `precheck(<slug>): issues` で commit → `.distillery/logs/precheck-<slug>/` を消す → 「プラグインの不具合」の 3 で人に返して止まる (この UC はまだ始めない。プラグインを直して課題ファイルを `git rm` して commit した後の起動で、同じ UC が点検からやり直す)。
    プラグインの課題とほかの上流の課題が混ざるときは 4 のとおり (回避できないプラグインの課題も同じ commit で課題ファイルにする)。ただし 4 の `file-drafts` に `--skip-noted` を付け、機能の中でする回避 (`workaround`) の課題は課題ファイルにしない (まだ回避していないので「回避済み」の記録を残さない。上流を直した後の点検でもう一度出て、この 5 の道で機能の中へ運ばれる)。上流の差分が終わった後、回避していないプラグインの課題 (`FB scan` の `plugin_blocking`) が main に残っていれば同じく人に返して止まる
 
 ## 写し直し (上流で止めた機能を、上流を直した後の main の上で続ける)

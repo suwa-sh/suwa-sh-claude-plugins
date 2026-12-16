@@ -284,5 +284,8 @@ attempt++ は `runState.js rewind` が行う (done の退避と attempt-<n+1> �
   operations / messages / tables は `contracts.json` の provider と consumers、commands はその UC が使うコマンドの `tier` と `consumers` から引く。
   結果に `ambiguous` (同じ種別の契約が 2 つ以上ある) が出たら、contract の担当の報告と照らして `tiers` を確かめ、違えば手で直す
   使うティアは契約の単位で引く (その契約をどこかの機能が使えば入る)。この機能の `tiers_hint` に画面の見込み (frontend) が無い (要求が、この機能は画面を使わないと決めている) のに、結果に画面のティアが使うティアとして入ったら、`tiers` から画面のティアを外して手で直す (外すのは画面のティアだけ。提供するティアと、画面のほかの使うティアは外さない。`<D> add --run <run> --page page:uc-tiers:<slug> --question "画面を使わない機能の関与ティアから、画面のティアを外すか" --answer "外す" --by rule` で記録する)
+  同じ理由で、次の 2 つも `tiers` から外して手で直し、同じ ID (`page:uc-tiers:<slug>`) で、外したティアと根拠を記録する (提供するティアは外さない):
+  画面のティアが 2 つ以上あり、`docs/design/screens.yaml` でこの機能の画面を持たない画面のティア (根拠: この機能の画面の行と、画面のティアを分けた ADR) /
+  表だけを使う側として入ったティア (`contracts.json` の表の契約の consumers) で、この機能の `tiers_hint` にその種類が無く、`uc-index.yaml` のこの機能に、そのティアが使う messages も commands も無いもの
 - `tiers_hint` (要求段階の推定) は slice が無い間の仮値であり、slice と食い違えば slice を優先する
 - red baseline は関与する全ティアが落ちなければ成立しない (unit コマンド未定義のティアがあれば fail)

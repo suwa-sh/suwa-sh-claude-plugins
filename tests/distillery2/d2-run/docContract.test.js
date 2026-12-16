@@ -386,7 +386,7 @@ test('0.1.28 / 0.2.0: 決定の差分: 結果ファイルで分岐し、reason_k
   assert.match(dd, /`reason_kind: plugin` は「プラグインの不具合」\(理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> --co-author "<attribution の値>"` でプラグインへ持ち帰る課題にする\)/);
   assert.match(dd, /`reason_kind: scope` は auto なら人に返し \(推奨: 戻し先を基盤にする\)、recommend なら推奨どおり課題の `target_step` を `foundation` に書き換え/);
   const put = section(SKILL, '## 課題ファイル', '## 完了報告');
-  assert.match(put, /`kind: plugin` \(プラグインへ持ち帰る課題\): 自動選択のきっかけにしない。distillery2 を直した後に人が `git rm` して commit する/);
+  assert.match(put, /`kind: plugin` \(プラグインへ持ち帰る課題\): 自動選択のきっかけにしない。distillery2 を直した後に人が消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)/);
   const done = section(SKILL, '## 完了報告', '## 細目の文書');
   assert.match(done, /プラグインへ持ち帰る課題 \(`scan` の `plugin`\)/);
   const del = read(DELIVERY);
@@ -1633,4 +1633,19 @@ test('確認ページの一般則は PR の一括チェックが落ちたとき�
   const resume = section(ROUTING, '答え待ちの控えがあれば', '### 確認ページの問いの ID と推奨');
   assert.match(pageOpen, /承認の問いを載せない例外は[^\n]+基盤の PR の一括チェック[^\n]*stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」/);
   assert.match(resume, /一括チェックの対応方針を聞いたときの再開も、stage-foundation\.md「基盤の担当には直せない原因で、一括チェックだけが落ちたとき」に従う/);
+});
+
+test('0.6.0: 基盤の段の中で回避できないプラグインの不具合は、commit せず承認の問いも載せずに止まる。課題ファイルは commit の有無で消し方を分ける', () => {
+  const pl = routingSection('### プラグインの不具合');
+  assert.match(pl, /基盤の段の中 \(基盤の commit の前\) なら、成果も課題ファイルも commit せずに作業ツリーに残し、承認の問いを載せずに止まる \(次の起動は、残った成果から基盤を続ける\)/);
+  assert.match(pl, /推奨: プラグインを直してから課題ファイルを消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)\)/);
+  assert.match(pl, /人が distillery2 を直して課題ファイルを消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)後の起動で続く/);
+  assert.match(raw('skills/d2-run/references/routing.md'), /承認の問いを載せない例外は、[^\n]*基盤の段の中で、回避できないプラグインの不具合で止まるページ \(「プラグインの不具合」の 3\)。/);
+});
+
+test('0.6.0: 関与ティア: 機能の画面を持たない画面のティアと、表だけを使う側のティアを外して記録する', () => {
+  const d = raw(STAGE_UC);
+  assert.match(d, /同じ理由で、次の 2 つも `tiers` から外して手で直し、同じ ID \(`page:uc-tiers:<slug>`\) で、外したティアと根拠を記録する \(提供するティアは外さない\):/);
+  assert.match(d, /画面のティアが 2 つ以上あり、`docs\/design\/screens\.yaml` でこの機能の画面を持たない画面のティア/);
+  assert.match(d, /表だけを使う側として入ったティア \(`contracts\.json` の表の契約の consumers\) で、この機能の `tiers_hint` にその種類が無く、`uc-index\.yaml` のこの機能に、そのティアが使う messages も commands も無いもの/);
 });
