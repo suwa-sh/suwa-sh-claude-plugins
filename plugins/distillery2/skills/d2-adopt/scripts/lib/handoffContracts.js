@@ -4,13 +4,14 @@ const { posix } = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { demand, relative, yaml } = require('./io');
 const { resolvePointer } = require('./contractShape');
-const { PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, UC_OUT, contractPaths, contractEntries, contractTypes, plannedMappings } = require('./artifacts');
+const { PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING, UC_OUT, contractPaths,
+  contractEntries, contractTypes, plannedMappings } = require('./artifacts');
 const { migrationFiles } = require('./protection');
-const { rows, keyed, sameKeys, json, nonempty, adrSection, unchecked } = require('./handoff');
+const { rows, keyed, sameKeys, json, nonempty, adrSection, unchecked, copiedReference, rewriteCopiedReferences } = require('./handoff');
 
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 const KINDS = ['openapi', 'asyncapi', 'cli-command', 'rdb-schema'];
-const RDB_ENTRY = new Set(['schema_version', 'version', 'datastore', 'tables', 'domains']);
+const RDB_ENTRY = new Set(['tables', 'domains']);
 const TABLE = new Set(['name', 'description', 'columns', 'primary_key', 'indexes', 'foreign_keys', 'checks']);
 const INDEX = new Set(['name', 'unique', 'columns', 'where', 'description']);
 const remote = (value) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value);
@@ -35,7 +36,7 @@ function contractReader(tree, root) {
     const key = JSON.stringify([next, fragment]);
     demand(!seen.has(key) && (!fragment || fragment.startsWith('/')), `契約の参照を解決できません: ${file} → ${ref}`);
     const visited = new Set(seen).add(key);
-    let result = { file: next, value: read(next) };
+    let result = { file: next, pointer: '', value: read(next) };
     if (fragment) for (const part of fragment.slice(1).split('/')) {
       while (object(result.value) && nonempty(result.value.$ref) && !remote(result.value.$ref)) {
         const nestedKey = JSON.stringify([result.file, result.value.$ref]);
@@ -44,6 +45,7 @@ function contractReader(tree, root) {
         visited.add(nestedKey);
       }
       result.value = resolvePointer(result.value, `/${encodeURIComponent(part)}`);
+      result.pointer += `/${part}`;
     }
     demand(result.value !== undefined, `契約の参照が切れています: ${file} → ${ref}`);
     return result;
@@ -66,79 +68,141 @@ function contractReader(tree, root) {
     }
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, expand(item, file, nextSeen)]));
   }
-  return { read, expand };
+  function referenceChain(value, file) {
+    const chain = [];
+    const seen = new Set();
+    while (nonempty(value?.$ref) && !remote(value.$ref)) {
+      const resolved = resolve(file, value.$ref);
+      const key = itemKey(resolved.file, resolved.pointer);
+      demand(!seen.has(key), `契約の参照が循環しています: ${file} → ${value.$ref}`);
+      seen.add(key);
+      chain.push(key);
+      ({ value, file } = resolved);
+    }
+    return { value, file, chain };
+  }
+  const at = (file, pointer) => resolve(file, `#${encodeURIComponent(pointer)}`);
+  return { read, expand, referenceChain, at };
 }
 
-function apiElements(kind, file, reader, add) {
+function commonFields(data, file, item, excluded, prefix = '') {
+  for (const key of Object.keys(data)) {
+    if (!excluded.has(key)) item(file, `${prefix}/${escapePointer(key)}`);
+  }
+}
+
+function apiElements(kind, file, reader, add, item) {
   const doc = reader.read(file);
   if (kind === 'openapi') {
     demand(object(doc?.paths), `HTTP 契約の paths を読めません: ${file}`);
+    if (item) commonFields(doc, file, item, new Set(['paths']));
     for (const [route, raw] of Object.entries(doc.paths)) {
-      const item = reader.expand(raw, file);
-      demand(object(item), `HTTP 契約の経路を読めません: ${file} → ${route}`);
-      for (const [method, operation] of Object.entries(item).filter(([method]) => METHODS.has(method))) {
-        add(operation.operationId, { route, method, operation, parameters: item.parameters || [] });
+      const pathItem = reader.expand(raw, file);
+      if (item && (route.startsWith('x-') || (object(pathItem) && !Object.keys(pathItem).some((key) => METHODS.has(key))))) {
+        item(file, `/paths/${escapePointer(route)}`);
+        continue;
+      }
+      if (route.startsWith('x-')) continue;
+      demand(object(pathItem), `HTTP 契約の経路を読めません: ${file} → ${route}`);
+      const pathFields = Object.fromEntries(Object.entries(pathItem).filter(([key]) => !METHODS.has(key)));
+      pathFields.parameters ??= [];
+      for (const [method, operation] of Object.entries(pathItem).filter(([method]) => METHODS.has(method))) {
+        add(operation.operationId, { route, method, operation, pathFields });
       }
     }
   } else {
     demand(object(doc) && (object(doc.operations) || object(doc.channels) || object(doc.components?.messages))
       && [doc.operations, doc.channels, doc.components?.messages].every((value) => value === undefined || object(value)),
     `非同期契約の要素を読めません: ${file}`);
-    const messages = new Map(Object.entries(doc.components?.messages || {})
-      .map(([id, raw]) => [id, reader.expand(raw, file)]));
+    if (item) {
+      commonFields(doc, file, item, new Set(['operations', 'channels', 'components']));
+      if (object(doc.components) && Object.keys(doc.components).length) {
+        commonFields(doc.components, file, item, new Set(['messages']), '/components');
+      } else if (Object.hasOwn(doc, 'components')) {
+        item(file, '/components');
+      }
+    }
+    const messages = new Map(Object.entries(doc.components?.messages || {}));
+    const messagePointers = new Map();
+    const splitLocations = new Map();
+    for (const [id, raw] of messages) {
+      const { chain } = reader.referenceChain(raw, file);
+      messagePointers.set(itemKey(file, `/components/messages/${escapePointer(id)}`), id);
+      for (const key of chain) {
+        if (!splitLocations.has(key)) splitLocations.set(key, new Set());
+        splitLocations.get(key).add(id);
+      }
+    }
+    const idsOf = (value, origin) => {
+      const { chain } = reader.referenceChain(value, origin);
+      for (const key of chain) if (messagePointers.has(key)) return [messagePointers.get(key)];
+      for (const key of chain) {
+        const ids = splitLocations.get(key);
+        if (ids?.size === 1) return [...ids];
+      }
+      return [];
+    };
     for (const [id, raw] of Object.entries(doc.operations || {})) {
+      const definition = reader.referenceChain(raw, file);
+      const own = definition.value.messages;
+      const rawChannel = reader.referenceChain(definition.value.channel, definition.file);
+      const messageIds = [...new Set((own ?? Object.values(rawChannel.value?.messages || {}))
+        .flatMap((value) => idsOf(value, own ? definition.file : rawChannel.file)))];
       const { channel, messages: ownMessages, ...operation } = reader.expand(raw, file);
       const { messages: channelMessages, ...channelDefinition } = channel || {};
       const values = ownMessages ?? Object.values(channelMessages || {});
-      const messageIds = [...messages].filter(([, body]) => values.some((value) => isDeepStrictEqual(body, value)))
-        .map(([name]) => name);
       add(id, { ...operation, channel: channelDefinition, messages: values }, messageIds);
     }
     for (const [id, raw] of Object.entries(doc.channels || {})) {
       const channel = reader.expand(raw, file);
       if (channel.publish || channel.subscribe) add(id, channel);
+      else if (item) item(file, `/channels/${escapePointer(id)}`);
     }
-    for (const [id, message] of messages) add(id, message, [id]);
+    for (const [id, message] of messages) add(id, reader.expand(message, file), [id]);
   }
 }
 
 function legacyRdb(file, reader, add, item) {
   const doc = reader.read(file);
   demand(object(doc) && (Array.isArray(doc.tables) || Array.isArray(doc.domains)), `DB 契約の表を読めません: ${file}`);
-  const metadata = (data, path, prefix, known) => {
-    for (const key of Object.keys(data).filter((key) => !known.has(key))) item(path, `${prefix}/${escapePointer(key)}`);
-  };
-  metadata(doc, file, '', RDB_ENTRY);
+  commonFields(doc, file, item, RDB_ENTRY);
   function tables(list, path) {
     for (const [i, table] of rows(list, path).entries()) {
       const pointer = `/tables/${i}`;
-      metadata(table, path, pointer, TABLE);
+      commonFields(table, path, item, TABLE, pointer);
       const normalized = Object.fromEntries(Object.entries(table).filter(([key]) => TABLE.has(key)));
+      const uses = table.used_by === undefined ? [] : rows(table.used_by, `${table.name}.used_by`).map(({ uc }) => uc);
       if (table.indexes) normalized.indexes = table.indexes.map((index, j) => {
-        metadata(index, path, `${pointer}/indexes/${j}`, INDEX);
+        commonFields(index, path, item, INDEX, `${pointer}/indexes/${j}`);
+        if (index.used_by !== undefined) {
+          uses.push(...rows(index.used_by, `${index.name}.used_by`));
+        }
         return Object.fromEntries(Object.entries(index).filter(([key]) => INDEX.has(key)));
       });
-      add(table.name, normalized);
+      add(table.name, normalized, undefined, uses.length ? uses : undefined);
     }
   }
   if (doc.tables !== undefined) tables(doc.tables, file);
   if (doc.domains !== undefined) for (const [i, domain] of rows(doc.domains, file).entries()) {
-    metadata(domain, file, `/domains/${i}`, new Set(['id', 'file']));
+    commonFields(domain, file, item, new Set(['id', 'file']), `/domains/${i}`);
     const path = posix.join(posix.dirname(file), relative(domain.file));
     const part = reader.read(path);
-    metadata(part, path, '', new Set(['subdomain_id', 'tables']));
+    commonFields(part, path, item, new Set(['subdomain_id', 'tables']));
     tables(part.tables, path);
   }
 }
 
-function cliElements(file, reader, add) {
+function cliElements(file, reader, add, item) {
   const entry = reader.read(file);
   const parts = entry.command_files === undefined ? [] : rows(entry.command_files, file);
   demand(entry.commands !== undefined || parts.length, `コマンド契約の commands を読めません: ${file}`);
+  if (item) commonFields(entry, file, item, new Set(['commands', 'command_files']));
   for (const command of rows(entry.commands ?? [], file)) add(command.id ?? command.name, command);
   for (const part of parts) {
     const path = posix.join(posix.dirname(file), relative(part));
-    for (const command of rows(reader.read(path).commands, path)) add(command.id ?? command.name, command);
+    const doc = reader.read(path);
+    if (item) commonFields(doc, path, item, new Set(['commands']));
+    for (const command of rows(doc.commands, path)) add(command.id ?? command.name, command);
   }
 }
 
@@ -146,10 +210,10 @@ function inventory(source) {
   const old = new Map();
   const canonical = new Map();
   const residual = new Map();
-  const put = (map, type, file) => (id, value, messages) => {
+  const put = (map, type, file) => (id, value, messages, uses) => {
     const key = elementKey(type, id);
     demand(nonempty(id) && !map.has(key), `契約要素の ID が空か重複しています: ${key}`);
-    map.set(key, { id, type, file, value, messages });
+    map.set(key, { id, type, file, value, messages, uses });
   };
   const catalogPath = 'contracts/contracts.json';
   const catalog = source.target.has(catalogPath) ? rows(json(source.target, catalogPath).contracts, catalogPath) : [];
@@ -173,10 +237,10 @@ function inventory(source) {
         }
       }
     } else if (type === 'cli-command') {
-      cliElements(path, planned, add);
+      cliElements(path, planned, add, addResidual);
     } else {
       demand(KINDS.includes(type), `契約の要素を読めない種類です: ${type} → ${file}`);
-      apiElements(type, path, planned, add);
+      apiElements(type, path, planned, add, addResidual);
     }
   }
   for (const { type } of catalog) {
@@ -217,10 +281,13 @@ function sameElement(before, after, type, parts = []) {
 
 function embeddedUses(element, useCases) {
   const value = element.type === 'openapi' ? element.value.operation : element.value;
-  if (!Object.hasOwn(value, 'defined_in_uc') && !Object.hasOwn(value, 'used_by_ucs')) return null;
-  const names = [...(value.defined_in_uc === undefined ? [] : [value.defined_in_uc]),
+  const fromTable = element.uses !== undefined;
+  if (!fromTable && !Object.hasOwn(value, 'defined_in_uc') && !Object.hasOwn(value, 'used_by_ucs')) return null;
+  const names = element.uses ?? [...(value.defined_in_uc === undefined ? [] : [value.defined_in_uc]),
     ...(value.used_by_ucs === undefined ? [] : rows(value.used_by_ucs, 'used_by_ucs'))];
-  return new Set(names.map((name) => {
+  const ids = new Set();
+  const unresolved = new Set();
+  for (const name of names) {
     demand(nonempty(name), `契約が参照する機能名が空です: ${element.id}`);
     const normalized = name.trim().normalize('NFC');
     const exact = (ref) => [...useCases.values()].filter((uc) =>
@@ -228,10 +295,15 @@ function embeddedUses(element, useCases) {
     const literal = exact(normalized);
     // 旧版は、機能のフルネームの直後に「(テストで起動: …)」などの補足も書く。
     const annotation = normalized.match(/^(.+?)\s*[(（][^()（）:：]+[:：][^()（）]+[)）]$/);
-    const matches = literal.length || !annotation ? literal : exact(annotation[1]);
-    demand(matches.length === 1, `契約が参照する機能を特定できません: ${element.id} → ${name}`);
-    return matches[0].uc_id;
-  }));
+    let matches = literal.length || !annotation ? literal : exact(annotation[1]);
+    if (fromTable && !matches.length) {
+      matches = [...useCases.values()].filter((uc) => uc.uc?.trim().normalize('NFC') === normalized);
+    }
+    if (matches.length === 1) ids.add(matches[0].uc_id);
+    else if (fromTable) unresolved.add(name);
+    else demand(false, `契約が参照する機能を特定できません: ${element.id} → ${name}`);
+  }
+  return { ids, unresolved };
 }
 
 function contracts(source) {
@@ -243,9 +315,12 @@ function contracts(source) {
   const doc = old.size || residual.size || target.has(PLANNED_TRANSFERS)
     ? json(target, PLANNED_TRANSFERS) : { elements: [], db_items: [] };
   const mapped = keyed(doc.elements, (row) => elementKey(row.type, row.id), PLANNED_TRANSFERS);
-  const dbItems = keyed(doc.db_items, (row) => itemKey(row.file, row.pointer), 'DB の行き先');
+  const dbItems = keyed(doc.db_items, (row) => itemKey(row.file, row.pointer), '契約の項目の行き先');
   sameKeys(old, mapped, '契約の移管一覧');
-  sameKeys(residual, dbItems, 'DB の行き先');
+  sameKeys(residual, dbItems, '契約の項目の行き先');
+  if (source.kind === 'documents-only') {
+    demand(![...mapped.values()].some((row) => row.status === 'moved'), '文書だけの場合、乗り換え中に契約要素を正本へ移せません');
+  }
 
   const useCases = old.size ? keyed(yaml(target, UC_OUT).use_cases, (row) => row.uc_id, UC_OUT) : new Map();
   const types = contractTypes(source);
@@ -263,6 +338,7 @@ function contracts(source) {
   const movedKeys = new Set();
   const migrations = new Set(migrationFiles(source));
   const missingUses = [];
+  const unresolvedUses = [];
   const missingElements = [];
   const adrItems = [];
   const complete = (id) => source.status.get(id)?.state === 'completed';
@@ -279,14 +355,16 @@ function contracts(source) {
     demand(new Set(ucIds).size === ucIds.length && ucIds.every((id) => useCases.has(id)), `機能対応が不正です: ${key}`);
     const embedded = embeddedUses(element, sourceUseCases);
     const original = oldRows.filter((entry) => refers(entry, row.type, row.id)).map((entry) => entry.uc_id);
-    const known = new Set([...original, ...(embedded || [])]);
+    const known = new Set([...original, ...(embedded?.ids || [])]);
     for (const id of known) demand(ucIds.includes(id), `旧版の機能対応がありません: ${key} → ${id}`);
     const unknown = ucIds.filter((id) => !known.has(id));
-    demand(!unknown.some((id) => embedded || explicit.has(JSON.stringify([id, row.type]))), `元にない機能対応です: ${key}`);
+    demand(!unknown.some((id) => (embedded && !embedded.unresolved.size) || explicit.has(JSON.stringify([id, row.type]))),
+      `元にない機能対応です: ${key}`);
     if (!embedded && !known.size && !ucIds.length) {
       missingElements.push({ type: row.type, id: row.id });
     }
-    for (const uc_id of unknown) missingUses.push({ type: row.type, id: row.id, uc_id });
+    if (!embedded) for (const uc_id of unknown) missingUses.push({ type: row.type, id: row.id, uc_id });
+    for (const name of embedded?.unresolved || []) unresolvedUses.push({ type: row.type, id: row.id, name });
     for (const id of ucIds.filter((id) => !complete(id))) {
       demand(useCases.get(id).status !== 'done' && inIndex(row.type, row.id, id),
         `未着手の機能との予定の対応がありません: ${key} → ${id}`);
@@ -300,14 +378,16 @@ function contracts(source) {
     const next = canonical.get(targetKey);
     demand(next && !movedKeys.has(targetKey), `移管先がありませんか重複しています: ${key} → ${targetKey}`);
     demand(row.type !== 'asyncapi' || row.id === row.canonical_id, `正本の非同期要素に元の ID を保持してください: ${key}`);
-    demand(sameElement(element.value, next.value, row.type), `予定と正本の要素が一致しません: ${key} → ${targetKey}`);
-    if (row.type === 'rdb-schema' && source.kind !== 'documents-only') {
+    demand(sameElement(element.value, next.value, row.type)
+      && isDeepStrictEqual(element.messages?.slice().sort(), next.messages?.slice().sort()),
+    `予定と正本の要素が一致しません: ${key} → ${targetKey}`);
+    if (row.type === 'rdb-schema') {
       demand(migrations.has(row.migration) && target.has(row.migration), `表を作る既存の移行ファイルがありません: ${key}`);
       const baseline = source.baseline.read(row.migration);
       demand(target.read(row.migration).equals(baseline), `既存の移行ファイルが変更されています: ${key} → ${row.migration}`);
       const tokens = baseline.toString('utf8').match(/[\p{L}\p{N}_]+/gu) || [];
       demand(tokens.includes(row.id), `移行ファイルに表の名前がありません: ${key} → ${row.migration}`);
-    } else if (row.type !== 'rdb-schema') {
+    } else {
       demand(ucIds.some((id) => source.status.get(id)?.state === 'completed'),
         `完了済み機能が使う契約だけを移してください: ${key}`);
     }
@@ -329,26 +409,39 @@ function contracts(source) {
   }
   for (const key of canonical.keys()) demand(movedKeys.has(key), `正本の要素に移した印がありません: ${key}`);
 
+  const copies = new Map((target.has(PLANNED_CROSS_CUTTING) ? rows(json(target, PLANNED_CROSS_CUTTING), PLANNED_CROSS_CUTTING) : [])
+    .filter((row) => row.action === 'copy').map((row) => [row.path, row.to]));
+  const planned = contractReader(target, PLANNED);
+  const current = contractReader(target, 'contracts');
   for (const [key, row] of dbItems) {
     demand(relative(row.to).startsWith('docs/adr/') || (row.to.startsWith('contracts/') && !row.to.startsWith(`${PLANNED}/`)),
-      `DB の行き先は正本の契約か決定の記録に指定してください: ${key}`);
-    demand(nonempty(row.destination), `DB の行き先の欄または節がありません: ${key}`);
+      `契約の項目の行き先は正本の契約か決定の記録に指定してください: ${key}`);
     const marker = `${row.file}#${row.pointer}`;
     if (/^docs\/adr\/[^/]+\.md$/.test(row.to)) {
       const section = adrSection(target, row.to, row.destination);
-      demand(section !== undefined, `DB の行き先の節が実在しません: ${key}`);
+      demand(nonempty(row.destination) && section !== undefined, `契約の項目の行き先の節が実在しません: ${key}`);
       demand(section.split(/\r?\n/).some((line) => line.trim() === `- 元の項目: \`${marker}\``),
-        `DB の行き先の節に元の項目がありません: ${key}`);
+        `契約の項目の行き先の節に元の項目がありません: ${key}`);
       adrItems.push({ from: marker, to: row.to, heading: row.destination });
     } else {
-      demand(/^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to), `DB の行き先の形式が不正です: ${key}`);
-      const value = row.destination.startsWith('/') ? resolvePointer(yaml(target, row.to), encodeURIComponent(row.destination)) : undefined;
-      const original = resolvePointer(yaml(target, row.file), encodeURIComponent(row.pointer));
-      demand(value !== undefined && isDeepStrictEqual(original, value), `DB の行き先の値が元と一致しません: ${key}`);
+      const origin = planned.at(row.file, row.pointer);
+      const from = origin.file.slice(PLANNED.length + 1);
+      if (/\.md$/i.test(row.to) && row.destination === 'copy') {
+        const copy = typeof origin.value === 'string' && copiedReference(from, origin.value, copies);
+        demand(copy?.to === row.to && !copy.fragment && target.has(row.to), `コピーした規約への参照が元と一致しません: ${key}`);
+        continue;
+      }
+      demand(/^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to)
+        && typeof row.destination === 'string' && (!row.destination || row.destination.startsWith('/')),
+      `契約の項目の行き先の形式が不正です: ${key}`);
+      const next = current.at(row.to, row.destination);
+      const original = rewriteCopiedReferences(planned.expand(origin.value, origin.file), from, next.file, copies, target);
+      const value = current.expand(next.value, next.file);
+      demand(isDeepStrictEqual(original, value), `契約の項目の行き先の値が元と一致しません: ${key}`);
     }
   }
   return { moved: movedKeys.size, pending: old.size - movedKeys.size, db_items: residual.size, unmapped_db_items: 0,
-    ...unchecked('contracts', { contract_uses: missingUses, contract_elements_without_source: missingElements,
+    ...unchecked('contracts', { contract_uses: missingUses, contract_source_names: unresolvedUses, contract_elements_without_source: missingElements,
       db_adr_meaning: adrItems }) };
 }
 

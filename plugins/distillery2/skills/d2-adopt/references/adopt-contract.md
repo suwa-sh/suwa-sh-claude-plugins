@@ -12,12 +12,13 @@
 | DB | 実装あり・準備までは既存の移行ファイルが作る表。文書だけは次回の基盤の契約の骨格で全表。未作成の表は作る機能の契約の段で外部キーの参照先と一緒に移す |
 
 - 通常の正本の形で書く。参照先を含め、元の内容を保つ。CLI の実行名が ID にできない場合は元の `name` を残し `id` を足す。正本に入る表が 0 件なら DB 契約を置かず、最初の表を移すときに一覧へ加える。
-- 旧版の契約自体に機能の定義元・利用先がある場合も、その対応を引き継ぐ。元に対応が無い要素の対応は実装・詳細仕様・シナリオから補う。完了済みの機能は `contracts/uc-index.yaml`、未着手の機能は `contracts/planned/uc-index.yaml`。共用要素を移した後も未着手の機能の対応行を保持する。
+- 旧版の契約自体に機能の定義元・利用先がある場合も、その対応を引き継ぐ。DB 表の `used_by[].uc` と索引の `used_by[]` は機能一覧と照らし、一意に決まる機能をその表の対応に残す。元に対応が無い要素や、名前が一意に決まらない機能の対応は、実装・詳細仕様・シナリオから補う。完了済みの機能は `contracts/uc-index.yaml`、未着手の機能は `contracts/planned/uc-index.yaml`。共用要素を移した後も未着手の機能の対応行を保持する。
 - 非同期の旧版の対応が操作を指す場合は、その操作に属するメッセージの移管行にも同じ機能 ID を記録する。予定の対応は元の操作との組を保持し、正本の対応はメッセージ ID で記録する。
 - `contracts/planned/transfers.json` を `{elements, db_items}` で書く。`elements` の各行は `{type, id, uc_ids, status}`。種類は `openapi`、`asyncapi`、`cli-command`、`rdb-schema`、状態は `planned` または `moved`。移した行には `canonical_id` を書く。既存の DB 表を移した行は、それを作る旧版の移行ファイルをリポ相対の `migration` に書く。HTTP は operation ID、非同期は operation ID とメッセージ ID（旧版の publish/subscribe 形式では channel ID）、コマンドは ID または名前、DB は表名を使う。
 - `migration` には点検で保護対象とした移行ファイルの置き場にある、復旧用参照と一致するファイルを指定する。そのファイルに表名が必要。
 - KVS と Object Storage の定義も `db_items` に記録する。キーのパターンとバケットは 1 件ずつ記録し、ほかの欄も行き先を付ける。
-- 表・索引の欄に収まらない項目はすべて `db_items` に `{file, pointer, to, destination}` を書く。`file` は予定のファイルのリポ相対パス、`pointer` は元の項目への JSON Pointer。正本の共通ファイルや DB 契約へ移す行は、`destination` に同じ値がある欄の JSON Pointer を書く。ADR へ組み直す行は `destination` に見出しの文字列を書き、その節に ``- 元の項目: `<file>#<pointer>``` の形で元の項目を記録する。ADR の調整は決定の担当に渡す。
+- HTTP・非同期・DB・コマンドの入口で、要素とその読み込みに使う欄以外は、共通の項目として `db_items` に記録する。DB の表・索引や分割ファイルで要素の定義に収まらない欄も記録する。非同期の操作はメッセージへの参照を保ち、共用のチャネルとメッセージ以外の `components` の欄に行き先を付ける。
+- 各項目は `{file, pointer, to, destination}` で書く。`file` は予定のファイルのリポ相対パス、`pointer` は元の項目への JSON Pointer。構造のある値を保つ行は `destination` に同じ値がある欄の JSON Pointer を書く (文書の根なら空文字列)。コピーした規約へのパスだけを持つ項目は `to` に対応表のコピー先、`destination` に `copy` を書く。ADR へ組み直す行は `destination` に見出しの文字列を書き、その節に ``- 元の項目: `<file>#<pointer>``` の形で元の項目を記録する。ADR の調整は決定の担当に渡す。
 
 ## 全体横断文書
 
@@ -26,4 +27,4 @@
 3. 既に予定へ写した契約ファイルは `{path, action: "planned"}`。ADR の規則へ移した文書は `{path, action: "rules", ids}` とし、決定の担当が対応表に記録した元の ID を列挙する。
 4. 派生表は `{path, action: "regenerate", reason}`。元資料を読んで削除する場合は `{path, action: "remove", reason}`、課題にする場合は `{path, action: "issue", to}`。課題の下書きと根拠を進行役に渡し、登録済み課題の `evidence` に元の文書のパスを残す。
 
-書き込みは `contracts/**`。元の予定ファイルの本文と、元の対応が記録されている行を保持する。契約の通常検査、予定と正本の照合、横断文書の照合に渡す。ライブラリ導入の範囲は通常の契約の骨格と同じ。
+書き込みは `contracts/**`。元の予定ファイルの本文と、元の対応が記録されている行を保持する。[契約の検査を回す時期](scripts.md#契約の検査を回す時期) に沿って進行役へ渡す。ライブラリ導入の範囲は通常の契約の骨格と同じ。
