@@ -131,7 +131,7 @@ function readRecord(root, branch) {
 }
 
 /** 控えた PR (開いた順)。控えが無ければ空 */
-function readRecords(root) {
+function readRecords(root, { includeCreating = false } = {}) {
   const dir = recordsDir(root);
   if (!fs.existsSync(dir)) return [];
   const out = [];
@@ -140,7 +140,8 @@ function readRecords(root) {
     try { out.push(JSON.parse(fs.readFileSync(p, 'utf8'))); }
     catch (e) { throw new Error(`PR の控えが読めない (${e.message})。人が PR の状態と照らして直すか消す: ${p}`); }
   }
-  return out.filter((r) => r && r.branch && r.number).sort((a, b) => String(a.opened_at || '').localeCompare(String(b.opened_at || '')) || String(a.branch).localeCompare(String(b.branch)));
+  return out.filter((r) => r && r.branch && (r.number || (includeCreating && r.status === 'creating')))
+    .sort((a, b) => String(a.opened_at || '').localeCompare(String(b.opened_at || '')) || String(a.branch).localeCompare(String(b.branch)));
 }
 
 /** 控えを書く。一時ファイルに書いてから rename する (書く途中で止まっても、前の控えか新しい控えのどちらかが残る) */

@@ -25,7 +25,7 @@ const tip = (branch) => { try { return g('rev-parse', '--verify', '-q', `refs/he
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const url = (n) => `https://github.com/example/repo/pull/${n}`;
 const headOf = (pr) => (pr.state === 'OPEN' ? tip(pr.branch) : pr.head);
-const view = (pr) => ({ number: pr.number, url: url(pr.number), state: pr.state, mergedAt: pr.state === 'MERGED' ? '2026-11-17T00:00:00Z' : null, headRefOid: headOf(pr), baseRefName: pr.base, mergeCommit: pr.mergeCommit ? { oid: pr.mergeCommit } : null });
+const view = (pr) => ({ number: pr.number, url: url(pr.number), state: pr.state, mergedAt: pr.state === 'MERGED' ? '2026-11-17T00:00:00Z' : null, headRefOid: headOf(pr), headRefName: pr.branch, isCrossRepository: pr.crossRepository ?? false, baseRefName: pr.base, mergeCommit: pr.mergeCommit ? { oid: pr.mergeCommit } : null });
 const byNumber = () => { const pr = (st.prs || []).find((p) => String(p.number) === String(args[2])); if (!pr) fail(`no pull requests found for ${args[2]}`); return pr; };
 
 const [a, b] = args;
@@ -54,6 +54,7 @@ if (b === 'create') {
   const number = st.next || 1;
   st.next = number + 1;
   (st.prs = st.prs || []).push({ number, branch, base: opt('--base'), state: 'OPEN', title: opt('--title'), body: fs.readFileSync(opt('--body-file'), 'utf8') });
+  if (st.interruptCreate) { delete st.interruptCreate; fail('PR を作った直後に中断'); }
   ok(url(number));
 }
 if (b === 'edit') { const pr = byNumber(); pr.title = opt('--title'); pr.body = fs.readFileSync(opt('--body-file'), 'utf8'); ok(url(pr.number)); }

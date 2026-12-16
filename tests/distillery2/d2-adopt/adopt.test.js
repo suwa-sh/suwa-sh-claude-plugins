@@ -430,10 +430,15 @@ test('状態の一時ファイルに似た利用者のファイルを取りや�
   adoptionRepo(repo);
   adoption(repo, 'begin');
   const file = '.distillery/.adoption-12345678-abcd-abcd-abcd-123456789abc.tmp';
+  const similar = '.distillery/adoption.json.d2-tmp-12345678-abcd-4bcd-8bcd-123456789abc';
   write(repo, file, '利用者のファイル\n');
+  write(repo, similar, '利用者の別のファイル\n');
+  fs.chmodSync(path.join(repo, similar), 0o644);
   assert.match(adoption(repo, 'abort', [], 1).errors[0], /未追跡/);
   assert.equal(read(repo, file), '利用者のファイル\n');
+  assert.equal(read(repo, similar), '利用者の別のファイル\n');
   fs.unlinkSync(path.join(repo, file));
+  fs.unlinkSync(path.join(repo, similar));
   assert.equal(adoption(repo, 'abort').action, 'aborted');
 });
 
@@ -459,7 +464,8 @@ test('TMPDIR が対象内でも、main からの検出は対象と Git 管理領
       return temp(prefix, ...args);
     };
   `);
-  const env = { NODE_OPTIONS: `--require=${preload}`, MONITOR_ROOT: fs.realpathSync(repo) };
+  const env = { NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require=${preload}`].filter(Boolean).join(' '),
+    MONITOR_ROOT: fs.realpathSync(repo) };
   for (const TMPDIR of [repo, path.join(repo, '.git')]) {
     assert.equal(adoption(repo, 'detect', [], 0, { ...env, TMPDIR }).next, 'switch-branch');
   }

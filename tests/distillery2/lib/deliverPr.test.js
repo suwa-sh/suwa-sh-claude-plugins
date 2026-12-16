@@ -432,6 +432,8 @@ test('PR 作成後に先頭が未完了になった場合、CI が通っても�
 
   writeRecord(completed);
   const head = commitAll(r.root, '乗り換えを再度完了する');
+  assert.equal(open().json.reason, 'adoption_remote_conflict', '控えにないリモートの先頭は上書きしない');
+  g(r.bare, 'update-ref', LANDING, D.readRecord(r.root, name).head, g(r.bare, 'rev-parse', LANDING));
   assert.equal(open().code, 0);
   // GitHub での取り込み後、片付け前に中断した状態を作る。
   execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { cwd: r.root, env: r.env });
@@ -449,6 +451,161 @@ function finishAdoption(r) {
   assert.equal(result.code, 0, JSON.stringify(result));
   return g(r.root, 'rev-parse', 'HEAD');
 }
+
+test('PR の控えを失いリモートで取り込みとブランチ削除が済んでも、検出して片付けられる', (t) => {
+  const r = legacyRepo(t);
+  const { source_tag } = beginAdoption(r);
+  const head = finishAdoption(r);
+  const open = () => r.run('open', r.root, '--branch', 'adopt/legacy');
+  r.setGh(s => { s.interruptCreate = true; });
+  assert.equal(open().code, 1);
+  assert.equal(D.readRecord(r.root, 'adopt/legacy').status, 'creating');
+  assert.equal(D.readRecord(r.root, 'adopt/legacy').head, head);
+  D.removeRecord(r.root, 'adopt/legacy');
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { cwd: r.root, env: r.env });
+  g(r.bare, 'update-ref', '-d', LANDING, head);
+  const before = g(r.root, 'show-ref');
+  const detected = runAdoption(r, 'detect');
+  assert.equal(runAdoption(r, 'abort').code, 1);
+  assert.equal(detected.next, 'cleanup');
+  assert.equal(g(r.root, 'show-ref'), before);
+  assert.throws(() => g(r.root, 'cat-file', '-e', g(r.bare, 'rev-parse', 'main')));
+  assert.equal(open().json.reason, 'adoption_already_merged');
+  assert.equal(r.run('status', r.root, '--branch', 'adopt/legacy').json.prs[0].state, 'merged');
+  assert.equal(r.run('wait', r.root, '--branch', 'adopt/legacy').json.state, 'merged');
+  const cleaned = r.run('merge', r.root, '--branch', 'adopt/legacy');
+  assert.equal(cleaned.code, 0, JSON.stringify(cleaned.json));
+  assert.equal(g(r.root, 'rev-parse', 'main'), g(r.bare, 'rev-parse', 'main'));
+  assert.equal(g(r.root, 'for-each-ref', LANDING, `refs/tags/${source_tag}`), '');
+  assert.equal(runAdoption(r, 'detect').action, 'normal');
+});
+
+test('控えが作成途中なら push を再試行し、作成直後の PR を再利用する', (t) => {
+  const r = legacyRepo(t);
+  const name = 'adopt/legacy';
+  beginAdoption(r);
+  const head = finishAdoption(r);
+  const hook = path.join(r.root, '.git/hooks/pre-push');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const open = () => r.run('open', r.root, '--branch', name);
+  assert.equal(open().code, 1);
+  assert.equal(D.readRecord(r.root, name).head, head);
+  assert.equal(g(r.bare, 'for-each-ref', LANDING), '');
+  assert.equal(r.run('wait', r.root, '--branch', name).json.state, 'needs_push');
+  assert.equal(r.run('merge', r.root, '--branch', name).json.reason, 'needs_push');
+  fs.unlinkSync(hook);
+  r.setGh(s => { s.interruptCreate = true; });
+  assert.equal(open().code, 1);
+  assert.equal(D.readRecord(r.root, name).status, 'creating');
+  assert.equal(r.run('forget', r.root, '--branch', name).json.reason, 'adoption_remote_conflict');
+  const reopened = open();
+  assert.equal(reopened.code, 0, JSON.stringify(reopened.json));
+  assert.equal(reopened.json.created, false);
+  assert.equal(reopened.json.pushed, 'unchanged');
+  assert.equal(reopened.json.number, 1);
+  assert.equal(r.gh().prs.length, 1);
+});
+
+test('再試行は控えにない完了 commit を上書きせず、PR の片付けは出所不明の同名ブランチを残す', (t) => {
+  const r = legacyRepo(t);
+  beginAdoption(r);
+  const head = finishAdoption(r);
+  const open = () => r.run('open', r.root, '--branch', 'adopt/legacy');
+  assert.equal(open().code, 0);
+  w(r.root, 'new.txt', '変更\n');
+  const moved = commitAll(r.root, '別経路で送った commit');
+  g(r.root, 'push', '-q', 'origin', `${moved}:${LANDING}`);
+  assert.equal(open().json.reason, 'adoption_remote_conflict');
+  assert.equal(g(r.bare, 'rev-parse', LANDING), moved);
+  g(r.bare, 'update-ref', LANDING, head, moved);
+  execFileSync(FAKE_GH, ['pr', 'merge', '1', '--merge', '--match-head-commit', head], { cwd: r.root, env: r.env });
+  D.removeRecord(r.root, 'adopt/legacy');
+  const cleaned = r.run('merge', r.root, '--branch', 'adopt/legacy');
+  assert.equal(cleaned.code, 0, JSON.stringify(cleaned.json));
+  assert.equal(cleaned.json.remote_branch, 'kept_unknown');
+  assert.equal(cleaned.json.branch_deleted, false);
+  assert.equal(g(r.bare, 'rev-parse', LANDING), head);
+  assert.equal(g(r.root, 'rev-parse', LANDING), moved);
+  assert.equal(runAdoption(r, 'detect').action, 'normal');
+});
+
+test('控えが無ければ、初回 push で自分の開始・完了 commit を指す同名ブランチも断る', (t) => {
+  const r = legacyRepo(t);
+  beginAdoption(r);
+  const initial = g(r.root, 'rev-parse', 'HEAD');
+  const completed = finishAdoption(r);
+  for (const head of [initial, completed]) {
+    g(r.root, 'push', '-q', 'origin', `${head}:${LANDING}`);
+    assert.equal(r.run('open', r.root, '--branch', 'adopt/legacy').json.reason, 'adoption_remote_conflict');
+    assert.equal(g(r.bare, 'rev-parse', LANDING), head);
+  }
+  g(r.bare, 'update-ref', '-d', LANDING, completed);
+  assert.equal(r.run('open', r.root, '--branch', 'adopt/legacy').json.pushed, 'new');
+});
+
+test('check・status・wait は、origin/main がリンクの場合に fetch を止める', () => {
+  const r = makeRepo();
+  const name = 'feature/book-room';
+  branch(r.root, name);
+  assert.equal(r.run('open', r.root, '--branch', name).code, 0);
+  const before = g(r.root, 'rev-parse', 'main');
+  const newer = advanceOriginMain(r);
+  g(r.root, 'symbolic-ref', 'refs/remotes/origin/main', 'refs/heads/main');
+  for (const args of [['check', r.root], ['status', r.root, '--branch', name],
+    ['wait', r.root, '--branch', name, '--timeout', '0']]) {
+    assert.match(r.run(...args).json.error ?? '', /別の参照/, args[0]);
+    assert.equal(g(r.root, 'rev-parse', 'main'), before);
+  }
+  g(r.root, 'symbolic-ref', '--delete', 'refs/remotes/origin/main');
+  assert.equal(r.run('check', r.root).json.origin_main, newer);
+});
+
+test('無関係な同名ブランチでは削除を案内せず、末尾だけが一致する参照は無視する', (t) => {
+  const r = legacyRepo(t);
+  const start = g(r.root, 'rev-parse', 'main');
+  g(r.bare, 'update-ref', `refs/heads/archive/${LANDING}`, start);
+  beginAdoption(r);
+  finishAdoption(r);
+  g(r.bare, 'update-ref', LANDING, start);
+  const denied = runAdoption(r, 'abort');
+  assert.match(denied.errors[0], /持ち主と用途/);
+  assert.doesNotMatch(denied.errors[0], /ブランチを消して/);
+  g(r.bare, 'update-ref', '-d', LANDING, start);
+  assert.equal(runAdoption(r, 'abort').action, 'aborted');
+});
+
+test('PR 本文の準備に失敗しても push せず、以前の本文名を使ったリンクは上書きしない', (t) => {
+  const r = legacyRepo(t);
+  beginAdoption(r);
+  finishAdoption(r);
+  const dir = D.recordsDir(r.root);
+  const victim = path.join(path.dirname(r.root), 'personal.md');
+  fs.writeFileSync(victim, '個人用の本文\n');
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.writeFileSync(dir, 'フォルダを作れない\n');
+  const open = () => r.run('open', r.root, '--branch', 'adopt/legacy');
+  assert.equal(open().code, 1);
+  assert.equal(g(r.bare, 'for-each-ref', LANDING), '');
+  fs.unlinkSync(dir);
+  fs.mkdirSync(dir);
+  const record = D.recordPath(r.root, 'adopt/legacy');
+  fs.symlinkSync(victim, record);
+  assert.equal(open().code, 1);
+  assert.equal(g(r.bare, 'for-each-ref', LANDING), '');
+  fs.unlinkSync(record);
+  if (process.getuid?.() !== 0) {
+    fs.chmodSync(dir, 0o500);
+    try {
+      assert.match(open().json.error, /EACCES/);
+      assert.equal(g(r.bare, 'for-each-ref', LANDING), '');
+    } finally { fs.chmodSync(dir, 0o700); }
+  }
+  const oldFile = path.join(dir, 'adopt__legacy.body.md');
+  fs.symlinkSync(victim, oldFile);
+  assert.equal(open().code, 0);
+  assert.equal(fs.readFileSync(victim, 'utf8'), '個人用の本文\n');
+  assert.equal(fs.readlinkSync(oldFile), victim);
+});
 
 test('開始と最初の PR はリモートの同名ブランチを保護する', (t) => {
   const r = legacyRepo(t);
@@ -477,8 +634,7 @@ test('開始と最初の PR はリモートの同名ブランチを保護する'
   g(r.bare, 'update-ref', '-d', LANDING);
   assert.equal(open().json.pushed, 'new');
   assert.equal(g(r.bare, 'rev-parse', LANDING), head);
-  D.removeRecord(r.root, 'adopt/legacy');
-  assert.equal(open().json.pushed, 'unchanged', 'push 後に控えが無くても再開できる');
+  assert.equal(open().json.pushed, 'unchanged', '控えと同じ先頭なら再開できる');
   w(r.root, 'adopted.md', '# 乗り換えの補足\n');
   const updated = commitAll(r.root, '乗り換えを補足する');
   assert.equal(open().json.pushed, 'updated');
