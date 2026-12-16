@@ -33,8 +33,8 @@ const UC_STAGE = { id: 'uc', name: '④ 段階をまたぐ d2-run の作業' };
 const UPSTREAM = ['requirements', 'decide', 'foundation'];
 // UC の外の段階 (起動時の移行)。全体図 1 では ④ と並ぶ箱、④ の中の図には入れない
 const OUTSIDE_UC = ['startup'];
-// どの段でも行う作業 (引き継ぎファイル・決めたことの記録・縦横レビュー・反証して直す。0.2.0)。どの段の箱にも属さないので全体図には描かない
-const ACROSS = ['records'];
+// 通常の各段をまたぐ記録と、通常の流れに入る前の乗り換えは処理ごとの図に描く。
+const ACROSS = ['records', 'adoption'];
 
 function render(df) {
   const stores = new Map(df.stores.map(s => [s.id, s]));

@@ -62,6 +62,15 @@
 | ① 要求の差分 (画面部品) | 画面の見本の修正役 | `d2-design` `mode=feedback items=<直すファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` | 既定 | 要求の差分の「残った作業」で人が「対応する」と選んだ `design` の項目だけ (stage-requirements.md「要求の差分」の手順 4)。③ の全生成はしない。報告に変えた / 消したファイルと項目ごとの「直した / 直せない (理由)」、項目が部品なら「影響する Story」(その部品から import を Story まで辿った一覧。0.1.32 実走 P11)、項目の外のファイルを変えたか消したら「項目の外の変更」(ファイルごとに、どの項目のための依存か。消したならどの項目で使われなくなったか。0.1.34 Q17)。取り込み直し (`importUi.js`) は d2-run が行う (0.1.32 J2) |
 | ② 決定の差分 (ADR) | ルールの穴の記録役 | `d2-decide` `mode=feedback issue=<課題> result=<結果ファイル>` | 既定 | 本体の作業ツリー (clean な main) で派遣する (worktree は使わない。routing.md「決定の差分」)。`課題: <docs/feedback/<issue>.md の絶対パス>`、`結果ファイル: <.distillery/logs/decide-<issue>.result.json の絶対パス>`、`直しを始める前の commit: <この差分の branch を切ったときの main の commit>`、`この直しで足した決定の記録: <この差分の、前の課題の結果ファイルの targets のうち足した ADR の一覧。無ければ「なし」>` を追記。「② 決定」の行の `このプラグインの中のスクリプト・テスト・見本を…` も、同じ文のまま追記する |
 | 反証して直す | レビューした場所の担当 (元の派遣と同じ役) | 元の派遣と同じ skill_name / skill_args | 元の派遣と同じ | レビューの指摘を受けて、同じ担当を派遣し直す (routing.md「縦・横レビュー」の 2)。上流の直しのレビューで記憶に置いた指摘があるときは `扱わない指摘 (記憶に置いた): 指摘 <番号>, ...` も足し、`refutations` は残りの全件で受理する (routing.md「記憶に置く指摘」)。元の派遣の additional_instructions に `レビューの指摘: <reviews の置き場の round<n>.md の絶対パス>。指摘を 1 件ずつ反証し、直すものは直して、引き継ぎファイルの refutations に全件を書く (書き方は handoff.md の「反証して直す派遣のとき」)。引き継ぎファイルの step は refute と書く (元の派遣の段の名前にしない)` を足す。write-set は元の派遣の行をそのまま貼り、受理の write-set の検査も元の派遣の行で行う |
+| 乗り換え 決定 | 乗り換えの決定担当 | `d2-decide` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-decide.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 要求 | 乗り換えの要求担当 | `d2-requirements` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-requirements.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 契約 | 乗り換えの契約担当 | `d2-contract` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-contract.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 画面 | 乗り換えの画面担当 | `d2-design` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-design.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 基盤 | 乗り換えの基盤担当 | `d2-foundation` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-foundation.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 実装の記録 | 乗り換えの実装の記録担当 | `d2-asbuilt` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-asbuilt.md`。手順書の入力と作業範囲を渡す |
+
+乗り換えの派遣では各行の固定指示を渡し、通常の段の生成は行わない。
+引き継ぎ先は `.distillery/logs/adoption/handoff/<担当>-<ts>.yaml` とし、手順書が指定する入力と点検の範囲を添える。
 
 ## 派遣ごとの write-set (正本から生成。手で書かない)
 
@@ -85,6 +94,12 @@
 | ④ follow | `<tier-dir>/**` (落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ)、`features/step_definitions/**`、`features/support/**`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
+| 乗り換え 決定 | `docs/adr/**`、`docs/nfr/**` |
+| 乗り換え 要求 | `docs/requirements/**` |
+| 乗り換え 契約 | `contracts/**` |
+| 乗り換え 画面 | `docs/design/**` |
+| 乗り換え 基盤 | `<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>`、`features/**/*.feature`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md`、`.gitignore`、`docs/README.md`、`<run>/reports/**`、既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。本番コード・既存のテスト・step 定義・移行ファイルは保護する |
+| 乗り換え 実装の記録 | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**`、`<run>/reports/**`、`<run>/issues/<ts>_asbuilt_<slug>.md` |
 | ① 要求の差分 (画面部品) | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ② 決定の差分 (ADR) | `docs/adr/**`、`docs/nfr/**`、`.distillery/logs/decide-<issue>.result.json` |
 | 反証して直す | レビューした場所の派遣の行と同じ (その行をそのまま貼る) |
