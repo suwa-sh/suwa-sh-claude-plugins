@@ -30,12 +30,12 @@
 
 | 操作 | 追加の引数 | 主な出力と使い方 |
 |---|---|---|
-| `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。読むだけ。 `adopt` に `source: {root, prefix}`、 `stop` に `errors` (exit 1)。作業ブランチの commit の記録と復旧用タグから乗り換えを見つける |
+| `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。`adopt` に `source: {root, prefix}`、`stop` に `errors` (exit 1)。作業ブランチの記録と復旧用タグから乗り換えを見つける。リモートの main に取り込まれていれば片付けを返す。確認に一時ファイルが必要な場合はリポと Git 管理領域の外に置き、終了時に消す |
 | `begin` | 同上 | 確認ページ 1 の承認後に呼ぶ。点検をやり直し、変更のない main から復旧用タグと最初の進行記録を持つ `adopt/legacy` を作って切り替える。手元か読み取れたリモートに同名ブランチがあれば止まる。リモートを読めない場合は push 時に確認する。再実行時は続きの記録を返す |
 | `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | この手順の成果だけを `git add` してから呼ぶ。ステージしていない変更や無視対象外の未追跡ファイルがあれば止まる。ステージした成果と進行記録を一緒に commit する。答え待ちは `{"number":2,"url":"https://…"}` (ページ 2 または 3)、答えを処理したら `null` |
 | `finish` | `--counts '<件数名と 0 以上の整数の JSON オブジェクト>'` | 手順 10 と回答待ちの処理を `update` で commit した後に呼ぶ。取り込み用の記録を作り、そのファイルだけを commit する |
-| `integrate` | — | 手元で取り込む。作業ブランチの先頭の完了記録と作業ツリーが揃い、PR の控えが無いときに main を早送りする。`action: integrated, commit`。復旧用タグと作業ブランチは残す |
-| `abort` | — | `{action: aborted, commit, left_untracked: [リポ相対パス, …]}` または `{action: unchanged}`。確認ページ 1 の前後で `begin` 前なら何もしない。開始後は開始場所、作業ブランチの利用状況、main と復旧用タグ、作業ツリーを確かめる。未 commit の変更や無視対象外の未追跡ファイルがあれば列挙して止まる。リモートを読めない場合も止まる。同名ブランチがリモートにあれば、PR を閉じ、リモートのブランチと PR の控えを片付けてから呼ぶ。開始を Git の参照に記録し、main に切り替えて手元の hook 設定を復元し、作業ブランチ、タグ、取りやめの印をまとめて削除する |
+| `integrate` | 引数なし | 手元で取り込む。作業ブランチの先頭の完了記録と作業ツリーが揃い、PR の控えが無いときに main を早送りする。`action: integrated, commit`。復旧用タグと作業ブランチは残す。リモートの main に取り込み済みなら片付けを案内する |
+| `abort` | 引数なし | `{action: aborted, commit, left_untracked: [リポ相対パス, …]}` または `{action: unchanged}`。`begin` 前なら何もしない。開始後は開始場所、作業ブランチの利用状況、main と復旧用タグ、作業ツリーを確かめる。未 commit の変更や無視対象外の未追跡ファイルがあれば列挙して止まる。リモートを読めない場合や、main に取り込み済みの場合も止まる。リモートの同名ブランチが今回の履歴と確かめられた場合は、PR を閉じてリモートのブランチと PR の控えを片付けるよう案内する。出所が不明なら持ち主と用途の確認を案内する。取りやめを始めるときは Git の参照に記録し、main へ切り替えて手元の hook 設定を復元し、作業ブランチ、タグ、取りやめの印をまとめて削除する |
 
 `resume` (開始・更新・取り込み用の記録への置き換えを含む) は `file`、`branch`、`state`、`next` を返す。 `next: abort` のときは `state` を省く。
 `state` は作業ブランチの先頭の commit にある記録。各操作は JSON 1 行を返し、成功時は `ok: true`、失敗時は `ok: false, errors: [...]` (exit 1)。
@@ -47,10 +47,13 @@
 | `await-page` | 控えた確認ページの答えを読む |
 | `finish` | 手順 10 が commit 済み。 `finish` に件数を渡す |
 | `retry-update` / `retry-finish` | 作業ツリーかステージの記録が先頭の commit と違う。 `retry: {step, pending_page}` または `retry: {counts}` があれば、その値を使い中断した操作を再試行する。記録が読めない場合は `retry` が付かないので、中断時の引数を確認する |
-| `integrate` | 完了記録が commit 済み。手元なら `integrate`、PR なら `deliverPr.js open\|merge` で取り込む。PR の作成・取り込み・取り込み済み PR の片付けで対象 commit の完了記録を確認する。最初の push はリモートに同名ブランチが無いときだけ行う。更新と削除では、最初の進行記録の commit を含む履歴とリモートの先頭を照合する |
+| `integrate` | 完了記録が commit 済み。手元なら `integrate`、PR なら `deliverPr.js open\|merge` で取り込む。最初の push はリモートに同名ブランチが無いときに行う。やり直すときは控えにある送信先と、送信を許可した完了 commit をリモートの先頭と照合する。取り込み先の main が進んだ場合は、開始時の commit を作業ブランチの履歴に残したまま、main の変更を取り込んで再確認する |
+| `cleanup` | リモートの main に完了 commit がある。`remote` にリモート名、`commit` に確認した完了 commit が入る。`node <skills>/d2-common/scripts/deliverPr.js merge <リポのルート> --branch adopt/legacy` で手元の main を早送りし、作業ブランチ、復旧用タグ、控えを片付ける。PR の控えが無くても呼べる。作業ブランチやタグの先頭が照合結果と違えば、その参照は残す |
 | `abort` | 取りやめの途中なので `abort --repo <リポのルート>` で続ける。印がある間は開始・更新・完了・取り込み・PR の作成と取り込みを断る |
 
-取りやめでは、`.distillery/` 内の未追跡ファイルのうち、乗り換え中の無視規則に当たるものを片付ける。ほかの場所で main の無視規則から外れる未追跡ファイルは `left_untracked` に返す。再度始めるには、人が片付けるか、管理外の指定に足す。切り替え先と衝突する無視対象のファイルは Git が保護する。
+PR の作成では push 前に `.distillery/logs/pr/adopt__legacy.json` へ `status: creating`、送る `head`、送信先の照合値を控える。中断後は `open` を再実行する。開いた PR が確認できたら番号と URL を記録し、`status: open` に変える。
+
+取りやめでは、作業ブランチから取り出した `.gitignore` の規則を照合し、その規則に当たる `.distillery/` 内の未追跡ファイルを片付ける。個人の Git 設定だけで管理外になっているファイルはそのまま残す。作業ブランチの規則に当たり、ほかの場所で main の無視規則から外れる未追跡ファイルは `left_untracked` に返す。再度始めるには、人が片付けるか、管理外の指定に足す。切り替え先と衝突する無視対象のファイルは Git が保護する。
 
 記録の保存先は Git 管理下の `.distillery/adoption.json`。
 `version: 1`、`status: in-progress`、`kind`、`step` (最後に済んだ手順)、`branch`、`start_commit`、
