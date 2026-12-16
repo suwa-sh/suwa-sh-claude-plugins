@@ -51,7 +51,7 @@ node <skills>/d2-requirements/scripts/genUseCases.js
 
 ### 再生成で引き継がれるもの
 
-既存の use-cases.yaml があれば、`slug`・`status`・`tiers`・`spec_ids_rejected`・`acceptance_ids`・`no_acceptance_reason` は uc_id で引き継がれる。`tiers_hint` は引き継がず、毎回 RDRA から決め直す (手で書き換えても次の生成で戻る)。
+既存の use-cases.yaml があれば、`slug`・`status`・`tiers`・`spec_ids_rejected`・`acceptance_ids`・`no_acceptance_reason` は、業務・業務ユースケース・機能の名前の組が一致する既存の行から引き継がれる。既存の行に名前の組が無い場合だけ、uc_id の一致で引き継ぐ。`tiers_hint` は引き継がず、毎回 RDRA から決め直す (手で書き換えても次の生成で戻る)。
 再生成しても、LLM の編集は消えない。
 
 `spec_ids` は、**既存値（LLM が絞った SPEC）と今回はじめて出た推定候補の和集合**になる。
