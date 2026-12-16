@@ -74,11 +74,16 @@ function diffPaths(a, b, prefix = '') {
   return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b) ? [] : [prefix || '(全体)'];
 }
 
-function regenerate(o) {
+function regenerate(o, sample) {
   const tmpDir = path.join(o.cwd, TMP_REL);
   fs.rmSync(tmpDir, { recursive: true, force: true });
   const outRel = path.join(TMP_REL, 'config.yaml');
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'genConfig.js'), '--adr', o.adr, '--contracts', o.contracts, '--out', outRel, '--cwd', o.cwd], { encoding: 'utf8' });
+  const args = [path.join(__dirname, 'genConfig.js'), '--adr', o.adr, '--contracts', o.contracts, '--out', outRel, '--cwd', o.cwd];
+  if (sample !== undefined) {
+    if (typeof sample !== 'string') throw new Error('foundation_sample は kebab-case の slug');
+    args.push('--sample', sample);
+  }
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8' });
   const out = path.join(o.cwd, outRel);
   if (r.status !== 0 || !fs.existsSync(out)) throw new Error(`実行設定を作り直せない (genConfig.js が exit ${r.status}): ${String(r.stderr || '').trim()}`);
   return out;
@@ -103,8 +108,9 @@ function issueOf(paths) {
 function run(o) {
   const cur = path.resolve(o.cwd, o.config);
   if (!fs.existsSync(cur)) throw new Error(`今の実行設定が無い: ${o.config} (基盤の段の前では回さない)`);
-  const next = regenerate(o);
-  const paths = diffPaths(parseYaml(fs.readFileSync(cur, 'utf8')) || {}, parseYaml(fs.readFileSync(next, 'utf8')) || {});
+  const current = parseYaml(fs.readFileSync(cur, 'utf8')) || {};
+  const next = regenerate(o, current.foundation_sample);
+  const paths = diffPaths(current, parseYaml(fs.readFileSync(next, 'utf8')) || {});
   const result = { changed: paths.length > 0, paths, issue: null, duplicate: false, updated: false };
   if (result.changed && o.fileIssue) {
     const chainFrom = o.chainFrom ? path.resolve(o.cwd, o.chainFrom) : null;
