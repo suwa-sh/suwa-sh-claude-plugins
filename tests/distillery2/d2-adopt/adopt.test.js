@@ -549,17 +549,6 @@ test('起動は仕様を指定順に読み、読めない指定・YAML は通常
   assert.deepEqual(adoption(empty, 'detect', [], 0, broken), { ok: true, action: 'normal' });
   assert.equal(adoption(repo, 'detect', [], 1, broken).action, 'stop');
   assert.match(adoption(repo, 'detect', [], 1, broken).errors[0], /ライブラリ/);
-  const missingDependency = spawnSync(process.execPath, ['-e', `
-    const [dependency, script, root] = process.argv.slice(1);
-    require(dependency).resolveDep = () => null;
-    process.argv = [process.execPath, script, 'detect', '--repo', root];
-    require(script);
-  `, path.join(PLUGIN, 'd2-common/scripts/lib/resolveDep.js'), path.join(SCRIPTS, 'adoptionState.js'), repo],
-  { encoding: 'utf8' });
-  assert.equal(missingDependency.status, 1, missingDependency.stdout + missingDependency.stderr);
-  const missing = JSON.parse(missingDependency.stdout);
-  assert.equal(missing.action, 'stop');
-  assert.match(missing.errors[0], /ライブラリ .*見つかりません.*npm install --prefix <directory> --no-save yaml/);
 
   const persisted = () => git(repo, ['status', '--porcelain=v1']) + git(repo, ['show-ref']);
   const before = persisted();
@@ -1242,6 +1231,9 @@ alias: *details
     assert.equal(failed.ok, false);
     assert.match(failed.errors[0], /ライブラリ .* が見つかりません.*npm install --prefix <directory> --no-save yaml/);
   }
+  const missing = run('adoptionState', ['detect'], 1);
+  assert.equal(missing.action, 'stop');
+  assert.match(missing.errors[0], /ライブラリ .*見つかりません.*npm install --prefix <directory> --no-save yaml/);
 
   const parentModule = 'node_modules/yaml/index.js';
   write(parent, parentModule, 'module.exports = {};');
