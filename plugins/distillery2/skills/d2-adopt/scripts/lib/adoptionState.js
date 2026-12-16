@@ -13,6 +13,7 @@ const { legacyYamlParser } = require('./legacyYaml');
 const { inspect } = require('./checks');
 const { workspace } = require('./workspace');
 const { ADOPTION_PREFIX, readRecord, recordPath } = require('../../../d2-common/scripts/lib/delivery');
+const { readPending, REVIEWS_REL } = require('../../../d2-common/scripts/decisionLog');
 
 const BRANCH = `${ADOPTION_PREFIX}legacy`;
 const BRANCH_REF = `refs/heads/${BRANCH}`;
@@ -71,6 +72,16 @@ function validPage(page) {
   const validUrl = typeof page.url === 'string' && /^https?:\/\/[^\s]+$/i.test(page.url);
   const validFile = typeof page.file === 'string' && path.isAbsolute(page.file) && !/[\u0000-\u001f]/.test(page.file);
   return (validUrl || validFile) && (page.url === undefined || validUrl) && (page.file === undefined || validFile);
+}
+
+function checkLocalPage(root, file) {
+  const receipt = locate(root, `${REVIEWS_REL}/pending.json`);
+  demand(lstat(receipt)?.isFile(), '確認ページの答え待ちの控えがありません。先に decisionLog.js page-open を呼んでください');
+  const { file: opened } = readPending(root) ?? {};
+  demand(opened?.startsWith(`${REVIEWS_REL}/`), '答え待ちの控えが確認ページの置き場を指していません');
+  const expected = locate(root, opened);
+  demand(lstat(expected)?.isFile(), '控えた確認ページは実在する通常ファイルである必要があります');
+  demand(lstat(file)?.isFile() && fs.realpathSync(file) === expected, '--pending-page の file が控えた確認ページと一致しません');
 }
 
 function parseRecord(text) {
@@ -510,6 +521,7 @@ function update(opts) {
   if (opts['pending-page'] !== undefined) {
     state.pending_page = JSON.parse(opts['pending-page']);
     demand(validPage(state.pending_page), '--pending-page は number (2 または 3) と url (http(s)) または file (絶対パス) を持つ JSON か null を指定してください');
+    if (state.pending_page?.file) checkLocalPage(root, state.pending_page.file);
   }
   const message = commitMessage(`chore: distillery2 adoption step ${state.step}`, opts['co-author']);
   commitState(root, previous, state, message, { stagedWork: true });

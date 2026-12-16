@@ -652,6 +652,9 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   const begun = adoption(repo, 'begin');
   const local = '.distillery/logs/reviews/決定の確認.html';
   write(repo, local, '<html lang="ja"></html>');
+  const page = { number: 2, file: path.join(repo, local) };
+  const setPage = (value, status = 0) => adoption(repo, 'update', ['--pending-page', JSON.stringify(value)], status);
+  assert.match(setPage(page, 1).errors[0], /答え待ちの控え/);
   const decision = path.join(PLUGIN, 'd2-common/scripts/decisionLog.js');
   const openedPage = spawnSync(process.execPath, [decision, 'page-open', '--root', repo,
     '--stage', 'decide', '--file', path.join(repo, local), '--ask', 'page:decide:approve'], { cwd: repo, encoding: 'utf8' });
@@ -660,9 +663,18 @@ test('公開しない確認ページを通常の控えと進行記録に残し�
   for (const invalid of [{ number: 2 }, { number: 2, file: opened.file }, { number: 2, url: 'file:///tmp/page.html' }]) {
     assert.match(adoption(repo, 'update', ['--pending-page', JSON.stringify(invalid)], 1).errors[0], /絶対パス/);
   }
+  const other = '.distillery/logs/reviews/別の確認.html';
+  write(repo, other, '<html lang="ja"></html>');
+  for (const file of ['/', path.join(repo, other), path.join(repo, 'missing.html')]) {
+    assert.match(setPage({ ...page, file }, 1).errors[0], /確認ページ/);
+  }
+  fs.unlinkSync(page.file);
+  assert.match(setPage(page, 1).errors[0], /実在する通常ファイル/);
+  write(repo, local, '<html lang="ja"></html>');
   assert.equal(adoption(repo, 'detect').state.pending_page, null);
-  const page = { number: 2, file: path.resolve(repo, opened.file) };
-  adoption(repo, 'update', ['--pending-page', JSON.stringify(page)]);
+  assert.equal(path.resolve(repo, opened.file), page.file);
+  setPage(page);
+  fs.unlinkSync(page.file);
   const resumed = adoption(repo, 'detect');
   assert.equal(resumed.next, 'await-page');
   assert.equal(resumed.state.step, begun.state.step);
