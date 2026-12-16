@@ -99,7 +99,16 @@ test('生成物の表は一括チェックの正本と一致し、各手順に�
   const step6 = flow.split('## 6.')[1].split('## 7.')[0];
   assert.match(step6, /A update --step 5[\s\S]*genAdrIndex\.js/);
   const step7 = flow.split('## 7.')[1].split('## 8.')[0];
-  assert.match(step7, /A update --step 6 --pending-page null[\s\S]*genRules\.js[\s\S]*genArchTests\.js/);
+  let after = 0;
+  for (const instruction of [
+    'A update --step 6 --pending-page null', 'compileContracts.js', 'compileRdbSchema.js',
+    '正本と機能対応の検査、`H contracts`、`H cross-cutting`', 'A update --step 6`',
+    'genRules.js', 'genArchTests.js', 'genConfig.js', 'genArchitectureDoc.js',
+  ]) {
+    const offset = step7.indexOf(instruction, after);
+    assert.ok(offset >= 0, `手順 7 の順序: ${instruction}`);
+    after = offset + instruction.length;
+  }
   includesAll(step7, ['delivery` 欄', '.distillery/distillery2.lock.json']);
   assert.match(adopt, /^\| 7 .*ADR への転記後.*確認ページ 2/m);
   includesAll(regeneration, [
@@ -174,9 +183,47 @@ test('起動の判定は normal・adopt・resume・stop と取りやめを分け
   includesAll(section, ['手順 0 を行う', '手順 1 から始める', '`next` が示す続き', 'adoptionState.js abort --repo .', '`errors` の理由']);
 });
 
-test('再開表は検出スクリプトが返す続き方を一行ずつ持つ', () => {
-  assert.deepEqual([...adopt.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1]), [
-    'next', 'switch-branch', 'await-page', 'finish', 'retry-update', 'retry-finish', 'integrate', 'cleanup', 'abort',
+test('再開表は next ごとに操作と再開条件を示す', () => {
+  const resume = adopt.split('## 再開\n')[1].split('\n## ')[0];
+  const rows = [...resume.matchAll(/^\| (手順番号|`[a-z-]+`) \| ([^\n]*) \|$/gm)].slice(1);
+  const expectations = [
+    ['手順番号', 'その手順から', '書き込み範囲と状態を照合', '受け取りまでやり直す'],
+    ['`switch-branch`', '開始した worktree', '変更のない main', '手順 2 と同じ `begin`', '返った続き'],
+    ['`await-page`', '控えたページの答え', '`state.step + 1` の回答処理', '答えが揃うまで同じページを示して止まる'],
+    ['`finish`', '手順 10 の検査の件数', '手順 11 の完了記録'],
+    ['`retry-update`', '`retry.step`', '`retry.pending_page`', '同じ値で `update`', '中断時の引数', 'ステージ済みの成果', '照合できない場合は止まって報告'],
+    ['`retry-finish`', '`retry.counts`', '同じ値で `finish`', '手順 10 の検査の控え', '中断時の引数', '進行記録以外の差分', '件数を確定できなければ止まって報告'],
+    ['`integrate`', '完了記録がある', '手順 11 の取り込み'],
+    ['`cleanup`', 'リモートで取り込み済み', '手順 11 の片付け'],
+    ['`abort`', '取りやめを開始した worktree', '`abort` をもう一度呼ぶ'],
+  ];
+  assert.deepEqual(rows.map((row) => row[1]), expectations.map(([next]) => next));
+  for (const [i, [, ...cues]] of expectations.entries()) includesAll(rows[i][2], cues);
+});
+
+test('手順・分岐・再開の説明は各節の行を保つ', () => {
+  // 文言を直す場合は上の意味の検査も確認する。行の追加・統合・削除は節ごとの件数に反映する。
+  const lines = (text) => text.split(/(?=^## )/m).map((section) => {
+    const [title, ...rest] = section.trimStart().split('\n');
+    return [title, 1 + rest.filter((line) => line.trim()).length];
+  });
+  assert.deepEqual(lines(flow), [
+    ['# 乗り換えの手順', 22],
+    ['## 1. 点検と範囲の確認', 6],
+    ['## 2. 開始と前提の展開', 10],
+    ['## 3. 要求と機能一覧の写し', 6],
+    ['## 4. 決定', 11],
+    ['## 5. 予定の契約、機能の名前と画面', 7],
+    ['## 6. 課題', 6],
+    ['## 7. 正本、実行設定と完了済み機能の証拠', 20],
+    ['## 8. 基盤と実装の記録', 13],
+    ['## 9. 検査と結果の確認', 16],
+    ['## 10. 旧版の削除と再検査', 5],
+    ['## 11. 取り込みと通常の流れへの復帰', 7],
+    ['## 取りやめ', 10],
   ]);
-  assert.match(adopt, /^\| 手順番号 \| その手順から。/m);
+  assert.deepEqual(lines(adopt), [
+    ['---', 8], ['## 流れ', 14], ['## 乗り換えの範囲', 7],
+    ['## 再開', 13], ['## 止まる条件と取りやめ', 6], ['## 細目の文書', 7],
+  ]);
 });
