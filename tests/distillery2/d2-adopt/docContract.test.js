@@ -114,11 +114,13 @@ test('生成物の表は一括チェックの正本と一致し、各手順に�
 test('派遣の受け取りは今回の差分と書き込み範囲を照合し、進行役がステージする', () => {
   includesAll(dispatch, [
     'git ls-files --others --exclude-standard -z', 'git write-tree', ':(top,literal)', ':(top,glob)',
-    'new_files', '今回の変更を交差', '派遣前に存在しなかった通常ファイル', 'settings_files',
+    'new_files', '今回の変更を交差', '復旧用タグに無い通常ファイル', 'settings_files',
     '範囲に入らないもの', '差し戻す', 'git --literal-pathspecs add -A --', '進行役が',
   ]);
   assert.deepEqual([...dispatch.matchAll(/^\| (決定|要求|契約|画面|基盤|実装の記録) \|/gm)].map((match) => match[1]),
     ['決定', '要求', '契約', '画面', '基盤', '実装の記録']);
+  assert.match(dispatch, /差し戻し後も同じタグと同じ担当の範囲.*今回作ったファイルの修正を許す/);
+  assert.match(flow, /step_definitions\/\*\*` のうち復旧用タグに無い通常ファイルを作成・修正.*タグにある step 定義は保護対象/);
 });
 
 test('派遣の種類ごとに課題下書きの置き場と登録方法を示す', () => {
