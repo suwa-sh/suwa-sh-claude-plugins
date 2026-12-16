@@ -157,9 +157,11 @@ test('0.1.31 2-5: 参照の向き: 進行役が使う手順と各担当の乗り
         const adoptionLink = `../d2-adopt/references/adopt-${skill.slice(3)}.md`;
         if (adoptionRoles.has(skill) && f === path.join(plugin, 'skills', skill, 'SKILL.md')
           && text.slice(m.index).startsWith(adoptionLink) && /^[)#]/.test(text[m.index + adoptionLink.length])) continue;
-        // 乗り換えの進行役は通常の確認、前提、派遣と取り込みの手順を使う。
+        // 乗り換えの進行役は通常の確認、前提、派遣、基盤の目視確認と取り込みの手順を使う。
         if (skill === 'd2-adopt' && other === 'd2-run'
           && /^(?:routing|stage-decide|startup|subagent-template|pr-delivery)\.md[)#]/.test(text.slice(m.index + m[0].length))) continue;
+        if (skill === 'd2-adopt' && other === 'd2-run' && f === path.join(plugin, 'skills/d2-adopt/references/flow.md')
+          && text.slice(m.index + m[0].length).startsWith('stage-foundation.md#手順)')) continue;
         offenders.push(`${path.relative(plugin, f)}: ${m[0]}`);
       }
     }
