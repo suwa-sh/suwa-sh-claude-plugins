@@ -96,7 +96,7 @@
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
 | 乗り換え 決定 | `docs/adr/**`、`docs/nfr/**` |
 | 乗り換え 要求 | `docs/requirements/**` |
-| 乗り換え 契約 | `contracts/**` |
+| 乗り換え 契約 | `contracts/**`、正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore) |
 | 乗り換え 画面 | `docs/design/**` |
 | 乗り換え 基盤 | `<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>`、`features/**/*.feature`、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md`、`.gitignore`、`docs/README.md`、`<run>/reports/**`、既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する |
 | 乗り換え 実装の記録 | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**`、`<run>/reports/**`、`<run>/issues/<ts>_asbuilt_<slug>.md` |

@@ -437,9 +437,12 @@
   "adopt.contract": {
     "template_row": "乗り換え 契約",
     "write_set": [
-      "`contracts/**`"
+      "`contracts/**`",
+      "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
     ],
-    "notes": [],
+    "notes": [
+      "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
+    ],
     "allowed_writes": [
       {
         "id": "contracts-src",

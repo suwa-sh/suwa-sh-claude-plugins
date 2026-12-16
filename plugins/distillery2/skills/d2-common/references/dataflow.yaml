@@ -846,9 +846,12 @@ processes:
     template_row: "乗り換え 契約"
     write_set:
       - "`contracts/**`"
+      - "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
     reads: [legacy-adoption, adr, contracts-src, use-cases, feature, migrations]
     writes: [contracts-src]
     allowed_writes: [contracts-src]
+    notes:
+      - "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
   - id: adopt.design
     name: 乗り換えの画面
     skill: d2-design
