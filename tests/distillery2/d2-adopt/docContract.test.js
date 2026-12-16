@@ -43,6 +43,14 @@ test('commit を作る乗り換え操作は略記でも再試行でも attributi
   assert.match(flow, /`A begin`、`A update`、`A finish`[^\n]+必ず `--co-author "<attribution の値>"`[^\n]+再開と再試行/);
 });
 
+test('要求の形式と写しを確認し、決定を承認する前に非機能の理由を照合する', () => {
+  const step = number => flow.split(`## ${number}.`)[1].split(`## ${number + 1}.`)[0];
+  assert.match(step(3), /validateRequirements\.js docs\/requirements\/requirements\.yaml --json/);
+  assert.match(step(4), /verifyCopies --phase final --only documents[^\n]+H decisions[\s\S]+ページ 2/);
+  assert.match(step(5), /verifyCopies --phase final --only use-cases[\s\S]+H contracts[^\n]+verifyCopies --phase final --only contracts/);
+  assert.match(step(7), /verifyCopies --phase final --only contracts[^\n]+手順 4 と同じ決定の検査・レビュー・承認/);
+});
+
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
   const expected = Array.from({ length: 11 }, (_, i) => i + 1);
   assert.deepEqual([...adopt.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1])), expected);
@@ -124,8 +132,8 @@ test('生成物の表は一括チェックの正本と一致し、各手順に�
   const step7 = flow.split('## 7.')[1].split('## 8.')[0];
   let after = 0;
   for (const instruction of [
-    'A update --step 6 --pending-page null', 'compileContracts.js', 'compileRdbSchema.js',
-    '正本と機能対応の検査、`H contracts`、`H cross-cutting`', 'A update --step 6`',
+    'compileContracts.js', 'compileRdbSchema.js',
+    '正本と機能対応の検査、`H contracts`、`H cross-cutting`', 'A update --step 6 --pending-page null', 'A update --step 6`',
     'genRules.js', 'genArchTests.js', 'genConfig.js', 'genArchitectureDoc.js',
   ]) {
     const offset = step7.indexOf(instruction, after);

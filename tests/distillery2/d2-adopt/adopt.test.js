@@ -1547,6 +1547,15 @@ test('旧版に契約対応欄が無いときに担当が作った正本の対�
   assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /内容が一致しません/);
 });
 
+test('決定の受け取りの文書照合が非機能の理由の変更を拒む', (t) => {
+  const { repo } = fixture(t);
+  call(repo, 'copyDocuments', ref);
+  const args = [...ref, '--phase', 'final', '--only', 'documents'];
+  assert.equal(call(repo, 'verifyCopies', args).ok, true);
+  edit(repo, 'docs/nfr/nfr-grade.yaml', text => text.replace('毎日確認する', '毎週確認する'));
+  assert.match(call(repo, 'verifyCopies', args, 1).errors.join(' '), /非機能の等級または理由が一致しません/);
+});
+
 test('変更された欄・順・タグ行・本文・本番コード・別試行の記録を拒む', (t) => {
   const { repo } = fixture(t);
   const { scoped } = inspectScope(t, repo);
