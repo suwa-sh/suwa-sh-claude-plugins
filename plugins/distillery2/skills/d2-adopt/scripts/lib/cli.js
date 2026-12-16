@@ -54,7 +54,7 @@ function run(command) {
     if (command === 'remove-legacy') options['dry-run'] = { type: 'boolean' };
     if (command === 'verify-copies') Object.assign(options, { only: { type: 'string' }, phase: { type: 'string' } });
     if (command === 'test-results') Object.assign(options, {
-      mode: { type: 'string' }, reports: { type: 'string' }, before: { type: 'string' },
+      mode: { type: 'string' }, reports: { type: 'string' }, before: { type: 'string' }, 'retry-reports': { type: 'string' },
     });
     const { values: opts } = parseArgs({ options });
     demand(opts.repo, '--repo が必要です');
@@ -63,8 +63,9 @@ function run(command) {
     if (command === 'test-results') {
       demand(opts.reports, '--reports にレポート一覧を指定してください');
       demand(opts.mode === 'capture' || (opts.mode === 'compare' && opts.before), '--mode capture または --mode compare --before <JSON> を指定してください');
+      demand(!opts['retry-reports'] || opts.mode === 'compare', '--retry-reports は比較時だけ指定できます');
       const root = rootDir(opts.repo);
-      result = opts.mode === 'capture' ? capture(root, opts.reports) : compare(root, opts.before, opts.reports);
+      result = opts.mode === 'capture' ? capture(root, opts.reports) : compare(root, opts.before, opts.reports, opts['retry-reports']);
     } else {
       result = commands[command](C.openSource(opts), opts);
     }

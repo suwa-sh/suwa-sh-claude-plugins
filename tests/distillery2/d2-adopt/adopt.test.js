@@ -1721,7 +1721,7 @@ test('課題は完了した変更要求を除き、一部が保留の要求を�
   assert.match(call(repo, 'verifyCopies', [...ref, '--only', 'issues'], 1).errors[0], /件数/);
 });
 
-test('レポートを控え、同じテストの追加は許し、結果とスキップの変化は拒む', (t) => {
+test('レポートを控え、件数・名前・スキップ状態が変わると比較を止める', (t) => {
   const { repo } = fixture(t, { implemented: false });
   const manifest = 'reports.json';
   write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'report.tap', format: 'tap' }]));
@@ -1730,11 +1730,66 @@ test('レポートを控え、同じテストの追加は許し、結果とス�
   const before = call(repo, 'testResults', [...args, '--mode', 'capture']);
   write(repo, 'before.json', JSON.stringify(before));
   const compare = [...args, '--mode', 'compare', '--before', 'before.json'];
+  write(repo, 'report.tap', '1..2\nok 1 外部 # SKIP\nok 2 送信\n');
+  assert.equal(call(repo, 'testResults', compare).after, 2);
   write(repo, 'report.tap', '1..3\nok 1 外部 # SKIP\nok 2 追加\nok 3 送信\n');
-  assert.equal(call(repo, 'testResults', compare).after, 3);
-  write(repo, 'report.tap', '1..2\nok 1 外部\nnot ok 2 送信\n');
+  assert.match(call(repo, 'testResults', compare, 1).errors[0], /件数/);
+  write(repo, 'report.tap', '1..1\nok 1 送信\n');
+  assert.match(call(repo, 'testResults', compare, 1).errors[0], /件数/);
+  write(repo, 'report.tap', '1..2\nok 1 外部\nok 2 別件\n');
   assert.equal(call(repo, 'testResults', compare, 1).errors.length, 2);
 });
+
+test('前後とも失敗したテストは同じ結果とし、前だけ失敗したテストは名前を返す', (t) => {
+  const repo = testResultsRepo(t);
+  write(repo, 'report.tap', '1..2\nnot ok 1 送信\nnot ok 2 外部\n');
+  const capture = call(repo, 'testResults', ['--mode', 'capture', '--reports', 'reports.json']);
+  write(repo, 'before.json', JSON.stringify(capture));
+  const compare = ['--mode', 'compare', '--reports', 'reports.json', '--before', 'before.json'];
+  assert.equal(call(repo, 'testResults', compare).previously_failed.count, 0);
+  write(repo, 'report.tap', '1..2\nok 1 送信\nnot ok 2 外部\n');
+  assert.deepEqual(call(repo, 'testResults', compare).previously_failed, {
+    count: 1, items: [{ suite: '単体', name: '送信', path: ['送信'], before: 'failed', after: 'passed' }],
+  });
+  write(repo, 'report.tap', '1..2\nok 1 送信\nok 2 外部 # SKIP\n');
+  const failed = call(repo, 'testResults', compare, 1);
+  assert.match(failed.errors[0], /外部/);
+  assert.equal(failed.previously_failed.count, 1);
+});
+
+test('後だけ失敗したテストには再実行を求め、同じテストが通ったときだけ不安定として進む', (t) => {
+  const repo = testResultsRepo(t);
+  write(repo, 'report.tap', '1..2\nok 1 送信\nok 2 外部\n');
+  const capture = call(repo, 'testResults', ['--mode', 'capture', '--reports', 'reports.json']);
+  write(repo, 'before.json', JSON.stringify(capture));
+  const compare = ['--mode', 'compare', '--reports', 'reports.json', '--before', 'before.json'];
+  write(repo, 'report.tap', '1..2\nnot ok 1 送信\nok 2 外部\n');
+  const regression = { suite: '単体', name: '送信', path: ['送信'], before: 'passed', after: 'failed' };
+  const pending = call(repo, 'testResults', compare, 1);
+  assert.deepEqual(pending.retry_required, { count: 1, items: [regression] });
+  assert.deepEqual(pending.errors, []);
+
+  const retry = [...compare, '--retry-reports', 'retry/reports.json'];
+  write(repo, 'retry/reports.json', read(repo, 'reports.json'));
+  for (const result of ['not ok 1 送信', 'ok 1 外部', 'ok 1 送信 # SKIP']) {
+    write(repo, 'retry/report.tap', `1..1\n${result}\n`);
+    assert.match(call(repo, 'testResults', retry, 1).errors[0], /送信 の再実行で成功を確認できません/);
+  }
+  write(repo, 'retry/report.tap', '1..1\nok 1 送信\n');
+  const passed = call(repo, 'testResults', retry);
+  assert.deepEqual(passed.flaky, { count: 1, items: [{ ...regression, retry: 'passed' }] });
+  assert.equal(passed.retry_required.count, 0);
+  assert.equal(passed.after, 2);
+  assert.match(call(repo, 'testResults', [...compare, '--retry-reports', '../reports.json'], 1).errors[0], /相対パス/);
+});
+
+function testResultsRepo(t) {
+  const repo = tmp(t);
+  write(repo, 'tracked.txt', 'report fixture');
+  start(repo);
+  write(repo, 'reports.json', JSON.stringify([{ suite: '単体', file: 'report.tap', format: 'tap' }]));
+  return repo;
+}
 
 test('空・途中で切れた TAP と JUnit を控えず、正しい入れ子の TAP は控える', (t) => {
   const repo = tmp(t);
@@ -1787,7 +1842,9 @@ test('JUnit の両方の引用符、Cucumber の結果なし、TAP の親を前�
     if (format === 'cucumber-json') {
       assert.match(call(repo, 'testResults', capture, 1).errors[0], /step の結果.*Feature.*Scenario/);
     }
-    assert.match(call(repo, 'testResults', compare, 1).errors[0],
+    const rejected = call(repo, 'testResults', compare, 1);
+    if (format === 'tap') assert.equal(rejected.retry_required.count, 1);
+    else assert.match(rejected.errors[0],
       format === 'cucumber-json' ? /step の結果.*Feature.*Scenario/ : /結果が変わったか消えました/);
     write(repo, 'result', unnamed);
     call(repo, 'testResults', capture, 1);

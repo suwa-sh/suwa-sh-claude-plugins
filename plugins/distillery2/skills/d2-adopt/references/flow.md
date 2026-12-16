@@ -123,13 +123,15 @@
    | 実装あり | `X verifyCopies --phase final --only records` と完了済み機能ごとの実装記録の検査 |
 
    テスト結果の比較では、手順 2 で控えた旧版と同じテスト選択を使う。 `mkdir -p .distillery/logs/adoption/after` の後、その下にレポートを出し、前と同じ工程名で `.distillery/logs/adoption/after/reports.json` を作る。 `node <skills>/d2-adopt/scripts/testResults.js --repo <repo> --mode compare --reports .distillery/logs/adoption/after/reports.json --before .distillery/logs/adoption/before.json` で比較する。新しく足したテストは一括チェックで実行し、旧版の結果との比較には混ぜない。
+
+   比較の `errors` が空で `retry_required.count` が正なら、その時点の状態で `retry_required.items` のテストを 1 回だけ再実行する。名前で絞れない道具、または TAP の親グループが対象なら、該当する工程全体を回す。再実行のレポートは `.distillery/logs/adoption/after/retry/` に分け、先ほどと同じ工程名・形式で `.distillery/logs/adoption/after/retry/reports.json` を作る。元の前後のレポートを保持し、比較に `--retry-reports .distillery/logs/adoption/after/retry/reports.json` を足す。再開時にこの再実行の結果がそろっていれば、その結果を使う。 `errors` が残れば検査の失敗として扱う。比較が通ったら `flaky` と `previously_failed` の件数と一覧も控える。
 2. `X removeLegacy --scope <scope> --dry-run` の一覧とページ 1 の承認範囲を照合する。差し戻し後に新しい成果を足した場合は、その差分を名指しでステージしてから一覧を取る。`git diff --name-only <tag> --` で既存設定の差分、`git diff --name-only --diff-filter=A <tag> --` で追加ファイル、`git status --porcelain=v1 --ignored=matching --untracked-files=all` で残す未追跡ファイルを読む。未 commit の成果も含め、検査の全 JSON、当てはまった検査と該当しない理由を管理外の控えにまとめる。
 3. [ページ 3](pages.md#ページ-3-写しと検査の結果) で削除と取り込みの承認を人から得る。回答待ちは上の「ページ 2・3 の回答待ち」のとおり。**commit** は決定ログと、回答処理の結果の進行記録（`A update --step 9 --pending-page null`）。差し戻しで直した成果も再検査してから含める。
 
 ## 10. 旧版の削除と再検査
 
 1. `X removeLegacy --scope <scope> --dry-run` の削除対象と削除済みを合わせたパスの集合が手順 9 で承認した一覧と一致することを確かめ、`X removeLegacy --scope <scope>`。一覧が異なれば取りやめる。旧版の削除は同じ参照と範囲の控えで再実行できる。
-2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` の後、手順 9 の検査一式を同じ引数で回す。比較に使う旧版の設定や入力は復旧用タグの控えを使う。成功した検査の `counts` の整数と削除件数を、`copies_documents`、`removed_files` のような英小文字と数字と下線の名前（英小文字で始める）で区別する。0 以上の整数を値とする JSON オブジェクトを `.distillery/logs/adoption/counts.json` に控える。
+2. `node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` の後、手順 9 の検査を回し直す。比較に使う旧版の設定や入力は復旧用タグの控えを使い、削除後の初回と再実行のレポートは削除前の控えと分ける（手順 9 の `after/` を `after-removal/` に読み替える）。成功した検査の `counts` の整数と削除件数を、`copies_documents`、`removed_files` のような英小文字と数字と下線の名前（英小文字で始める）で区別する。0 以上の整数を値とする JSON オブジェクトを `.distillery/logs/adoption/counts.json` に控える。
 3. **commit** は旧版の削除と入口文書の更新。ここから中断した場合は検査の控えから手順 11 へ進む。検査が落ちて直せない場合は削除の途中でも取りやめる。
 
 ## 11. 取り込みと通常の流れへの復帰
@@ -137,7 +139,7 @@
 1. 手順 10 が commit 済みなら `A finish --counts <counts.json の内容>`。**commit** は完了の記録。完了済みの場合は記録の `kind`、`source_tag`、`counts` を使う。
 2. 文書だけ、または `deliverPr.js mode` が `local` を返す場合は `A integrate`。準備まで・実装ありで `pr` の場合は `R open` → `R wait` → `R merge`。[通常の PR](../../d2-run/references/pr-delivery.md) の前提と検査結果の扱いに従い、取り込み可能と確認したときに `R merge` を呼ぶ。タイムアウトなら控えた同じ PR の待ちから続ける。作成が途中なら `R open` を再実行する。リモートで取り込み済みの片付けは `R merge`。
 3. 取り込みに失敗したら出力を読む。main が進み、既存の取り込みの口で更新できない場合は、ブランチを手で操作せず、開始時の commit と取り込み先を示して停止する。取り込み済みの変更は通常の流れで扱う。
-4. 完了報告に復旧用のタグ名と開始 commit、各件数、残った課題、人が片付ける未追跡ファイル、手動の trust 設定を載せる。PR 側の片付けでタグが消えた場合も、開始 commit を復旧の起点として示す。中ハーネスの trust は `python3 <mh>/scripts/trust_status.py .` の結果を載せる。
+4. 完了報告に復旧用のタグ名と開始 commit、各件数、残った課題、人が片付ける未追跡ファイル、手動の trust 設定を載せる。削除後のテスト結果で不安定としたテストや前だけ落ちたテストがあれば、その件数と一覧を載せる。PR 側の片付けでタグが消えた場合も、開始 commit を復旧の起点として示す。中ハーネスの trust は `python3 <mh>/scripts/trust_status.py .` の結果を載せる。
 5. 通常の起動の前提を確認し、名指しを付けずに `node <skills>/d2-common/scripts/nextAction.js <repo>` を回し、返った結果に従う。先に片付ける未処理の課題などが無い場合は、文書だけは基盤の段、準備までは最初の機能、実装ありは次の機能へ進む。
 
 ## 取りやめ
