@@ -12,6 +12,8 @@ const { rows, keyed, sameKeys, json, nonempty, adrSection, unchecked, copiedRefe
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 const KINDS = ['openapi', 'asyncapi', 'cli-command', 'rdb-schema'];
 const RDB_ENTRY = new Set(['tables', 'domains']);
+// 正本の入口で、形式が値を決める欄 (DB の入口の版は d2-contract の rdbSchema.js が固定する)
+const FORMAT_FIELDS = { 'rdb-schema': new Set(['/schema_version']) };
 const TABLE = new Set(['name', 'description', 'columns', 'primary_key', 'indexes', 'foreign_keys', 'checks']);
 const INDEX = new Set(['name', 'unique', 'columns', 'where', 'description']);
 const remote = (value) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value);
@@ -460,7 +462,8 @@ function verifyItemDestinations(target, residual, dbItems, catalog, comparison) 
     const origin = planned.at(row.file, row.pointer);
     const original = planned.expand(origin.value, origin.file);
     const canonicalContract = catalog.get(residual.get(key).type);
-    if (canonicalContract) {
+    // 正本の形式が値を決める欄は、同じ欄の一致を求めない (元の値は行き先の欄で照合する)
+    if (canonicalContract && !FORMAT_FIELDS[residual.get(key).type]?.has(row.pointer)) {
       const slot = current.at(canonicalContract.entry, row.pointer, true);
       demand(slot.value === undefined || isDeepStrictEqual(original, current.expand(slot.value, slot.file)),
         `正本の同じ欄の値が元と一致しません: ${key}`);

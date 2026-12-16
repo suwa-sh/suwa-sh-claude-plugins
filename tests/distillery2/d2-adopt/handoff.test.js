@@ -759,6 +759,42 @@ test('文書だけでは全項目を予定に置き、基盤の契約担当が�
   verify(/予定の契約が比較元と一致しません/);
 });
 
+test('DB の入口の版は正本の形式の値にし、元の値は行き先の欄で照合する', (t) => {
+  const oldDb = `${old}/datastore/rdb-schema.yaml`;
+  const legacy = 'distillery.rdb-split/v0';
+  const { write, copyContracts, cli, git } = repo(t, (put) => {
+    put(oldDb, { schema_version: legacy, tables: [], roles: ['reader'] });
+  });
+  copyContracts();
+  const ledger = `${plan}/transfers.json`;
+  const file = `${plan}/${oldDb}`;
+  write(ledger, { elements: [], db_items: [{ file, pointer: '/schema_version' }, { file, pointer: '/roles' }] });
+  git('add', 'contracts');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '予定の契約を取り込む');
+  git('tag', '-d', 'before');
+  const verify = (error) => {
+    const result = cli('checkHandoff.js', ['contract-items'], ['--base', 'HEAD']);
+    const out = JSON.parse(result.stdout);
+    assert.equal(result.status, error ? 1 : 0, result.stdout);
+    if (error) assert.match(out.errors.join('\n'), error);
+  };
+  const db = 'contracts/db/rdb-schema.yaml';
+  write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema', source: 'db/rdb-schema.yaml' }] });
+  const items = (destination) => write(ledger, { elements: [], db_items: [
+    { file, pointer: '/schema_version', to: db, destination }, { file, pointer: '/roles', to: db, destination: '/roles' }] });
+  const entry = { schema_version: 'distillery2.rdb-split/v1', domains: [], roles: ['reader'] };
+  items('/metadata/legacy/schema_version');
+  write(db, { ...entry, metadata: { legacy: { schema_version: legacy } } });
+  verify();
+  write(db, { ...entry, metadata: { legacy: { schema_version: 'other' } } });
+  verify(/行き先の値が元と一致しません/);
+  items('/schema_version');
+  verify(/行き先の値が元と一致しません/);
+  items('/metadata/legacy/schema_version');
+  write(db, { ...entry, roles: ['writer'], metadata: { legacy: { schema_version: legacy } } });
+  verify(/値が元と一致しません/);
+});
+
 test('旧版の完了済み機能は実装記録から元の証拠を参照し、新しい試行を作らない', (t) => {
   const { dir, write } = repo(t, () => {});
   const run = '.distillery/runs/read-card';
