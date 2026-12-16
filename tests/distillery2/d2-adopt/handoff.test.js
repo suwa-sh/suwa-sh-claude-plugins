@@ -929,6 +929,62 @@ test('DB の入口の版は正本の形式の値にし、元の値は行き先�
   verify(/値が元と一致しません/);
 });
 
+test('移す表が無い準備済み構成は、DB の正本を置かずに旧版の入口の版を照合できる', (t) => {
+  const datastore = `${old}/datastore`;
+  const table = { name: 'cards', columns: [{ name: 'id', type: 'integer', nullable: false }] };
+  const version = 'distillery.rdb-split/v0';
+  const { write, copyContracts, check, cli, git } = repo(t, put => {
+    put('docs/impl/latest/uc-map.yaml', { use_cases: [] });
+    put(`${datastore}/rdb-schema.yaml`, { schema_version: version, domains: [{ id: 'cards', file: 'cards.yaml' }] });
+    put(`${datastore}/cards.yaml`, { tables: [table], notes: 'カードの保管' });
+  });
+  copyContracts();
+  write(uc, { use_cases: [{ uc_id: same, uc: 'カードを見る', slug: 'view-card' }] });
+  write(`${plan}/uc-index.yaml`, { mappings: [{ uc_id: same, contract: 'rdb-schema', element: 'cards' }] });
+  const elements = [{ type: 'rdb-schema', id: 'cards', uc_ids: [same], status: 'planned' }];
+  const file = `${plan}/${datastore}/rdb-schema.yaml`;
+  const metadata = 'contracts/db/legacy.json';
+  const format = { file, pointer: '/schema_version', to: metadata, destination: '/legacy_version' };
+  const notes = { file: `${plan}/${datastore}/cards.yaml`, pointer: '/notes', to: metadata, destination: '/notes' };
+  const transfers = row => write(`${plan}/transfers.json`, { elements, db_items: [row, notes] });
+  const legacyMetadata = { legacy_version: version, notes: 'カードの保管' };
+  transfers(format);
+  write(metadata, legacyMetadata);
+  assert.deepEqual(check('contracts'), { moved: 0, pending: 1, db_items: 2, unmapped_db_items: 0 });
+  write(metadata, { ...legacyMetadata, legacy_version: '別の版' });
+  check('contracts', /行き先の値が元と一致しません/);
+  write(metadata, legacyMetadata);
+  const adr = 'docs/adr/0001-db.md';
+  write(adr, `---\nid: "0001"\n---\n## 旧版\n- 元の項目: \`${file}#/schema_version\`\n`);
+  transfers({ ...format, to: adr, destination: '旧版' });
+  check('contracts', /入口の形式欄.*YAML・JSON/);
+  transfers({ ...format, to: 'contracts/policy.md', destination: 'copy' });
+  check('contracts', /入口の形式欄.*YAML・JSON/);
+  transfers({ ...format, destination: '' });
+  check('contracts', /入口の形式欄.*YAML・JSON/);
+
+  // 文書だけの場合の比較元から、最初の表を正本へ移す。
+  write(`${plan}/transfers.json`, { elements, db_items: [
+    { file, pointer: format.pointer }, { file: notes.file, pointer: notes.pointer },
+  ] });
+  git('add', 'contracts/planned');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '予定の契約を取り込む');
+  const db = 'contracts/db/rdb-schema.yaml';
+  write('contracts/contracts.json', { contracts: [{ type: 'rdb-schema', source: 'db/rdb-schema.yaml' }] });
+  const canonical = { schema_version: 'distillery2.rdb-split/v1', domains: [{ id: 'cards', file: 'cards.yaml' }] };
+  write(db, canonical);
+  write('contracts/db/cards.yaml', { tables: [table] });
+  transfers(format);
+  const verify = () => cli('checkHandoff.js', ['contract-items'], ['--base', 'HEAD']);
+  const disconnected = verify();
+  assert.equal(disconnected.status, 1, disconnected.stdout);
+  assert.match(JSON.parse(disconnected.stdout).errors[0], /入口からたどれません/);
+  write(db, { ...canonical, legacy: { $ref: 'legacy.json' } });
+  const connected = verify();
+  assert.equal(connected.status, 0, connected.stdout);
+  assert.deepEqual(JSON.parse(connected.stdout).counts, { db_items: 2, unmapped_db_items: 0 });
+});
+
 test('DB の分割ファイル直下の版は入口の形式欄として扱わない', (t) => {
   const dir = `${old}/datastore`;
   const { write, copyContracts, cli, git } = repo(t, (put) => {

@@ -55,12 +55,15 @@ test('要求の形式と写しを確認し、決定を承認する前に非機�
   assert.match(step(7), /手順 7 の回答待ちから再開したら、この再承認の回答処理から続ける/);
 });
 
-test('DB の入口の元の版を同じ正本からたどれる別の欄に移す', () => {
+test('DB の入口の元の版を保存し、正本を置いたら入口からの到達性も照合する', () => {
+  assert.match(step(7), /表が 0 件なら DB 契約を置かず、旧版の DB の入口の版を `contracts\/` の YAML・JSON の欄で照合する/);
   const items = contract.split('DB の入口の `schema_version` は')[1].split('\n')[0];
   includesAll(items, [
-    '正本の形式の値を保つ',
+    'DB の正本がある場合は正本の形式の値を保つ',
     '正本の入口からたどれる YAML・JSON の別の欄 (`/metadata/legacy/schema_version` など) に移し',
     '`destination` にその欄の JSON Pointer を書く',
+    'DB の正本が無い場合は、元の値を `contracts/` の YAML・JSON の欄に保存する',
+    '最初の表を正本に移すときは `contract-items` で、その行き先を正本の入口からたどれることも確かめる',
     'この値の行き先に ADR や規約の写しは指定できない',
     '分割ファイルの直下にある `schema_version` は、元と同じ欄の値も保つ',
   ]);

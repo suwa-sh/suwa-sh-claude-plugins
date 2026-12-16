@@ -468,9 +468,14 @@ function verifyItemDestinations(target, residual, dbItems, catalog, comparison) 
     const structuredDestination = /^contracts\/(?!planned\/|generated\/).+\.(?:ya?ml|json)$/i.test(row.to)
       && typeof row.destination === 'string' && (!row.destination || row.destination.startsWith('/'));
     if (formatField) {
-      demand(canonicalContract && structuredDestination && row.destination
-        && (row.to !== canonicalContract.entry || row.destination !== row.pointer),
-      `入口の形式欄の元の値は正本の入口からたどれる別の欄に移してください: ${key}`);
+      if (canonicalContract) {
+        demand(structuredDestination && row.destination
+          && (row.to !== canonicalContract.entry || row.destination !== row.pointer),
+        `入口の形式欄の元の値は正本の入口からたどれる別の欄に移してください: ${key}`);
+      } else {
+        demand(structuredDestination && row.destination,
+          `入口の形式欄の元の値は正本の置き場の YAML・JSON の欄に移してください: ${key}`);
+      }
     } else if (canonicalContract) {
       // 分割ファイルの同名欄は、入口の形式欄ではなく移管先のファイルで照合する。
       const slotFile = formatPointer && structuredDestination && canonicalContract.members.has(row.to)
