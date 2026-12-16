@@ -33,6 +33,12 @@ test('YAML の導入先は案内のすべてでリポ外の置き場になる', 
   }
 });
 
+test('公開しない確認ページの控えと再表示にローカルパスを使える', () => {
+  includesAll(flow, ['`opened.file` を `<repo>` から絶対パスに直す', '公開したページは `url` も添える',
+    '`state.pending_page` にある URL とローカルパスのうち控えたものを示す']);
+  assert.match(adopt, /await-page[^\n]+URL とローカルパスのうち控えたもの/);
+});
+
 test('流れは手順 1〜11 を順に持ち、手順 2〜11 の commit を指示する', () => {
   const expected = Array.from({ length: 11 }, (_, i) => i + 1);
   assert.deepEqual([...adopt.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1])), expected);

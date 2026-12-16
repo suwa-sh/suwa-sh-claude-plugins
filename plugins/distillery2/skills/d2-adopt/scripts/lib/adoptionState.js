@@ -66,8 +66,10 @@ const validCounts = (counts) => object(counts) && Object.keys(counts).length > 0
 
 function validPage(page) {
   if (page === null) return true;
-  return object(page) && [2, 3].includes(page.number)
-    && typeof page.url === 'string' && /^https?:\/\/[^\s]+$/i.test(page.url);
+  if (!object(page) || ![2, 3].includes(page.number)) return false;
+  const validUrl = typeof page.url === 'string' && /^https?:\/\/[^\s]+$/i.test(page.url);
+  const validFile = typeof page.file === 'string' && path.isAbsolute(page.file) && !/[\u0000-\u001f]/.test(page.file);
+  return (validUrl || validFile) && (page.url === undefined || validUrl) && (page.file === undefined || validFile);
 }
 
 function parseRecord(text) {
@@ -505,7 +507,7 @@ function update(opts) {
   }
   if (opts['pending-page'] !== undefined) {
     state.pending_page = JSON.parse(opts['pending-page']);
-    demand(validPage(state.pending_page), '--pending-page は {"number":2 または 3,"url":"https://…"} か null を指定してください');
+    demand(validPage(state.pending_page), '--pending-page は number (2 または 3) と url (http(s)) または file (絶対パス) を持つ JSON か null を指定してください');
   }
   commitState(root, previous, state, `chore: distillery2 adoption step ${state.step}`, { stagedWork: true });
   return currentAdoption(root);

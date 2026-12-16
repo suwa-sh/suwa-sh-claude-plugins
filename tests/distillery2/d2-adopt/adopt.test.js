@@ -646,6 +646,30 @@ test('記録の更新は作業ブランチで行い、確認ページから再�
   assert.equal(adoption(repo, 'abort').action, 'unchanged');
 });
 
+test('公開しない確認ページを通常の控えと進行記録に残し、次の起動で待つ', (t) => {
+  const { repo } = fixture(t, { change: target =>
+    edit(target, '.gitignore', text => text + '\n.distillery/logs/\n') });
+  adoptionRepo(repo);
+  const begun = adoption(repo, 'begin');
+  const local = '.distillery/logs/reviews/決定の確認.html';
+  write(repo, local, '<html lang="ja"></html>');
+  const decision = path.join(PLUGIN, 'd2-common/scripts/decisionLog.js');
+  const openedPage = spawnSync(process.execPath, [decision, 'page-open', '--root', repo,
+    '--stage', 'decide', '--file', path.join(repo, local), '--ask', 'page:decide:approve'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(openedPage.status, 0, openedPage.stdout + openedPage.stderr);
+  const { opened } = JSON.parse(openedPage.stdout);
+  for (const invalid of [{ number: 2 }, { number: 2, file: opened.file }, { number: 2, url: 'file:///tmp/page.html' }]) {
+    assert.match(adoption(repo, 'update', ['--pending-page', JSON.stringify(invalid)], 1).errors[0], /絶対パス/);
+  }
+  assert.equal(adoption(repo, 'detect').state.pending_page, null);
+  const page = { number: 2, file: path.resolve(repo, opened.file) };
+  adoption(repo, 'update', ['--pending-page', JSON.stringify(page)]);
+  const resumed = adoption(repo, 'detect');
+  assert.equal(resumed.next, 'await-page');
+  assert.equal(resumed.state.step, begun.state.step);
+  assert.deepEqual(resumed.state.pending_page, page);
+});
+
 test('進行記録と成果を一緒に commit し、記録の書き込み・ステージの後の中断を再試行できる', (t) => {
   const { repo } = fixture(t);
   adoptionRepo(repo);

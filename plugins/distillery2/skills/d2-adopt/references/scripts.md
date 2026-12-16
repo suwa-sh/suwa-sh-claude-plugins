@@ -33,7 +33,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 | `workspace` | 引数なし | 対象リポの実体パスから決まる、リポと Git 管理領域の外の専用ディレクトリを用意し、絶対パスを `directory` に返す。同じ worktree では再開時も同じ場所を使う |
 | `detect` | `--source <仕様の置き場>` | `action: normal\|adopt\|resume\|stop`。`adopt` に `source: {root, prefix}`、`stop` に `errors` (exit 1)。作業ブランチの記録と復旧用タグから乗り換えを見つける。リモートの main に取り込まれていれば片付けを返す。確認に一時ファイルが必要な場合はリポと Git 管理領域の外に置き、終了時に消す |
 | `begin` | 同上 | 確認ページ 1 の承認後に呼ぶ。点検をやり直し、変更のない main から復旧用タグと最初の進行記録を持つ `adopt/legacy` を作って切り替える。手元か読み取れたリモートに同名ブランチがあれば止まる。リモートを読めない場合は push 時に確認する。再実行時は続きの記録を返す |
-| `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | この手順の成果だけを `git add` してから呼ぶ。ステージしていない変更や無視対象外の未追跡ファイルがあれば止まる。ステージした成果と進行記録を一緒に commit する。答え待ちは `{"number":2,"url":"https://…"}` (ページ 2 または 3)、答えを処理したら `null` |
+| `update` | `--step <完了した手順番号>` と `--pending-page '<JSON>'` のうち更新する欄 | この手順の成果だけを `git add` してから呼ぶ。ステージしていない変更や無視対象外の未追跡ファイルがあれば止まる。ステージした成果と進行記録を一緒に commit する。答え待ちはページ番号 `number` (2 または 3) と、`file` (ローカルの絶対パス) または `url` (http(s)) を持つ JSON。両方を指定できる。答えを処理したら `null` |
 | `finish` | `--counts '<件数名と 0 以上の整数の JSON オブジェクト>'` | 手順 10 と回答待ちの処理を `update` で commit した後に呼ぶ。取り込み用の記録を作り、そのファイルだけを commit する |
 | `integrate` | 引数なし | 手元で取り込む。作業ブランチの先頭の完了記録と作業ツリーが揃い、PR の控えが無いときに main を早送りする。`action: integrated, commit`。復旧用タグと作業ブランチは残す。リモートの main に取り込み済みなら片付けを案内する |
 | `abort` | 引数なし | `{action: aborted, commit, left_untracked: [リポ相対パス, …]}` または `{action: unchanged}`。`begin` 前なら何もしない。開始後は開始場所、作業ブランチの利用状況、main と復旧用タグ、作業ツリーを確かめる。未 commit の変更や無視対象外の未追跡ファイルがあれば列挙して止まる。リモートを読めない場合や、main に取り込み済みの場合も止まる。リモートの同名ブランチが今回の履歴と確かめられた場合は、PR を閉じてリモートのブランチと PR の控えを片付けるよう案内する。出所が不明なら持ち主と用途の確認を案内する。取りやめを始めるときは Git の参照に記録し、main へ切り替えて手元の hook 設定を復元し、作業ブランチ、タグ、取りやめの印をまとめて削除する |
@@ -45,7 +45,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 |---|---|
 | 手順番号 | その手順を続ける |
 | `switch-branch` | 開始した worktree の変更のない main から `begin` を呼ぶ |
-| `await-page` | 控えた確認ページの答えを読む |
+| `await-page` | `state.pending_page` の `file` または `url` が指す確認ページの答えを読む |
 | `finish` | 手順 10 が commit 済み。 `finish` に件数を渡す |
 | `retry-update` / `retry-finish` | 作業ツリーかステージの記録が先頭の commit と違う。 `retry: {step, pending_page}` または `retry: {counts}` があれば、その値を使い中断した操作を再試行する。記録が読めない場合は `retry` が付かないので、中断時の引数を確認する |
 | `integrate` | 完了記録が commit 済み。手元なら `integrate`、PR なら `deliverPr.js open\|merge` で取り込む。最初の push はリモートに同名ブランチが無いときに行う。やり直すときは控えにある送信先と、送信を許可した完了 commit をリモートの先頭と照合する。取り込み先の main が進んだ場合は、開始時の commit を作業ブランチの履歴に残したまま、main の変更を取り込んで再確認する |
