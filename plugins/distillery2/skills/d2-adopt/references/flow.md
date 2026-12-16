@@ -33,7 +33,7 @@
 
 この手順で作り直すもの。なし（[入力と時点](regeneration.md)）。
 
-1. `git branch --show-current` で今のブランチを読む。`main` 以外（空欄を含む）なら停止する。`node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source>` を回す。失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。YAML ライブラリが見つからない場合は、[導入方法](scripts.md) の `npm install --prefix <workspace> --no-save yaml` で用意し、判定と点検をやり直す。
+1. `git branch --show-current` で今のブランチを読む。`main` 以外（空欄を含む）なら停止する。`node <skills>/d2-adopt/scripts/inspect.js --repo <repo> --source <source>` を回す。判定か点検で旧版の YAML ライブラリが見つからない場合は、`A workspace` で置き場を用意し、[導入方法](scripts.md) の `npm install --prefix <workspace> --no-save yaml` を回す。起動の判定を同じ引数でやり直し、`adopt` なら点検をやり直す。点検がほかの理由で失敗したら `errors`、`old_shape`、`dirty` の該当項目を示して停止する。
 2. `node <skills>/d2-common/scripts/prereq.js <repo>` でスキルの前提を読む。中ハーネスの未展開は手順 2 に回す。スキルが足りないときは [起動の前提](../../d2-run/references/startup.md#手順-0-前提の確認) に従って止まる。
 3. 点検結果と旧版の CI、設定、文書を読む。既存ファイルから、手順 2・7・8 が編集する設定をパスごとに列挙する。正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合に限り、採用済みの依存管理のリポ直下の依存一覧と lockfile をパスで列挙する。既存のものを承認と `--allow-setting` の対象にし、新規のものは追加予定として承認を得る。生成器で更新する `docs/README.md`・`docs/feedback/README.md` が既存ファイルなら、変更するパスに含める。既存の指示ファイルの扱いと全体横断文書の行き先案もここで示す。保護対象に当たるパスは設定に含めない。旧版の `design/latest/design-event.yaml` に画面があれば、画面一覧と Storybook のソースの置き場も控える。
 4. [ページ 1](pages.md#ページ-1-乗り換えの範囲) を提示する。プロジェクトを読み取り専用に保つため、`<workspace>/page1.html` に出す。承認の ID は `page:adopt-scope:approve`。答えは人に求める。範囲変更なら点検とページ提示を繰り返す。取りやめなら終了する。承認まで commit はない。

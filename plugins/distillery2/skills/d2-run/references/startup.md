@@ -12,7 +12,7 @@ d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 
 | `normal` | 手順 0 を行う |
 | `adopt` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、手順 1 から始める |
 | `resume` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、`next` が示す続きへ進む。取りやめの途中は `node <skills>/d2-adopt/scripts/adoptionState.js abort --repo .` を再実行する |
-| `stop` (exit 1) | `errors` の理由を示して止まる |
+| `stop` (exit 1) | 旧版の YAML ライブラリが見つからない場合は [乗り換えの手順 1](../../d2-adopt/references/flow.md#1-点検と範囲の確認) の導入と再判定を行う。ほかの場合は `errors` の理由を示して止まる |
 
 乗り換えでは `normal` 用の手順 0 へ入らず、確認ページ 1 の承認を待つ。
 書き込み先を絞って起動する場合は、対象リポと同じ親ディレクトリに `adoptionState.js workspace` が用意する [リポ外の作業用の置き場](../../d2-adopt/references/scripts.md#起動と進行の記録) への書き込みを許可する。

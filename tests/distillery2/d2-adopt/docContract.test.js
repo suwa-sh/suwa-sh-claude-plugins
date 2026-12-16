@@ -15,6 +15,8 @@ const dispatch = read('d2-adopt/references/dispatch.md');
 const { GENERATORS } = require(path.join(skills, 'd2-common/scripts/lib/generators'));
 const run = read('d2-run/SKILL.md');
 const startup = read('d2-run/references/startup.md');
+const contract = read('d2-adopt/references/adopt-contract.md');
+const step = number => flow.split(`## ${number}.`)[1].split(`## ${number + 1}.`)[0];
 
 function includesAll(text, values) {
   for (const value of values) assert.ok(text.includes(value), `記載が必要: ${value}`);
@@ -208,14 +210,17 @@ test('保護対象の変更が必要なら停止し、開始後の戻し方は a
   includesAll(flow, ['取りやめの答えは作業ブランチへ記録せず', '同じページを示し、人にもう一度答えてもらう']);
 });
 
-test('起動の判定は normal・adopt・resume・stop と取りやめを分ける', () => {
-  includesAll(run, ['adoptionState.js detect', '`normal` は手順 0', '`adopt` は', '`resume` は', '`stop` は理由', '取りやめの途中は `abort`']);
+test('起動時に YAML が不足した場合は導入と再判定に進み、ほかの失敗では止まる', () => {
+  includesAll(run, ['adoptionState.js detect', '`normal` は手順 0', '`adopt` は', '`resume` は',
+    '`stop` は [起動時の判定表](references/startup.md#乗り換えの判定) に従う', '取りやめの途中は `abort`']);
   const section = startup.split('## 手順 0')[0];
   assert.deepEqual(
     [...section.matchAll(/^\| `(normal|adopt|resume|stop)`.*?\| (.+) \|$/gm)].map((m) => m[1]),
     ['normal', 'adopt', 'resume', 'stop'],
   );
   includesAll(section, ['手順 0 を行う', '手順 1 から始める', '`next` が示す続き', 'adoptionState.js abort --repo .', '`errors` の理由']);
+  assert.match(section, /\| `stop`[^\n]+旧版の YAML ライブラリが見つからない場合は \[乗り換えの手順 1\]\(\.\.\/\.\.\/d2-adopt\/references\/flow\.md#1-点検と範囲の確認\) の導入と再判定を行う/);
+  assert.match(step(1), /YAML ライブラリが見つからない場合は[^\n]+npm install --prefix <workspace> --no-save yaml[^\n]+起動の判定を同じ引数でやり直し、`adopt` なら点検をやり直す/);
 });
 
 test('再開表は next ごとに操作と再開条件を示す', () => {

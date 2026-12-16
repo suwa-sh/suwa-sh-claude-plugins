@@ -95,8 +95,7 @@ function oldFiles(repo) {
   write(repo, 'docs/other.md', '独自の文書\n');
 }
 
-function fixture(t, { implemented = true, sourceApart = false, change = () => {} } = {}) {
-  const repo = tmp(t);
+function fixture(t, { implemented = true, sourceApart = false, change = () => {}, repo = tmp(t) } = {}) {
   const specs = sourceApart ? tmp(t) : repo;
   oldFiles(specs);
   write(repo, 'AGENTS.md', '# プロジェクトの指示\n');
@@ -1187,7 +1186,8 @@ use_cases: # 順番
 });
 
 test('旧版 YAML の依存が無いと止まり、片方ずつ導入しても結果が一致する', (t) => {
-  const { repo } = fixture(t, { change: (target) => {
+  const parent = tmp(t);
+  const { repo } = fixture(t, { repo: path.join(parent, 'repo'), change: (target) => {
     edit(target, REQ, (text) => text + `extra: &details
   double: "一行目
     二行目"
@@ -1210,7 +1210,7 @@ alias: *details
     edit(target, 'docs/nfr/latest/nfr-grade.yaml', (text) =>
       text.replace('毎日確認する', '"毎日\n                  確認する"'));
   } });
-  const isolated = path.join(tmp(t), 'distillery2');
+  const isolated = path.join(parent, 'cache', 'distillery2');
   fs.cpSync(path.join(PLUGIN, '..'), isolated, { recursive: true });
   const env = { ...process.env };
   delete env.NODE_PATH;
@@ -1231,6 +1231,16 @@ alias: *details
     assert.match(failed.errors[0], /ライブラリ .* が見つかりません.*npm install --prefix <directory> --no-save yaml/);
   }
 
+  const parentModule = 'node_modules/yaml/index.js';
+  write(parent, parentModule, 'module.exports = {};');
+  assert.match(run('inspect', [], 1).errors[0], /見つかりません/);
+  assert.match(run('adoptionState', ['detect'], 1).errors[0], /見つかりません/);
+  const escapedEntry = path.join(repo, 'node_modules/yaml/index.js');
+  fs.mkdirSync(path.dirname(escapedEntry), { recursive: true });
+  fs.symlinkSync(path.join(parent, parentModule), escapedEntry);
+  assert.match(run('inspect', [], 1).errors[0], /許可した node_modules から外れています/);
+  fs.rmSync(path.join(repo, 'node_modules'), { recursive: true });
+
   const results = [];
   for (const name of ['yaml', 'js-yaml']) {
     const module = path.join(repo, 'node_modules', name);
@@ -1248,6 +1258,8 @@ alias: *details
   fs.unlinkSync(outsideModule);
   fs.cpSync(path.dirname(require.resolve('yaml/package.json')), outsideModule, { recursive: true });
   assert.deepEqual(run('inspect'), results[0]);
+  assert.equal(run('adoptionState', ['detect']).action, 'adopt');
+  fs.rmSync(path.join(parent, 'node_modules'), { recursive: true });
   assert.equal(git(repo, ['status', '--porcelain']), '');
   fs.rmSync(outsideModule, { recursive: true });
 

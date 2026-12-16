@@ -1,9 +1,9 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
-const { resolveDep } = require('../../../d2-common/scripts/lib/resolveDep');
+const { SKILLS_ROOT, PLUGIN_ROOT } = require('../../../d2-common/scripts/lib/resolveDep');
 
-const options = { env: 'D2_YAML_MODULE' };
 const idSpelling = /^(?:[0-9a-f]{8}|[0-9a-f]{12})$/;
 const parsers = new Map();
 
@@ -70,9 +70,11 @@ function jsYamlParser(yaml) {
 }
 
 function legacyYamlParser(cwd) {
-  const key = JSON.stringify([cwd || process.cwd(), process.env[options.env] || '']);
+  const dir = cwd || process.cwd();
+  const override = process.env.D2_YAML_MODULE;
+  const key = JSON.stringify([dir, override || '']);
   if (parsers.has(key)) return parsers.get(key);
-  const resolved = resolveDep('yaml', { ...options, cwd }) || resolveDep('js-yaml', { cwd }) || workspaceYaml(cwd);
+  const resolved = override ? path.resolve(override) : installedYaml(dir);
   const remedy = 'adoptionState.js workspace --repo <repo> が返す directory に npm install --prefix <directory> --no-save yaml で導入するか、D2_YAML_MODULE にモジュールの絶対パスを指定してください。';
   if (!resolved) throw new Error(`旧版の YAML を読むライブラリ (yaml または js-yaml) が見つかりません。 ${remedy}`);
   try {
@@ -85,17 +87,36 @@ function legacyYamlParser(cwd) {
   }
 }
 
-function workspaceYaml(cwd) {
-  const { gitRoot, inside, locate } = require('./io');
-  const root = gitRoot(cwd || process.cwd());
-  if (!root) return null;
-  const dir = require('./workspace').workspace(root);
-  const packageDir = locate(dir, 'node_modules/yaml');
+function localModule(root, name) {
+  const { demand, inside, locate, lstat } = require('./io');
+  const modules = locate(root, 'node_modules');
+  if (!lstat(modules)?.isDirectory()) return null;
   let entry;
-  try { entry = require.resolve(packageDir); }
+  // パッケージ名を探索させず、許可した node_modules の直下を絶対パスで指定する。
+  try { entry = fs.realpathSync(require.resolve(locate(root, `node_modules/${name}`))); }
   catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
-  if (!inside(packageDir, entry)) throw new Error(`YAML の読み込み先が作業用の置き場から外れています: ${path.relative(dir, entry)}`);
+  demand(inside(modules, entry), `YAML の読み込み先が許可した node_modules から外れています: ${entry}`);
   return entry;
+}
+
+function installedYaml(cwd) {
+  const { gitRoot, rootDir } = require('./io');
+  const root = gitRoot(cwd);
+  // 配布先の親を開発用リポと見なさない。
+  const development = gitRoot(PLUGIN_ROOT);
+  const installed = new Set([
+    root || rootDir(cwd),
+    development === rootDir(path.resolve(PLUGIN_ROOT, '../..')) ? development : null,
+    rootDir(PLUGIN_ROOT),
+    rootDir(path.join(SKILLS_ROOT, 'd2-common')),
+  ].filter(Boolean));
+  for (const name of ['yaml', 'js-yaml']) {
+    for (const dir of installed) {
+      const found = localModule(dir, name);
+      if (found) return found;
+    }
+  }
+  return root ? localModule(require('./workspace').workspace(root), 'yaml') : null;
 }
 
 function parseLegacyYaml(text, cwd) {
