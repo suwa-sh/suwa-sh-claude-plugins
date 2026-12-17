@@ -255,25 +255,39 @@ function listByGlobs(root, globs) {
     }
     return target;
   };
+  const ancestors = new Set();
   const walk = (rel) => {
     const abs = path.join(realRoot, rel);
+    let target;
     let entries;
     try {
-      if (inside(abs, rel) !== abs) return;
-      entries = fs.readdirSync(abs, { withFileTypes: true });
+      target = inside(abs, rel);
+      if (ancestors.has(target)) throw new Error(`シナリオの探索先が循環しています: ${rel}`);
+      entries = fs.readdirSync(target, { withFileTypes: true });
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+      if (error.code === 'ELOOP') throw new Error(`シナリオの探索先が循環しています: ${rel}`, { cause: error });
       throw error;
     }
+    ancestors.add(target);
     for (const e of entries) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(r);
-      else if (res.some((re) => re.test(r))) {
-        if (e.isFile()) out.add(r);
-        else if (e.isSymbolicLink() && fs.statSync(inside(path.join(realRoot, r), r)).isFile()) out.add(r);
+      if (e.isDirectory()) { walk(r); continue; }
+      const matches = res.some(re => re.test(r));
+      if (e.isFile() && matches) out.add(r);
+      if (!e.isSymbolicLink()) continue;
+      let stat;
+      try { stat = fs.statSync(inside(path.join(realRoot, r), r)); }
+      catch (error) {
+        if (error.code === 'ENOENT' && !matches) continue;
+        if (error.code === 'ELOOP') throw new Error(`シナリオの探索先が循環しています: ${r}`, { cause: error });
+        throw error;
       }
+      if (stat.isDirectory()) walk(r);
+      else if (stat.isFile() && matches) out.add(r);
     }
+    ancestors.delete(target);
   };
   for (const dir of outermost(globs.map(staticRoot))) walk(dir);
   return [...out].sort();

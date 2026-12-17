@@ -33,7 +33,7 @@ const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { parseFeature } = require('../../d2-common/scripts/lib/gherkin');
 const { acceptanceIndex, hasAcceptanceIds, hasNoAcceptance, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
-const { loadScenarios, acceptanceFeatureFiles, effectiveTags, criteriaTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath, globToRe } = require('../../d2-common/scripts/lib/scenarios');
+const { loadScenarios, acceptanceFeatureFiles, effectiveTags, criteriaTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath, globToRe, staticRoot } = require('../../d2-common/scripts/lib/scenarios');
 
 function parseArgs(argv) {
   const o = { files: [] };
@@ -121,13 +121,36 @@ function readBaseline(root, base) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const rev = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
   const realRoot = fs.realpathSync(root);
-  const entries = new Map(git('ls-tree', '-r', '-z', rev).split('\0').filter(Boolean).map(line => {
+  const entries = new Map(git('ls-tree', '-r', '-t', '-z', rev).split('\0').filter(Boolean).map(line => {
     const tab = line.indexOf('\t');
     const [mode, type, oid] = line.slice(0, tab).split(' ');
     return [line.slice(tab + 1), { mode, type, oid }];
   }));
   const blob = entry => git('cat-file', 'blob', entry.oid);
-  return { realRoot, entries, blob };
+  const children = new Map();
+  for (const file of entries.keys()) {
+    const dir = path.posix.dirname(file);
+    if (!children.has(dir)) children.set(dir, []);
+    children.get(dir).push(path.posix.basename(file));
+  }
+  function resolve(file, seen = new Set()) {
+    const parts = file.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const prefix = parts.slice(0, i).join('/');
+      const entry = entries.get(prefix);
+      if (entry?.mode !== '120000') continue;
+      if (seen.has(prefix)) throw new Error(`比較元のリンクが循環しています: ${file}`);
+      seen.add(prefix);
+      const abs = path.resolve(realRoot, path.dirname(prefix), blob(entry));
+      const target = path.relative(realRoot, abs);
+      if (target === '..' || target.startsWith(`..${path.sep}`) || path.isAbsolute(target)) {
+        throw new Error(`比較元のリンクがリポの外を指しています: ${file}`);
+      }
+      return resolve(path.posix.join(target, ...parts.slice(i)), seen);
+    }
+    return file || '.';
+  }
+  return { realRoot, entries, blob, children, resolve };
 }
 
 // 置き場の外では、比較元に同じ名前のシナリオが持っていた対応だけを引き継ぐ。
@@ -144,24 +167,30 @@ function existingInlineCriteria(before, slug, main) {
   return counts;
 }
 
-function acceptanceChanges({ realRoot, entries, blob }, layout, slug, target, currentFiles, inlineCovered) {
+function acceptanceChanges({ realRoot, entries, blob, children, resolve }, layout, slug, target, currentFiles, inlineCovered) {
   const globs = layout.acceptance.map(globToRe);
+  const files = new Map();
+  const ancestors = new Set();
+  function walk(file) {
+    const targetPath = resolve(file);
+    const names = children.get(targetPath);
+    if (!names) {
+      if (globs.some(glob => glob.test(file))) files.set(file, targetPath);
+      return;
+    }
+    if (ancestors.has(targetPath)) throw new Error(`比較元の受入のリンクが循環しています: ${file}`);
+    ancestors.add(targetPath);
+    for (const name of names) {
+      if (name === 'node_modules' || name === '.git') continue;
+      walk(file ? `${file}/${name}` : name);
+    }
+    ancestors.delete(targetPath);
+  }
+  for (const dir of new Set(layout.acceptance.map(staticRoot))) walk(dir);
+
   const baseline = new Map();
   const missing = new Set(target.items.filter(item => item.text !== null && !inlineCovered.has(item.id)).map(item => item.id));
-  for (const file of entries.keys()) {
-    if (!file.endsWith('.feature') || !globs.some(glob => glob.test(file)) || file.split('/').includes('node_modules')) continue;
-    let targetPath = file;
-    const links = new Set();
-    while (entries.get(targetPath)?.mode === '120000') {
-      if (links.has(targetPath)) throw new Error(`比較元の受入のリンクが循環しています: ${file}`);
-      links.add(targetPath);
-      const link = blob(entries.get(targetPath));
-      const abs = path.resolve(realRoot, path.dirname(targetPath), link);
-      targetPath = path.relative(realRoot, abs);
-      if (targetPath === '..' || targetPath.startsWith(`..${path.sep}`) || path.isAbsolute(targetPath)) {
-        throw new Error(`比較元の受入のリンクがリポの外を指しています: ${file}`);
-      }
-    }
+  for (const [file, targetPath] of files) {
     const entry = entries.get(targetPath);
     if (entry?.type !== 'blob') throw new Error(`比較元の受入のファイルを読めません: ${file}`);
     const text = blob(entry);
@@ -178,7 +207,8 @@ function acceptanceChanges({ realRoot, entries, blob }, layout, slug, target, cu
     const old = baseline.get(file);
     const abs = path.join(realRoot, file);
     const targetPath = current.has(file) ? path.relative(realRoot, fs.realpathSync(abs)) : null;
-    if (targetPath !== (old?.targetPath ?? file)) {
+    const originalPath = old?.targetPath ?? path.posix.join(resolve(path.posix.dirname(file)), path.posix.basename(file));
+    if (targetPath !== originalPath) {
       errors.push(`既存の受入のシナリオを読めないか、リンクの構成が変わりました: ${file}`);
       continue;
     }
@@ -242,8 +272,8 @@ function check(o) {
       const file = paths[i];
       if (acceptedPaths.has(file)) continue;
       const rel = relative(file);
-      const entry = baseline.entries.get(rel);
-      const before = entry?.type === 'blob' && entry.mode !== '120000' ? parseFeature(baseline.blob(entry)) : null;
+      const entry = baseline.entries.get(baseline.resolve(rel));
+      const before = entry?.type === 'blob' ? parseFeature(baseline.blob(entry)) : null;
       const remaining = existingInlineCriteria(before, slug, i === 0);
       for (const scenario of feature.scenarios) {
         if (i > 0 && !ucSlugsOf(feature, scenario).includes(slug)) continue;

@@ -172,6 +172,34 @@ test('受入が先にあるとき、比較元にない受入基準タグを機�
   });
 });
 
+test('受入の置き場がディレクトリへのリンクでも比較元のシナリオを保護する', (t) => {
+  const main = FULL.replace(/  @acceptance[^\n]*\n/g, '');
+  const s = setup(main);
+  t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: s.dir, encoding: 'utf8' }).trim();
+  fs.mkdirSync(path.join(s.dir, '.distillery'));
+  fs.writeFileSync(path.join(s.dir, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    acceptance_first: true\n');
+  fs.mkdirSync(path.join(s.dir, 'shared'));
+  fs.mkdirSync(path.join(s.dir, 'features'));
+  const link = path.join(s.dir, 'features/acceptance');
+  fs.symlinkSync('../shared', link);
+  const end = FULL.indexOf('  @acceptance @acceptance:SPEC-002-01-2');
+  const existing = FULL.slice(0, end);
+  const file = path.join(link, 'record.feature');
+  fs.writeFileSync(file, existing);
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '比較元');
+  const base = git('rev-parse', 'HEAD');
+  const run = () => check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements, root: s.dir, base });
+  fs.writeFileSync(path.join(link, 'limit.feature'), FULL.slice(0, FULL.indexOf('  @acceptance')) + FULL.slice(end));
+  assert.equal(run().ok, true);
+  fs.writeFileSync(file, existing.replace('ならば 記録される', 'ならば 保存されない'));
+  assert.match(run().errors.join('\n'), /既存の受入のシナリオの本文.*features\/acceptance\/record\.feature/);
+  fs.unlinkSync(file);
+  assert.match(run().errors.join('\n'), /既存の受入のシナリオを読めない.*features\/acceptance\/record\.feature/);
+});
+
 test('marker tag @acceptance and criteria tags must appear together', () => {
   const s = setup(FULL.replace('  @acceptance @acceptance:SPEC-002-01-1\n', '  @acceptance:SPEC-002-01-1\n'));
   const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });

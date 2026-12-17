@@ -104,6 +104,26 @@ test('既定の受入探索はリポ内ファイルへのリンクを含め、�
   assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /リポの外.*features\/acceptance\/outside\.feature/);
 });
 
+test('受入のフォルダのリンクはリポ内を探索し、範囲外と循環を拒む', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-acceptance-directory-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  const shared = path.join(root, 'shared');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.mkdirSync(path.join(root, 'features'));
+  fs.writeFileSync(path.join(shared, 'case.feature'), 'Feature: 共通\n');
+  const link = path.join(root, 'features/acceptance');
+  fs.symlinkSync('../shared', link);
+  const layout = sc.loadScenarios(root);
+  assert.equal(layout.acceptance_first, false);
+  assert.deepEqual(sc.acceptanceFeatureFiles(root, layout), ['features/acceptance/case.feature']);
+  fs.symlinkSync('.', path.join(shared, 'loop'));
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /循環.*features\/acceptance\/loop/);
+  fs.unlinkSync(link);
+  fs.symlinkSync('../..', link);
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /リポの外.*features\/acceptance/);
+});
+
 const USE_CASES = `use_cases:
   - business: 適用構成業務
     uc: 設定する
