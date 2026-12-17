@@ -247,18 +247,32 @@ function listByGlobs(root, globs) {
   const out = new Set();
   let realRoot;
   try { realRoot = fs.realpathSync(root); } catch { return []; }
+  const inside = (abs, rel) => {
+    const target = fs.realpathSync(abs);
+    const fromRoot = path.relative(realRoot, target);
+    if (fromRoot === '..' || fromRoot.startsWith(`..${path.sep}`) || path.isAbsolute(fromRoot)) {
+      throw new Error(`シナリオの探索先がリポの外を指しています: ${rel}`);
+    }
+    return target;
+  };
   const walk = (rel) => {
     const abs = path.join(realRoot, rel);
     let entries;
     try {
-      if (fs.realpathSync(abs) !== abs) return;
+      if (inside(abs, rel) !== abs) return;
       entries = fs.readdirSync(abs, { withFileTypes: true });
-    } catch { return; }
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+      throw error;
+    }
     for (const e of entries) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(r);
-      else if (e.isFile() && res.some((re) => re.test(r))) out.add(r);
+      else if (res.some((re) => re.test(r))) {
+        if (e.isFile()) out.add(r);
+        else if (e.isSymbolicLink() && fs.statSync(inside(path.join(realRoot, r), r)).isFile()) out.add(r);
+      }
     }
   };
   for (const dir of outermost(globs.map(staticRoot))) walk(dir);

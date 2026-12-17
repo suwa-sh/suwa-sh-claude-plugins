@@ -62,6 +62,23 @@ test('Examples の旧版タグを乗り換え、機能の網羅、承認の指�
   assert.equal(rs.scenarioApprove(run, feature).acceptance[rel], undefined);
 });
 
+test('既定の受入探索はリポ内ファイルへのリンクを含め、リポ外へのリンクは理由を示す', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-scenario-links-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  const dir = path.join(root, 'features/acceptance');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared.feature'), 'Feature: 共通\n  Scenario: 共通の例\n');
+  const rel = 'features/acceptance/shared.feature';
+  fs.symlinkSync('../../shared.feature', path.join(root, rel));
+  const layout = sc.loadScenarios(root);
+  assert.equal(layout.acceptance_first, false);
+  assert.deepEqual(sc.acceptanceFeatureFiles(root, layout), [rel]);
+  fs.writeFileSync(path.join(parent, 'outside.feature'), 'Feature: 外部\n');
+  fs.symlinkSync('../../../outside.feature', path.join(root, 'features/acceptance/outside.feature'));
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /リポの外.*features\/acceptance\/outside\.feature/);
+});
+
 const USE_CASES = `use_cases:
   - business: 適用構成業務
     uc: 設定する
