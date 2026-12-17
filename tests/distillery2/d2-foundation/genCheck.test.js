@@ -745,6 +745,22 @@ test('T4 ci のシナリオ: 取り込み済みの機能の受入のシナリオ
   }
   w(root, acceptance, `${outline}      | 甲   |\n`);
   assert.equal(check(root, ['--mode', 'ci', '--only', 'test']).status, 0);
+  // 設定の置き場の下でも、リポ内の共通ディレクトリへのリンクをたどる。
+  const source = path.join(root, acceptance);
+  const shared = path.join(root, 'shared-acceptance');
+  const link = path.join(root, 'features/acceptance/shared');
+  fs.mkdirSync(shared);
+  fs.renameSync(source, path.join(shared, 'book-room.feature'));
+  fs.symlinkSync('../../shared-acceptance', link);
+  const linked = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(linked.status, 0, linked.stdout + linked.stderr);
+  fs.symlinkSync('.', path.join(shared, 'loop'));
+  const circular = check(root, ['--mode', 'ci', '--only', 'test']);
+  assert.equal(circular.status, 1, circular.stdout + circular.stderr);
+  assert.match(circular.stderr, /循環.*features\/acceptance\/shared\/loop/);
+  fs.unlinkSync(path.join(shared, 'loop'));
+  fs.unlinkSync(link);
+  fs.renameSync(path.join(shared, 'book-room.feature'), source);
   // 受入のシナリオを消す (機能のシナリオ features/rooms/book-room.feature は残る)
   fs.rmSync(path.join(root, 'features/acceptance/book-room.feature'));
   const bad = check(root, ['--mode', 'ci', '--only', 'test']);

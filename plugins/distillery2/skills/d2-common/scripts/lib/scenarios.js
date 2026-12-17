@@ -241,9 +241,8 @@ function stepFilePath(layout, slug) { return fillTemplate(lay(layout).steps, { s
 /** 受入のシナリオの step 定義のファイル (リポ相対) */
 function acceptanceStepFilePath(layout, slug) { return fillTemplate(lay(layout).acceptance_steps, { slug }); }
 
-/** root の下で、glob のどれかに当たるファイル (リポ相対・昇順)。node_modules と .git は見ない */
-function listByGlobs(root, globs) {
-  const res = globs.map(globToRe);
+/** リポの下で条件に当たるファイル。生成する一括チェックでも同じ探索を使う。 */
+function listScenarioFiles(root, dirs, matches) {
   const out = new Set();
   let realRoot;
   try { realRoot = fs.realpathSync(root); } catch { return []; }
@@ -274,23 +273,29 @@ function listByGlobs(root, globs) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { walk(r); continue; }
-      const matches = res.some(re => re.test(r));
-      if (e.isFile() && matches) out.add(r);
+      const include = matches(r);
+      if (e.isFile() && include) out.add(r);
       if (!e.isSymbolicLink()) continue;
       let stat;
       try { stat = fs.statSync(inside(path.join(realRoot, r), r)); }
       catch (error) {
-        if (error.code === 'ENOENT' && !matches) continue;
+        if (error.code === 'ENOENT' && !include) continue;
         if (error.code === 'ELOOP') throw new Error(`シナリオの探索先が循環しています: ${r}`, { cause: error });
         throw error;
       }
       if (stat.isDirectory()) walk(r);
-      else if (stat.isFile() && matches) out.add(r);
+      else if (stat.isFile() && include) out.add(r);
     }
     ancestors.delete(target);
   };
-  for (const dir of outermost(globs.map(staticRoot))) walk(dir);
+  for (const dir of dirs) walk(dir);
   return [...out].sort();
+}
+
+/** root の下で、glob のどれかに当たるファイル (リポ相対・昇順)。node_modules と .git は見ない */
+function listByGlobs(root, globs) {
+  const patterns = globs.map(globToRe);
+  return listScenarioFiles(root, outermost(globs.map(staticRoot)), file => patterns.some(pattern => pattern.test(file)));
 }
 
 /** 受入のシナリオの置き場にあるファイル (リポ相対・昇順) */
@@ -395,7 +400,7 @@ module.exports = {
   KEYS, TESTING_KEYS, STEP_LANGS, PH_BUSINESS, PH_SLUG, DEFAULT_STEP_EXT,
   validateTesting, testingForConfig, validScenarioSlug,
   defaultScenarios, validateScenarios, resolveScenarios, scenariosForConfig, scenariosOf, loadScenarios,
-  globToRe, templateGlob, staticRoot, listByGlobs,
+  globToRe, templateGlob, staticRoot, listByGlobs, listScenarioFiles,
   ucFeaturePath, stepFilePath, acceptanceStepFilePath, acceptanceFeatureFiles, findUcFeatures,
   scenarioRoots, stepRoots, scenarioTopDirs, isScenarioPath, isStepPath,
   effectiveTags, criteriaTags, ucSlugsOf, belongsTo, ucScenarios, ucScenarioFingerprint,

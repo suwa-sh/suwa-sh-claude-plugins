@@ -48,7 +48,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { hasAcceptanceIds, hasNoAcceptance, uniqueUseCasesBySlug } = require('../../d2-common/scripts/lib/acceptance');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, templateGlob, staticRoot, globToRe, effectiveTags } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, templateGlob, staticRoot, globToRe, effectiveTags, listScenarioFiles } = require('../../d2-common/scripts/lib/scenarios');
 const { KINDS, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -288,57 +288,50 @@ const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シ
 const OUTLINE_HEAD = /^(Scenario Outline|Scenario Template|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|テンプレ):/;
 const EXAMPLES_HEAD = /^(Examples|Scenarios|例|サンプル):/;
 ${effectiveTags.toString()}
+${listScenarioFiles.toString()}
 function tagSlugs(f, { need, scenariosOnly = false } = {}) {
   const includeLooseTags = !need && !scenariosOnly;
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
   const found = new Set();
-  const walk = (rel) => {
-    let entries;
-    try { entries = fs.readdirSync(rel || '.', { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
-      const p = rel ? \`\${rel}/\${e.name}\` : e.name;
-      if (e.isDirectory()) { walk(p); continue; }
-      if (!include.test(p) || exclude.some((re) => re.test(p))) continue;
-      let doc = null;
-      let featureTags = null;
-      let pending = [];
-      let outlineTags = null;
-      let exampleRows = null;
-      const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
-      for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
-        const line = raw.trim();
-        const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
-        if (doc) { if (fence === doc) doc = null; continue; }
-        if (fence) { doc = fence; continue; }
-        if (!line || line.startsWith('#')) continue;
-        // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
-        if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
-        if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
-        if (SCENARIO_HEAD.test(line)) {
-          const tags = effectiveTags({ tags: featureTags }, { tags: pending });
-          outlineTags = scenariosOnly && OUTLINE_HEAD.test(line) ? tags : null;
-          exampleRows = null;
-          if (!outlineTags && (!need || tags.includes(need))) add(tags);
-          pending = [];
-          continue;
-        }
-        if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
-        if (EXAMPLES_HEAD.test(line)) {
-          exampleRows = outlineTags ? 0 : null;
-          pending = [];
-        }
-        if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
-          if (++exampleRows === 2 && (!need || outlineTags.includes(need))) add(outlineTags);
-        }
-        // そのほかの見出し (Rule など) の前のタグ
-        if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
+  const files = listScenarioFiles(root, [f.root], p => include.test(p) && !exclude.some(re => re.test(p)));
+  for (const p of files) {
+    let doc = null;
+    let featureTags = null;
+    let pending = [];
+    let outlineTags = null;
+    let exampleRows = null;
+    const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
+    for (const raw of fs.readFileSync(path.join(root, p), 'utf8').split('\\n')) {
+      const line = raw.trim();
+      const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
+      if (doc) { if (fence === doc) doc = null; continue; }
+      if (fence) { doc = fence; continue; }
+      if (!line || line.startsWith('#')) continue;
+      // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
+      if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
+      if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
+      if (SCENARIO_HEAD.test(line)) {
+        const tags = effectiveTags({ tags: featureTags }, { tags: pending });
+        outlineTags = scenariosOnly && OUTLINE_HEAD.test(line) ? tags : null;
+        exampleRows = null;
+        if (!outlineTags && (!need || tags.includes(need))) add(tags);
+        pending = [];
+        continue;
       }
-      if (includeLooseTags) add(pending);
+      if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
+      if (EXAMPLES_HEAD.test(line)) {
+        exampleRows = outlineTags ? 0 : null;
+        pending = [];
+      }
+      if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
+        if (++exampleRows === 2 && (!need || outlineTags.includes(need))) add(outlineTags);
+      }
+      // そのほかの見出し (Rule など) の前のタグ
+      if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
     }
-  };
-  walk(f.root);
+    if (includeLooseTags) add(pending);
+  }
   const all = [...found].sort();
   const valid = (s) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s);
   return { slugs: all.filter(valid), invalid: all.filter((s) => !valid(s)) };

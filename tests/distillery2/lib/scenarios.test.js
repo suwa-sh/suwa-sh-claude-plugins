@@ -60,13 +60,7 @@ test('網羅・承認・一括チェック・乗り換えの不足件数では F
   const { buildPlan, renderCheck } = require(path.join(SKILLS, 'd2-foundation/scripts/genCheck'));
   const script = renderCheck(buildPlan({}));
   const finder = script.slice(script.indexOf('const SCENARIO_HEAD'), script.indexOf('// generate:'));
-  const tagSlugs = require('node:vm').runInNewContext(finder + '\ntagSlugs', {
-    DOC_FENCES: [],
-    fs: {
-      readdirSync: (p, opts) => fs.readdirSync(path.join(root, p), opts),
-      readFileSync: (p, enc) => fs.readFileSync(path.join(root, p), enc),
-    },
-  });
+  const tagSlugs = require('node:vm').runInNewContext(finder + '\ntagSlugs', { DOC_FENCES: [], fs, path, root });
   const candidates = { root: 'features/atdd', include: '\\.feature$', exclude: [] };
   for (const [name, content, expected] of [
     ['例のタグだけ', outline + '    ' + tags + '\n' + examples, false],
