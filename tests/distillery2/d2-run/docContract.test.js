@@ -40,6 +40,15 @@ test('契約の再生成は入力の確定後に再開でき、足場の派遣�
   assert.match(regenerate, /同じ入力[^\n]+genConfig\.js[^\n]+→[^\n]+genCheck\.js[^\n]+足場の派遣前[^\n]+契約の段の commit/);
 });
 
+test('契約の再生成の再開では同じ機能の正規の契約レビュー記録だけを除外する', () => {
+  const startup = raw('skills/d2-run/references/startup.md');
+  const stage = raw('skills/d2-run/references/stage-uc.md');
+  assert.match(startup, /範囲外の変更を数える前に[^\n]+同じ機能の[^。\n]+<run>\/reviews\/contract\/<n>\/[^。\n]+未追跡の通常ファイルだけを除く/);
+  assert.match(startup, /pending_page. がなくても[^\n]+ほかの段や機能のレビュー[^\n]+追跡済みの変更は数える/);
+  assert.match(stage, /中断後は[^\n]+起動時の例外[^\n]+契約レビューの記録を除き[^\n]+生成器の出力だけ/);
+  assert.match(stage, /genDocsReadme\.js[^\n]+docs\/README\.md[^\n]+docs\/feedback\/README\.md[^\n]+名指しで[^\n]+contract inputs/);
+});
+
 test('シナリオの承認前は再開でも比較元と確認ページの内容を照合する', () => {
   const stage = raw('skills/d2-run/references/stage-uc.md');
   const routing = raw('skills/d2-run/references/routing.md');

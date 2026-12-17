@@ -119,9 +119,9 @@ done を書く前に `node runState.js uc-tiers . <slug>` で関与ティアを 
 
 実行設定に載る契約カタログか、CLI 契約ごとのコマンドの提供ティアの集合が変わったときだけ、進行役が実行設定と一括チェックを作り直す。どちらも変わらない通常の機能では入力の commit も再生成も行わない。
 
-初回はレビュー後に `genDocsReadme.js` を回して、生成の入力となる契約と入口文書の差分を名指しで `impl(<slug>): contract inputs` に確定する。再開で今の契約の段の同名の commit があり入力が一致すれば、その同じ入力を使い、二重に commit しない。
+初回はレビュー後に `genDocsReadme.js` を回して、生成の入力となる契約と、入口文書 `docs/README.md`・課題一覧 `docs/feedback/README.md` の差分 (削除も含む) を名指しで `impl(<slug>): contract inputs` に確定する。再開で今の契約の段の同名の commit があり入力が一致すれば、その同じ入力を使い、二重に commit しない。
 
-確定した同じ入力と同じ版の生成器で [基盤と同じコマンド](stage-foundation.md#手順) の `genConfig.js` → `genCheck.js` を順に回す。中断後は、入力の commit と作業ツリーの入力が同じこと、派遣の書き込み範囲外の変更が [基盤のスクリプト一覧](../../d2-foundation/references/scripts.md#スクリプトと生成物) にある 2 つの生成器の出力だけであることを照合し、書きかけの実行設定を引き継がないよう `git restore --source <入力の commit> --staged --worktree -- .distillery/config.yaml` で確定済みの実行設定を戻してから、派遣とレビューを繰り返さず同じ順で生成し直す。足場の派遣前に、生成物を名指しでステージして契約の段の commit に含める。
+確定した同じ入力と同じ版の生成器で [基盤と同じコマンド](stage-foundation.md#手順) の `genConfig.js` → `genCheck.js` を順に回す。中断後は、入力の commit と作業ツリーの入力が同じこと、[起動時の例外](startup.md#再開のときの例外) に従って同じ機能の正規の契約レビューの記録を除き、派遣の書き込み範囲外の変更が [基盤のスクリプト一覧](../../d2-foundation/references/scripts.md#スクリプトと生成物) にある 2 つの生成器の出力だけであることを照合し、書きかけの実行設定を引き継がないよう `git restore --source <入力の commit> --staged --worktree -- .distillery/config.yaml` で確定済みの実行設定を戻してから、派遣とレビューを繰り返さず同じ順で生成し直す。足場の派遣前に、生成物を名指しでステージして契約の段の commit に含める。
 
 ### scaffold の手順
 
