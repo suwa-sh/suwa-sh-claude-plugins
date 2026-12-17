@@ -5,9 +5,9 @@ const { demand, git, nulList } = require('./io');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { removalPaths } = require('./source');
 const { targetUseCases, unique } = require('./artifacts');
-const { parseFeature, parseAcceptanceTag } = require('../../../d2-common/scripts/lib/gherkin');
+const { parseFeature } = require('../../../d2-common/scripts/lib/gherkin');
 const { acceptanceIndex } = require('../../../d2-common/scripts/lib/acceptance');
-const { scenariosOf, ucFeaturePath, globToRe, effectiveTags } = require('../../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, ucFeaturePath, globToRe, criteriaTags } = require('../../../d2-common/scripts/lib/scenarios');
 
 function tagScenario(text, slugsByAcceptance, featureSlug) {
   const feature = parseFeature(text);
@@ -86,10 +86,7 @@ function countWithoutScenarios(layout, taggedFiles, requirements) {
     if (!globs.some(glob => glob.test(file))) continue;
     const feature = parseFeature(text);
     for (const scenario of feature.scenarios) {
-      for (const tag of effectiveTags(feature, scenario)) {
-        const id = parseAcceptanceTag(tag);
-        if (id) covered.add(`${id.spec}-${id.n}`);
-      }
+      for (const { id } of criteriaTags(feature, scenario)) covered.add(id);
     }
   }
   let count = 0;

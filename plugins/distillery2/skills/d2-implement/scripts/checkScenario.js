@@ -31,9 +31,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
-const { parseFeature, parseAcceptanceTag } = require('../../d2-common/scripts/lib/gherkin');
+const { parseFeature } = require('../../d2-common/scripts/lib/gherkin');
 const { acceptanceIndex, hasAcceptanceIds, hasNoAcceptance, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
-const { loadScenarios, acceptanceFeatureFiles, effectiveTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath, globToRe } = require('../../d2-common/scripts/lib/scenarios');
+const { loadScenarios, acceptanceFeatureFiles, effectiveTags, criteriaTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath, globToRe } = require('../../d2-common/scripts/lib/scenarios');
 
 function parseArgs(argv) {
   const o = { files: [] };
@@ -115,13 +115,6 @@ function addedScenarios(before, after, slug) {
     else added.push(after.feature.scenarios[i]);
   }
   return next === before.scenarios.length ? added : null;
-}
-
-function criteriaTags(feature, scenario) {
-  return [...new Set(effectiveTags(feature, scenario))].flatMap(tag => {
-    const criterion = parseAcceptanceTag(tag);
-    return criterion ? [{ tag, spec: criterion.spec, n: criterion.n, id: `${criterion.spec}-${criterion.n}` }] : [];
-  });
 }
 
 function acceptanceChanges(root, layout, base, slug, target, currentFiles) {

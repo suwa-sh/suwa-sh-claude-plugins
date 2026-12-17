@@ -22,13 +22,13 @@
  * シナリオを読む・探す処理はここだけに置く。使う側: checkScenario (網羅の検査)、runState の scenario-approve (承認の指紋)、
  * feedbackBatch (完了済みの機能の変更の検出)、resumeAfterUpstream (パス → 段)、extractAsBuilt と genDocsReadme (機能 → シナリオのファイル)、
  * generators (文書の入口の入力)。
- * 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ (1 つのシナリオが複数の機能に属してよい)。
+ * 機能に属するシナリオ = Feature・Scenario・Examples のタグで `@uc:<slug>` が効くシナリオ (複数の機能に属してよい)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml } = require('./yaml');
-const { parseFeature } = require('./gherkin');
+const { parseFeature, parseAcceptanceTag } = require('./gherkin');
 const G = require('./glob');
 const validScenarioSlug = (value) => typeof value === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
@@ -319,6 +319,13 @@ function isStepPath(layout, p) { const s = norm(p); return !s.endsWith('.feature
 function effectiveTags(feature, scenario) {
   return [...feature.tags, ...(scenario.tags || []), ...(scenario.examples || []).flatMap(example => example.tags || [])];
 }
+/** シナリオが対応する受入基準 (同じタグは一度だけ数える) */
+function criteriaTags(feature, scenario) {
+  return [...new Set(effectiveTags(feature, scenario))].flatMap(tag => {
+    const criterion = parseAcceptanceTag(tag);
+    return criterion ? [{ tag, ...criterion, id: `${criterion.spec}-${criterion.n}` }] : [];
+  });
+}
 /** シナリオが属する機能の slug (タグ `@uc:<slug>`。複数あってよい) */
 function ucSlugsOf(feature, scenario) {
   return [...new Set(effectiveTags(feature, scenario).filter((t) => t.startsWith('@uc:')).map((t) => t.slice(4)))];
@@ -377,5 +384,5 @@ module.exports = {
   globToRe, templateGlob, staticRoot, listByGlobs,
   ucFeaturePath, stepFilePath, acceptanceStepFilePath, acceptanceFeatureFiles, findUcFeatures,
   scenarioRoots, stepRoots, scenarioTopDirs, isScenarioPath, isStepPath,
-  effectiveTags, ucSlugsOf, belongsTo, ucScenarios, ucScenarioFingerprint,
+  effectiveTags, criteriaTags, ucSlugsOf, belongsTo, ucScenarios, ucScenarioFingerprint,
 };
