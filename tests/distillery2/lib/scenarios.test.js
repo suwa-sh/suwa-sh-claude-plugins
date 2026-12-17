@@ -56,6 +56,9 @@ test('Examples の旧版タグを乗り換え、機能の網羅、承認の指�
   const feature = path.join(root, 'features/uc/configure.feature');
   assert.ok(rs.scenarioApprove(run, feature).acceptance[rel]);
 
+  fs.writeFileSync(file, tagged.replace(' @acceptance ', ' '));
+  assert.match(checkUc(root, 'configure').errors.join('\n'), /印の @acceptance がありません/);
+
   fs.writeFileSync(file, before);
   assert.equal(countWithoutScenarios(layout, [[rel, before]], req), 1);
   assert.deepEqual(checkUc(root, 'configure').missing.map(item => item.id || item.tag), ['@acceptance:SPEC-001-01-1']);

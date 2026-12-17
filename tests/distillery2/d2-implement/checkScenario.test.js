@@ -98,17 +98,18 @@ test('受入が先にあるとき、設定の置き場に不足分を足せる�
   fs.writeFileSync(acceptance, tagged + missing);
   assert.equal(run().code, 0);
   const extraCases = [
-    ['他機能', '  @uc:return-book @acceptance @acceptance:SPEC-003-01-1\n  Scenario: 他機能\n    Then 返却される\n'],
-    ['既に充足', missing.replace('SPEC-002-01-2', 'SPEC-002-01-1').replace('上限を越えない', '既に充足')],
-    ['新旧混在', missing.replace('SPEC-002-01-2', 'SPEC-002-01-2 @acceptance:SPEC-002-01-1').replace('上限を越えない', '新旧混在')],
-    ['タグなし', '  Scenario: タグなし\n    Then 記録される\n'],
-    ['割り当て外', missing.replace('SPEC-002-01-2', 'SPEC-003-01-1').replace('上限を越えない', '割り当て外')],
+    ['他機能', '  @uc:return-book @acceptance @acceptance:SPEC-002-01-2\n  Scenario: 他機能\n    Then 返却される\n', /@uc:register-loan がありません/],
+    ['既に充足', missing.replace('SPEC-002-01-2', 'SPEC-002-01-1').replace('上限を越えない', '既に充足'), /比較元で不足していない/],
+    ['新旧混在', missing.replace('SPEC-002-01-2', 'SPEC-002-01-2 @acceptance:SPEC-002-01-1').replace('上限を越えない', '新旧混在'), /比較元で不足していない/],
+    ['タグなし', '  @uc:register-loan\n  Scenario: タグなし\n    Then 記録される\n', /受入基準のタグがありません/],
+    ['割り当て外', missing.replace('SPEC-002-01-2', 'SPEC-003-01-1').replace('上限を越えない', '割り当て外'), /割り当て外の受入基準/],
   ];
-  for (const [name, extra] of extraCases) {
+  for (const [name, extra, reason] of extraCases) {
     fs.writeFileSync(acceptance, tagged + missing + extra);
     const result = run();
     assert.equal(result.code, 1, name);
-    assert.ok(result.errors.some(error => error.includes('spec/atdd/loans.feature') && error.includes(name)), result.errors.join('\n'));
+    const error = result.errors.find(error => error.includes('spec/atdd/loans.feature') && error.includes(name));
+    assert.match(error ?? '', reason);
   }
   for (const modified of [tagged.replace('Then 記録される', 'Then 記録を破棄する') + missing,
     tagged.replace('Scenario: 記録を残す', 'Scenario: 古い記録を捨てる') + missing,
