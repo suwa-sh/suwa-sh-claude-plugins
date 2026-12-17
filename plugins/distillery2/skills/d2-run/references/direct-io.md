@@ -28,7 +28,7 @@
 | 起動時の feedbackBatch.js status・merge・abandon (移行) | `.distillery/logs/feedback/<b>/**` (0.1.x の還流のバッチの状態。`<b>` はバッチの名前)、`.distillery/worktrees/feedback` (バッチの worktree)、`docs/feedback/*.md` (abandon は、バッチの課題ファイルがすべて main にあることを確かめてから消す) | `.distillery/logs/feedback/<b>/**`、`.distillery/worktrees/feedback` (merge は取り込み済みのバッチの後始末、abandon は取り込む前のバッチを捨てる。どちらも消す) |
 | ④ の checkScenario.js | `.distillery/config.yaml` (シナリオの置き場 `testing.scenarios`)、`features/<業務>/<slug>.feature`、`features/acceptance/**` (受入が先にある構成は派遣前の Git commit にある本文も読む)、`docs/requirements/use-cases.yaml`、`docs/requirements/requirements.yaml` | — |
 | ④ の scenario-evidence と scenario-approve の提示内容の照合 | `.distillery/config.yaml`、`features/<業務>/<slug>.feature` と承認対象の `features/acceptance/**`、照合時は `.distillery/logs/reviews/**` の確認ページに対応する JSON の控え | `.distillery/logs/reviews/<確認ページの名前>.evidence.json` (提示時に標準出力を控える)、`<run>/events.jsonl` (照合を通って承認したときだけ) |
-| ④ の契約の genConfig.js | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` |
+| ④ の契約の genConfig.js | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json`、`contracts/**` (CLI 契約の提供ティアをまとめから読み、まとめが無ければ正本から読む) | `.distillery/config.yaml` |
 | ④ の契約の genCheck.js | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる |
 | ④ の checkScaffoldChanges.js | `.distillery/config.yaml` (ティアのフォルダ・単体テストと契約テストの glob・シナリオの置き場)、`<tier-dir>/**` (scaffold の受理: `git diff` で変更・削除された既存のファイルの一覧) | — |
 | ④ の checkScaffoldChanges.js --ui | `packages/ui/**` (tier の受理: 機能の作業ブランチの土台にあった共通の画面部品の置き場のファイルが、変わっても消えてもいないこと。足すのはよい) | — |

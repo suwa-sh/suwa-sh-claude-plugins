@@ -11,7 +11,7 @@
 |---|---|---|---|
 | `genRules.js --adr docs/adr --out docs/rules --cwd <repo>` | `docs/adr/*.md` (`rules[]`・`tiers[]`・機械チェックの `checks.repo.arch`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` | ある |
 | `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs` (`dependency-cruiser` を選んだときだけ) | ある |
-| `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` | 無い |
+| `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json`、`contracts/**` (CLI 契約の提供ティアをまとめから読み、まとめが無ければ正本から読む) | `.distillery/config.yaml` | 無い |
 | `configDrift.js --cwd <repo> [--file-issue [--chain-from <課題ファイル>]]` (決定の差分の終わりに回す) | `docs/adr/*.md`、`contracts/contracts.json`、`.distillery/config.yaml` | 実行設定は書かない (一時の出力は `.distillery/logs/config-drift/`。git 管理外)。`--file-issue` で差があるときだけ、基盤への課題 `docs/feedback/<ts>_decide_config-drift_config-drift.md` (既にあれば書かずに、その課題を結果の `issue` に返す) | 無い |
 | `genCheck.js --cwd <repo>` | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる | ある |
 | `genGitignore.js --cwd <repo>` | `.gitignore` | `.gitignore` の管理ブロック (ほかの行は変えない) | ある |

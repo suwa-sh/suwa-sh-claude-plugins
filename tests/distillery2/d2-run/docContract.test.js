@@ -35,7 +35,7 @@ test('契約の再生成は入力の確定後に再開でき、足場の派遣�
   assert.match(startup, /next_stage[^\n]+contract[^\n]+未完了[^\n]+範囲外の変更が[^\n]+再生成の出力だけ[^\n]+契約の再生成/);
   const regenerate = stage.split('#### 契約の再生成\n')[1]?.split('\n### ')[0];
   assert.ok(regenerate);
-  assert.match(regenerate, /提供ティアが変わったときだけ[^\n]+変わらない通常の機能[^\n]+入力の commit も再生成も行わない/);
+  assert.match(regenerate, /契約カタログか、CLI 契約ごとのコマンドの提供ティアの集合が変わったときだけ[^\n]+変わらない通常の機能[^\n]+入力の commit も再生成も行わない/);
   assert.match(regenerate, /レビュー後[^\n]+入力[^\n]+contract inputs[^\n]+同じ入力[^\n]+二重に commit しない/);
   assert.match(regenerate, /同じ入力[^\n]+genConfig\.js[^\n]+→[^\n]+genCheck\.js[^\n]+足場の派遣前[^\n]+契約の段の commit/);
 });

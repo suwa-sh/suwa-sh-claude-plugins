@@ -1037,7 +1037,7 @@ processes:
     actor: d2-run
     scripts: [genConfig.js]
     run_table_row: "④ の契約の genConfig.js"
-    reads: [adr, contracts-catalog]
+    reads: [adr, contracts-catalog, contracts-src]
     writes: [config]
   - id: run.uc.contract-check
     name: 機能の契約が変わったときの一括チェックの作り直し
