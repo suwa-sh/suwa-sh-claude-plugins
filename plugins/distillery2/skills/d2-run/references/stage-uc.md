@@ -71,8 +71,9 @@ verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0
 (④ 冒頭で切った branch の上で) sub `d2-implement mode=scenario`。
 
 この節の `features/<業務>/<slug>.feature` は既定の置き場の表記で、設定に `testing.scenarios` があれば機能のシナリオのファイルはその `uc` の置き場にある (読み替えは d2-implement の scenario.md「置き場とタグの決まり」)。
+派遣前の `git rev-parse HEAD` を作業の記録に控え、再派遣と再開でも同じ比較元を使う。受入の書き込み範囲は実行設定の `testing.scenarios.acceptance` で照合し、未追跡ファイルは `git status --porcelain --untracked-files=all` で個別に調べる。
 
-`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`。受入のシナリオの置き場は実行設定の `testing.scenarios` から引く (既定は `features/acceptance/`)。`features/acceptance/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない) を読む。
+`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug> --base <派遣前の commit>` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`) を読む。`acceptance_first: true` では、設定の `acceptance` に足した分も網羅に数え、既存の本文やタグが書き換えられた場合は受理せず担当に戻す。受入の置き場が無ければ UC の feature だけで網羅を判定する。
 
 **`missing` (対応づかない受入基準) があれば ok の前に分岐する** (`missing` があると `ok: false` で exit 1):
 
@@ -81,11 +82,11 @@ verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0
 
 `missing` が無く ok なら、次の順に進める。
 
-1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す
-2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
+1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す。レビューの修正後にも同じ比較元で受理の検査を回す
+2. シナリオの確認 (問い: この振る舞いで合っているか。追加した受入のシナリオも含める。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
 3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
-5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs .agents/memory features .distillery/runs/<slug>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
+5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新し、`git --literal-pathspecs add -A -- docs .agents/memory .distillery/runs/<slug> <checkScenario の files の各パス>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
 
 手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
 受入の feature が無ければ `acceptance: {}`。

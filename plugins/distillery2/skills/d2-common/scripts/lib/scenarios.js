@@ -17,7 +17,7 @@
  *       steps: features/uc/steps/<slug>.steps.js               # step 定義の置き場のひな形
  *       acceptance_steps: features/atdd/steps/<slug>.steps.js  # 受入のシナリオの step 定義の置き場のひな形 (既定は steps と同じ)
  *       support: ["features/support/**"]                       # World・hooks・ドライバなどの置き場 (glob の配列)
- *       acceptance_first: true                                 # 受入のシナリオが先にある (シナリオの段で新しく書かない)
+ *       acceptance_first: true                                 # 受入のシナリオが先にある (シナリオの段で不足分だけ足す)
  *
  * シナリオを読む・探す処理はここだけに置く。使う側: checkScenario (網羅の検査)、runState の scenario-approve (承認の指紋)、
  * feedbackBatch (完了済みの機能の変更の検出)、resumeAfterUpstream (パス → 段)、extractAsBuilt と genDocsReadme (機能 → シナリオのファイル)、
@@ -245,15 +245,20 @@ function acceptanceStepFilePath(layout, slug) { return fillTemplate(lay(layout).
 function listByGlobs(root, globs) {
   const res = globs.map(globToRe);
   const out = new Set();
+  let realRoot;
+  try { realRoot = fs.realpathSync(root); } catch { return []; }
   const walk = (rel) => {
-    const abs = path.join(root, rel);
+    const abs = path.join(realRoot, rel);
     let entries;
-    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    try {
+      if (fs.realpathSync(abs) !== abs) return;
+      entries = fs.readdirSync(abs, { withFileTypes: true });
+    } catch { return; }
     for (const e of entries) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(r);
-      else if (res.some((re) => re.test(r))) out.add(r);
+      else if (e.isFile() && res.some((re) => re.test(r))) out.add(r);
     }
   };
   for (const dir of outermost(globs.map(staticRoot))) walk(dir);

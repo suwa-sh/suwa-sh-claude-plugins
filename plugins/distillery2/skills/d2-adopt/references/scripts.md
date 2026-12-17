@@ -23,6 +23,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 | `removeLegacy.js` | `--source`、必須の `--ref` と `--scope <点検の JSON>`、一覧だけ出す `--dry-run` | `ref` のコミット ID、`dry_run`、対象の `files`、削除済みの `skipped` |
 
 `files` は写しの処理が実際に書き込んだファイル。件数は読み込んだ成果物を数える。再実行で同じ内容があれば書き込みを省く。作成日が旧版にない課題では `created` を省く。
+受入が先にある構成のシナリオの一致検査は、設定の受入の置き場に対応するタグが無い受入基準の数を `counts.acceptance_without_scenarios` に返す。
 
 ## 起動と進行の記録
 

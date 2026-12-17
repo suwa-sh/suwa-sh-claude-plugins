@@ -141,7 +141,7 @@ step 定義の置き場 (`steps` か `scenarios.steps`) が決定の記録に無
 | `steps` | ひな形 (文字列) | `features/step_definitions/<slug>.steps.<拡張子>` (拡張子は `testing.steps` が typescript なら `ts`、javascript なら `js`) | 機能のシナリオの step 定義のファイル。`<slug>` は必須 |
 | `acceptance_steps` | ひな形 (文字列) | `steps` と同じ | 受入のシナリオの置き場にあるシナリオの step 定義のファイル。`<slug>` は必須 |
 | `support` | glob の配列 | `["features/support/**"]` | World・hooks・ドライバの置き場 |
-| `acceptance_first` | 真偽値 | `false` | 受入のシナリオが先にある。true のとき、シナリオの段は割り当て済みの受入基準のシナリオを新しく書かず、既存のシナリオ (`@acceptance:<ID>` のタグで探す) を使う |
+| `acceptance_first` | 真偽値 | `false` | 受入のシナリオが先にある。true のとき、シナリオの段は割り当て済みの受入基準について既存のシナリオ (`@acceptance:<ID>` のタグで探す) を本文を変えずに使い、不足分だけ `acceptance` の置き場に足す |
 
 - パスはリポのルートからの相対で書く (先頭の `/` と `..` は使えない)。glob の `**` はフォルダをまたぎ、`*` は 1 つの名前の中に当たる
 - 設定には既定と違う欄だけが出る。読む側は `lib/scenarios.js` の `scenariosOf(config)` (設定のオブジェクトから) か `loadScenarios(root)` (リポのルートから) で既定を補う

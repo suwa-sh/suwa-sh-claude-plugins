@@ -2,11 +2,12 @@
 /**
  * checkScenario.js — UC シナリオ (.feature) の静的確認
  *
- *   node checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml [--uc <slug>] [--root <リポのルート>] [--json]
+ *   node checkScenario.js <feature> --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml [--uc <slug>] [--root <リポのルート>] [--base <派遣前の commit>] [--json]
  *
  * <feature> は機能のシナリオのファイル。受入のシナリオの置き場は、<リポのルート> (既定は今のフォルダ) の実行設定
  * (.distillery/config.yaml の testing.scenarios.acceptance。無ければ features/acceptance) から引く (d2-common/scripts/lib/scenarios.js)。
  * --acceptance-dir <dir> を渡すと、そのフォルダの直下の *.feature も探索範囲に足す (0.4.0 までの呼び方)。
+ * --base を渡し acceptance_first が真なら、設定の置き場にある既存の受入のシナリオの本文とタグも派遣前と照合する。
  *
  * 確認すること:
  * - parse できる。Feature 名がある。Scenario が 1 つ以上ある
@@ -28,10 +29,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { parseFeature, parseAcceptanceTag } = require('../../d2-common/scripts/lib/gherkin');
 const { acceptanceIndex, hasAcceptanceIds, hasNoAcceptance, ucAcceptance } = require('../../d2-common/scripts/lib/acceptance');
-const { loadScenarios, acceptanceFeatureFiles, effectiveTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath } = require('../../d2-common/scripts/lib/scenarios');
+const { loadScenarios, acceptanceFeatureFiles, effectiveTags, ucSlugsOf, stepFilePath, acceptanceStepFilePath, globToRe } = require('../../d2-common/scripts/lib/scenarios');
 
 function parseArgs(argv) {
   const o = { files: [] };
@@ -42,11 +44,15 @@ function parseArgs(argv) {
     else if (a === '--uc') o.uc = argv[++i];
     else if (a === '--acceptance-dir') o.acceptanceDir = argv[++i];
     else if (a === '--root') o.root = argv[++i];
+    else if (a === '--base') {
+      o.base = argv[++i];
+      if (!o.base || o.base.startsWith('-')) throw new Error('--base に派遣前の commit を指定する');
+    }
     else if (a === '--json') o.json = true;
     else if (a.startsWith('--')) throw new Error(`Unknown arg: ${a}`);
     else o.files.push(a);
   }
-  if (!o.files.length || !o.useCases || !o.requirements) throw new Error('Usage: checkScenario.js <feature> --use-cases <yaml> --requirements <yaml> [--uc <slug>] [--root <dir>] [--acceptance-dir <dir>]');
+  if (!o.files.length || !o.useCases || !o.requirements) throw new Error('Usage: checkScenario.js <feature> --use-cases <yaml> --requirements <yaml> [--uc <slug>] [--root <dir>] [--base <commit>] [--acceptance-dir <dir>]');
   return o;
 }
 
@@ -67,6 +73,65 @@ function scenarioFiles(o) {
   }
   for (const rel of acceptanceFeatureFiles(root, loadScenarios(root))) add(path.join(root, rel));
   return out;
+}
+
+function acceptanceSections(text) {
+  const feature = parseFeature(text);
+  const lines = text.split(/\r?\n/);
+  const tagLines = new Set();
+  // 構文上のタグ行だけを本文と分ける。step の doc string 内にある @ で始まる行は本文に残す。
+  const startOf = (node) => {
+    let start = node.line - 1;
+    for (let i = start - 1; i >= 0; i--) {
+      if (/^\s*@/.test(lines[i])) { tagLines.add(i); start = i; }
+      else if (!/^\s*(?:#.*)?$/.test(lines[i])) break;
+    }
+    return start;
+  };
+  if (feature.line) startOf(feature);
+  const starts = feature.scenarios.map(startOf);
+  for (const scenario of feature.scenarios) scenario.examples.forEach(startOf);
+  const body = (from, to) => lines.slice(from, to).filter((_, i) => !tagLines.has(from + i)).join('\n').trimEnd();
+  return {
+    header: body(0, starts[0]), tags: feature.tags,
+    scenarios: feature.scenarios.map((scenario, i) => ({
+      body: body(starts[i], starts[i + 1]), tags: scenario.tags, examples: scenario.examples.map(example => example.tags),
+    })),
+  };
+}
+
+function keepsOldAcceptance(beforeText, afterText, slug) {
+  const before = acceptanceSections(beforeText);
+  const after = acceptanceSections(afterText);
+  const keepsTags = (oldTags, newTags) => oldTags.every(tag => newTags.includes(tag))
+    && newTags.every(tag => oldTags.includes(tag) || tag === '@acceptance' || tag === `@uc:${slug}`);
+  if (before.header !== after.header || !keepsTags(before.tags, after.tags)) return false;
+  let next = 0;
+  for (const scenario of after.scenarios) {
+    const old = before.scenarios[next];
+    if (old && old.body === scenario.body && keepsTags(old.tags, scenario.tags) && old.examples.length === scenario.examples.length
+      && old.examples.every((tags, index) => keepsTags(tags, scenario.examples[index]))) next++;
+  }
+  return next === before.scenarios.length;
+}
+
+function acceptanceChanges(root, layout, base, slug) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const rev = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
+  const globs = layout.acceptance.map(globToRe);
+  const changed = git('diff', '--name-only', '--no-renames', '-z', rev, '--').split('\0')
+    .filter(file => file.endsWith('.feature') && globs.some(glob => glob.test(file)));
+  if (!changed.length) return [];
+  const existing = new Set(git('ls-tree', '--name-only', '-r', '-z', rev).split('\0'));
+  const realRoot = fs.realpathSync(root);
+  return changed.filter(file => existing.has(file)).flatMap(file => {
+    const abs = path.join(realRoot, file);
+    const current = fs.existsSync(abs) && fs.realpathSync(abs) === abs && fs.lstatSync(abs).isFile()
+      ? fs.readFileSync(abs, 'utf8') : null;
+    const before = git('show', `${rev}:${file}`);
+    if (current !== null && (before === current || keepsOldAcceptance(before, current, slug))) return [];
+    return [`既存の受入のシナリオの本文かタグが変わりました: ${file} (不足分の追加と既存へのタグの追記だけができます)`];
+  });
 }
 
 function check(o) {
@@ -94,6 +159,7 @@ function check(o) {
   const assigned = target.by === 'acceptance' ? new Set(target.items.map(it => it.id)) : null;
   const root = path.resolve(o.root || process.cwd());
   const layout = loadScenarios(root);
+  if (layout.acceptance_first && o.base && slug) errors.push(...acceptanceChanges(root, layout, o.base, slug));
   const paths = scenarioFiles(o);
   const others = paths.slice(1).map(f => parseFeature(fs.readFileSync(f, 'utf8')));
   const used = new Set([paths[0]]);

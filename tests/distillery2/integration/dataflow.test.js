@@ -259,6 +259,16 @@ test('(e3) 反証して直す派遣は 1 つの行で、write-set は元の派�
   assert.match(tmpl, /write-set の逸脱[^\n]*引き継ぎファイル/, '受理の write-set の検査は引き継ぎファイルを除く');
 });
 
+test('受入のシナリオの追加はシナリオ担当が行い、受理の検査は設定の置き場と派遣前の本文を使う', () => {
+  const scenario = procs.get('implement.scenario');
+  assert.ok(scenario.allowed_writes.includes('acceptance'));
+  assert.ok(!procs.get('implement.integrate').allowed_writes.includes('acceptance'));
+  const guide = read('skills/d2-run/references/stage-uc.md');
+  assert.match(guide, /書き込み範囲は実行設定の `testing.scenarios.acceptance` で照合/);
+  assert.match(guide, /checkScenario\.js[^\n]+--base <派遣前の commit>/);
+  assert.match(guide, /追加した受入のシナリオも含める/);
+});
+
 test('足場・実装・結合・検証は、当該機能の受入シナリオと割り当てた受入基準の本文を読める', () => {
   for (const [id, file, heading] of [
     ['implement.scaffold', 'skills/d2-implement/references/scaffold.md', /^## 読むもの/],

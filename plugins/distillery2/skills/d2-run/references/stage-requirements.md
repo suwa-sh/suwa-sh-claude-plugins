@@ -168,7 +168,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 手順 3 で、段ごとに変わること:
 
-- scenario: 既存の feature に、網羅されていない受入基準のシナリオを足す (`acceptance_changed` なら、UC の受入基準をすべて既存のシナリオと照らし合わせ、文面が変わった受入基準のシナリオを直す。網羅の検査は番号しか見ないので、照らし合わせた結果を報告に書く)
+- scenario: 網羅されていない受入基準のシナリオを足す。受入が先にある構成では [不足分を足す手順](../../d2-implement/references/scenario.md#受入のシナリオが先にあるとき-acceptance_first-true) に従う。`acceptance_changed` なら UC の受入基準をすべて既存のシナリオと照らし合わせる。文面の変更に伴う既存シナリオの修正は、通常の構成ならこの段で行い、受入が先にある構成なら修正が必要な受入基準とシナリオを報告して判断を求める。網羅の検査は番号で判断するため、照らし合わせた結果を報告に書く
 - contract: 既存の operation も直してよい (d2-contract の UC モード)
 - scaffold: 既存の step 定義のファイル (`<slug>.steps.<ext>`) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
 - tier 以降: 新しい UC と同じ

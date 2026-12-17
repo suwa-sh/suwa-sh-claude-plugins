@@ -109,7 +109,7 @@ testing:
 |---|---|
 | 書かない (既定: `features/<業務>/<slug>.feature`・`features/acceptance/`・`features/step_definitions/`・`features/support/`) | 新しく作るプロジェクト |
 | 置き場を書く | 旧版や別の道具で作ったシナリオが既にあり、ファイルも step 定義も cucumber の設定も動かさずに取り込む |
-| `acceptance_first: true` | 受入基準 1 件 = シナリオ 1 件の受入のシナリオが先に全部ある。シナリオの段は新しく書かず、既存のシナリオに UC のタグが付いていることと、割り当てた受入基準がそろっていることを確かめる |
+| `acceptance_first: true` | 受入のシナリオの一部または全部が先にある。シナリオの段は既存の本文を保って UC のタグをそろえ、割り当てた受入基準のうち不足分だけ受入の置き場に足す |
 
 欄の形と既定は `<skills>/d2-common/references/config-schema.md` の「シナリオの置き場」にある。
 cucumber の設定 (読み込む step 定義と support) は、決めた置き場に合わせて担当が書く。

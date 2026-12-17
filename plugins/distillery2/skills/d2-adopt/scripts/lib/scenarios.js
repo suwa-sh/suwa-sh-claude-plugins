@@ -5,8 +5,9 @@ const { demand, git, nulList } = require('./io');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
 const { removalPaths } = require('./source');
 const { targetUseCases, unique } = require('./artifacts');
-const { parseFeature } = require('../../../d2-common/scripts/lib/gherkin');
-const { scenariosOf, ucFeaturePath } = require('../../../d2-common/scripts/lib/scenarios');
+const { parseFeature, parseAcceptanceTag } = require('../../../d2-common/scripts/lib/gherkin');
+const { acceptanceIndex } = require('../../../d2-common/scripts/lib/acceptance');
+const { scenariosOf, ucFeaturePath, globToRe, effectiveTags } = require('../../../d2-common/scripts/lib/scenarios');
 
 function tagScenario(text, slugsByAcceptance, featureSlug) {
   const feature = parseFeature(text);
@@ -56,7 +57,7 @@ function scenarioContext(source) {
       index.get(id).push(uc.slug);
     }
   }
-  return { index, done, configured };
+  return { index, done, configured, layout };
 }
 
 function scenarioContent(source, context, file) {
@@ -78,4 +79,25 @@ function scenarioFiles(source) {
   return scenarios;
 }
 
-module.exports = { tagScenario, scenarioContext, scenarioContent, scenarioFiles };
+function countWithoutScenarios(layout, taggedFiles, requirements) {
+  const globs = layout.acceptance.map(globToRe);
+  const covered = new Set();
+  for (const [file, text] of taggedFiles) {
+    if (!globs.some(glob => glob.test(file))) continue;
+    const feature = parseFeature(text);
+    for (const scenario of feature.scenarios) {
+      const tags = [...effectiveTags(feature, scenario), ...scenario.examples.flatMap(example => example.tags)];
+      for (const tag of tags) {
+        const id = parseAcceptanceTag(tag);
+        if (id) covered.add(`${id.spec}-${id.n}`);
+      }
+    }
+  }
+  let count = 0;
+  for (const [spec, criteria] of Object.entries(acceptanceIndex(requirements))) {
+    criteria.forEach((_, i) => { if (!covered.has(`${spec}-${i + 1}`)) count++; });
+  }
+  return count;
+}
+
+module.exports = { tagScenario, scenarioContext, scenarioContent, scenarioFiles, countWithoutScenarios };

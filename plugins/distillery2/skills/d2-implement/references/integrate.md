@@ -24,7 +24,7 @@ pending だった step を実装し、UC BDD と受入ゲートを通す。
 ## 書くもの
 
 - `features/step_definitions/<slug>.steps.<ext>` (pending を実装に置き換える)。受入のシナリオが先にある構成 (`testing.scenarios.acceptance_first: true`) では、
-  この UC のタグを持つ受入のシナリオの未実装の step も、設定の `acceptance_steps` のファイルに実装する (シナリオの本文は変えない)
+  この UC のタグを持つ受入のシナリオ (引き継いだ分とシナリオの段で足した分) の未実装の step も、設定の `acceptance_steps` のファイルに実装する (シナリオの本文は変えない)
 - `features/support/**` の追加 (World への UC 固有の補助)。共通 helper の構造署名は変更しない
 - `capabilities.browser: true` かつ `@browser` シナリオがある場合: `features/support/**` のブラウザのドライバの該当操作
 - `<run>/reports/`: 完了条件の `runGates.js` が書くゲートの記録 (自分では書かない)

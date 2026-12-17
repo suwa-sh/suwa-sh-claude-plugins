@@ -230,7 +230,7 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
   シナリオが対象を動かす口は決定の本文と rules に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く)。
   `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
   ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
-  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。
+  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。`acceptance_first: true` では、機能のシナリオの段が既存の受入のシナリオの本文を保ち、不足分だけ `acceptance` に足す。
 - `tiers[]` の `profile` / `packages` / `dev_packages` は 0.5.0 で外した (書くと誤りになる)。使う枠組み・ライブラリは決定の本文と rules に書く。
 
 ## rules[] のカバレッジ (validateAdr が検査)

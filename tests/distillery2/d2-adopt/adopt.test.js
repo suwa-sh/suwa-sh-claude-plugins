@@ -1908,6 +1908,22 @@ test('見本の step 定義は差し戻しで直しても新規とし、旧版�
   assert.ok(call(repo, 'verifyUnchanged', scoped, 1).errors.includes(`保護対象が変わりました: ${existing}`));
 });
 
+test('受入の置き場にシナリオの無い受入基準の件数を乗り換えの写しの検査に出す', (t) => {
+  const { repo } = fixture(t, { change: target => {
+    const requirements = parseYaml(read(target, REQ));
+    requirements.requirements[0].specifications[0].acceptance_criteria.push('再送できる');
+    writeYaml(target, REQ, requirements);
+  } });
+  call(repo, 'copyDocuments', ref);
+  call(repo, 'copyUseCases', ref);
+  writeYaml(repo, '.distillery/config.yaml', {
+    testing: { scenarios: { acceptance_first: true, acceptance: ['features/atdd/**/*.feature'] } },
+  });
+  call(repo, 'tagScenarios', ref);
+  const result = call(repo, 'verifyCopies', [...ref, '--phase', 'final', '--only', 'scenarios']);
+  assert.equal(result.counts.acceptance_without_scenarios, 1);
+});
+
 test('課題は完了した変更要求を除き、一部が保留の要求を残す', (t) => {
   const { repo } = fixture(t, { implemented: false, change(target) {
     write(target, 'docs/pipeline/feedback-requests/sample.md',

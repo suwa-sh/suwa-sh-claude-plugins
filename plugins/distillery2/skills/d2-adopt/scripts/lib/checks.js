@@ -9,7 +9,7 @@ const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPat
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
-const { scenarioContext, scenarioContent, scenarioFiles } = require('./scenarios');
+const { scenarioContext, scenarioContent, scenarioFiles, countWithoutScenarios } = require('./scenarios');
 const { DATASTORE, enumCandidates, resolvePointer, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
@@ -412,11 +412,12 @@ function verifyCopies(source, groups, phase) {
   });
   check('scenarios', () => {
     const files = scenarioFiles(source);
-    if (!files.length) return;
-    demand(source.baseline, 'シナリオの一致検査には --ref が必要です');
     const context = scenarioContext(source);
-    for (const file of files) bytes(file, scenarioContent(source, context, file));
-    counts.scenarios = files.length;
+    if (files.length || context.layout.acceptance_first) demand(source.baseline, 'シナリオの一致検査には --ref が必要です');
+    const tagged = files.map(file => [file, scenarioContent(source, context, file)]);
+    for (const [file, content] of tagged) bytes(file, content);
+    if (files.length) counts.scenarios = files.length;
+    if (context.layout.acceptance_first) counts.acceptance_without_scenarios = countWithoutScenarios(context.layout, tagged, targetYaml(REQUIREMENTS_OUT));
   });
   check('records', () => {
     const verified = verifyRecords(source);

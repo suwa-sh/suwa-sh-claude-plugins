@@ -590,7 +590,7 @@ test('0.1.32 J2: 残った作業は種類ごとの宛先へ (design → d2-desig
 test('0.1.32 J1: 仕様は 1 つの UC で確かめられる単位に。scenario の検査で他 UC の振る舞いが残れば要求の課題にして止まる (記録 → 1 回の commit)。blocked_on_requirement は stage を持つ', () => {
   const t = read(SKILL);
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
-  assert.match(sc, /checkScenario\.js features\/<業務>\/<slug>\.feature[^\n]*?を回し、結果 \(JSON 1 行。[^\n]*?\) を読む。\s+\*\*`missing` \(対応づかない受入基準\) があれば ok の前に分岐する\*\*/);
+  assert.match(sc, /checkScenario\.js features\/<業務>\/<slug>\.feature[^\n]*?を回し、結果 \(JSON 1 行。[^\n]*?\) を読む。[^\n]*?\*\*`missing` \(対応づかない受入基準\) があれば ok の前に分岐する\*\*/);
   assert.match(sc, /執筆役の報告がそれを\*\*他 UC の振る舞い\*\*と判断していれば、\*\*要求の課題にして止まる\*\*/);
   assert.match(sc, /執筆役が `<run>\/issues\/` に書いた下書き \(`target_step: requirements`。無ければ d2-run が書く/);
   assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める \(scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける\)/);
@@ -756,7 +756,7 @@ test('0.1.33 P7/P8/P9/P15/P16: 「要求を直す」のコマンド列 (run は�
   assert.match(fb, /7\. remote `origin` があれば `git push origin main` → `git push origin \'refs\/distillery2\/\*:refs\/distillery2\/\*\'` \(拒否されたら止まって報告する。force push はしない\)/);
   const t = read(SKILL);
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
-  assert.match(sc, /`node <skills>\/d2-implement\/scripts\/checkScenario\.js features\/<業務>\/<slug>\.feature --use-cases docs\/requirements\/use-cases\.yaml --requirements docs\/requirements\/requirements\.yaml --uc <slug>` を回し、結果 \(JSON 1 行。`ok` \/ `missing` \/ `covered` \/ `unknown_tags` \/ `errors`/);
+  assert.match(sc, /`node <skills>\/d2-implement\/scripts\/checkScenario\.js features\/<業務>\/<slug>\.feature --use-cases docs\/requirements\/use-cases\.yaml --requirements docs\/requirements\/requirements\.yaml --uc <slug> --base <派遣前の commit>` を回し、結果 \(JSON 1 行。`ok` \/ `missing` \/ `covered` \/ `unknown_tags` \/ `errors`/);
   assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める/);
   assert.match(sc, /承認を `node runState\.js scenario-approve <run> --feature features\/<業務>\/<slug>\.feature` で記録する \(受入のシナリオの置き場は実行設定から引く\)[\s\S]{0,400}`scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して/);
   assert.match(sc, /進行役が自分で計算しない/);
@@ -810,7 +810,7 @@ test('0.1.34 Q4/Q11/Q12/Q14: ④ 冒頭の順序 (switch → open → branch_sta
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
   assert.match(sc, /\(④ 冒頭で切った branch の上で\) sub `d2-implement mode=scenario`/);
   assert.doesNotMatch(sc, /branch `feature\/<slug>` を切る/);
-  assert.match(sc, /`features\/acceptance\/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない/);
+  assert.match(sc, /受入の置き場が無ければ UC の feature だけで網羅を判定する/);
   assert.match(section(DELIVERY, '## UC branch の開始と再開', '## 段階ごとの commit'), /startFeature\.js \. <slug>` を回す。スクリプトが分岐前の HEAD を読み、その commit から `feature\/<slug>` を作り、run を開いて `branch_started \{base_branch, base_head, feature_branch\}` を記録する/);
   const fb = routingSection('### 上流で止めるとき');
   assert.match(fb, /`<issue>` = 課題ファイルにしていない下書きの 1 件目の名前/);
