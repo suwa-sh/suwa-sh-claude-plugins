@@ -669,7 +669,7 @@ test('答え待ちを新しく記録する組をローカルと公開ページ�
   const setPage = (page, status = 0) => adoption(repo, 'update', ['--pending-page', JSON.stringify(page)], status);
   open('decide', decide);
   assert.match(setPage({ number: 2, file }, 1).errors[0], /手順.*ページ番号/);
-  for (const [step, number, stage, ask] of [[3, 2, 'decide', decide], [6, 2, 'decide', decide], [8, 3, 'adopt-result', approve]]) {
+  for (const [step, number, stage, ask] of [[3, 2, 'decide', decide], [6, 2, 'decide', decide], [7, 2, 'decide', decide], [8, 3, 'adopt-result', approve]]) {
     adoption(repo, 'update', ['--step', String(step)]);
     for (const page of [{ number, file }, { number, url: 'https://example.test/review' }]) {
       const before = adoptionSnapshot(repo);
@@ -685,6 +685,7 @@ test('答え待ちを新しく記録する組をローカルと公開ページ�
       assert.equal(waiting.next, 'await-page');
       assert.equal(waiting.state.step, step);
       assert.deepEqual(waiting.state.pending_page, page);
+      assert.equal(adoption(repo, 'detect').next, 'await-page');
       assert.match(adoption(repo, 'update', ['--step', String(step + 1)], 1).errors[0], /答え待ちを解除/);
       setPage(null);
     }

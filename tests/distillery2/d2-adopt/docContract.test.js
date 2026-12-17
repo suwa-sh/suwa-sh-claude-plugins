@@ -28,6 +28,16 @@ test('開始と再開で同じリポ外の置き場から範囲とページ 1 �
   assert.match(startup, /書き込み先を絞って起動する場合[^\n]+への書き込みを許可する/);
 });
 
+test('一括チェックだけの範囲外の失敗は再承認を控え、決定と生成を経て手順 8 を再検査する', () => {
+  includesAll(step(8), ['`full_check` だけが失敗', '決定で期限付きの扱いを決めて進める', '取りやめる',
+    '決定の担当', 'ADR に', '手順 7 の生成をやり直す', '手順 8 を回し直す']);
+  assert.match(flow, /\| 7\. 再承認 \(手順 8 から\) \| 7 \| 2 \| `decide` \| `page:decide:approve` \|/);
+});
+
+test('手順 7 の生成で決定と契約が食い違った場合は決定に戻し再承認する', () => {
+  assert.match(step(7), /生成が決定と契約の食い違いで落ちたら[^\n]+決定の担当へ戻して直し、手順 7 の再承認で人に返す/);
+});
+
 test('YAML の導入先は案内のすべてでリポ外の置き場になる', () => {
   assert.match(flow, /npm install --prefix <workspace> --no-save yaml/);
   for (const file of ['d2-adopt/references/scripts.md', '../README.md']) {
@@ -62,8 +72,8 @@ test('答え待ちの手順・ページ番号・段・承認の問いの組が�
   const { PENDING_PAGE_STEPS } = require(path.join(skills, 'd2-adopt/scripts/lib/adoptionState'));
   const section = step(4).split('### ページ 2・3 の回答待ち')[1];
   const table = [...section.matchAll(/^\| (\d+)\. [^|]+\| (\d+) \| (\d+) \| `([^`]+)` \| `([^`]+)` \|$/gm)];
-  assert.deepEqual(table.map(([, label]) => Number(label)), [4, 7, 9]);
-  assert.deepEqual(table.map(([, label, completed]) => Number(label) - Number(completed)), [1, 1, 1]);
+  assert.deepEqual(table.map(([, label]) => Number(label)), [4, 7, 7, 9]);
+  assert.deepEqual(table.map(([, label, completed]) => Number(label) - Number(completed)), [1, 1, 0, 1]);
   assert.deepEqual(Object.fromEntries(table.map(([, , completed, number, stage, approval]) =>
     [completed, { number: Number(number), stage, approval }])), PENDING_PAGE_STEPS);
   assert.match(section, /新しく答え待ちを記録するときは、ローカルと公開のどちらも次の組に従う/);

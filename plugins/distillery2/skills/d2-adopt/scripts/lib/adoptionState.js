@@ -28,6 +28,7 @@ const LAST_STEP = 10;
 const PENDING_PAGE_STEPS = Object.freeze({
   3: { number: 2, stage: 'decide', approval: 'page:decide:approve' },
   6: { number: 2, stage: 'decide', approval: 'page:decide:approve' },
+  7: { number: 2, stage: 'decide', approval: 'page:decide:approve' },
   8: { number: 3, stage: 'adopt-result', approval: 'page:adopt-result:approve' },
 });
 const HOOKS = 'core.hooksPath';

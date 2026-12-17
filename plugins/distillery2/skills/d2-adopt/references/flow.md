@@ -79,6 +79,7 @@
 |---|---:|---:|---|---|
 | 4. 決定 | 3 | 2 | `decide` | `page:decide:approve` |
 | 7. 再承認 | 6 | 2 | `decide` | `page:decide:approve` |
+| 7. 再承認 (手順 8 から) | 7 | 2 | `decide` | `page:decide:approve` |
 | 9. 削除と取り込み | 8 | 3 | `adopt-result` | `page:adopt-result:approve` |
 
 ページを開いた出力の `opened.asks` と `opened.log_lines`、検査結果を管理外に保存し、検査した成果は `S capture --kind accepted --receipt <ページごとの控え> --path <検査した成果のパス> ...` で控える。`--path` はページの検査に使った入力ファイルごとに渡す。この手順の成果をステージし、`A update --pending-page <待ちの JSON>` で答え待ちと成果を一緒に commit する。待ちの JSON は `{"number":2,"file":"/確認ページの絶対パス.html"}` の形とし、`file` は `opened.file` を `<repo>` から絶対パスに直す。`A update` は通常の控えにある開いたページと同じ実在ファイルを受け付ける。公開したページは `url` も添える。ページ 3 なら `number` は 3。この時点では `--step` を進めない。
@@ -127,6 +128,8 @@
    node <skills>/d2-foundation/scripts/importUi.js --from docs/design/storybook-app --cwd .
    ```
 
+   `genConfig.js` の生成が決定と契約の食い違いで落ちたら、理由を添えて決定の担当へ戻して直し、手順 7 の再承認で人に返す。
+
 4. `node <skills>/d2-common/scripts/deliverPr.js mode <repo>` の JSON の `delivery` 欄から取り込み方式を読む。実行設定の `delivery` は承認済み ADR に基づき、`genConfig.js` が生成する。
 5. `X tagScenarios` と `X verifyCopies --phase final --only scenarios`。実装ありは `X copyRecords` も回し、`X verifyCopies --phase final --only records` を通す。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` を回す。
 6. **commit** は契約の正本とその生成物、移管の表、開発ルール、実行設定、一括チェック、hook、`.distillery/distillery2.lock.json`、派生文書、画面の取り込み、タグの差分、旧版の証拠と完了印、入口文書と課題一覧。依存一覧と lockfile を変えた場合も含める。追加の ADR と承認の記録、正本と契約の生成物は上の途中の commit に含める。
@@ -140,6 +143,11 @@
 1. 手順 8 の最初の派遣の前に、手順 7 の commit ID を `git rev-parse HEAD` で読み、復旧用タグとともに `.distillery/logs/adoption/` に控える。再開時はこの比較元を保持し、下の基盤の受理の控えを照合してから派遣する。派遣表「乗り換え 基盤」で [基盤の担当](adopt-foundation.md) に、派遣直前の commit、`<tag>`、点検の控えと指示ファイル、実行設定・開発ルール・一括チェック、既存のテストと CI、見本の slug を渡す。
    準備までで見本に step 定義が要る場合は、`features/step_definitions/**` のうち復旧用タグに無い通常ファイルを作成・修正してよい。タグにある step 定義は保護対象で、変更が必要なら取りやめる。
 2. 下の「指示ファイルの修正と検査」を行う。`node <skills>/d2-common/scripts/genDocsReadme.js --cwd .` で入口文書と課題一覧を更新してから、派遣直前の commit と引き継ぎを渡す [通常の基盤の検査](scripts.md#担当の成果の受け取り) と `X verifyUnchanged --scope <scope>` を回す。基盤の検査の `checks` で `id: sample_steps` の `details.unverified` が真、または `details.loaded` が null なら、[通常の基盤の段の目視確認](../../d2-run/references/stage-foundation.md#手順) の項目 11 を実施する。`details.note` と目視の結果を控える。基盤を受理する前に通常の段の目視確認を済ませる。
+
+   `full_check` だけが失敗し、原因がページ 1 で承認した変更範囲の外だけにある場合は、手順 7 の再承認としてページ 2 で人に返す。`page:decide:approve` の選択肢は「決定で期限付きの扱いを決めて進める」「取りやめる」。原因と検査結果、該当する範囲を示し、派遣の書き込み範囲と保護の検査を通した成果を名指しでステージして、`state.step: 7` の組で答え待ちを控える。
+
+   進める答えは人の決定として記録し、決定の担当が対象・期限・期限後の扱いを ADR に書く。手順 7 と同じ決定の検査・レビューを通し、答え待ちを保持したまま `A update --step 7` で生成の入力を確定する。手順 7 の生成をやり直す。生成物を名指しでステージして `A update --step 7 --pending-page null` で確定し、その commit を新しい比較元に控えて手順 8 を回し直す。中断時は控えた回答と確定済みの入力を照合して手順 7 の生成から続け、答え待ちを解除済みなら生成を確定した commit を比較元に使う。取りやめる答えは「ページ 2・3 の回答待ち」の取りやめに従う。
+
 3. 実装の記録に着手する前に、基盤、指示ファイル、基盤の受け取りで登録した課題を入力とし、入口文書と課題一覧も含めて [途中の確定](regeneration.md) の決まりで `A update --step 7` を呼ぶ。呼ぶ前に、復旧用タグ、手順 7 の比較元、確定する `git write-tree` の値、基盤検査の JSON と目視結果を管理外に保存する。入力に差分が無ければ、検査した基盤が HEAD にあることを確かめ、`git rev-parse HEAD^{tree}` の値を受理の控えに使う。
 4. 再開時は受理の控えのタグ・比較元を照合し、基盤を確定したツリーが HEAD にあるか確かめる。確定後の差分が実装記録、今回の課題下書き・登録記録と課題ファイル、入口文書と課題一覧だけなら、基盤検査を省き、次の項から続ける。基盤の成果に未 commit の差分がある場合は、最初の比較元で基盤の検査と目視確認を回し直し、受理を確定する。受理の控えが照合できず、実装の記録に着手している場合や、基盤と実装の記録の両方に差分がある場合は、両担当の成果のパスを示して停止する。
 5. 実装ありでは、機能一覧の順に、まだ受理していない完了済み機能ごとに、派遣表「乗り換え 実装の記録」で [実装記録の担当](adopt-asbuilt.md) を派遣する。この派遣には `adopted_from.index`、証拠、機能一覧、実行設定、正本の契約、実装、既存シナリオ、レポートを添える。引き継ぎを処理し、[実装記録の受け取り](scripts.md#担当の成果の受け取り) を通す。 担当の報告から直接作った課題下書きの一覧（無ければ空）を受け取り、`<run>/issues/` の今回の差分と照合する。`<run>` は `.distillery/runs/<slug>`。登録済みの下書きは `<run>/events.jsonl` の `feedback_filed` の `issue_path` と `ref` で照合する。未登録の下書きが報告と一致すれば、`node <skills>/d2-common/scripts/feedbackBatch.js file-issues <run>` でまとめて登録する。中断後もこの登録を続け、出力の `filed` と既存の登録記録で報告の全件を確かめる。下書き、`<run>/events.jsonl`、登録先の `docs/feedback/` の課題ファイルを名指しでステージし、次の項で課題一覧を作り直す。受理を終えた機能ごとに `S capture --kind accepted --receipt <機能ごとの控え> --path <受理した成果のパス> ...` で控える。`--path` には受理した実装の記録、エビデンス、引き継ぎ、該当する課題下書きと登録記録・課題ファイルのパスを個別に渡す。基盤のツリー、検査結果、下書きと登録先の対応も管理外に保存する。再開時は基盤のツリーを確認し、`S compare` で一致する機能は再派遣を省く。書きかけや照合できない成果は同じ担当の受け取りから続ける。
