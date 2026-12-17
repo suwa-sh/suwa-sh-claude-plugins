@@ -17,6 +17,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { TEMP_IGNORE } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 
 // 管理ブロック。run の中の除外は reports/ のみ。attempt-*/ は成果物として commit するので除外しない (run-state.md と整合)。
 // 始まりの行 (STARTS のどれかと完全に一致する行) から、END の行 (終わりの印) までが管理ブロック。ANCHOR は始まりの行に共通の文言 (END には入れない)
@@ -25,6 +26,7 @@ const END = '# distillery2 の管理ブロックの終わり (この行より上
 /** 終わりの印の行か (かっこの中の説明を直しても、印として読めるようにする) */
 const isEnd = (l) => l.startsWith('# distillery2 の管理ブロックの終わり');
 const BODY = ['# distillery2 実行状態 (reports / logs は生成物なので追跡しない)', '.distillery/runs/*/reports/', '.distillery/logs/',
+  '# 生成中に強制終了したときの一時ファイル (同じ生成器の再実行で片付ける)', TEMP_IGNORE,
   // qlty はこれらを ~/.qlty/cache への symlink で作る。末尾スラッシュの形はディレクトリにしか一致せず symlink が commit に入る (0.3.0 の実地確認 3 起動目) ので付けない
   '# qlty の作業ディレクトリ (qlty init --dry-run は .qlty/.gitignore を書かない)', '.qlty/logs', '.qlty/out', '.qlty/results', '.qlty/plugin_cachedir', '.qlty/sources',
   // 上流で止めるときの一時の worktree は .distillery/worktrees/ に作る (0.1.26〜0.1.36 は還流の worktree も)。worktree には本体の node_modules を symlink する。

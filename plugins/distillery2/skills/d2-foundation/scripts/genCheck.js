@@ -40,6 +40,7 @@
  * 固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT で、公開済みの commit (40 桁) を渡す。
  */
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -572,12 +573,11 @@ function run(o) {
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(o.cwd, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, text);
-    fs.chmodSync(f, 0o755);
+    replaceGeneratedFile(f, text, 0o755);
   }
   const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit };
   fs.mkdirSync(path.join(o.cwd, '.distillery'), { recursive: true });
-  fs.writeFileSync(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
+  replaceGeneratedFile(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
   // コミットのときの hook を入れる (必須。git のリポでなければ何もしない)
   const inGit = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: o.cwd }).status === 0;
   if (inGit) spawnSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: o.cwd });

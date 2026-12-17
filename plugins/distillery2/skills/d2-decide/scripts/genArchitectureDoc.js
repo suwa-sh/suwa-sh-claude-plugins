@@ -21,6 +21,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const { loadAdrDir } = require('./validateAdr');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
@@ -333,7 +334,7 @@ function main(argv) {
   const output = o.output ? path.resolve(o.cwd, o.output) : path.join(adrDir, 'architecture.md');
   const md = build(o);
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, md, 'utf8');
+  replaceGeneratedFile(output, md);
   console.log(`Generated: ${output}`);
   return 0;
 }

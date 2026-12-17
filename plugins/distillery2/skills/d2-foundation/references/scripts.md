@@ -19,6 +19,8 @@
 | `importUi.js --from docs/design/storybook-app --cwd <repo>` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` | 無い |
 | `<skills>/d2-common/scripts/genDocsReadme.js --cwd <repo>` | 要求・決定・契約・シナリオ・課題の一覧 | `docs/README.md`、`docs/feedback/README.md` | ある |
 
+`genConfig.js` と `genCheck.js` は、各出力を同じフォルダの一時ファイルに書き切ってから置き換える。書き込みや置き換えに失敗したら一時ファイルを消し、強制終了で残った一時ファイルは同じ生成器の再実行で片付ける。
+
 基盤の担当が回すスクリプトは、受理の検査 (`checkFoundation.js`)・入口の文書 (`genDocsReadme.js`) と、壊して確かめる写しを作る `breakCopy.js --name <名前> --cwd <repo>` (読む: 作業ツリー。書く: `.distillery/logs/break-check/<名前>/`。git 管理外) である。
 
 生成物の先頭の `basis:` の行は、その生成物がどの入力 (最後に commit した commit) を基に作られたかの記録である。

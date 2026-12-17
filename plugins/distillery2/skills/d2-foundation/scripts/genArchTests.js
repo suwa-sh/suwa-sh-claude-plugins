@@ -29,6 +29,7 @@
  * forbidden[].{name, severity, from:{path}, to:{path|circular|orphan}}。
  */
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const { loadAdrs, isAccepted } = require('./adr');
 const { collectChecks, repoArchSelection } = require('./checks');
@@ -143,7 +144,7 @@ function run(o) {
   for (const t of targets) {
     if (t.want) {
       fs.mkdirSync(path.dirname(t.abs), { recursive: true });
-      fs.writeFileSync(t.abs, t.content());
+      replaceGeneratedFile(t.abs, t.content());
       written.push(t.rel);
     } else if (leftover(t)) {
       fs.rmSync(t.abs);

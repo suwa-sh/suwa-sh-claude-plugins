@@ -14,6 +14,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const { loadAdrDir } = require('./validateAdr');
 const basisLib = require('../../d2-common/scripts/lib/basis');
@@ -66,7 +67,7 @@ function main(argv) {
     if (!same && basisLine && basisLib.isShallow(cwd)) console.log(`genAdrIndex --check: ${basisLib.SHALLOW_NOTE}`);
     return same ? 0 : 1;
   }
-  fs.writeFileSync(output, text, 'utf8');
+  replaceGeneratedFile(output, text);
   console.log(`Generated: ${output} (${adrs.length} ADRs)`);
   return 0;
 }
