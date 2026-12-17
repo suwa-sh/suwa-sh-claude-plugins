@@ -49,4 +49,6 @@ function replaceGeneratedFile(file, content, mode) {
   }
 }
 
-module.exports = { replaceGeneratedFile, TEMP_IGNORE };
+const isTemporaryOutput = name => TEMP_NAME.test(name);
+
+module.exports = { replaceGeneratedFile, isTemporaryOutput, TEMP_IGNORE };

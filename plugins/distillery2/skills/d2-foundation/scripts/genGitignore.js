@@ -17,7 +17,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { TEMP_IGNORE } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
+const { replaceGeneratedFile, TEMP_IGNORE } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 
 // 管理ブロック。run の中の除外は reports/ のみ。attempt-*/ は成果物として commit するので除外しない (run-state.md と整合)。
 // 始まりの行 (STARTS のどれかと完全に一致する行) から、END の行 (終わりの印) までが管理ブロック。ANCHOR は始まりの行に共通の文言 (END には入れない)
@@ -95,7 +95,7 @@ function run(o) {
   const next = withManaged(orig);
   const changed = next !== orig;
   if (o.check) return { code: changed ? 1 : 0, changed };
-  if (changed) fs.writeFileSync(p, next);
+  if (changed) replaceGeneratedFile(p, next);
   return { code: 0, changed, created: orig == null };
 }
 

@@ -71,6 +71,30 @@ test('既存 packages/ui/package.json の手編集 (exports) を保持し、管�
   assert.equal(after.type, 'module', '管理キー type を維持する');
 });
 
+test('取り込み中の書き込みエラーから再実行しても package.json の手編集を保つ', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-import-interrupted-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const from = 'docs/design/storybook-app';
+  const target = path.join(cwd, 'packages/ui/package.json');
+  const before = '{"name":"@repo/ui","exports":{"./custom":"./custom.js"}}\n';
+  writeFile(path.join(cwd, from, 'src/index.ts'), 'export {};\n');
+  writeFile(target, before);
+  const write = fs.writeFileSync;
+  const fault = t.mock.method(fs, 'writeFileSync', (file, content, ...args) => {
+    if (String(content).includes('./custom.js')) {
+      write(file, '', ...args);
+      throw new Error('書き込みを中断');
+    }
+    return write(file, content, ...args);
+  });
+  assert.throws(() => run({ cwd, from }), /書き込みを中断/);
+  fault.mock.restore();
+  const preserved = fs.readFileSync(target, 'utf8');
+  assert.equal(run({ cwd, from }).code, 0);
+  assert.equal(preserved, before);
+  assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).exports['./custom'], './custom.js');
+});
+
 test('同じ入力での再実行は .imported.yaml / package.json をバイト一致させる (Finding 7)', () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'd2imp-'));
   writeFile(path.join(cwd, 'design/src/components/ui/Button.tsx'), 'export const Button = () => null;');
