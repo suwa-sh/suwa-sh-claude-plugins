@@ -102,6 +102,8 @@ examples が書けずに止まったら、担当の引き継ぎファイルの�
 
 受理の後に契約のレビュー (`--point contract`、対象は `git diff <base_head> -- contracts/` の変わったファイル) を回す。
 
+契約カタログまたは CLI 契約の提供ティアが変わったら、契約のレビュー後、足場の派遣前に進行役が対象リポのルートで `genConfig.js` と `genCheck.js` をこの順に回し、契約と生成した実行設定・一括チェックの変更を名指しでステージして確定する ([基盤の生成と同じコマンド](stage-foundation.md#手順))。
+
 受理時に `node <skills>/d2-contract/scripts/classifyContractChanges.js --uc <slug> --base <base_head> --json` で変わった契約の生成物 (`--base` で commit 済みの変更も数える。写し直しの後は機能の変更が commit 済みになる)を own / other_uc / shared に分け、結果を done の `contract_changes` に書く (契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる)
 
 done を書く前に `node runState.js uc-tiers . <slug>` で関与ティアを `use-cases.yaml` に書き戻す (下記「関与ティアの決め方」)。

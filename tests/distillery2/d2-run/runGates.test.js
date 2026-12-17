@@ -45,6 +45,7 @@ const CONFIG = [
   'capabilities:',
   '  browser: false',
 ].join('\n');
+const API_CONTRACT = '\ncontracts:\n  - {id: api, type: openapi, provider: api}\n';
 
 test('selectGates honours --upto / --from / --only', () => {
   assert.deepEqual(selectGates({}), GATES);
@@ -94,7 +95,7 @@ test('provider の無い契約エントリは設定エラー。空の --tiers �
   const a = run(noProv, ['--uc', 'loan', '--only', 'contract']);
   assert.equal(a.code, 2, a.out);
   assert.match(a.out, /contract without provider: api/);
-  const repo = makeRepo(CONFIG);
+  const repo = makeRepo(CONFIG + API_CONTRACT);
   const b = run(repo, ['--uc', 'loan', '--only', 'contract', '--tiers', '']);
   assert.equal(b.code, 2, b.out);
   assert.match(b.out, /--tiers is empty/);
@@ -127,7 +128,7 @@ test('static gate runs commands.quality (qlty) once for the repo, and skips it w
 });
 
 test('runs gates in order, stops at first failure, writes gates.json', () => {
-  const repo = makeRepo(CONFIG);
+  const repo = makeRepo(CONFIG + API_CONTRACT);
   const r = run(repo, ['--uc', 'loan']);
   assert.equal(r.code, 1);
   const summary = JSON.parse(fs.readFileSync(path.join(repo, '.distillery/runs/loan/reports/gates.json'), 'utf8'));
@@ -240,7 +241,7 @@ test('0.1.30 M6: cucumber のレポート (ルートが feature の配列) か�
   assert.deepEqual(failedTestNames({ unknown: true }), []);
   assert.deepEqual(failedTestNames(null), []);
   // {report} の無い contract (exit 3) は failed_tests を持たない
-  const repo = makeRepo(CONFIG);
+  const repo = makeRepo(CONFIG + API_CONTRACT);
   const r = run(repo, ['--uc', 'loan']);
   assert.equal(r.code, 1);
   const summary = JSON.parse(fs.readFileSync(path.join(repo, '.distillery/runs/loan/reports/gates.json'), 'utf8'));

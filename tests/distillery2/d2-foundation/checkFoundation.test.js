@@ -148,6 +148,38 @@ test('全部の条件を満たす基盤は通る。条件ごとに合否と理�
   assert.equal(r.run().code, 0);
 });
 
+test('契約テストはカタログに載った契約の提供側にだけ求める', () => {
+  const r = makeRepo();
+  const config = configYaml().replace('datastore_owner:', [
+    '  - id: worker',
+    '    dir: worker',
+    '    provides: [future-db]',
+    '    commands: {unit: "node tools/tap.js unit.tap {report}"}',
+    '    reports: {unit: tap}',
+    '    unit_tests: ["test/**/*.bats"]',
+    'datastore_owner:',
+  ].join('\n'));
+  put(r.root, '.distillery/config.yaml', config);
+  const args = ['--only', 'commands,contract_test_files,gates'];
+  const pending = r.run(args);
+  assert.deepEqual(pending.json.checks.map((x) => x.status), ['pass', 'pass', 'pass'], JSON.stringify(pending.json));
+  assert.deepEqual(pending.by.contract_test_files.details.tiers.map((x) => x.tier), ['tool']);
+
+  put(r.root, '.distillery/config.yaml', config.replace('contracts:\n', 'contracts:\n  - {id: future-db, type: rdb-schema, provider: worker}\n'));
+  const registered = r.run(args);
+  assert.deepEqual(registered.json.checks.map((x) => x.status), ['fail', 'fail', 'fail']);
+  assert.match(registered.by.commands.reason, /worker: 契約を提供するのに/);
+  assert.match(registered.by.contract_test_files.reason, /worker \(glob なし\)/);
+  assert.match(registered.by.gates.reason, /worker:contract/);
+
+  // ADR の provides と違っていても、カタログに載る CLI 契約のコマンドごとの提供側を検査する
+  put(r.root, '.distillery/config.yaml', config);
+  put(r.root, 'contracts/generated/cli-command.bundle.yaml', 'commands:\n  - name: stock-receive\n    tier: worker\n');
+  const cli = r.run(args);
+  assert.deepEqual(cli.json.checks.map((x) => x.status), ['fail', 'fail', 'fail']);
+  assert.match(cli.by.gates.reason, /worker:contract/);
+});
+
 test('基盤の再検査は設定に控えた見本を使い、明示の指定があれば優先する', () => {
   const r = makeRepo({ sampleSteps: 'features/step_definitions/send-notice.steps.ts' });
   const config = path.join(r.root, '.distillery/config.yaml');

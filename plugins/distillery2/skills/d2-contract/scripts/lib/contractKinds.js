@@ -52,6 +52,10 @@ function providerTiers(contract, { contractsDir } = {}) {
   return [contract && contract.provider].filter(Boolean);
 }
 const kindsCompiledBy = script => KINDS.filter(k => k.compiledBy === script);
+/** 実行設定のカタログに載る契約の提供側。ADR だけにある予定の契約は含めない */
+function catalogProviderIds(config, contractsDir) {
+  return new Set((config.contracts || []).flatMap(contract => providerTiers(contract, { contractsDir })));
+}
 /** 切り出しのファイル名 (重なりを除く)。--keep-from が機能ごとに比べる */
 const sliceFiles = () => [...new Set(KINDS.map(k => k.slice && k.slice.file).filter(Boolean))];
 
@@ -98,4 +102,4 @@ function elementProviderTiers(contractsDir, element, catalog) {
   return [...new Set((catalog || []).filter(c => c && c.type === element.type).map(c => c.provider).filter(Boolean))];
 }
 
-module.exports = { KINDS, TYPES, DB_CONTRACT_TYPES, UC_INDEX_KEYS, kindOf, providerTiers, elementProviderTiers, kindsCompiledBy, sliceFiles, bundleElements, ucElements };
+module.exports = { KINDS, TYPES, DB_CONTRACT_TYPES, UC_INDEX_KEYS, kindOf, providerTiers, catalogProviderIds, elementProviderTiers, kindsCompiledBy, sliceFiles, bundleElements, ucElements };

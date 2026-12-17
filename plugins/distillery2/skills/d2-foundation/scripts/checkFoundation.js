@@ -194,19 +194,14 @@ function checkGitignore(ctx) {
   return pass();
 }
 
-/** 契約を提供するティアの id */
-function providerIds(config) {
-  const fromContracts = (config.contracts || []).map((c) => c && c.provider).filter(Boolean);
-  const fromTiers = (config.tiers || []).filter((t) => t && (t.provides || []).length).map((t) => t.id);
-  return new Set([...fromContracts, ...fromTiers]);
-}
+const { catalogProviderIds } = require('../../d2-contract/scripts/lib/contractKinds');
 
 function checkCommands(ctx) {
   const { config } = ctx;
   const problems = [];
   const tiers = (config.tiers || []).filter((t) => t && t.id);
   if (!tiers.length) problems.push('実行設定にティアが無い');
-  const providers = providerIds(config);
+  const providers = catalogProviderIds(config, path.join(ctx.root, 'contracts'));
   const needReport = (cmd, where) => { if (!String(cmd).includes('{report}')) problems.push(`${where}: コマンドに {report} が無い (レポートを書かないテストは、結果を照合できない)`); };
   for (const t of tiers) {
     const c = t.commands || {};
@@ -240,7 +235,7 @@ function tierFiles(ctx, tier, globs) {
 
 function checkTestFiles(ctx, kind) {
   const all = tiersOf(ctx.config) || [];
-  const providers = providerIds(ctx.config);
+  const providers = catalogProviderIds(ctx.config, path.join(ctx.root, 'contracts'));
   const targets = kind === 'unit' ? all : all.filter((t) => providers.has(t.id));
   if (!targets.length) return skipped(kind === 'unit' ? '実行設定にティアが無い' : '契約を提供するティアが無い');
   const globs = (kind === 'unit' ? unitTestGlobs(ctx.config) : contractTestGlobs(ctx.config)).globs;
@@ -499,4 +494,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, checkCalls, trackedButIgnored, providerIds, run, main, UsageError };
+module.exports = { CHECK_IDS, DEFAULT_SAMPLE, parseArgs, protectedKind, readWorkflows, checkCalls, trackedButIgnored, run, main, UsageError };

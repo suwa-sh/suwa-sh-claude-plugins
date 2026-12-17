@@ -232,7 +232,6 @@ function planGate(gate, config, ctx) {
   const repoFormat = (key) => (config.reports || {})[key] || null;
   const withFormat = (job, format, name, tier) => (format && job.report ? { ...job, report_format: format, ...(isNativeJson(format) ? {} : { raw_report: rawRep(name, tier, format) }) } : job);
   // required: そのティアで必ず実行されるべきジョブ。コマンド未定義で skipped になったらゲートは fail (黙って通さない)
-  const providers = new Set((config.contracts || []).map(c => c.provider).filter(Boolean));
   const tierJob = (tier, key, name, required = false) => {
     const c = tier.commands && tier.commands[key];
     const format = (tier.reports || {})[key] || null;
@@ -259,13 +258,13 @@ function planGate(gate, config, ctx) {
     case 'unit': for (const t of tiers) jobs.push(tierJob(t, 'unit', null, true)); return { parallel: true, jobs };
     case 'contract': {
       // 契約テストは提供側にしか生成されない。消費側で回すとテスト 0 件で vitest が exit 1 になる (0.1.10 実走 ④-1) ので提供側だけ
+      const providers = contractKinds().catalogProviderIds(config, contractsDirOf(ctx));
       for (const t of tiers) {
-        const provider = providers.has(t.id) || (t.provides || []).length > 0;
-        jobs.push(provider ? tierJob(t, 'contract', null, true) : { name: 'contract', tier: t.id, required: false, skipped: true, reason: 'not a provider' });
+        jobs.push(providers.has(t.id) ? tierJob(t, 'contract', null, true) : { name: 'contract', tier: t.id, required: false, skipped: true, reason: 'not a provider' });
       }
       // config 全体に提供側が 1 つも無い (契約を持たない構成) なら検査対象が無いので pass (skipped だと main マージの --strict が止まる)。
       // --tiers で消費側だけに絞ったときは skipped のまま (提供側の検査が済んだことにはならない)
-      const noProviderAtAll = (config.tiers || []).every(t => !(providers.has(t.id) || (t.provides || []).length > 0));
+      const noProviderAtAll = (config.tiers || []).every(t => !providers.has(t.id));
       return withDb({ parallel: true, jobs, passIfNothingRan: noProviderAtAll && jobs.every(j => j.skipped), note: noProviderAtAll ? 'no provider tiers (nothing to check)' : undefined });
     }
     case 'uc-bdd':
