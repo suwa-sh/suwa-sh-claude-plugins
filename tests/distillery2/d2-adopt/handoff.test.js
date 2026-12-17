@@ -42,7 +42,7 @@ function repo(t, setup) {
     assert.equal(result.status, expected ? 1 : 0, JSON.stringify(out));
     assert.equal(out.ok, !expected);
     if (expected) assert.match(out.errors.join('\n'), expected);
-    if (!expected) assert.ok(out.unchecked.length > 0);
+    if (!expected) assert.ok(out.unchecked.length > 0 || out.counts.applicable === false);
     return envelope ? out : out.counts;
   }
   function copyContracts() {
@@ -344,6 +344,29 @@ test('分割された非同期契約の参照をたどり、正本では機能�
   canonical.operations.sendNotice.messages[0].$ref = '#/channels/inbox/messages/Missing';
   write(target, canonical);
   check('contracts', /参照が切れています/);
+});
+
+test('画面の成果が新旧ともに無い場合だけ、対象なしとして通る', (t) => {
+  const screens = 'docs/design/screens.yaml';
+  const oldList = 'docs/design/latest/design-event.yaml';
+  const oldStory = 'docs/design/latest/storybook-app/src/Example.stories.js';
+  const newStory = 'docs/design/storybook-app/src/Example.stories.js';
+  const noScreens = repo(t, () => {});
+  const empty = noScreens.check('screens', null, true);
+  assert.deepEqual(empty.counts, { screens: 0, files: 0, applicable: false });
+  assert.deepEqual(empty.unchecked, []);
+  noScreens.write(screens, { screens: [] });
+  noScreens.check('screens', /旧版の画面一覧と Storybook が必要/);
+  const onlyNewStory = repo(t, () => {});
+  onlyNewStory.write(newStory, 'export default {};\n');
+  onlyNewStory.check('screens', /旧版の画面一覧と Storybook が必要/);
+  repo(t, (put) => put(oldList, { screens: [] })).check('screens', /旧版の画面一覧と Storybook が必要/);
+  repo(t, (put) => put(oldStory, 'export default {};\n')).check('screens', /旧版の画面一覧と Storybook が必要/);
+  const old = repo(t, (put) => {
+    put(oldList, { screens: [] });
+    put(oldStory, 'export default {};\n');
+  });
+  old.check('screens', /通常ファイルがありません/);
 });
 
 test('Storybook のバイト列と元の画面名・経路・機能の対応を確かめる', (t) => {

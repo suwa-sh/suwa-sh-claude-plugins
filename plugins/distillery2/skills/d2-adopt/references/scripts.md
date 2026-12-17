@@ -197,7 +197,7 @@ adopted/
 | `decisions` | [決定](adopt-decide.md) | `docs/adr/adoption-map.json` と ADR。元の `decisions` と `rules` の件数 |
 | `contracts` | [契約](adopt-contract.md) | 予定の元ファイル、移管の表、機能の対応、正本を作った場合はカタログの入口と分割ファイル。`moved`、`pending`、`db_items` (共通と DB の項目)、`unmapped_db_items` (元の項目に対応する行が無い件数) |
 | `cross-cutting` | [全体横断文書](adopt-contract.md#全体横断文書) | 点検と同じ一覧、行き先の表、コピー先、決定の対応表、登録済みの課題。全体の `files` と `copies` |
-| `screens` | [画面](adopt-design.md) | 旧版の画面一覧と Storybook、写した Storybook、`screens.yaml` と機能一覧。元の `screens` と `files` |
+| `screens` | [画面](adopt-design.md) | 旧版の画面一覧と Storybook、写した Storybook、`screens.yaml` と機能一覧。元の `screens` と `files`。新旧とも画面一覧と Storybook の成果が無い場合は `ok: true`、`counts: {screens: 0, files: 0, applicable: false}` |
 | `instructions` | [基盤](adopt-foundation.md) | 旧版のスキル名と復旧用参照から求めた削除予定パス。検査した指示ファイルの `files` |
 | `issues` | [要求](adopt-requirements.md) | 下書きの一覧と登録済みの課題。 `issues` |
 

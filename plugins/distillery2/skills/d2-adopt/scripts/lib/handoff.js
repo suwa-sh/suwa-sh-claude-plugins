@@ -412,7 +412,12 @@ function screens({ specs, specPath, target }) {
   const event = specPath('design/latest/design-event.yaml');
   const oldApp = specPath('design/latest/storybook-app');
   const oldFiles = specs.list(oldApp, { skip: storybookOutput }).filter((file) => !file.split('/').some(storybookOutput));
-  demand(specs.has(event) && oldFiles.length, '旧版の画面一覧と Storybook が必要です');
+  const hasOldList = specs.has(event);
+  const outputFiles = target.list(APP, { skip: storybookOutput });
+  if (!hasOldList && !oldFiles.length && !target.has(SCREENS) && !outputFiles.length) {
+    return { screens: 0, files: 0, applicable: false, unchecked: [], unchecked_details: {} };
+  }
+  demand(hasOldList && oldFiles.length, '旧版の画面一覧と Storybook が必要です');
   const before = rows(yaml(specs, event).screens, event);
   const after = rows(parseYaml(text(target, SCREENS)).screens, SCREENS);
   const bySlug = namedUseCases(target);
@@ -424,7 +429,6 @@ function screens({ specs, specPath, target }) {
   }));
   demand(isDeepStrictEqual([...new Set(actual)].sort(), [...expected.keys()].sort())
     && actual.length === new Set(actual).size, '元の画面名・経路・機能の組が一致しません');
-  const outputFiles = target.list(APP, { skip: storybookOutput });
   const paths = oldFiles.map((file) => `${APP}/${file.slice(oldApp.length + 1)}`).sort();
   demand(isDeepStrictEqual(outputFiles.sort(), paths), 'Storybook のファイル一覧が一致しません');
   for (const file of oldFiles) {
