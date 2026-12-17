@@ -18,7 +18,7 @@ const rs = require(path.join(SKILLS, 'd2-common/scripts/lib/runState'));
 const { parseYaml, stringifyYaml } = require(path.join(SKILLS, 'd2-common/scripts/lib/yaml'));
 const { parseFeature } = require(path.join(SKILLS, 'd2-common/scripts/lib/gherkin'));
 const { check } = require(path.join(SKILLS, 'd2-implement/scripts/checkScenario'));
-const { countWithoutScenarios, tagScenario } = require(path.join(SKILLS, 'd2-adopt/scripts/lib/scenarios'));
+const { countWithoutScenarios } = require(path.join(SKILLS, 'd2-adopt/scripts/lib/scenarios'));
 const { stageOfPath } = require(path.join(SKILLS, 'd2-common/scripts/resumeAfterUpstream'));
 const { generatorsFor } = require(path.join(SKILLS, 'd2-common/scripts/lib/generators'));
 const FB = path.join(SKILLS, 'd2-common/scripts/feedbackBatch.js');
@@ -35,34 +35,56 @@ const IMPORTED = {
 };
 const CLI_TIERS = [{ id: 'facade', kind: 'cli', lang: 'bash', dir: 'facade' }];
 
-test('Examples の旧版タグを乗り換え、機能の網羅、承認の指紋で同じように扱う', (t) => {
-  const { root } = makeRepo();
+test('網羅・承認・一括チェック・乗り換えの不足件数では Feature と Scenario のタグを数える', async (t) => {
+  const { root } = makeRepo({ git: true });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const rel = 'features/atdd/SPEC-001-01.feature';
   const file = path.join(root, rel);
-  const before = 'Feature: 受入\n  Scenario Outline: 設定する\n    Then <結果>\n    @atdd_SPEC-001-01-1\n    Examples:\n      | 結果 |\n      | 完了 |\n';
-  const tagged = tagScenario(before, new Map([['SPEC-001-01-1', ['configure']]]));
-  fs.writeFileSync(file, tagged);
+  const outline = 'Feature: 受入\n  Scenario Outline: 設定する\n    Then <結果>\n';
+  const examples = '    Examples:\n      | 結果 |\n      | 完了 |\n';
+  const tags = '@uc:configure @acceptance @acceptance:SPEC-001-01-1';
   const req = { requirements: [{ specifications: [{ id: 'SPEC-001-01', acceptance_criteria: ['設定する'] }] }] };
   const requirements = path.join(root, 'docs/requirements/requirements.yaml');
   fs.writeFileSync(requirements, stringifyYaml(req));
   const useCases = path.join(root, 'docs/requirements/use-cases.yaml');
   fs.writeFileSync(useCases, USE_CASES.replace('[SPEC-001-01-1, SPEC-001-01-2]', '[SPEC-001-01-1]'));
   const layout = sc.loadScenarios(root);
-  assert.equal(countWithoutScenarios(layout, [[rel, tagged]], req), 0);
-  assert.deepEqual(checkUc(root, 'configure').covered, ['SPEC-001-01-1']);
-  assert.equal(checkUc(root, 'configure').ok, true);
+  fs.unlinkSync(path.join(root, 'features/atdd/SPEC-002-01.feature'));
+  fs.unlinkSync(file);
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', '比較元');
+  const base = git('rev-parse', 'HEAD');
   const run = rs.openRun(root, 'configure');
   const feature = path.join(root, 'features/uc/configure.feature');
-  assert.ok(rs.scenarioApprove(run, feature).acceptance[rel]);
-
-  fs.writeFileSync(file, tagged.replace(' @acceptance ', ' '));
-  assert.match(checkUc(root, 'configure').errors.join('\n'), /印の @acceptance がありません/);
-
-  fs.writeFileSync(file, before);
-  assert.equal(countWithoutScenarios(layout, [[rel, before]], req), 1);
-  assert.deepEqual(checkUc(root, 'configure').missing.map(item => item.id || item.tag), ['@acceptance:SPEC-001-01-1']);
-  assert.equal(rs.scenarioApprove(run, feature).acceptance[rel], undefined);
+  const { buildPlan, renderCheck } = require(path.join(SKILLS, 'd2-foundation/scripts/genCheck'));
+  const script = renderCheck(buildPlan({}));
+  const finder = script.slice(script.indexOf('const SCENARIO_HEAD'), script.indexOf('// generate:'));
+  const tagSlugs = require('node:vm').runInNewContext(finder + '\ntagSlugs', {
+    DOC_FENCES: [],
+    fs: {
+      readdirSync: (p, opts) => fs.readdirSync(path.join(root, p), opts),
+      readFileSync: (p, enc) => fs.readFileSync(path.join(root, p), enc),
+    },
+  });
+  const candidates = { root: 'features/atdd', include: '\\.feature$', exclude: [] };
+  for (const [name, content, expected] of [
+    ['例のタグだけ', outline + '    ' + tags + '\n' + examples, false],
+    ['別々の例の組み合わせ', outline + '    @uc:configure\n' + examples
+      + '    @uc:define @acceptance @acceptance:SPEC-001-01-1\n' + examples, false],
+    ['Scenario のタグ', outline.replace('  Scenario', '  ' + tags + '\n  Scenario') + examples, true],
+    ['Feature のタグ', tags + '\n' + outline + examples, true],
+  ]) await t.test(name, () => {
+    fs.writeFileSync(file, content);
+    const result = check({ files: [feature], root, base, useCases, requirements });
+    assert.deepEqual({
+      covered: result.covered, ok: result.ok,
+      approval: Boolean(rs.scenarioApprove(run, feature).acceptance[rel]),
+      batch: tagSlugs(candidates, { scenariosOnly: true }).slugs.includes('configure'),
+      missing: countWithoutScenarios(layout, [[rel, content]], req),
+    }, { covered: expected ? ['SPEC-001-01-1'] : [], ok: expected, approval: expected,
+      batch: expected, missing: expected ? 0 : 1 });
+  });
 });
 
 test('既定の受入探索はリポ内ファイルへのリンクを含め、リポ外へのリンクは理由を示す', (t) => {

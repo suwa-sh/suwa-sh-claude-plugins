@@ -31,12 +31,7 @@ function tagScenario(text, slugsByAcceptance, featureSlug) {
     const tags = ids.flatMap((id) => (slugsByAcceptance.get(id) || []).map((slug) => `@uc:${slug}`));
     add(node.line, [...tags, '@acceptance', ...ids.map((id) => `@acceptance:${id}`)], existing);
   }
-  for (const scenario of feature.scenarios) {
-    addAcceptance(scenario, feature.tags);
-    for (const examples of scenario.examples) {
-      if (examples.tags.some((tag) => tag.startsWith('@atdd_'))) addAcceptance(examples, [...feature.tags, ...scenario.tags]);
-    }
-  }
+  for (const scenario of feature.scenarios) addAcceptance(scenario, feature.tags);
   if (!insertions.size) return text;
   return lines.map((line, i) => (insertions.get(i) || '') + line).join('');
 }
@@ -60,10 +55,15 @@ function scenarioContext(source) {
   return { index, done, configured, layout };
 }
 
-function scenarioContent(source, context, file) {
+function readScenario(source, file) {
   const original = source.original.read(file);
   const text = original.toString('utf8');
   demand(original.equals(Buffer.from(text)), `UTF-8 としてシナリオを読めません: ${file}`);
+  return text;
+}
+
+function scenarioContent(source, context, file) {
+  const text = readScenario(source, file);
   const slug = path.posix.basename(file, '.feature');
   const legacySlug = file.startsWith('features/uc/') && context.done.has(slug) ? slug : null;
   const featureSlug = context.configured.get(file) || legacySlug;
@@ -77,6 +77,20 @@ function scenarioFiles(source) {
   const scenarios = unique(files).filter((file) => file.endsWith('.feature') && !legacy.has(file));
   for (const file of scenarios) demand(source.original.has(file), `シナリオがありません: ${file}`);
   return scenarios;
+}
+
+function unsupportedScenarioTags(source) {
+  const errors = [];
+  for (const file of scenarioFiles(source)) {
+    const feature = parseFeature(readScenario(source, file));
+    for (const scenario of feature.scenarios) {
+      for (const examples of scenario.examples) {
+        const tags = examples.tags.filter(tag => tag.startsWith('@atdd_'));
+        if (tags.length) errors.push(`${file}:${examples.line}: Examples の受入基準タグ (${tags.join(', ')}) を Scenario の行に移してから乗り換えてください`);
+      }
+    }
+  }
+  return errors;
 }
 
 function countWithoutScenarios(layout, taggedFiles, requirements) {
@@ -96,4 +110,4 @@ function countWithoutScenarios(layout, taggedFiles, requirements) {
   return count;
 }
 
-module.exports = { tagScenario, scenarioContext, scenarioContent, scenarioFiles, countWithoutScenarios };
+module.exports = { tagScenario, scenarioContext, scenarioContent, scenarioFiles, unsupportedScenarioTags, countWithoutScenarios };

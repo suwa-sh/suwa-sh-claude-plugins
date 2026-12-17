@@ -1908,6 +1908,24 @@ test('見本の step 定義は差し戻しで直しても新規とし、旧版�
   assert.ok(call(repo, 'verifyUnchanged', scoped, 1).errors.includes(`保護対象が変わりました: ${existing}`));
 });
 
+test('旧版の受入基準タグが Examples にあると点検で止まり、Scenario に移すと通る', (t) => {
+  const { repo } = fixture(t);
+  const tag = '@atdd_SPEC-001-01-1';
+  const outline = 'Feature: 通知\n  Scenario Outline: 届ける\n    Then <結果>\n';
+  const examples = '    Examples:\n      | 結果 |\n      | 届く |\n';
+  write(repo, ACCEPTANCE, outline + '    ' + tag + '\n' + examples);
+  commit(repo, '例に受入基準タグを付ける');
+  const before = git(repo, ['rev-parse', 'HEAD']);
+  const result = call(repo, 'inspect', [], 1);
+  assert.ok(result.errors.some(message => message.includes(ACCEPTANCE + ':5')
+    && message.includes('Examples') && message.includes('Scenario')), JSON.stringify(result.errors));
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), before);
+  assert.equal(git(repo, ['status', '--porcelain']), '');
+  write(repo, ACCEPTANCE, outline.replace('  Scenario', '  ' + tag + '\n  Scenario') + examples);
+  commit(repo, 'シナリオに受入基準タグを移す');
+  assert.ok(call(repo, 'inspect').copy.scenarios.includes(ACCEPTANCE));
+});
+
 test('受入の置き場にシナリオの無い受入基準の件数を乗り換えの写しの検査に出す', (t) => {
   const { repo } = fixture(t, { change: target => {
     const requirements = parseYaml(read(target, REQ));

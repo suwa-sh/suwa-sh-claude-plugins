@@ -21,6 +21,7 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 タグの決まりは、置き場が違っても同じである。
 
 - 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ。1 つのシナリオに複数の `@uc:` を付けてよい (複数の機能に属する)
+- 所属と受入基準への対応は Feature と Scenario (Scenario Outline) のタグだけで決めるため、旧版の `@atdd_...` が `Examples` に付いている場合は、乗り換え前に Scenario の行に移す。
 - 受入のシナリオ = `@acceptance` と `@acceptance:<受入基準の ID>` を持つシナリオ
 - `acceptance_ids` の欄がある UC の受入シナリオには、その UC に割り当てた ID のタグを付ける。複数の `@uc:` を持つ受入シナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
   残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たない受入シナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)

@@ -315,9 +315,9 @@ function isScenarioPath(layout, p) { const s = norm(p); return s.endsWith('.feat
 /** step 定義か support のファイルか (置き場のフォルダの下) */
 function isStepPath(layout, p) { const s = norm(p); return !s.endsWith('.feature') && under(s, stepRoots(layout)); }
 
-/** シナリオ単位で数えるタグ (Feature、Scenario、各 Examples のタグ) */
+/** 所属と受入基準の対応を決める Feature と Scenario のタグ */
 function effectiveTags(feature, scenario) {
-  return [...feature.tags, ...(scenario.tags || []), ...(scenario.examples || []).flatMap(example => example.tags || [])];
+  return [...feature.tags, ...(scenario.tags || [])];
 }
 /** シナリオが対応する受入基準 (同じタグは一度だけ数える) */
 function criteriaTags(feature, scenario) {

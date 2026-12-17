@@ -9,7 +9,7 @@ const { IMPL, API, REQUIREMENTS, SPEC_EVENT, openSource, shapeErrors, removalPat
 const { REQUIREMENTS_OUT, NFR_OUT, UC_OUT, PLANNED, PLANNED_INDEX, PLANNED_TRANSFERS, PLANNED_CROSS_CUTTING, NFR, documentPaths,
   nfrMetrics, useCaseData, targetUseCases, contractPaths, plannedMappings, plannedFiles, issueData, specCaseIds, specCases,
   contractPair, contractTypes, missingDocuments } = require('./artifacts');
-const { scenarioContext, scenarioContent, scenarioFiles, countWithoutScenarios } = require('./scenarios');
+const { scenarioContext, scenarioContent, scenarioFiles, unsupportedScenarioTags, countWithoutScenarios } = require('./scenarios');
 const { DATASTORE, enumCandidates, resolvePointer, splitApiErrors, rdbShapeErrors } = require('./contractShape');
 const { completedRecords, verifyRecords } = require('./records');
 const { parseYaml } = require('../../../d2-common/scripts/lib/yaml');
@@ -212,6 +212,7 @@ function inspect(source) {
   }
   const remove = removalPaths(source, tracked);
   const removal = new Set(remove);
+  if (!errors.length) errors.push(...unsupportedScenarioTags(source));
   const output = {
     ok: !errors.length, kind: source.kind, source: { root: source.specs.root, prefix: source.prefix },
     repo: source.target.root, errors, old_shape: shape, dirty, cross_cutting: cross, instructions, unchecked,

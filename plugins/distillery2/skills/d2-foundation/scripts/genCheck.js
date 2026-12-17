@@ -47,7 +47,7 @@ const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
 const { hasAcceptanceIds, hasNoAcceptance, uniqueUseCasesBySlug } = require('../../d2-common/scripts/lib/acceptance');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, templateGlob, staticRoot, globToRe } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, templateGlob, staticRoot, globToRe, effectiveTags } = require('../../d2-common/scripts/lib/scenarios');
 const { KINDS, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -286,6 +286,7 @@ const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ|テンプレ):/;
 const OUTLINE_HEAD = /^(Scenario Outline|Scenario Template|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|テンプレ):/;
 const EXAMPLES_HEAD = /^(Examples|Scenarios|例|サンプル):/;
+${effectiveTags.toString()}
 function tagSlugs(f, { need, scenariosOnly = false } = {}) {
   const includeLooseTags = !need && !scenariosOnly;
   const include = new RegExp(f.include);
@@ -315,7 +316,7 @@ function tagSlugs(f, { need, scenariosOnly = false } = {}) {
         if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
         if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
         if (SCENARIO_HEAD.test(line)) {
-          const tags = [...featureTags, ...pending];
+          const tags = effectiveTags({ tags: featureTags }, { tags: pending });
           outlineTags = scenariosOnly && OUTLINE_HEAD.test(line) ? tags : null;
           exampleRows = null;
           if (!outlineTags && (!need || tags.includes(need))) add(tags);
@@ -323,11 +324,14 @@ function tagSlugs(f, { need, scenariosOnly = false } = {}) {
           continue;
         }
         if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
-        if (outlineTags && EXAMPLES_HEAD.test(line)) exampleRows = 0;
+        if (EXAMPLES_HEAD.test(line)) {
+          exampleRows = outlineTags ? 0 : null;
+          pending = [];
+        }
         if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
           if (++exampleRows === 2 && (!need || outlineTags.includes(need))) add(outlineTags);
         }
-        // そのほかの見出し (Rule・Examples など) の前のタグ
+        // そのほかの見出し (Rule など) の前のタグ
         if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
       }
       if (includeLooseTags) add(pending);
