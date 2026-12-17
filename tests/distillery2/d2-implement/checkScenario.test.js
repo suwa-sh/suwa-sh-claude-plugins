@@ -137,6 +137,41 @@ test('受入が先にあるとき、設定の置き場に不足分を足せる�
   assert.match(run().errors.join('\n'), /既存の受入のシナリオ.*spec\/atdd\/loans.feature/);
 });
 
+test('受入が先にあるとき、比較元にない受入基準タグを機能ファイルに足せない', async (t) => {
+  for (const [name, separate] of [['受入の置き場は空', false], ['受入の置き場に同じ基準がある', true]]) await t.test(name, () => {
+    const oldInline = FULL.slice(0, FULL.indexOf('  @acceptance @acceptance:SPEC-002-01-2'));
+    const added = FULL.slice(oldInline.length).replace(' @browser', '');
+    const s = setup(oldInline + '  シナリオ: 上限に達している\n    ならば 拒否される\n');
+    t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { cwd: s.dir, encoding: 'utf8' }).trim();
+    fs.mkdirSync(path.join(s.dir, '.distillery'));
+    fs.writeFileSync(path.join(s.dir, '.distillery/config.yaml'),
+      'testing:\n  scenarios:\n    acceptance_first: true\n    acceptance: ["spec/atdd/**/*.feature"]\n');
+    const acceptance = path.join(s.dir, 'spec/atdd/limit.feature');
+    fs.mkdirSync(path.dirname(acceptance), { recursive: true });
+    const external = '# language: ja\n@uc:register-loan\n機能: 上限\n' + added;
+    if (separate) fs.writeFileSync(acceptance, external);
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '比較元');
+    const base = git('rev-parse', 'HEAD');
+    const run = () => check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements, root: s.dir, base });
+    for (const wrongPlace of [oldInline + added, oldInline + added.replace('上限に達している', '上限を越える')]) {
+      fs.writeFileSync(s.feature, wrongPlace);
+      const rejected = run();
+      assert.equal(rejected.ok, false, JSON.stringify(rejected));
+      assert.match(rejected.errors.join('\n'), /register-loan\.feature.*@acceptance:SPEC-002-01-2.*spec\/atdd\/\*\*\/\*\.feature/);
+      assert.deepEqual(rejected.covered, separate ? ['SPEC-002-01-1', 'SPEC-002-01-2'] : ['SPEC-002-01-1']);
+    }
+    fs.writeFileSync(s.feature, oldInline);
+    assert.equal(run().ok, separate);
+    fs.writeFileSync(acceptance, external);
+    const passed = run();
+    assert.equal(passed.ok, true, JSON.stringify(passed));
+    assert.deepEqual(passed.covered, ['SPEC-002-01-1', 'SPEC-002-01-2']);
+  });
+});
+
 test('marker tag @acceptance and criteria tags must appear together', () => {
   const s = setup(FULL.replace('  @acceptance @acceptance:SPEC-002-01-1\n', '  @acceptance:SPEC-002-01-1\n'));
   const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements });

@@ -117,10 +117,9 @@ function addedScenarios(before, after, slug) {
   return next === before.scenarios.length ? added : null;
 }
 
-function acceptanceChanges(root, layout, base, slug, target, currentFiles) {
+function readBaseline(root, base) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const rev = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
-  const globs = layout.acceptance.map(globToRe);
   const realRoot = fs.realpathSync(root);
   const entries = new Map(git('ls-tree', '-r', '-z', rev).split('\0').filter(Boolean).map(line => {
     const tab = line.indexOf('\t');
@@ -128,8 +127,27 @@ function acceptanceChanges(root, layout, base, slug, target, currentFiles) {
     return [line.slice(tab + 1), { mode, type, oid }];
   }));
   const blob = entry => git('cat-file', 'blob', entry.oid);
+  return { realRoot, entries, blob };
+}
+
+// 置き場の外では、比較元に同じ名前のシナリオが持っていた対応だけを引き継ぐ。
+function existingInlineCriteria(before, slug, main) {
+  const counts = new Map();
+  if (!before) return counts;
+  for (const scenario of before.scenarios) {
+    if (!main && !ucSlugsOf(before, scenario).includes(slug)) continue;
+    for (const { id } of criteriaTags(before, scenario)) {
+      const key = JSON.stringify([scenario.name, id]);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function acceptanceChanges({ realRoot, entries, blob }, layout, slug, target, currentFiles, inlineCovered) {
+  const globs = layout.acceptance.map(globToRe);
   const baseline = new Map();
-  const missing = new Set(target.items.filter(item => item.text !== null).map(item => item.id));
+  const missing = new Set(target.items.filter(item => item.text !== null && !inlineCovered.has(item.id)).map(item => item.id));
   for (const file of entries.keys()) {
     if (!file.endsWith('.feature') || !globs.some(glob => glob.test(file)) || file.split('/').includes('node_modules')) continue;
     let targetPath = file;
@@ -211,9 +229,40 @@ function check(o) {
   const root = path.resolve(o.root || process.cwd());
   const layout = loadScenarios(root);
   const acceptanceFiles = acceptanceFeatureFiles(root, layout);
-  if (layout.acceptance_first && o.base && slug) errors.push(...acceptanceChanges(root, layout, o.base, slug, target, acceptanceFiles));
   const paths = scenarioFiles(o, acceptanceFiles);
   const others = paths.slice(1).map(f => parseFeature(fs.readFileSync(f, 'utf8')));
+  const features = [main, ...others];
+  const acceptedPaths = new Set(acceptanceFiles.map(file => path.join(root, file)));
+  const relative = file => path.relative(root, file).split(path.sep).join('/');
+  const inlineCriteria = new Map();
+  if (layout.acceptance_first && o.base && slug) {
+    const baseline = readBaseline(root, o.base);
+    const inlineCovered = new Set();
+    for (const [i, feature] of features.entries()) {
+      const file = paths[i];
+      if (acceptedPaths.has(file)) continue;
+      const rel = relative(file);
+      const entry = baseline.entries.get(rel);
+      const before = entry?.type === 'blob' && entry.mode !== '120000' ? parseFeature(baseline.blob(entry)) : null;
+      const remaining = existingInlineCriteria(before, slug, i === 0);
+      for (const scenario of feature.scenarios) {
+        if (i > 0 && !ucSlugsOf(feature, scenario).includes(slug)) continue;
+        const criteria = criteriaTags(feature, scenario).filter(({ id, tag }) => {
+          const key = JSON.stringify([scenario.name, id]);
+          const count = remaining.get(key);
+          if (count) {
+            remaining.set(key, count - 1);
+            inlineCovered.add(id);
+            return true;
+          }
+          errors.push(`${rel} の「${scenario.name}」に新しく付けた ${tag} は、設定の acceptance の置き場に書いてください: ${layout.acceptance.join(', ')}`);
+          return false;
+        });
+        inlineCriteria.set(scenario, criteria);
+      }
+    }
+    errors.push(...acceptanceChanges(baseline, layout, slug, target, acceptanceFiles, inlineCovered));
+  }
   const used = new Set([paths[0]]);
   // シナリオに付いたほかの UC に割り当てた受入基準 (1 つのシナリオが複数の UC に属する形で、ほかの UC の分と区別する)
   const ucBySlug = new Map(listUseCases(ucDoc).filter(u => u && u.slug).map(u => [String(u.slug), u]));
@@ -225,14 +274,14 @@ function check(o) {
   const covered = new Set();
   const unknown = new Set();
   const unassigned = new Set();
-  [main, ...others].forEach((f, i) => {
+  features.forEach((f, i) => {
     for (const sc of f.scenarios) {
       // 機能のシナリオのファイル (先頭) はすべてのシナリオを数える。ほかのファイルは、この UC のタグを持つシナリオだけ
       // (他 UC 向けのシナリオが同じ受入基準タグを持っていても、この UC の充足にはしない)
       if (i > 0 && slug && !ucSlugsOf(f, sc).includes(slug)) continue;
       used.add(paths[i]);
       const ids = [];
-      for (const criterion of criteriaTags(f, sc)) {
+      for (const criterion of (inlineCriteria.get(sc) ?? criteriaTags(f, sc))) {
         const { spec, n, tag } = criterion;
         if (!idx[spec] || n < 1 || n > idx[spec].length) unknown.add(tag);
         else ids.push(criterion);
@@ -261,7 +310,7 @@ function check(o) {
     if (!covered.has(it.id)) missing.push({ spec: it.spec, n: it.n, tag: `@acceptance:${it.id}`, text: it.text });
   }
   // 印タグの整合: @acceptance:<SPEC>-<n> を持つシナリオは @acceptance も持つ (受入ゲートのタグ式はワイルドカードを使えない)
-  for (const f of [main, ...others]) {
+  for (const f of features) {
     for (const s of f.scenarios) {
       const all = effectiveTags(f, s);
       const hasCriteria = all.some(t => t.startsWith('@acceptance:'));
@@ -272,8 +321,7 @@ function check(o) {
   }
   const browser = main.scenarios.filter(s => s.tags.includes('@browser')).length;
   const ok = errors.length === 0 && missing.length === 0 && unknown.size === 0;
-  const rel = (p) => path.relative(root, p).split(path.sep).join('/');
-  const files = paths.filter(p => used.has(p)).map(rel);
+  const files = paths.filter(p => used.has(p)).map(relative);
   const layoutOut = { acceptance_first: layout.acceptance_first, steps: slug ? stepFilePath(layout, slug) : null, acceptance_steps: slug ? acceptanceStepFilePath(layout, slug) : null };
   return { ok, slug, feature: main.name, scenarios: main.scenarios.length, browser, covered: [...covered].sort(), missing, unknown_tags: [...unknown], unassigned_tags: [...unassigned].sort(), errors, files, layout: layoutOut };
 }
