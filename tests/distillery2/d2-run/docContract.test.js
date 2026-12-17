@@ -430,7 +430,7 @@ test('0.1.28 / 0.2.0: 決定の差分: 結果ファイルで分岐し、reason_k
   assert.match(dd, /`reason_kind: plugin` は「プラグインの不具合」\(理由をファイルに書いて `FB reclassify <issue> --reason-file <ファイル> --co-author "<attribution の値>"` でプラグインへ持ち帰る課題にする\)/);
   assert.match(dd, /`reason_kind: scope` は auto なら人に返し \(推奨: 戻し先を基盤にする\)、recommend なら推奨どおり課題の `target_step` を `foundation` に書き換え/);
   const put = section(SKILL, '## 課題ファイル', '## 完了報告');
-  assert.match(put, /`kind: plugin` \(プラグインへ持ち帰る課題\): 自動選択のきっかけにしない。distillery2 を直した後に人が消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)/);
+  assert.match(put, /`kind: plugin` \(プラグインへ持ち帰る課題\): 自動選択のきっかけにしない。distillery2 を直した後に人が消す \(commit 済みのファイルは、そのファイルを追跡している branch で `git rm` して commit。まだ commit していないファイルは `rm`\)/);
   const done = section(SKILL, '## 完了報告', '## 細目の文書');
   assert.match(done, /プラグインへ持ち帰る課題 \(`scan` の `plugin`\)/);
   const del = read(DELIVERY);
@@ -1682,8 +1682,8 @@ test('確認ページの一般則は PR の一括チェックが落ちたとき�
 test('0.6.0: 基盤の段の中で回避できないプラグインの不具合は、commit せず承認の問いも載せずに止まる。課題ファイルは commit の有無で消し方を分ける', () => {
   const pl = routingSection('### プラグインの不具合');
   assert.match(pl, /基盤の段の中 \(基盤の commit の前\) なら、成果も課題ファイルも commit せずに作業ツリーに残し、承認の問いを載せずに止まる \(次の起動は、残った成果から基盤を続ける\)/);
-  assert.match(pl, /推奨: プラグインを直してから課題ファイルを消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)\)/);
-  assert.match(pl, /人が distillery2 を直して課題ファイルを消す \(commit 済みのファイルは `git rm` して commit。まだ commit していないファイルは `rm`\)後の起動で続く/);
+  assert.match(pl, /推奨: プラグインを直してから課題ファイルを消す \(commit 済みのファイルは、そのファイルを追跡している branch で `git rm` して commit。まだ commit していないファイルは `rm`\)\)/);
+  assert.match(pl, /人が distillery2 を直して課題ファイルを消す \(commit 済みのファイルは、そのファイルを追跡している branch で `git rm` して commit。まだ commit していないファイルは `rm`\)後の起動で続く/);
   assert.match(raw('skills/d2-run/references/routing.md'), /承認の問いを載せない例外は、[^\n]*基盤の段の中で、回避できないプラグインの不具合で止まるページ \(「プラグインの不具合」の 3\)。/);
 });
 
