@@ -53,6 +53,17 @@ test('シナリオの承認前は再開でも比較元と確認ページの内�
   assert.match(routing, /答えを記録する前に \[シナリオの承認前の照合\]\(stage-uc\.md#シナリオの承認前の照合\)/);
 });
 
+test('機能の契約で進行役が回す生成器の入出力は基盤の一覧と一致する', () => {
+  const inputs = raw(DIRECT_IO);
+  const outputs = raw('skills/d2-foundation/references/scripts.md');
+  for (const cmd of ['genConfig.js', 'genCheck.js']) {
+    const stage = inputs.split('\n').find(line => line.startsWith(`| ④ の契約の ${cmd} |`));
+    const foundation = outputs.split('\n').find(line => line.startsWith(`| \`${cmd} `));
+    assert.ok(stage && foundation);
+    assert.deepEqual(stage.split(' | ').slice(1).map(cell => cell.replace(/ \|$/, '')), foundation.split(' | ').slice(1, 3));
+  }
+});
+
 test('要求の手順は、理由付きで受入基準が 0 件なら仕様が空でも実装へ進める', () => {
   const skill = read('skills/d2-requirements/SKILL.md');
   const guide = read('skills/d2-requirements/references/use-cases.md');

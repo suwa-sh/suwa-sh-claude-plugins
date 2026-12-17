@@ -5,6 +5,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+test('手順 8 から戻るページ 2 には期限付きの扱いと取りやめを載せる', () => {
+  const file = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-adopt/references/pages.md');
+  const page = fs.readFileSync(file, 'utf8').split('## ページ 2')[1]?.split('## ページ 3')[0];
+  assert.ok(page);
+  assert.match(page, /選択肢は「決定を承認する」「直す箇所を返す」「取りやめる」/);
+  assert.match(page, /手順 8\]\(flow\.md#[^)]+\) から戻った再承認[^\n]+選択肢は「決定で期限付きの扱いを決めて進める」「取りやめる」/);
+});
+
 const skills = path.resolve(__dirname, '../../../plugins/distillery2/skills');
 const read = (file) => fs.readFileSync(path.join(skills, file), 'utf8');
 const adopt = read('d2-adopt/SKILL.md');
