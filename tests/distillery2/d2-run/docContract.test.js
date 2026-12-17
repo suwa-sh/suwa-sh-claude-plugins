@@ -1693,3 +1693,7 @@ test('0.6.0: 関与ティア: 機能の画面を持たない画面のティア�
   assert.match(d, /画面のティアが 2 つ以上あり、`docs\/design\/screens\.yaml` でこの機能の画面を持たない画面のティア/);
   assert.match(d, /表だけを使う側として入ったティア \(`contracts\.json` の表の契約の consumers\) で、この機能の `tiers_hint` にその種類が無く、`uc-index\.yaml` のこの機能に、そのティアが使う messages も commands も無いもの/);
 });
+
+test('routing.md: 上限を超えて続ける答えは、人に返したその 1 回にだけ効く', () => {
+  assert.match(raw('skills/d2-run/references/routing.md'), /人が続けると答えたら `--override-limit` を付けて回し直す。この答えは、人に返したその 1 回にだけ効く \(次にまた上限を超えたら、同じ原因の続きでも、もう一度人に返す\)/);
+});
