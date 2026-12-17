@@ -350,7 +350,11 @@ test('取りやめは検査の控えを片付け、利用者の無視対象を�
   assert.match(adoption(repo, 'abort', [], 1).errors[0], /reports\/memo\.txt/);
   assert.deepEqual(adoptionSnapshot(repo), before);
   fs.renameSync(path.join(repo, 'reports/memo.txt'), path.join(tmp(t), 'memo.txt'));
-  assert.deepEqual(adoption(repo, 'abort').left_untracked, ['reports/result.json']);
+  const left = adoption(repo, 'abort').left_untracked;
+  const untracked = git(repo, ['status', '--porcelain', '-z', '--untracked-files=normal']).split('\0')
+    .filter(entry => entry.startsWith('?? ')).map(entry => entry.slice(3));
+  assert.deepEqual(left, ['reports/']);
+  assert.deepEqual(left, untracked);
   assert.equal(fs.existsSync(path.join(repo, report)), false);
   assert.equal(fs.existsSync(path.join(repo, alreadyIgnored)), false);
   assert.equal(read(repo, 'reports/result.json'), '控え\n');

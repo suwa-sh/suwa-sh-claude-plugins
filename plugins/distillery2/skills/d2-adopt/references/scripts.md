@@ -56,7 +56,7 @@ YAML ライブラリが見つからない場合は、`adoptionState.js workspace
 
 PR の作成では push 前に `.distillery/logs/pr/adopt__legacy.json` へ `status: creating`、送る `head`、送信先の照合値を控える。中断後は `open` を再実行する。開いた PR が確認できたら番号と URL を記録し、`status: open` に変える。
 
-取りやめでは、作業ブランチから取り出した `.gitignore` の規則を照合し、その規則に当たる `.distillery/` 内の未追跡ファイルを片付ける。個人の Git 設定だけで管理外になっているファイルはそのまま残す。作業ブランチの規則に当たり、ほかの場所で main の無視規則から外れる未追跡ファイルは `left_untracked` に返す。再度始めるには、人が片付けるか、管理外の指定に足す。切り替え先と衝突する無視対象のファイルは Git が保護する。
+取りやめでは、作業ブランチから取り出した `.gitignore` の規則を照合し、その規則に当たる `.distillery/` 内の未追跡ファイルを片付ける。個人の Git 設定だけで管理外になっているファイルはそのまま残す。片付け後に main で `git status --porcelain --untracked-files=normal` が示す未追跡のパスを、フォルダをまとめた形で `left_untracked` に返す。再度始めるには、人が片付ける。切り替え先と衝突する無視対象のファイルは Git が保護する。
 
 記録の保存先は Git 管理下の `.distillery/adoption.json`。
 `version: 1`、`status: in-progress`、`kind`、`step` (最後に済んだ手順)、`branch`、`start_commit`、

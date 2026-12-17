@@ -683,20 +683,15 @@ function requireNoIgnoredCollision(root, head, start) {
 function removeAbortFiles(root, head) {
   removeStateTemps(root, untrackedStateTemps(root));
   const stateFiles = command(root, ['ls-files', '--others', '-z', '--', '.distillery/']).split('\0').filter(Boolean);
-  const otherFiles = status(root).filter(entry => entry.startsWith('?? '))
-    .map(entry => entry.slice(3)).filter(file => !file.startsWith('.distillery/'));
-  const untracked = [...stateFiles, ...otherFiles];
-  const ignored = untracked.length ? ignoredInAdoption(root, head, untracked) : new Set();
-  const left = [];
+  const ignored = stateFiles.length ? ignoredInAdoption(root, head, stateFiles) : new Set();
   for (const file of ignored) {
     if (file.startsWith('.distillery/') && !file.endsWith('/')) {
       // 親をたどらない。末端のリンクはリンク自体だけを消す。
       const parent = locate(root, path.posix.dirname(file));
       relative(file);
       fs.unlinkSync(path.join(parent, path.posix.basename(file)));
-    } else left.push(file);
+    }
   }
-  return left.sort();
 }
 
 function writeAbortMarker(root, head, saved) {
@@ -772,7 +767,9 @@ function abort(opts) {
     if (localHooks(root).length) command(root, ['config', '--local', '--unset-all', HOOKS]);
     for (const value of saved.hooks_path.values) command(root, ['config', '--local', '--add', HOOKS, value]);
   }
-  const left_untracked = removeAbortFiles(root, head);
+  removeAbortFiles(root, head);
+  const left_untracked = command(root, ['status', '--porcelain=v1', '-z', '--untracked-files=normal'])
+    .split('\0').filter(entry => entry.startsWith('?? ')).map(entry => entry.slice(3));
   requireWorktree(root, saved);
   requireAbortRemoteClear(root, head);
   const zero = '0'.repeat(head.length);
