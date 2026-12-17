@@ -213,7 +213,7 @@ function check(o) {
   // 印タグの整合: @acceptance:<SPEC>-<n> を持つシナリオは @acceptance も持つ (受入ゲートのタグ式はワイルドカードを使えない)
   for (const f of [main, ...others]) {
     for (const s of f.scenarios) {
-      const all = [...f.tags, ...s.tags];
+      const all = effectiveTags(f, s);
       const hasCriteria = all.some(t => t.startsWith('@acceptance:'));
       const hasMarker = all.includes('@acceptance');
       if (hasCriteria && !hasMarker) errors.push(`シナリオ「${s.name}」は @acceptance:<SPEC>-<n> を持つのに印の @acceptance がありません`);

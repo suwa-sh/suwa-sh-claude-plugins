@@ -301,8 +301,10 @@ function isScenarioPath(layout, p) { const s = norm(p); return s.endsWith('.feat
 /** step 定義か support のファイルか (置き場のフォルダの下) */
 function isStepPath(layout, p) { const s = norm(p); return !s.endsWith('.feature') && under(s, stepRoots(layout)); }
 
-/** シナリオに効くタグ (Feature のタグ + Scenario のタグ) */
-function effectiveTags(feature, scenario) { return [...feature.tags, ...(scenario.tags || [])]; }
+/** シナリオ単位で数えるタグ (Feature、Scenario、各 Examples のタグ) */
+function effectiveTags(feature, scenario) {
+  return [...feature.tags, ...(scenario.tags || []), ...(scenario.examples || []).flatMap(example => example.tags || [])];
+}
 /** シナリオが属する機能の slug (タグ `@uc:<slug>`。複数あってよい) */
 function ucSlugsOf(feature, scenario) {
   return [...new Set(effectiveTags(feature, scenario).filter((t) => t.startsWith('@uc:')).map((t) => t.slice(4)))];
@@ -348,7 +350,7 @@ function ucScenarioFingerprint(feature, slug) {
       name: s.name,
       tags: [...new Set(effectiveTags(feature, s).filter(keepTag))].sort(),
       steps: s.steps.map(stepShape),
-      examples: (s.examples || []).map((e) => ({ name: e.name, tags: (e.tags || []).slice().sort(), rows: e.rows })),
+      examples: (s.examples || []).map((e) => ({ name: e.name, tags: (e.tags || []).filter(keepTag).sort(), rows: e.rows })),
     })),
   };
   return sha256(JSON.stringify(shape));

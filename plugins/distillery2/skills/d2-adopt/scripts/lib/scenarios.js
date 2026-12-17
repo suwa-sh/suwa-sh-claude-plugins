@@ -86,8 +86,7 @@ function countWithoutScenarios(layout, taggedFiles, requirements) {
     if (!globs.some(glob => glob.test(file))) continue;
     const feature = parseFeature(text);
     for (const scenario of feature.scenarios) {
-      const tags = [...effectiveTags(feature, scenario), ...scenario.examples.flatMap(example => example.tags)];
-      for (const tag of tags) {
+      for (const tag of effectiveTags(feature, scenario)) {
         const id = parseAcceptanceTag(tag);
         if (id) covered.add(`${id.spec}-${id.n}`);
       }
