@@ -1019,6 +1019,36 @@ processes:
     run_table_row: "④ の checkScenario.js"
     reads: [config, feature, acceptance, use-cases, req-usdm]
     writes: []
+  - id: run.uc.scenario-evidence
+    name: シナリオの提示内容の照合と承認
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [runState.js]
+    run_table_row: "④ の scenario-evidence と scenario-approve の提示内容の照合"
+    reads: [config, feature, acceptance, review-pages]
+    writes: [review-pages, run-events]
+  - id: run.uc.contract-config
+    name: 機能の契約が変わったときの実行設定の作り直し
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [genConfig.js]
+    run_table_row: "④ の契約の genConfig.js"
+    reads: [adr, contracts-catalog]
+    writes: [config]
+  - id: run.uc.contract-check
+    name: 機能の契約が変わったときの一括チェックの作り直し
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [genCheck.js]
+    run_table_row: "④ の契約の genCheck.js"
+    reads: [config]
+    writes: [check-script, githooks, plugin-lock]
   - id: run.uc.check-scaffold
     name: 足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)
     parent: run.uc
