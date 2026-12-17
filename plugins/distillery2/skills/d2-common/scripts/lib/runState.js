@@ -19,6 +19,9 @@
  *   node runState.js status <runDir> [--json]     (unfiled_issues = 課題ファイルにしていない課題、pending_feedback = 0.1.25 までの保留、legacy_order = 0.1.25 までの順の run)
  *     base_head = 有効な分岐元 (最後の resumed_after_upstream、無ければ branch_started)、paused / paused_issues = 上流で止めているか、resumes = 写し直しの回数 (0.3.0)
  *   node runState.js scenario-approve <runDir> --feature <feature> [--acceptance-dir <dir>]
+ *     --expect-evidence <json> で確認ページの提示時と同じ内容であることを照合してから記録する。
+ *   node runState.js scenario-evidence <runDir> --feature <feature> [--expect-evidence <json>]
+ *     提示する内容の指紋を JSON で返す。照合だけに使う場合も承認のイベントは書かない。
  *     scenario の承認を scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}} で記録する。feature_sha256 は feature の bytes の sha256。
  *     acceptance は、受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。既定は features/acceptance。lib/scenarios.js) の *.feature のうち
  *     Feature か Scenario に @uc:<slug> を持つシナリオがあるファイル (人が承認した対象。checkScenario.js と同じ範囲。0.1.33 P16)。
@@ -48,6 +51,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { spawnSync } = require('node:child_process');
 const { parseYaml, stringifyYaml } = require('./yaml');
 const { parseFeature } = require('./gherkin');
@@ -97,7 +101,8 @@ function validateAssumptionResolved(runDir, data) {
   if (missing.length) throw new Error(`assumption_resolved の target が記録に無い: ${missing.join(', ')}`);
 }
 
-function sha256File(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
+function sha256(bytes) { return crypto.createHash('sha256').update(bytes).digest('hex'); }
+function sha256File(file) { return sha256(fs.readFileSync(file)); }
 
 /** run のフォルダ (<root>/.distillery/runs/<slug>) からリポのルートを引く。その形でなければ今のフォルダ */
 function rootOfRun(runDir) {
@@ -107,10 +112,10 @@ function rootOfRun(runDir) {
 }
 
 /**
- * scenario の承認を記録する (0.1.33 P16)。計算と範囲をコードで固定し、進行役に計算させない。
+ * scenario の承認と確認ページで使う指紋。計算と範囲をコードで固定し、進行役に計算させない。
  * - feature_sha256: feature ファイルの bytes の sha256 (改行の正規化はしない。git の内容と 1 対 1)
  * - acceptance: 受入のシナリオの置き場 (実行設定の testing.scenarios.acceptance。lib/scenarios.js) の *.feature のうち、
- *   Feature か Scenario に @uc:<slug> を持つシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
+ *   Feature・Scenario・Examples のタグで @uc:<slug> が効くシナリオが 1 つ以上あるファイル (slug は feature の @uc: タグ)。
  *   checkScenario.js と同じ範囲 = 人が承認した対象。他 UC だけのファイルは入れない。path 昇順。無ければ {}
  *   - 既定の置き場 (設定に testing.scenarios が無い): 値はファイルの bytes の sha256 (0.4.0 までと同じ値)
  *   - 設定に testing.scenarios がある: 値は「その機能のタグを持つシナリオ」の内容の指紋 (scenarios.ucScenarioFingerprint)。
@@ -118,21 +123,30 @@ function rootOfRun(runDir) {
  * - acceptanceDir を渡すと、設定を見ずにそのフォルダの直下の *.feature を bytes の sha256 で記録する (0.4.0 までの呼び方)
  * パスはリポ相対で記録する (acceptanceDir を渡したときは渡された形のまま)
  */
-function scenarioApprove(runDir, featurePath, acceptanceDir) {
+function scenarioEvidence(runDir, featurePath, acceptanceDir) {
   if (!featurePath) throw new Error('scenario-approve には --feature <feature のパス> が要る');
   if (!fs.existsSync(featurePath)) throw new Error(`feature が無い: ${featurePath}`);
-  const main = parseFeature(fs.readFileSync(featurePath, 'utf8'));
+  const mainBytes = fs.readFileSync(featurePath);
+  const main = parseFeature(mainBytes.toString('utf8'));
   const ucTag = main.tags.find(t => t.startsWith('@uc:'));
   if (!ucTag) throw new Error(`feature に @uc:<slug> タグが無い: ${featurePath}`);
   const slug = ucTag.slice(4);
   const acceptance = {};
+  const acceptanceBytes = {};
   const extra = {};
+  const collect = (file, key, custom = false) => {
+    const bytes = fs.readFileSync(file);
+    const feature = parseFeature(bytes.toString('utf8'));
+    if (!feature.scenarios.some(s => scenarios.belongsTo(feature, s, slug))) return;
+    const digest = sha256(bytes);
+    acceptanceBytes[key] = digest;
+    acceptance[key] = custom ? scenarios.ucScenarioFingerprint(feature, slug) : digest;
+  };
   if (acceptanceDir) {
     if (fs.existsSync(acceptanceDir)) {
       for (const name of fs.readdirSync(acceptanceDir).filter(n => n.endsWith('.feature')).sort()) {
         const p = path.join(acceptanceDir, name);
-        const f = parseFeature(fs.readFileSync(p, 'utf8'));
-        if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[p] = sha256File(p);
+        collect(p, p);
       }
     }
   } else {
@@ -142,15 +156,25 @@ function scenarioApprove(runDir, featurePath, acceptanceDir) {
     for (const rel of scenarios.acceptanceFeatureFiles(root, layout)) {
       const abs = path.join(root, rel);
       if (abs === mainAbs) continue;
-      const f = parseFeature(fs.readFileSync(abs, 'utf8'));
-      if (layout.custom) {
-        const fp = scenarios.ucScenarioFingerprint(f, slug);
-        if (fp) acceptance[rel] = fp;
-      } else if (f.scenarios.some(s => scenarios.belongsTo(f, s, slug))) acceptance[rel] = sha256File(abs);
+      collect(abs, rel, layout.custom);
     }
     if (layout.custom) extra.acceptance_by = 'uc-scenarios';
   }
-  return appendEvent(runDir, 'scenario_approved', { feature: featurePath, feature_sha256: sha256File(featurePath), acceptance, ...extra });
+  return { feature: featurePath, feature_sha256: sha256(mainBytes), acceptance, ...extra, acceptance_bytes: acceptanceBytes };
+}
+
+function verifyScenarioEvidence(actual, file) {
+  if (file && !isDeepStrictEqual(actual, JSON.parse(fs.readFileSync(file, 'utf8')))) {
+    throw new Error('確認ページを提示した後にシナリオが変わりました。検査し直し、新しい確認ページで答えを求めてください');
+  }
+}
+
+function scenarioApprove(runDir, featurePath, acceptanceDir, evidenceFile) {
+  const evidence = scenarioEvidence(runDir, featurePath, acceptanceDir);
+  verifyScenarioEvidence(evidence, evidenceFile);
+  // ファイル全体の指紋は提示時との照合に使い、承認の記録には従来と同じ機能単位の指紋を残す。
+  const { acceptance_bytes, ...approved } = evidence;
+  return appendEvent(runDir, 'scenario_approved', approved);
 }
 
 function appendEvent(runDir, type, data = {}) {
@@ -777,6 +801,7 @@ function main(argv) {
   let dataFile = null;
   let feature = null;
   let acceptanceDir = null;
+  let evidenceFile = null;
   let from = null;
   const issues = [];
   let reasonArg = null;
@@ -797,11 +822,22 @@ function main(argv) {
     if (a0[i] === '--except') { exceptArg = a0[++i]; continue; }
     if (a0[i] === '--to') { toArg = a0[++i]; continue; }
     if (a0[i] === '--acceptance-dir') { acceptanceDir = a0[++i]; if (acceptanceDir == null) throw new Error('--acceptance-dir <dir>'); continue; }
+    if (a0[i] === '--expect-evidence') {
+      evidenceFile = a0[++i];
+      if (!evidenceFile || evidenceFile.startsWith('--')) throw new Error('--expect-evidence <json> が要る');
+      continue;
+    }
     a.push(a0[i]);
   }
   const args = a;
   switch (cmd) {
-    case 'scenario-approve': console.log(JSON.stringify(scenarioApprove(path.resolve(args[0]), feature, acceptanceDir))); return 0;
+    case 'scenario-evidence': {
+      const evidence = scenarioEvidence(path.resolve(args[0]), feature, acceptanceDir);
+      verifyScenarioEvidence(evidence, evidenceFile);
+      console.log(JSON.stringify(evidence));
+      return 0;
+    }
+    case 'scenario-approve': console.log(JSON.stringify(scenarioApprove(path.resolve(args[0]), feature, acceptanceDir, evidenceFile))); return 0;
     case 'open': console.log(openRun(path.resolve(args[0]), args[1])); return 0;
     case 'event': {
       const data = dataArg(args, dataFile);
@@ -851,7 +887,7 @@ function main(argv) {
       }
       return 0;
     }
-    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|scaffold-base|reopen|reopened ...'); return 2;
+    default: console.error('Usage: runState.js open|event|done|invalidate|rewind|set-aside-asbuilt-drafts|mark-legacy-delivered|scenario-evidence|scenario-approve|status|uc-status|uc-tiers|regression-targets|carry-assumptions|verify-list|scaffold-base|reopen|reopened ...'); return 2;
   }
 }
 

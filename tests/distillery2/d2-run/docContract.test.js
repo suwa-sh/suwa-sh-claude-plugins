@@ -40,6 +40,19 @@ test('契約の再生成は入力の確定後に再開でき、足場の派遣�
   assert.match(regenerate, /同じ入力[^\n]+genConfig\.js[^\n]+→[^\n]+genCheck\.js[^\n]+足場の派遣前[^\n]+契約の段の commit/);
 });
 
+test('シナリオの承認前は再開でも比較元と確認ページの内容を照合する', () => {
+  const stage = raw('skills/d2-run/references/stage-uc.md');
+  const routing = raw('skills/d2-run/references/routing.md');
+  assert.match(stage, /内容を読む直前に[^\n]+scenario-evidence[^\n]+evidence\.json/);
+  assert.match(stage, /照合\]\(#シナリオの承認前の照合\) を通し[^\n]+scenario-approve[^\n]+--expect-evidence/);
+  const check = stage.split('#### シナリオの承認前の照合\n')[1]?.split('\n### ')[0];
+  assert.ok(check);
+  assert.match(check, /承認を記録する直前に、再開の場合も、派遣前に控えた同じ比較元で[^\n]+checkScenario\.js --base[^\n]+exit 0/);
+  assert.match(check, /続けて[^\n]+scenario-evidence[^\n]+--expect-evidence[^\n]+内容を照合する/);
+  assert.match(check, /控えを読めない場合も古い答えで承認せず、新しい控えと確認ページを作って人に返す/);
+  assert.match(routing, /答えを記録する前に \[シナリオの承認前の照合\]\(stage-uc\.md#シナリオの承認前の照合\)/);
+});
+
 test('要求の手順は、理由付きで受入基準が 0 件なら仕様が空でも実装へ進める', () => {
   const skill = read('skills/d2-requirements/SKILL.md');
   const guide = read('skills/d2-requirements/references/use-cases.md');
@@ -769,7 +782,7 @@ test('0.1.33 P7/P8/P9/P15/P16: 「要求を直す」のコマンド列 (run は�
   const sc = row(t, /^\| \*\*scenario\*\* \|/);
   assert.match(sc, /`node <skills>\/d2-implement\/scripts\/checkScenario\.js features\/<業務>\/<slug>\.feature --use-cases docs\/requirements\/use-cases\.yaml --requirements docs\/requirements\/requirements\.yaml --uc <slug> --base <派遣前の commit>` を回し、結果 \(JSON 1 行。`ok` \/ `missing` \/ `covered` \/ `unknown_tags` \/ `errors`/);
   assert.match(sc, /routing\.md「上流で止めるとき」の手順で止める/);
-  assert.match(sc, /承認を `node runState\.js scenario-approve <run> --feature features\/<業務>\/<slug>\.feature` で記録する \(受入のシナリオの置き場は実行設定から引く\)[\s\S]{0,400}`scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して/);
+  assert.match(sc, /承認を `node runState\.js scenario-approve <run> --feature features\/<業務>\/<slug>\.feature --expect-evidence <JSON の控え>` で記録する[\s\S]{0,510}`scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の指紋を計算して/);
   assert.match(sc, /進行役が自分で計算しない/);
   assert.match(row(section(SKILL, '## 人レビュー (review 段階)', '## main マージ (deliver 段階)'), /「要求を直す」があれば/), /routing\.md「上流で止めるとき」/);
   assert.match(read(RUN_STATE), /`runState\.js scenario-approve <run> --feature <path>` が書く: feature_sha256 は feature の bytes の sha256、acceptance は受入のシナリオの置き場 \(実行設定の `testing\.scenarios\.acceptance`。既定は `features\/acceptance\/`\) の feature のうち `@uc:<slug>` を持つシナリオがあるもの \(\*\*人が承認した対象\*\*。`checkScenario\.js` は印タグの整合のために受入の置き場の全ファイルを読むが、他 UC だけのファイルは承認の対象でないのでハッシュに入れない/);

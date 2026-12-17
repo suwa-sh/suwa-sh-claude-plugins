@@ -248,6 +248,44 @@ test('0.1.33 P16: scenario-approve は feature の bytes の sha256 と、@uc:<s
   assert.equal(rs.readEvents(dir).filter(e => e.type === 'scenario_approved').length, 3, '拒んだものは記録されない');
 });
 
+test('シナリオ承認は、確認ページの提示後に対象が変われば記録しない', (t) => {
+  const { spawnSync } = require('node:child_process');
+  const cli = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-common/scripts/lib/runState.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-run-scenario-evidence-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = rs.openRun(root, 'register-loan');
+  const write = (rel, text) => {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const main = 'features/uc/register-loan.feature';
+  const shared = 'spec/atdd/loans.feature';
+  const text = 'Feature: 貸出の受入\n  @uc:register-loan @acceptance @acceptance:SPEC-002-01-1\n  Scenario: 貸出\n    Then 記録する\n';
+  write('.distillery/config.yaml', 'testing:\n  scenarios:\n    acceptance_first: true\n    acceptance: ["spec/atdd/**/*.feature"]\n');
+  write(main, '@uc:register-loan\nFeature: 貸出\n  Scenario: 貸出\n    Given 在庫がある\n');
+  write(shared, text);
+  const call = (cmd, ...args) => spawnSync(process.execPath, [cli, cmd, run, '--feature', main, ...args], { cwd: root, encoding: 'utf8' });
+  const snapshot = call('scenario-evidence');
+  assert.equal(snapshot.status, 0, snapshot.stderr);
+  assert.ok(JSON.parse(snapshot.stdout).acceptance[shared]);
+  assert.equal(rs.readEvents(run).some(e => e.type === 'scenario_approved'), false);
+  const evidence = '.distillery/logs/reviews/scenario.evidence.json';
+  write(evidence, snapshot.stdout);
+  const verify = cmd => call(cmd, '--expect-evidence', evidence);
+  write(shared, text.replace('Then 記録する', 'Then 記録を破棄する'));
+  assert.notEqual(verify('scenario-evidence').status, 0);
+  assert.match(verify('scenario-approve').stderr, /確認ページを提示した後にシナリオが変わりました/);
+  // 指紋の意味に影響しない行でも、提示したファイルの内容が変われば古い答えを使わない。
+  write(shared, text + '# 確認後の追記\n');
+  assert.notEqual(verify('scenario-approve').status, 0);
+  assert.equal(rs.readEvents(run).some(e => e.type === 'scenario_approved'), false);
+  write(shared, text);
+  assert.equal(verify('scenario-evidence').status, 0);
+  assert.equal(verify('scenario-approve').status, 0);
+  assert.equal(rs.readEvents(run).filter(e => e.type === 'scenario_approved').length, 1);
+});
+
 test('0.1.36: as-built の下書き (課題ファイルにしていない _asbuilt_) は、派遣し直しの前と asbuilt を含む差し戻しで invalidated/ へ退避する。課題ファイルにした下書きと他の課題は残す', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-run-'));
   const dir = rs.openRun(root, 'register-loan');
