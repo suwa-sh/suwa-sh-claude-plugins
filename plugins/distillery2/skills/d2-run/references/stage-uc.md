@@ -103,11 +103,19 @@ examples が書けずに止まったら、担当の引き継ぎファイルの�
 
 受理の後に契約のレビュー (`--point contract`、対象は `git diff <base_head> -- contracts/` の変わったファイル) を回す。
 
-契約カタログまたは CLI 契約の提供ティアが変わったら、進行役は契約のレビュー後に `genDocsReadme.js` を回して契約と入口文書の差分を名指しで `impl(<slug>): contract inputs` に確定し、その commit を基に [基盤と同じコマンド](stage-foundation.md#手順) で `genConfig.js` → `genCheck.js` を回して、足場の派遣前に生成物を契約の段の commit に含める。
+契約のレビュー後は、[契約の再生成](#契約の再生成) の条件に従う。
 
 受理時に `node <skills>/d2-contract/scripts/classifyContractChanges.js --uc <slug> --base <base_head> --json` で変わった契約の生成物 (`--base` で commit 済みの変更も数える。写し直しの後は機能の変更が commit 済みになる)を own / other_uc / shared に分け、結果を done の `contract_changes` に書く (契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる)
 
 done を書く前に `node runState.js uc-tiers . <slug>` で関与ティアを `use-cases.yaml` に書き戻す (下記「関与ティアの決め方」)。
+
+#### 契約の再生成
+
+実行設定に載る契約カタログか、CLI 契約のコマンドが属する提供ティアが変わったときだけ、進行役が実行設定と一括チェックを作り直す。どちらも変わらない通常の機能では入力の commit も再生成も行わない。
+
+初回はレビュー後に `genDocsReadme.js` を回して、生成の入力となる契約と入口文書の差分を名指しで `impl(<slug>): contract inputs` に確定する。再開で今の契約の段の同名の commit があり入力が一致すれば、その同じ入力を使い、二重に commit しない。
+
+確定した同じ入力と同じ版の生成器で [基盤と同じコマンド](stage-foundation.md#手順) の `genConfig.js` → `genCheck.js` を順に回す。中断後は、入力の commit と作業ツリーの入力が同じこと、派遣の書き込み範囲外の変更が [基盤のスクリプト一覧](../../d2-foundation/references/scripts.md#スクリプトと生成物) にある 2 つの生成器の出力だけであることを照合し、派遣とレビューを繰り返さず同じ順で生成し直す。足場の派遣前に、生成物を名指しでステージして契約の段の commit に含める。
 
 ### scaffold の手順
 
