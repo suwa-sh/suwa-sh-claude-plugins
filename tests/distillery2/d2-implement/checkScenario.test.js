@@ -78,7 +78,7 @@ test('受入が先にあるとき、設定の置き場に不足分を足せる�
   fs.writeFileSync(config, 'testing:\n  scenarios:\n    acceptance_first: true\n    acceptance: ["spec/atdd/**/*.feature"]\n');
   const acceptance = path.join(s.dir, 'spec/atdd/loans.feature');
   fs.mkdirSync(path.dirname(acceptance), { recursive: true });
-  const before = 'Feature: 受入\n  @acceptance @acceptance:SPEC-002-01-1\n  Scenario: 記録を残す\n    日付と品名を残す\n    Then 記録される\n';
+  const before = 'Feature: 受入\n  @acceptance:SPEC-002-01-1\n  Scenario: 記録を残す\n    日付と品名を残す\n    Then 記録される\n';
   fs.writeFileSync(acceptance, before);
   git('init', '-q');
   git('add', '.');
@@ -91,12 +91,25 @@ test('受入が先にあるとき、設定の置き場に不足分を足せる�
     assert.ok(result.stdout, result.stderr);
     return { code: result.status, ...JSON.parse(result.stdout) };
   };
-  const tagged = before.replace('  @acceptance ', '  @uc:register-loan @acceptance ');
+  const tagged = before.replace('  @acceptance:', '  @uc:register-loan @acceptance @acceptance:');
   const missing = '  @uc:register-loan @acceptance @acceptance:SPEC-002-01-2\n  Scenario: 上限を越えない\n    Then 拒否される\n';
   fs.writeFileSync(acceptance, tagged);
   assert.deepEqual(run().missing.map(({ tag }) => tag), ['@acceptance:SPEC-002-01-2']);
   fs.writeFileSync(acceptance, tagged + missing);
   assert.equal(run().code, 0);
+  const extraCases = [
+    ['他機能', '  @uc:return-book @acceptance @acceptance:SPEC-003-01-1\n  Scenario: 他機能\n    Then 返却される\n'],
+    ['既に充足', missing.replace('SPEC-002-01-2', 'SPEC-002-01-1').replace('上限を越えない', '既に充足')],
+    ['新旧混在', missing.replace('SPEC-002-01-2', 'SPEC-002-01-2 @acceptance:SPEC-002-01-1').replace('上限を越えない', '新旧混在')],
+    ['タグなし', '  Scenario: タグなし\n    Then 記録される\n'],
+    ['割り当て外', missing.replace('SPEC-002-01-2', 'SPEC-003-01-1').replace('上限を越えない', '割り当て外')],
+  ];
+  for (const [name, extra] of extraCases) {
+    fs.writeFileSync(acceptance, tagged + missing + extra);
+    const result = run();
+    assert.equal(result.code, 1, name);
+    assert.ok(result.errors.some(error => error.includes('spec/atdd/loans.feature') && error.includes(name)), result.errors.join('\n'));
+  }
   for (const modified of [tagged.replace('Then 記録される', 'Then 記録を破棄する') + missing,
     tagged.replace('Scenario: 記録を残す', 'Scenario: 古い記録を捨てる') + missing,
     tagged.replace('日付と品名を残す', '日付だけを残す') + missing,
@@ -108,6 +121,15 @@ test('受入が先にあるとき、設定の置き場に不足分を足せる�
   }
   fs.writeFileSync(acceptance, tagged);
   const added = path.join(s.dir, 'spec/atdd/limit.feature');
+  fs.writeFileSync(added, 'Feature: 上限\n' + missing);
+  assert.equal(run().code, 0);
+  for (const staged of [false, true]) {
+    fs.writeFileSync(added, 'Feature: 上限\n' + missing + extraCases[0][1]);
+    if (staged) git('add', '--', added);
+    const result = run();
+    assert.equal(result.code, 1, staged ? 'ステージ済みの新規ファイル' : '未追跡ファイル');
+    assert.match(result.errors.join('\n'), /spec\/atdd\/limit.feature.*他機能/);
+  }
   fs.writeFileSync(added, 'Feature: 上限\n' + missing);
   assert.equal(run().code, 0);
   fs.unlinkSync(acceptance);

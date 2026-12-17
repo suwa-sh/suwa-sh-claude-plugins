@@ -7,7 +7,7 @@
  * <feature> は機能のシナリオのファイル。受入のシナリオの置き場は、<リポのルート> (既定は今のフォルダ) の実行設定
  * (.distillery/config.yaml の testing.scenarios.acceptance。無ければ features/acceptance) から引く (d2-common/scripts/lib/scenarios.js)。
  * --acceptance-dir <dir> を渡すと、そのフォルダの直下の *.feature も探索範囲に足す (0.4.0 までの呼び方)。
- * --base を渡し acceptance_first が真なら、設定の置き場にある既存の受入のシナリオの本文とタグも派遣前と照合する。
+ * --base を渡し acceptance_first が真なら、受入の既存シナリオを派遣前と照合し、この機能の不足分だけ追加を許す。
  *
  * 確認すること:
  * - parse できる。Feature 名がある。Scenario が 1 つ以上ある
@@ -62,7 +62,7 @@ function listUseCases(doc) { return doc.use_cases || doc.ucs || []; }
  * 探索範囲のシナリオのファイル。先頭が機能のシナリオのファイル、後ろが受入のシナリオの置き場のファイル (重複は除く)。
  * 受入の置き場は、引数の追加ファイル → --acceptance-dir の直下 → 実行設定の置き場 (lib/scenarios.js) の順に足す
  */
-function scenarioFiles(o) {
+function scenarioFiles(o, acceptanceFiles) {
   const root = path.resolve(o.root || process.cwd());
   const seen = new Set();
   const out = [];
@@ -71,7 +71,7 @@ function scenarioFiles(o) {
   if (o.acceptanceDir && fs.existsSync(o.acceptanceDir)) {
     for (const name of fs.readdirSync(o.acceptanceDir).sort()) if (name.endsWith('.feature')) add(path.join(o.acceptanceDir, name));
   }
-  for (const rel of acceptanceFeatureFiles(root, loadScenarios(root))) add(path.join(root, rel));
+  for (const rel of acceptanceFiles) add(path.join(root, rel));
   return out;
 }
 
@@ -93,45 +93,103 @@ function acceptanceSections(text) {
   for (const scenario of feature.scenarios) scenario.examples.forEach(startOf);
   const body = (from, to) => lines.slice(from, to).filter((_, i) => !tagLines.has(from + i)).join('\n').trimEnd();
   return {
-    header: body(0, starts[0]), tags: feature.tags,
+    feature, header: body(0, starts[0]), tags: feature.tags,
     scenarios: feature.scenarios.map((scenario, i) => ({
       body: body(starts[i], starts[i + 1]), tags: scenario.tags, examples: scenario.examples.map(example => example.tags),
     })),
   };
 }
 
-function keepsOldAcceptance(beforeText, afterText, slug) {
-  const before = acceptanceSections(beforeText);
-  const after = acceptanceSections(afterText);
+// 既存のシナリオを同じ順で照合し、一致しなかった追加分を返す。
+function addedScenarios(before, after, slug) {
   const keepsTags = (oldTags, newTags) => oldTags.every(tag => newTags.includes(tag))
     && newTags.every(tag => oldTags.includes(tag) || tag === '@acceptance' || tag === `@uc:${slug}`);
-  if (before.header !== after.header || !keepsTags(before.tags, after.tags)) return false;
+  if (!before) return after.feature.scenarios;
+  if (before.header !== after.header || !keepsTags(before.tags, after.tags)) return null;
+  const added = [];
   let next = 0;
-  for (const scenario of after.scenarios) {
+  for (const [i, scenario] of after.scenarios.entries()) {
     const old = before.scenarios[next];
     if (old && old.body === scenario.body && keepsTags(old.tags, scenario.tags) && old.examples.length === scenario.examples.length
       && old.examples.every((tags, index) => keepsTags(tags, scenario.examples[index]))) next++;
+    else added.push(after.feature.scenarios[i]);
   }
-  return next === before.scenarios.length;
+  return next === before.scenarios.length ? added : null;
 }
 
-function acceptanceChanges(root, layout, base, slug) {
+function criteriaTags(feature, scenario) {
+  return [...new Set(effectiveTags(feature, scenario))].flatMap(tag => {
+    const criterion = parseAcceptanceTag(tag);
+    return criterion ? [{ tag, spec: criterion.spec, n: criterion.n, id: `${criterion.spec}-${criterion.n}` }] : [];
+  });
+}
+
+function acceptanceChanges(root, layout, base, slug, target, currentFiles) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const rev = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
   const globs = layout.acceptance.map(globToRe);
-  const changed = git('diff', '--name-only', '--no-renames', '-z', rev, '--').split('\0')
-    .filter(file => file.endsWith('.feature') && globs.some(glob => glob.test(file)));
-  if (!changed.length) return [];
-  const existing = new Set(git('ls-tree', '--name-only', '-r', '-z', rev).split('\0'));
   const realRoot = fs.realpathSync(root);
-  return changed.filter(file => existing.has(file)).flatMap(file => {
+  const entries = new Map(git('ls-tree', '-r', '-z', rev).split('\0').filter(Boolean).map(line => {
+    const tab = line.indexOf('\t');
+    const [mode, type, oid] = line.slice(0, tab).split(' ');
+    return [line.slice(tab + 1), { mode, type, oid }];
+  }));
+  const blob = entry => git('cat-file', 'blob', entry.oid);
+  const baseline = new Map();
+  const missing = new Set(target.items.filter(item => item.text !== null).map(item => item.id));
+  for (const file of entries.keys()) {
+    if (!file.endsWith('.feature') || !globs.some(glob => glob.test(file)) || file.split('/').includes('node_modules')) continue;
+    let targetPath = file;
+    const links = new Set();
+    while (entries.get(targetPath)?.mode === '120000') {
+      if (links.has(targetPath)) throw new Error(`比較元の受入のリンクが循環しています: ${file}`);
+      links.add(targetPath);
+      const link = blob(entries.get(targetPath));
+      const abs = path.resolve(realRoot, path.dirname(targetPath), link);
+      targetPath = path.relative(realRoot, abs);
+      if (targetPath === '..' || targetPath.startsWith(`..${path.sep}`) || path.isAbsolute(targetPath)) {
+        throw new Error(`比較元の受入のリンクがリポの外を指しています: ${file}`);
+      }
+    }
+    const entry = entries.get(targetPath);
+    if (entry?.type !== 'blob') throw new Error(`比較元の受入のファイルを読めません: ${file}`);
+    const text = blob(entry);
+    const sections = acceptanceSections(text);
+    baseline.set(file, { text, sections, targetPath });
+    // 機能タグがまだ無い既存シナリオもある。新しく書かず、そのシナリオに機能タグを足す。
+    for (const scenario of sections.feature.scenarios) {
+      for (const { id } of criteriaTags(sections.feature, scenario)) missing.delete(id);
+    }
+  }
+  const current = new Set(currentFiles);
+  const errors = [];
+  for (const file of new Set([...baseline.keys(), ...current])) {
+    const old = baseline.get(file);
     const abs = path.join(realRoot, file);
-    const current = fs.existsSync(abs) && fs.realpathSync(abs) === abs && fs.lstatSync(abs).isFile()
-      ? fs.readFileSync(abs, 'utf8') : null;
-    const before = git('show', `${rev}:${file}`);
-    if (current !== null && (before === current || keepsOldAcceptance(before, current, slug))) return [];
-    return [`既存の受入のシナリオの本文かタグが変わりました: ${file} (不足分の追加と既存へのタグの追記だけができます)`];
-  });
+    const targetPath = current.has(file) ? path.relative(realRoot, fs.realpathSync(abs)) : null;
+    if (targetPath !== (old?.targetPath ?? file)) {
+      errors.push(`既存の受入のシナリオを読めないか、リンクの構成が変わりました: ${file}`);
+      continue;
+    }
+    const text = fs.readFileSync(abs, 'utf8');
+    if (old?.text === text) continue;
+    const after = acceptanceSections(text);
+    const added = addedScenarios(old?.sections, after, slug);
+    if (!added) {
+      errors.push(`既存の受入のシナリオの本文かタグが変わりました: ${file} (不足分の追加と既存へのタグの追記だけができます)`);
+      continue;
+    }
+    if (!old && !added.length) errors.push(`追加した受入のファイルにシナリオがありません: ${file}`);
+    for (const scenario of added) {
+      const ids = criteriaTags(after.feature, scenario).map(criterion => criterion.id);
+      const extra = ids.filter(id => !missing.has(id));
+      const label = `${file} の「${scenario.name}」`;
+      if (!ucSlugsOf(after.feature, scenario).includes(slug)) errors.push(`${label} に @uc:${slug} がありません`);
+      if (!ids.length) errors.push(`${label} に受入基準のタグがありません`);
+      if (extra.length) errors.push(`${label} に比較元で不足していないか割り当て外の受入基準があります: ${extra.join(', ')}`);
+    }
+  }
+  return errors;
 }
 
 function check(o) {
@@ -159,8 +217,9 @@ function check(o) {
   const assigned = target.by === 'acceptance' ? new Set(target.items.map(it => it.id)) : null;
   const root = path.resolve(o.root || process.cwd());
   const layout = loadScenarios(root);
-  if (layout.acceptance_first && o.base && slug) errors.push(...acceptanceChanges(root, layout, o.base, slug));
-  const paths = scenarioFiles(o);
+  const acceptanceFiles = acceptanceFeatureFiles(root, layout);
+  if (layout.acceptance_first && o.base && slug) errors.push(...acceptanceChanges(root, layout, o.base, slug, target, acceptanceFiles));
+  const paths = scenarioFiles(o, acceptanceFiles);
   const others = paths.slice(1).map(f => parseFeature(fs.readFileSync(f, 'utf8')));
   const used = new Set([paths[0]]);
   // シナリオに付いたほかの UC に割り当てた受入基準 (1 つのシナリオが複数の UC に属する形で、ほかの UC の分と区別する)
@@ -175,17 +234,15 @@ function check(o) {
   const unassigned = new Set();
   [main, ...others].forEach((f, i) => {
     for (const sc of f.scenarios) {
-      const all = effectiveTags(f, sc);
       // 機能のシナリオのファイル (先頭) はすべてのシナリオを数える。ほかのファイルは、この UC のタグを持つシナリオだけ
       // (他 UC 向けのシナリオが同じ受入基準タグを持っていても、この UC の充足にはしない)
-      if (i > 0 && slug && !all.includes(`@uc:${slug}`)) continue;
+      if (i > 0 && slug && !ucSlugsOf(f, sc).includes(slug)) continue;
       used.add(paths[i]);
       const ids = [];
-      for (const t of new Set(all)) {
-        const a = parseAcceptanceTag(t);
-        if (!a) continue;
-        if (!idx[a.spec] || a.n < 1 || a.n > idx[a.spec].length) unknown.add(t);
-        else ids.push({ tag: t, id: `${a.spec}-${a.n}` });
+      for (const criterion of criteriaTags(f, sc)) {
+        const { spec, n, tag } = criterion;
+        if (!idx[spec] || n < 1 || n > idx[spec].length) unknown.add(tag);
+        else ids.push(criterion);
       }
       if (!assigned) { for (const x of ids) covered.add(x.id); continue; }
       const mine = ids.filter(x => assigned.has(x.id));
