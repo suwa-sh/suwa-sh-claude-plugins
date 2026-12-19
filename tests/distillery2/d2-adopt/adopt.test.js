@@ -1728,6 +1728,7 @@ test('古い形、汚れた作業ツリー、進行中の機能、実装準備�
     commit(repo, '点検が止まる状態');
     assert.match(call(repo, 'inspect', [], 1).errors.join(' '), error);
     git(repo, ['revert', '--no-edit', 'HEAD'], { env: { ...process.env,
+      GIT_AUTHOR_NAME: 'Adopt Test', GIT_AUTHOR_EMAIL: 'adopt@example.test',
       GIT_COMMITTER_NAME: 'Adopt Test', GIT_COMMITTER_EMAIL: 'adopt@example.test' } });
   }
 });
