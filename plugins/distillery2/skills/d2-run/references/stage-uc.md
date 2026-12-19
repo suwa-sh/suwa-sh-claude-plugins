@@ -9,7 +9,7 @@ UC を 1 つ、シナリオから main マージまで進める。
 
 ## 始めるとき
 
-新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ `git switch -c feature/<slug>` (git-delivery.md「UC branch の開始と再開」2) → `node runState.js open . <slug>` → `branch_started` の追記 → `models_resolved` の記録、の順に行う (run のイベントは open の後に書く)。
+新しい UC は branch を切る前に機能の最初の点検 (routing.md「機能の最初の点検」) を行い、上流の課題が無ければ git-delivery.md「UC branch の開始と再開」の 2 に従って `startFeature.js` で branch と run を作り、その後に `models_resolved` を記録する。
 自動選択の結果に `postponed` があり `due: true` なら (人が途中で直すと頼んだときだけ)、上流の課題が 0 件でも、点検の手順の中で記憶に置いた指摘をまとめて直してから始める (routing.md「機能の最初の点検」の 4 と「記憶に置く指摘」)。`due: false` なら、記憶に置いた指摘では待たずに始める。
 再開は `node runState.js status <run>` で次の段階を決める。
 自動選択の結果に `pending_page` があれば (確認ページで止まった後)、その段の担当を派遣し直さず、人の答えを記録してから、その段の確認ページの次の手順へ進む (routing.md「確認ページの置き場と、止まった後の再開」)。
@@ -54,13 +54,13 @@ run を開いたら `mode_resolved {mode}` を記録し、`FB scan` の `carried
 | **scaffold** | step 骨格、red 単体テスト、機能が足した・変えた要素の契約テスト (保留) を書かせる | red baseline |
 | **tier** | ティアごとに並列で実装させ (契約テストの保留を外して通す)、自分が 1 回だけゲートを回す | 全ティアの assumptions が ok、上の runGates で static / unit が pass、移行ファイルと共通の画面部品を足すだけにしている |
 | **contract-gate** | 契約のゲートを回す (機能が使う要素ごとに、通った契約テストがあること) | contract まで pass |
-| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
+| **integrate** | 結合させ、全段のゲートと、他 UC への回帰を回す | static から acceptance まで pass (受入基準 0 件の UC の acceptance は理由付きの `not_applicable`)、共有の補助を変えたなら回帰の相手 (main マージ済みの UC と開き直した UC) の uc-bdd も pass |
 | **verify** | 実装のレビューを回して直してから、ティアごとに並列で検証させる | 実装のレビューを反証して直した、全ティアの findings が ok で blocker 0 |
 | **review** | 人レビュー ([review.md](review.md)) | `review_approved` 記録済み |
 | **asbuilt** | 実装の記録を作らせ、検査し、レビューする | as-built が生成済みで、残した節がそろっている (`checkAsBuilt.js` が ok) |
 | **deliver** | main マージ ([main-merge.md](main-merge.md)) | `stages/deliver.done.yaml` が main にあり、`runState.js status` の `unfiled_issues` が空 |
 
-verify と review の前提: `reports/gates.json` が `all_recorded: true` で全段 pass。部分実行の後は
+verify と review の前提: `runGates.js --uc <slug> --check-record` が exit 0 (記録だけを検査する)。部分実行の後は
 `runGates.js --uc <slug> --tiers <関与ティア>` で 1 回通し、全段の証跡を揃えてから verify に進む
 (`--tiers` を省くと config の全ティアに unit が走り、UC に関与しないティア (テスト 0 件) で落ちる)。
 
@@ -71,26 +71,33 @@ verify と review の前提: `reports/gates.json` が `all_recorded: true` で�
 (④ 冒頭で切った branch の上で) sub `d2-implement mode=scenario`。
 
 この節の `features/<業務>/<slug>.feature` は既定の置き場の表記で、設定に `testing.scenarios` があれば機能のシナリオのファイルはその `uc` の置き場にある (読み替えは d2-implement の scenario.md「置き場とタグの決まり」)。
+派遣前の `git rev-parse HEAD` を作業の記録に控え、再派遣と再開でも同じ比較元を使う。受入の書き込み範囲は実行設定の `testing.scenarios.acceptance` で照合し、未追跡ファイルは `git status --porcelain --untracked-files=all` で個別に調べる。
 
-`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug>` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`。受入のシナリオの置き場は実行設定の `testing.scenarios` から引く (既定は `features/acceptance/`)。`features/acceptance/` が無ければ受入は読まず、UC の feature だけで判定する。エラーにしない) を読む。
+`node <skills>/d2-implement/scripts/checkScenario.js features/<業務>/<slug>.feature --use-cases docs/requirements/use-cases.yaml --requirements docs/requirements/requirements.yaml --uc <slug> --base <派遣前の commit>` を回し、結果 (JSON 1 行。`ok` / `missing` / `covered` / `unknown_tags` / `errors`) を読む。`acceptance_first: true` では、設定の `acceptance` に足した分も網羅に数える。既存の本文やタグが書き換えられた場合や、追加分に今の `@uc:<slug>` が無いか比較元の不足分以外が含まれる場合は受理せず担当に戻す。受入の置き場が無ければ UC の feature だけで網羅を判定する。
 
 **`missing` (対応づかない受入基準) があれば ok の前に分岐する** (`missing` があると `ok: false` で exit 1):
 
-- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分が仕様を UC 単位に分けた後、写し直して scenario から続ける)
+- 執筆役の報告がそれを**他 UC の振る舞い**と判断していれば、**要求の課題にして止まる**: 執筆役が `<run>/issues/` に書いた下書き (`target_step: requirements`。無ければ d2-run が書く: 対応づかない受入基準と、どの UC の振る舞いか、受入基準の割り当ての修正案。割り当ての欄が無ければ「仕様を UC 単位に分ける」) で routing.md「上流で止めるとき」の手順で止める (scenario は done にしない。要求の差分で受入基準の割り当てか仕様を直した後、写し直して scenario から続ける)
 - 執筆役が「この UC の振る舞い」と判断していれば (書き漏れ) 執筆役に差し戻す
 
 `missing` が無く ok なら、次の順に進める。
 
-1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す
-2. シナリオの確認 (問い: この振る舞いで合っているか。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)
-3. 承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature` で記録する (受入のシナリオの置き場は実行設定から引く)
+1. シナリオのレビュー (`--point scenario`、対象は feature と受入の feature) を回す。レビューの修正後にも同じ比較元で受理の検査を回す
+2. シナリオの確認 (問い: この振る舞いで合っているか。追加した受入のシナリオも含める。モードの規則で人に返す問いがあるときだけ確認ページで止まり、無ければ推奨で承認して記録。置き場と、止まるときの控えは routing.md「確認ページの置き場と、止まった後の再開」)。確認する内容を読む直前に `node runState.js scenario-evidence <run> --feature features/<業務>/<slug>.feature` の JSON を確認ページと同じ置き場の `<確認ページのパス>.evidence.json` に控える (推奨で承認するときも同じ置き場に控える)。
+3. [シナリオの承認前の照合](#シナリオの承認前の照合) を通し、承認を `node runState.js scenario-approve <run> --feature features/<業務>/<slug>.feature --expect-evidence <JSON の控え>` で記録する。
 4. `node runState.js done <run> scenario '{"feature": "<path>"}'`
-5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新して `git add -A -- docs .agents/memory features .distillery/runs/<slug>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
+5. `node <skills>/d2-common/scripts/genDocsReadme.js` で README のシナリオ列を更新し、`git --literal-pathspecs add -A -- docs .agents/memory .distillery/runs/<slug> <checkScenario の files の各パス>` → `git commit -m "req(<slug>): scenarios" -m "<attribution 行>"`
 
-手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の sha256 を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
-受入の feature が無ければ `acceptance: {}`。
+手順 3 の `scenario-approve` は、feature の bytes の sha256 と、`@uc:<slug>` を持つ受入 feature の指紋を計算して `scenario_approved {feature, feature_sha256, acceptance: {<path>: <sha256>}}` を書く。
+受入の feature が無ければ `acceptance: {}`。受入のシナリオの置き場は実行設定から引く。
 設定に `testing.scenarios` があるときは、受入の feature の値を、ファイルの bytes ではなく「`@uc:<slug>` を持つシナリオ」の内容の指紋にする (`acceptance_by: uc-scenarios`。同じファイルのほかの UC のシナリオが変わっても値は変わらない)。
 進行役が自分で計算しない。
+
+#### シナリオの承認前の照合
+
+承認を記録する直前に、再開の場合も、派遣前に控えた同じ比較元で `checkScenario.js --base <派遣前の commit>` を回し直し、exit 0 を確かめる。
+続けて `node runState.js scenario-evidence <run> --feature features/<業務>/<slug>.feature --expect-evidence <JSON の控え>` で、提示した feature と受入 feature のファイルの内容を照合する。
+検査が落ちたら承認を記録せず、差し戻して検査を通してから確認をやり直す。中身が変わったか控えを読めない場合も古い答えで承認せず、新しい控えと確認ページを作って人に返す。答え待ちからの再開では通常の `page-open` で新しいページに差し替え、前のページの答えを引き継がない。
 
 ### contract の手順
 
@@ -102,9 +109,19 @@ examples が書けずに止まったら、担当の引き継ぎファイルの�
 
 受理の後に契約のレビュー (`--point contract`、対象は `git diff <base_head> -- contracts/` の変わったファイル) を回す。
 
+契約のレビュー後は、[契約の再生成](#契約の再生成) の条件に従う。
+
 受理時に `node <skills>/d2-contract/scripts/classifyContractChanges.js --uc <slug> --base <base_head> --json` で変わった契約の生成物 (`--base` で commit 済みの変更も数える。写し直しの後は機能の変更が commit 済みになる)を own / other_uc / shared に分け、結果を done の `contract_changes` に書く (契約は UC 間で共有するので、enum の追加などで他 UC のテストや共有の型も書き換わる)
 
 done を書く前に `node runState.js uc-tiers . <slug>` で関与ティアを `use-cases.yaml` に書き戻す (下記「関与ティアの決め方」)。
+
+#### 契約の再生成
+
+実行設定に載る契約カタログか、CLI 契約ごとのコマンドの提供ティアの集合が変わったときだけ、進行役が実行設定と一括チェックを作り直す。どちらも変わらない通常の機能では入力の commit も再生成も行わない。
+
+初回はレビュー後に `genDocsReadme.js` を回して、生成の入力となる契約と、入口文書 `docs/README.md`・課題一覧 `docs/feedback/README.md` の差分 (削除も含む) を名指しで `impl(<slug>): contract inputs` に確定する。再開で今の契約の段の同名の commit があり入力が一致すれば、その同じ入力を使い、二重に commit しない。
+
+確定した同じ入力と同じ版の生成器で [基盤と同じコマンド](stage-foundation.md#手順) の `genConfig.js` → `genCheck.js` を順に回す。中断後は、入力の commit と作業ツリーの入力が同じこと、[起動時の例外](startup.md#再開のときの例外) に従って同じ機能の正規の契約レビューの記録を除き、派遣の書き込み範囲外の変更が [基盤のスクリプト一覧](../../d2-foundation/references/scripts.md#スクリプトと生成物) にある 2 つの生成器の出力だけであることを照合し、派遣とレビューを繰り返さず同じ順で生成し直す。生成器は出力を一時ファイルから置き換えるため、中断しても既存の実行設定をそのまま使って再開できる。足場の派遣前に、生成物を名指しでステージして契約の段の commit に含める。
 
 ### scaffold の手順
 
@@ -176,7 +193,7 @@ sub が「結線の変更は不要」と判断し、integrate.md の完了条件
 
 1. `node runState.js verify-list <run>` で、変更ファイルの一覧 `.distillery/logs/verify-<slug>-attempt-<n>.txt` と、変更前との差分 `.distillery/logs/verify-<slug>-attempt-<n>.diff` を書く (どちらも gitignore。件数で渡し方を変えず、**常に**ファイルで渡す)。
    結果の `uncommitted` が 0 でなければ、先に commit する (verify の前の段の変更が残っている。作業ツリーが clean の状態で検証させる)
-2. 実装のレビュー (`--point implementation`) を、ティアごとに 1 依頼を順に回す: `reviewStep.js run --point implementation --targets-file <一覧> --tier <tier> --out <run>/reviews/implementation-<tier>` (対象は一覧のそのティアの分。ティアのフォルダは実行設定から引く)。
+2. 実装のレビュー (`--point implementation`) を、ティアごとに 1 依頼を順に回す: `reviewStep.js run --point implementation --targets-file <一覧> --tier <tier> --run <run>` (対象は一覧のそのティアの分。ティアのフォルダは実行設定から引く)。
    一覧にそのティアのフォルダで始まる行が 1 つも無いティア (契約の生成物だけが変わったティアなど) は、レビューを回さない (`reviewStep.js` は対象が無いと exit 2 で拒む)。`decisionLog.js add --run <run> --page page:review-skip:implementation-<tier> --question "実装のレビューを回すか" --answer "回さない (変更ファイルが無い)" --by rule` で残し、検証役は派遣する
 3. 指摘があれば routing.md「縦・横レビュー」のとおり、そのティアの担当を「反証して直す」で派遣する。
    引き継ぎファイルの `refutations` に `accepted` が 1 件でもあれば (コードか前提が変わった)、全ティアで `validateAssumptions.js record` を回し直し、`runGates.js --uc <slug> --tiers <関与ティア>` で全段を回し直して pass を確かめ、`impl(<slug>): review fixes` で commit し、1 の `verify-list` を回し直す
@@ -219,7 +236,9 @@ asbuilt を含む差し戻しの `invalidate --from` も同じく移す。
 要約役の完了報告を待つ理由: 抽出は前回の要約を残すので、成果物だけでは今回の要約を区別できない (subagent-template.md の例外)。
 下書きの件数を照合する理由: as-built は人レビューの後なので、要約役が見つけた課題は下書きにして main マージ 1 の 3 で課題ファイルにする。
 
-depcruise が失敗/未実行でも extractAsBuilt は config から「決定からの図」を描く (空にならない)
+実態が取れないティアがあれば extractAsBuilt が実行設定から全ティアの「決定からの図」を描き、取れなかった範囲と理由を載せる。
+未決の課題の数と表には、記憶にある対象の指摘も入る。既に記憶に置いた指摘は下書きの件数に入れず、下書きにしなかった行として照合する。
+単体・契約テストの証跡は機能の一覧の関与ティアに絞る。
 
 入口からの呼び出しと読み書きは、実装の記録に載せない (シナリオの実行を記録しない)。
 main に取り込んだ後のコードを as-built-atlas で分析して見るもので、この流れには入れない。
@@ -282,5 +301,8 @@ attempt++ は `runState.js rewind` が行う (done の退避と attempt-<n+1> �
   operations / messages / tables は `contracts.json` の provider と consumers、commands はその UC が使うコマンドの `tier` と `consumers` から引く。
   結果に `ambiguous` (同じ種別の契約が 2 つ以上ある) が出たら、contract の担当の報告と照らして `tiers` を確かめ、違えば手で直す
   使うティアは契約の単位で引く (その契約をどこかの機能が使えば入る)。この機能の `tiers_hint` に画面の見込み (frontend) が無い (要求が、この機能は画面を使わないと決めている) のに、結果に画面のティアが使うティアとして入ったら、`tiers` から画面のティアを外して手で直す (外すのは画面のティアだけ。提供するティアと、画面のほかの使うティアは外さない。`<D> add --run <run> --page page:uc-tiers:<slug> --question "画面を使わない機能の関与ティアから、画面のティアを外すか" --answer "外す" --by rule` で記録する)
+  同じ理由で、次の 2 つも `tiers` から外して手で直し、同じ ID (`page:uc-tiers:<slug>`) で、外したティアと根拠を記録する (提供するティアは外さない):
+  画面のティアが 2 つ以上あり、`docs/design/screens.yaml` でこの機能の画面を持たない画面のティア (根拠: この機能の画面の行と、画面のティアを分けた ADR) /
+  表だけを使う側として入ったティア (`contracts.json` の表の契約の consumers) で、この機能の `tiers_hint` にその種類が無く、`uc-index.yaml` のこの機能に、そのティアが使う messages も commands も無いもの
 - `tiers_hint` (要求段階の推定) は slice が無い間の仮値であり、slice と食い違えば slice を優先する
 - red baseline は関与する全ティアが落ちなければ成立しない (unit コマンド未定義のティアがあれば fail)

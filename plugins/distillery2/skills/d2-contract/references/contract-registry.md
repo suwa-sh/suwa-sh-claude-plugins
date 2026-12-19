@@ -43,6 +43,7 @@
 ## type: rdb-schema
 
 - **正本**: 入口 `contracts/db/rdb-schema.yaml` (domains の一覧) と `db/domains/<id>.yaml`。`compileRdbSchema.js` がまとめ、列、型、外部キーを確かめる。
+- **実行条件**: `compileRdbSchema.js` はカタログに `rdb-schema` の宣言があるときに DB の入口を読み込む。宣言が無いときは、生成済みの DB のまとめと切り出しが残っていないことを `--check` で確かめる。
 - **切り出し**: `rdb-slice.yaml` に、機能の表の全文と、外部キーの参照先 (キーの列だけ。読み取り専用) を入れる。
 - **検査**: 機能が使う表が、まとめにあること。
 - **契約テスト** (担当が書く): 渡された接続先の DB (ゲートが、空の DB を用意して移行を流したもの) を、まとめと突き合わせる。照合する項目は [contract-tests.md](../../d2-common/references/contract-tests.md) の「表の契約テスト」。
@@ -52,6 +53,7 @@
 
 入口 (`db/rdb-schema.yaml`) は `schema_version: distillery2.rdb-split/v1`・`datastore: rdb`・`version`・`domains` を持つ。
 `domains` は 1 つ以上で、各項目は `id` と `file: domains/<id>.yaml` である。入口に `tables` は書かない。
+表・索引に属さない権限、設計の理由、元の情報との対応は、入口の `metadata` (マッピング) に記録する。中身の項目はプロジェクトが決める。まとめにそのまま保持される。
 表は全体で 1 つ以上要る (骨格の時点で、RDRA の情報モデルの表を書く)。0 だと `compileRdbSchema.js` が `domains cannot be empty` か `no tables` で落ちる。
 
 `db/domains/<id>.yaml` は `subdomain_id: <id>` と `tables` を持つ。表に書けるキーは次だけである。ほかのキー (独自の `x-...` を含む) は誤りになる。
@@ -60,10 +62,13 @@
 |---|---|
 | `name` | 表の名前 (英小文字で始まり、英小文字・数字・`_`) |
 | `description` | 表の説明 (必須) |
-| `columns` | 列の一覧。列は `name`・`type` (`string` / `integer` / `bigint` / `decimal` / `boolean` / `date` / `datetime` / `text` / `uuid`)・`nullable`・`description` を持つ。値を限る列は `enum` を足す |
+| `columns` | 列の一覧。列は `name`・`type` (`string` / `integer` / `bigint` / `decimal` / `boolean` / `date` / `datetime` / `text` / `uuid`)・`nullable`・`description` を持つ。値を列挙する列は `enum`、既定値を持つ列は `default` (式の文字列) を足す |
 | `primary_key` | 主キーの列の一覧 (NULL 可の列は不可) |
+| `checks` | 値の制約の一覧。各項目は表内で一意な `name` (表名と同じ形式) と `expression` (式の文字列) |
 | `indexes` | 索引の一覧。索引は `name`・`unique` (`true` / `false`)・`columns` を持つ。`where` と `description` を足せる |
 | `foreign_keys` | 外部キーの一覧。`columns` と `references` (`table`・`columns`)。`on_delete` を足せる。参照先は、主キーか条件なしの一意索引に限る |
+
+`default` と `expression` は、空でない文字列で書く。数値の既定値でも文字列として引用する (例: `default: "0"`)。CHECK は条件だけを書く (例: `expression: "quantity >= 0"`)。式はまとめと機能が使う表の切り出しに保持する。
 
 条件付きの一意索引 (ある条件の行の中でだけ一意にする) は、`indexes` に `unique: true` と `where` で書く。
 

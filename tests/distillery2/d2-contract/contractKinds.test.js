@@ -460,7 +460,7 @@ test('実行設定: コマンドを提供するティアは、どれも provides
   assert.equal(site.commands.contract, undefined, 'コマンドを提供しないティアには出さない');
   // カタログの provider は変えない
   assert.equal(cfg.contracts[0].provider, 'facade');
-  const plan = planGate('contract', cfg, { slug: 'greet-user', reportsDir: path.join(root, 'reports') });
+  const plan = planGate('contract', cfg, { cwd: root, slug: 'greet-user', reportsDir: path.join(root, 'reports') });
   const jobs = Object.fromEntries(plan.jobs.map((j) => [j.tier, j]));
   for (const id of ids) {
     assert.equal(jobs[id].required, true, id);

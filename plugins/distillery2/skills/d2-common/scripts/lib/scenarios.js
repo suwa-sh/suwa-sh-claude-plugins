@@ -17,19 +17,20 @@
  *       steps: features/uc/steps/<slug>.steps.js               # step 定義の置き場のひな形
  *       acceptance_steps: features/atdd/steps/<slug>.steps.js  # 受入のシナリオの step 定義の置き場のひな形 (既定は steps と同じ)
  *       support: ["features/support/**"]                       # World・hooks・ドライバなどの置き場 (glob の配列)
- *       acceptance_first: true                                 # 受入のシナリオが先にある (シナリオの段で新しく書かない)
+ *       acceptance_first: true                                 # 受入のシナリオが先にある (シナリオの段で不足分だけ足す)
  *
  * シナリオを読む・探す処理はここだけに置く。使う側: checkScenario (網羅の検査)、runState の scenario-approve (承認の指紋)、
  * feedbackBatch (完了済みの機能の変更の検出)、resumeAfterUpstream (パス → 段)、extractAsBuilt と genDocsReadme (機能 → シナリオのファイル)、
  * generators (文書の入口の入力)。
- * 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ (1 つのシナリオが複数の機能に属してよい)。
+ * 機能に属するシナリオ = Feature・Scenario・Examples のタグで `@uc:<slug>` が効くシナリオ (複数の機能に属してよい)。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseYaml } = require('./yaml');
-const { parseFeature } = require('./gherkin');
+const { parseFeature, parseAcceptanceTag } = require('./gherkin');
 const G = require('./glob');
+const validScenarioSlug = (value) => typeof value === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
 /** ひな形の置き換え */
 const PH_BUSINESS = '<業務>';
@@ -240,23 +241,61 @@ function stepFilePath(layout, slug) { return fillTemplate(lay(layout).steps, { s
 /** 受入のシナリオの step 定義のファイル (リポ相対) */
 function acceptanceStepFilePath(layout, slug) { return fillTemplate(lay(layout).acceptance_steps, { slug }); }
 
-/** root の下で、glob のどれかに当たるファイル (リポ相対・昇順)。node_modules と .git は見ない */
-function listByGlobs(root, globs) {
-  const res = globs.map(globToRe);
+/** リポの下で条件に当たるファイル。生成する一括チェックでも同じ探索を使う。 */
+function listScenarioFiles(root, dirs, matches) {
   const out = new Set();
+  let realRoot;
+  try { realRoot = fs.realpathSync(root); } catch { return []; }
+  const inside = (abs, rel) => {
+    const target = fs.realpathSync(abs);
+    const fromRoot = path.relative(realRoot, target);
+    if (fromRoot === '..' || fromRoot.startsWith(`..${path.sep}`) || path.isAbsolute(fromRoot)) {
+      throw new Error(`シナリオの探索先がリポの外を指しています: ${rel}`);
+    }
+    return target;
+  };
+  const ancestors = new Set();
   const walk = (rel) => {
-    const abs = path.join(root, rel);
+    const abs = path.join(realRoot, rel);
+    let target;
     let entries;
-    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    try {
+      target = inside(abs, rel);
+      if (ancestors.has(target)) throw new Error(`シナリオの探索先が循環しています: ${rel}`);
+      entries = fs.readdirSync(target, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+      if (error.code === 'ELOOP') throw new Error(`シナリオの探索先が循環しています: ${rel}`, { cause: error });
+      throw error;
+    }
+    ancestors.add(target);
     for (const e of entries) {
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(r);
-      else if (res.some((re) => re.test(r))) out.add(r);
+      if (e.isDirectory()) { walk(r); continue; }
+      const include = matches(r);
+      if (e.isFile() && include) out.add(r);
+      if (!e.isSymbolicLink()) continue;
+      let stat;
+      try { stat = fs.statSync(inside(path.join(realRoot, r), r)); }
+      catch (error) {
+        if (error.code === 'ENOENT' && !include) continue;
+        if (error.code === 'ELOOP') throw new Error(`シナリオの探索先が循環しています: ${r}`, { cause: error });
+        throw error;
+      }
+      if (stat.isDirectory()) walk(r);
+      else if (stat.isFile() && include) out.add(r);
     }
+    ancestors.delete(target);
   };
-  for (const dir of outermost(globs.map(staticRoot))) walk(dir);
+  for (const dir of dirs) walk(dir);
   return [...out].sort();
+}
+
+/** root の下で、glob のどれかに当たるファイル (リポ相対・昇順)。node_modules と .git は見ない */
+function listByGlobs(root, globs) {
+  const patterns = globs.map(globToRe);
+  return listScenarioFiles(root, outermost(globs.map(staticRoot)), file => patterns.some(pattern => pattern.test(file)));
 }
 
 /** 受入のシナリオの置き場にあるファイル (リポ相対・昇順) */
@@ -295,8 +334,17 @@ function isScenarioPath(layout, p) { const s = norm(p); return s.endsWith('.feat
 /** step 定義か support のファイルか (置き場のフォルダの下) */
 function isStepPath(layout, p) { const s = norm(p); return !s.endsWith('.feature') && under(s, stepRoots(layout)); }
 
-/** シナリオに効くタグ (Feature のタグ + Scenario のタグ) */
-function effectiveTags(feature, scenario) { return [...feature.tags, ...(scenario.tags || [])]; }
+/** 所属と受入基準の対応を決める Feature と Scenario のタグ */
+function effectiveTags(feature, scenario) {
+  return [...feature.tags, ...(scenario.tags || [])];
+}
+/** シナリオが対応する受入基準 (同じタグは一度だけ数える) */
+function criteriaTags(feature, scenario) {
+  return [...new Set(effectiveTags(feature, scenario))].flatMap(tag => {
+    const criterion = parseAcceptanceTag(tag);
+    return criterion ? [{ tag, ...criterion, id: `${criterion.spec}-${criterion.n}` }] : [];
+  });
+}
 /** シナリオが属する機能の slug (タグ `@uc:<slug>`。複数あってよい) */
 function ucSlugsOf(feature, scenario) {
   return [...new Set(effectiveTags(feature, scenario).filter((t) => t.startsWith('@uc:')).map((t) => t.slice(4)))];
@@ -342,7 +390,7 @@ function ucScenarioFingerprint(feature, slug) {
       name: s.name,
       tags: [...new Set(effectiveTags(feature, s).filter(keepTag))].sort(),
       steps: s.steps.map(stepShape),
-      examples: (s.examples || []).map((e) => ({ name: e.name, tags: (e.tags || []).slice().sort(), rows: e.rows })),
+      examples: (s.examples || []).map((e) => ({ name: e.name, tags: (e.tags || []).filter(keepTag).sort(), rows: e.rows })),
     })),
   };
   return sha256(JSON.stringify(shape));
@@ -350,10 +398,10 @@ function ucScenarioFingerprint(feature, slug) {
 
 module.exports = {
   KEYS, TESTING_KEYS, STEP_LANGS, PH_BUSINESS, PH_SLUG, DEFAULT_STEP_EXT,
-  validateTesting, testingForConfig,
+  validateTesting, testingForConfig, validScenarioSlug,
   defaultScenarios, validateScenarios, resolveScenarios, scenariosForConfig, scenariosOf, loadScenarios,
-  globToRe, templateGlob, staticRoot, listByGlobs,
+  globToRe, templateGlob, staticRoot, listByGlobs, listScenarioFiles,
   ucFeaturePath, stepFilePath, acceptanceStepFilePath, acceptanceFeatureFiles, findUcFeatures,
   scenarioRoots, stepRoots, scenarioTopDirs, isScenarioPath, isStepPath,
-  effectiveTags, ucSlugsOf, belongsTo, ucScenarios, ucScenarioFingerprint,
+  effectiveTags, criteriaTags, ucSlugsOf, belongsTo, ucScenarios, ucScenarioFingerprint,
 };

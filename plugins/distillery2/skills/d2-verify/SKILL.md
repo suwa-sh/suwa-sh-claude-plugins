@@ -44,7 +44,7 @@ git は使わない。
 
 | 順 | すること | 次へ進む条件 |
 |---|---|---|
-| 1 | `reports/gates.json` を読み、5 ゲートの結果を `gates_read` に転記する | `all_recorded: true` で、全段が pass である。`missing` の段や pass でない段があれば、呼び出し側の誤りとして停止する |
+| 1 | `node <skills>/d2-common/scripts/runGates.js --uc <slug> --check-record` で記録だけを検査し、5 ゲートの結果を `gates_read` に転記する | exit 0。受入基準 0 件の UC では受入の `not_applicable` を転記する。検査が落ちたら停止する |
 | 2 | 観点 1 を、viewpoints.md の突き合わせ表どおりに行う。この間、前提のファイルは開かない | 根拠を findings の `evidence` に書いた。仕様に根拠の無い判断を、候補として控えた |
 | 3 | 観点 2 を、viewpoints.md の blind join の手順どおりに行う。ここで初めて前提のファイルを開く | 控えた候補と前提を突き合わせた |
 | 4 | findings を `<run>/attempt-<n>/findings.<tier>.yaml` に書き、下の検査を実行する | 検査が ok を返す。ok でなければ直す |
@@ -81,10 +81,11 @@ node <skills>/d2-implement/scripts/validateAssumptions.js verdicts <findings> --
 
 | 種類 | パス |
 |---|---|
+| 実行設定 | `.distillery/config.yaml` (ゲートの記録の検査が読む) |
 | ゲート結果 | `<run>/reports/gates.json` と各ゲートの JSON レポート (`unit.<tier>.json`、`contract.<tier>.json`、`uc-bdd.json`、`acceptance-api.json`)。派遣文に `回し直しで通ったゲート` があれば、その写し (`<run>/reports/gates.failed-<n>.json`。1 回目に落ちたテストの名前と出力の末尾) |
 | 前提 | 引数の assumptions ファイル `<run>/attempt-<n>/assumptions.<tier>.yaml` (**観点 1 を終えてから開く**) |
-| シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く) |
-| 要求 | `docs/requirements/requirements.yaml` の該当 spec_ids、`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |
+| シナリオ | `features/<業務>/<slug>.feature` (`docs/requirements/use-cases.yaml` の該当行で業務名を引く)。受入の置き場 (実行設定の `testing.scenarios.acceptance`、既定は `features/acceptance/**`) にある、Feature か Scenario にこの機能の `@uc:<slug>` を持つ受入シナリオ |
+| 要求 | `docs/requirements/requirements.yaml` の該当 `spec_ids` と、`acceptance_ids` が指す受入基準の本文 (該当 `spec_ids` の外も含む)。`docs/requirements/rdra/条件.tsv` / `状態.tsv` の該当行 |
 | ルール | `docs/rules/common.md`、`docs/rules/tier-<kind>.md`、`docs/rules/testing.md` |
 | 基盤の決めごと | `docs/foundation/conventions.md` (基盤の担当が決めて作ったことの記録。ここで決まっていることは、仕様に照合先がある扱いにする) |
 | 契約 | `contracts/generated/slices/<slug>/contract-slice.json` (と rdb-slice.yaml) |

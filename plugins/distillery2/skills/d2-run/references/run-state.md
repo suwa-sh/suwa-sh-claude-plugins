@@ -41,6 +41,24 @@ docs/feedback/README.md             # 課題の一覧 (genDocsReadme が生成�
   管理ブロックは `node <skills>/d2-foundation/scripts/genGitignore.js --cwd .` が作る (無ければ作り、あればブロックの範囲だけを最新にする。担当が書いた行は変えない。`--check` は書かずに古さを見る)。③ の最初に進行役が回す。
 - **`.distillery/logs/`**: headless 実行のプロンプト・起動スクリプト・完了報告ログなど、セッション単位の実行記録の置き場。UC に紐づかない記録はここに置き、リポ直下に独自ディレクトリ (`_run/` など) を作らない。git 管理外
 
+## 確認ページの回答待ちで残る記録
+
+`implPaths.js dirty --resume-pending` は、控えと現在の branch が同じ機能を指すとき、その `<run>/` の下の正規の名前を持つ、未追跡の通常ファイルを判定から外す。前の段で作った記録も同じ基準で扱う。手順ごとの作成元は次の表のとおりで、各段の派遣の書き込み範囲は派遣表に従う。
+
+| 段 | 機能の run の中に作る記録 | run の外に作る主な記録 |
+|---|---|---|
+| 開始・点検 | `startFeature.js` が `events.jsonl` (branch の起点)、`decisionLog.js` が `decisions.jsonl`、`handoff.js file-drafts` が `issues/*.md` (回避できる課題など) | 点検ログと担当の報告は `.distillery/logs/precheck-<slug>/`。記憶に置く指摘と入口は `.agents/memory/` に書く |
+| 全段 | 段の引き継ぎ `handoff/<段>[-<tier>]-<ts>.yaml`、`decisions.jsonl`、課題の下書き `issues/*.md`、実行ログ `events.jsonl`、完了の印 `stages/<段>.done.yaml`、学びの記録 `learnings/*.md` | 確認ページと回答待ちの控えは `.distillery/logs/reviews/`。記憶に置く指摘は `.agents/memory/` |
+| シナリオ | `reviews/scenario/<n>/` に依頼文・結果・退避した結果 | シナリオと受入シナリオは派遣表の範囲 |
+| 契約 | `reviews/contract/<n>/` に同じ種類の記録。イベントに契約の変更を記録 | 契約と生成物は `contracts/` |
+| 骨組み | red のゲートの出力 `reports/` | step 定義・テスト・最小スタブは派遣表の範囲 |
+| ティアの実装・契約ゲート | `attempt-<n>/attempt.json`、`assumptions.<tier>.yaml`、ゲートの出力 `reports/` | 試し回しの記録は `.distillery/logs/`、実装・テスト・移行ファイル・画面部品は派遣表の範囲 |
+| 統合 | ゲートの出力と失敗時の控え `reports/` | step 定義・共通の補助。別の機能の回帰も実行する場合、そのゲート出力は別の run の gitignore 対象 |
+| 検証・人レビュー | `reviews/implementation-<tier>/<n>/` のレビュー記録、`attempt-<n>/findings.<tier>.yaml`、承認のイベント | 変更一覧・差分と人レビューの根拠の控えは `.distillery/logs/` |
+| 実装の記録 | `reviews/asbuilt/<n>/` のレビュー記録、`reports/` の抽出・依存グラフ、`issues/*_asbuilt_*.md` | `docs/as-built/` の抽出・要約と一覧 |
+| 取り込み | `reports/gates.json` と作り直す前の控え、取り込み・課題の起票のイベント、`stages/deliver.done.yaml` | `docs/feedback/` の課題ファイル、機能の一覧と README、PR の控えは `.distillery/logs/pr/` |
+| 巻き戻し・写し直し | `invalidated/` の退避記録、`issues/consumed/` の処理済みの下書き、`resume/<n>/*.diff`、新しい attempt の記録 | 写し直しの控えは `.distillery/logs/`、開き直した前の run は `.distillery/archive/runs/` |
+
 ## 段階 (stage) の順
 
 `scenario → contract → scaffold → tier → contract-gate → integrate → verify → review → asbuilt → deliver`

@@ -31,7 +31,7 @@ d2-run がこれを確認ページに載せ、人が差し戻せるようにす�
 ### 手順 1: 仕様を UC 単位に分ける
 
 仕様は 1 つの UC で確かめられる単位に分ける (`usdm-decompose.md` 5 節)。
-課題が「他の UC の振る舞いが受入基準に混ざっている」なら、仕様自体を UC ごとに分け、手順 4 で `spec_ids` / `spec_ids_rejected` を整える。
+課題が「他の UC の振る舞いが受入基準に混ざっている」場合、`acceptance_ids` の欄がある UC は、実在する ID を受け持つ UC に割り当て直す。欄が無い UC は、仕様自体を UC ごとに分け、手順 4 で `spec_ids` / `spec_ids_rejected` を整える。
 
 ### 手順 3: 再実行するコマンド
 
@@ -55,8 +55,8 @@ node <skills>/d2-requirements/scripts/makeZeroOneData.js docs/requirements/rdra
 
 ### 手順 4: UC 一覧の再生成で引き継がれるもの
 
-既存の `slug`・`status`・`tiers`・`spec_ids_rejected`・`acceptance_ids` は、uc_id で引き継がれる。`tiers_hint` は引き継がず、毎回 RDRA から決め直す。
-`spec_ids` は、却下済みを除いた推定候補との和集合になる。
+既存の `slug`・`status`・`tiers`・`spec_ids_rejected`・`acceptance_ids`・`no_acceptance_reason` は、uc_id で引き継がれる。`tiers_hint` は引き継がず、毎回 RDRA から決め直す。
+`spec_ids` は、却下済みを除いた推定候補との和集合になる。`acceptance_ids` がある UC は既存の `spec_ids` を引き継ぎ、候補は `spec_ids_added` に出す。
 編集の決まりは [use-cases.md](use-cases.md) にある。
 
 ### 手順 7: 残った作業

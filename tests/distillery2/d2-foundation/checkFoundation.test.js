@@ -148,6 +148,55 @@ test('全部の条件を満たす基盤は通る。条件ごとに合否と理�
   assert.equal(r.run().code, 0);
 });
 
+test('契約テストはカタログに載った契約の提供側にだけ求める', () => {
+  const r = makeRepo();
+  const config = configYaml().replace('datastore_owner:', [
+    '  - id: worker',
+    '    dir: worker',
+    '    provides: [future-db]',
+    '    commands: {unit: "node tools/tap.js unit.tap {report}"}',
+    '    reports: {unit: tap}',
+    '    unit_tests: ["test/**/*.bats"]',
+    'datastore_owner:',
+  ].join('\n'));
+  put(r.root, '.distillery/config.yaml', config);
+  const args = ['--only', 'commands,contract_test_files,gates'];
+  const pending = r.run(args);
+  assert.deepEqual(pending.json.checks.map((x) => x.status), ['pass', 'pass', 'pass'], JSON.stringify(pending.json));
+  assert.deepEqual(pending.by.contract_test_files.details.tiers.map((x) => x.tier), ['tool']);
+
+  put(r.root, '.distillery/config.yaml', config.replace('contracts:\n', 'contracts:\n  - {id: future-db, type: rdb-schema, provider: worker}\n'));
+  const registered = r.run(args);
+  assert.deepEqual(registered.json.checks.map((x) => x.status), ['fail', 'fail', 'fail']);
+  assert.match(registered.by.commands.reason, /worker: 契約を提供するのに/);
+  assert.match(registered.by.contract_test_files.reason, /worker \(glob なし\)/);
+  assert.match(registered.by.gates.reason, /worker:contract/);
+
+  // ADR の provides と違っていても、カタログに載る CLI 契約のコマンドごとの提供側を検査する
+  put(r.root, '.distillery/config.yaml', config);
+  put(r.root, 'contracts/generated/cli-command.bundle.yaml', 'commands:\n  - name: stock-receive\n    tier: worker\n');
+  const cli = r.run(args);
+  assert.deepEqual(cli.json.checks.map((x) => x.status), ['fail', 'fail', 'fail']);
+  assert.match(cli.by.gates.reason, /worker:contract/);
+});
+
+test('基盤の再検査は設定に控えた見本を使い、明示の指定があれば優先する', () => {
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/send-notice.steps.ts' });
+  const config = path.join(r.root, '.distillery/config.yaml');
+  fs.appendFileSync(config, 'foundation_sample: send-notice\n');
+  const stored = r.run(['--only', 'sample_steps']);
+  assert.equal(stored.code, 0, stored.stderr);
+  assert.equal(stored.json.sample, 'send-notice');
+  assert.equal(stored.by.sample_steps.details.expected, 'features/step_definitions/send-notice.steps.ts');
+  const explicit = r.run(['--only', 'sample_steps', '--sample', 'foundation-sample']);
+  assert.equal(explicit.code, 1);
+  assert.equal(explicit.json.sample, 'foundation-sample');
+  fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('foundation_sample: send-notice', 'foundation_sample: ../outside'));
+  const invalid = r.run(['--only', 'sample_steps']);
+  assert.equal(invalid.code, 2);
+  assert.match(invalid.stderr, /foundation_sample は kebab-case の slug/);
+});
+
 test('範囲: 担当が、distillery2 が作るファイル (決定の記録・契約・開発ルール・実行設定・一括チェックと hook) を変えていたら落とす。入口の文書は進行役が作り直すので数えない', () => {
   const r = makeRepo();
   assert.equal(r.run(['--only', 'scope']).by.scope.status, 'pass');
@@ -346,6 +395,24 @@ test('ゲート: 契約の要素に契約テストが無い・表の契約テス
   const named = makeRepo().run(['--only', 'gates', '--sample', 'smoke']);
   assert.equal(named.json.sample, 'smoke');
   assert.equal(named.code, 0);
+});
+
+test('理由付きで受入基準が 0 件の見本は、機能のシナリオが回れば基盤の再検査を通る', (t) => {
+  const r = makeRepo({ sampleSteps: 'features/step_definitions/send-notice.steps.ts' });
+  t.after(() => fs.rmSync(r.base, { recursive: true, force: true }));
+  fs.appendFileSync(path.join(r.root, '.distillery/config.yaml'),
+    'foundation_sample: send-notice\ntesting:\n  scenarios:\n    acceptance_steps: features/acceptance_steps/<slug>.steps.ts\n');
+  put(r.root, 'docs/requirements/use-cases.yaml', 'use_cases:\n  - slug: send-notice\n    status: done\n    acceptance_ids: []\n    no_acceptance_reason: 受入基準 0 件を確認済み\n');
+  rm(r.root, 'acceptance.json');
+  const passed = r.run(['--only', 'gates,sample_steps']);
+  assert.equal(passed.by.gates.status, 'pass', JSON.stringify(passed.by));
+  assert.equal(passed.by.sample_steps.status, 'pass', JSON.stringify(passed.by));
+  assert.deepEqual(passed.by.gates.details.gates.find(g => g.name === 'acceptance'),
+    { name: 'acceptance', status: 'not_applicable', note: '受入基準 0 件を確認済み' });
+  put(r.root, 'uc-bdd.json', '[]');
+  const rejected = r.run(['--only', 'gates']);
+  assert.equal(rejected.by.gates.status, 'fail');
+  assert.match(rejected.by.gates.reason, /uc-bdd \(fail/);
 });
 
 test('一括チェック: 絞らずに回して落ちれば落とす。検査が無視されないファイルを残したら、作業ツリーの確かめが落とす', () => {

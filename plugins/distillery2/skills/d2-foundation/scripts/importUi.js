@@ -18,6 +18,7 @@
  * v1 dist-impl-bootstrap P5 の実ファイル列挙方式を踏襲する (design-event.yaml には依存しない)。
  */
 const fs = require('node:fs');
+const { replaceGeneratedFile, isTemporaryOutput } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { stamp, headerLine } = require('../../d2-common/scripts/lib/basis');
@@ -74,7 +75,7 @@ function scanAdded(cwd) {
       // symlink は、ファイルでもフォルダでも辿らない (一覧に載っている取り込み済みのパスは、取り込みの側が扱う)
       if (st.isSymbolicLink()) { if (!own.has(rel) && !listed.has(rel)) symlinks.push(rel); continue; }
       if (st.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) visit(abs); continue; }
-      if (!st.isFile() || own.has(rel) || listed.has(rel)) continue;
+      if (!st.isFile() || own.has(rel) || listed.has(rel) || isTemporaryOutput(e.name)) continue;
       // 実体のパスが置き場の中にあること (途中のフォルダの付け替えで、外へ出ていない)
       if (!fs.realpathSync(abs).startsWith(base + path.sep)) { symlinks.push(rel); continue; }
       out.push(rel);
@@ -152,7 +153,7 @@ function adopt(o) {
     else if (!st.isFile() || !fs.readFileSync(dst).equals(buf)) conflicts.push(rel);
   }
   if (conflicts.length) return { code: 1, adopted: [], conflicts };
-  for (const t of todo) { fs.mkdirSync(path.dirname(t.dst), { recursive: true }); fs.writeFileSync(t.dst, t.buf); }
+  for (const t of todo) { fs.mkdirSync(path.dirname(t.dst), { recursive: true }); replaceGeneratedFile(t.dst, t.buf); }
   return { code: 0, adopted: todo.map((t) => t.rel), conflicts: [] };
 }
 
@@ -160,7 +161,7 @@ function walk(dir, base, files) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(p, base, files);
-    else files.push(path.relative(base, p));
+    else if (!entry.isFile() || !isTemporaryOutput(entry.name)) files.push(path.relative(base, p));
   }
   return files;
 }
@@ -238,7 +239,7 @@ function run(o) {
     const buf = fs.readFileSync(abs);
     const dst = path.join(uiDir, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.writeFileSync(dst, buf);
+    replaceGeneratedFile(dst, buf);
     files.push({ path: rel, sha256: crypto.createHash('sha256').update(buf).digest('hex') });
   }
   // 前回取り込んだのに今回の取り込み元に無いファイルを消す (空になったディレクトリも)。一覧に無いファイル (手で置いたもの) は触らない
@@ -280,7 +281,7 @@ function run(o) {
   } else {
     uiPkg = { name: '@repo/ui', version: '0.0.0', private: true, type: 'module', main: entry, module: entry, types: entry };
   }
-  fs.writeFileSync(uiPkgPath, JSON.stringify(uiPkg, null, 2) + '\n');
+  replaceGeneratedFile(uiPkgPath, JSON.stringify(uiPkg, null, 2) + '\n');
 
   // 取り込み内容のハッシュ (ファイル一覧 path+sha256 から導出)。内容が同じなら imported_at を据え置き、
   // 同じ入力での再実行が .imported.yaml をバイト一致させる (指摘 7)。
@@ -290,7 +291,7 @@ function run(o) {
   if (prev && prev.content_sha256 === contentSha256 && typeof prev.imported_at === 'string') importedAt = prev.imported_at;
   const basisLine = headerLine(stamp({ design: o.from }, o.cwd));
   const manifest = { basis: basisLine.replace(/^basis:\s*/, ''), from: o.from, imported_at: importedAt, entry, content_sha256: contentSha256, files };
-  fs.writeFileSync(manifestPath, `# ${basisLine}\n` + stringifyYaml(manifest));
+  replaceGeneratedFile(manifestPath, `# ${basisLine}\n` + stringifyYaml(manifest));
   const css = writeEntryCss(uiDir, relPaths);
   return { code: 0, count: files.length, entry, removed, css: css.msg, format: formatUi(o.cwd) };
 }
@@ -315,7 +316,7 @@ function writeEntryCss(uiDir, relPaths) {
   // @source で packages/ui を Tailwind に走査させる。画面の build は画面のティアのフォルダで回り、Tailwind が自動で見るのはその中だけなので、
   // 部品にだけ書いたクラスが出ない (d2-design の CSS が @source を持たないとき。0.3.0 の確認で実測)。
   // Tailwind 固有の at-rule だが、ここ (packages/ui) はティアの biome lint の外で、リポ全体のゲート (biome format・qlty) は通る (実測)
-  fs.writeFileSync(dst, `/* distillery2 importUi.js が書いた画面部品の CSS の入口 (取り込みのたびに書き直す)。画面のスタイルの入口はここを読む */\n@import "./${rel}";\n@source "./";\n`);
+  replaceGeneratedFile(dst, `/* distillery2 importUi.js が書いた画面部品の CSS の入口 (取り込みのたびに書き直す)。画面のスタイルの入口はここを読む */\n@import "./${rel}";\n@source "./";\n`);
   return { ok: true, msg: `entry.css → ${rel}` };
 }
 

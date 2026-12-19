@@ -40,3 +40,13 @@
 還流後に正本と具体案が一致したら、本文を作り直すのではなく照合結果を更新する。
 不一致なら差分に影響する本文・契約を再検討する。未採用の提案を実装可能な確定仕様と誤認させないよう移行記録から状態を辿れるようにする。
 最新出力へ移行する場合は、[本文の書き方](../../dist-spec/references/specs/product-spec-writing.md)と[実装可能性の基準](../../dist-spec/references/specs/implementation-readiness.md)を読む。
+
+## USDM-REFS — 1.15.0
+
+| 観点 | ガイド |
+|---|---|
+| 判断 | USDMを使う場合は`usdm/latest/requirements.yaml`、UCごとの`spec.md`の「関連 USDM」表、`spec-event.yaml`の`use_cases[].usdm`を照合する。USDMを使わない場合は対象外とする |
+| 修正 | 表と同じ対応を各UCの`usdm`配列へ記録する。`req_id`と`spec_id`は必須、`scenarios`は対応が確認できたBDD Scenario名の配列とする。表が無ければ要求・受入基準とUC本文を照合し、根拠がそろった対応を表とYAMLに記録する |
+| 確認 | `validateSpecEvent.js <仕様ディレクトリ> --usdm <requirements.yaml>`でSPECの実在と親REQを検証し、表とYAMLの対応、Scenario名と受入条件の保持も確認する |
+
+対応の根拠が不足するUCは要確認とする。既存のイベントは保持し、[イベントとlatest](execution-and-records.md#イベントとlatest)に従って反映する。

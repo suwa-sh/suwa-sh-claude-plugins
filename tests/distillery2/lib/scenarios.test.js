@@ -18,6 +18,7 @@ const rs = require(path.join(SKILLS, 'd2-common/scripts/lib/runState'));
 const { parseYaml, stringifyYaml } = require(path.join(SKILLS, 'd2-common/scripts/lib/yaml'));
 const { parseFeature } = require(path.join(SKILLS, 'd2-common/scripts/lib/gherkin'));
 const { check } = require(path.join(SKILLS, 'd2-implement/scripts/checkScenario'));
+const { countWithoutScenarios } = require(path.join(SKILLS, 'd2-adopt/scripts/lib/scenarios'));
 const { stageOfPath } = require(path.join(SKILLS, 'd2-common/scripts/resumeAfterUpstream'));
 const { generatorsFor } = require(path.join(SKILLS, 'd2-common/scripts/lib/generators'));
 const FB = path.join(SKILLS, 'd2-common/scripts/feedbackBatch.js');
@@ -33,6 +34,89 @@ const IMPORTED = {
   acceptance_first: true,
 };
 const CLI_TIERS = [{ id: 'facade', kind: 'cli', lang: 'bash', dir: 'facade' }];
+
+test('網羅・承認・一括チェック・乗り換えの不足件数では Feature と Scenario のタグを数える', async (t) => {
+  const { root } = makeRepo({ git: true });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rel = 'features/atdd/SPEC-001-01.feature';
+  const file = path.join(root, rel);
+  const outline = 'Feature: 受入\n  Scenario Outline: 設定する\n    Then <結果>\n';
+  const examples = '    Examples:\n      | 結果 |\n      | 完了 |\n';
+  const tags = '@uc:configure @acceptance @acceptance:SPEC-001-01-1';
+  const req = { requirements: [{ specifications: [{ id: 'SPEC-001-01', acceptance_criteria: ['設定する'] }] }] };
+  const requirements = path.join(root, 'docs/requirements/requirements.yaml');
+  fs.writeFileSync(requirements, stringifyYaml(req));
+  const useCases = path.join(root, 'docs/requirements/use-cases.yaml');
+  fs.writeFileSync(useCases, USE_CASES.replace('[SPEC-001-01-1, SPEC-001-01-2]', '[SPEC-001-01-1]'));
+  const layout = sc.loadScenarios(root);
+  fs.unlinkSync(path.join(root, 'features/atdd/SPEC-002-01.feature'));
+  fs.unlinkSync(file);
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', '比較元');
+  const base = git('rev-parse', 'HEAD');
+  const run = rs.openRun(root, 'configure');
+  const feature = path.join(root, 'features/uc/configure.feature');
+  const { buildPlan, renderCheck } = require(path.join(SKILLS, 'd2-foundation/scripts/genCheck'));
+  const script = renderCheck(buildPlan({}));
+  const finder = script.slice(script.indexOf('const SCENARIO_HEAD'), script.indexOf('// generate:'));
+  const tagSlugs = require('node:vm').runInNewContext(finder + '\ntagSlugs', { DOC_FENCES: [], fs, path, root });
+  const candidates = { root: 'features/atdd', include: '\\.feature$', exclude: [] };
+  for (const [name, content, expected] of [
+    ['例のタグだけ', outline + '    ' + tags + '\n' + examples, false],
+    ['別々の例の組み合わせ', outline + '    @uc:configure\n' + examples
+      + '    @uc:define @acceptance @acceptance:SPEC-001-01-1\n' + examples, false],
+    ['Scenario のタグ', outline.replace('  Scenario', '  ' + tags + '\n  Scenario') + examples, true],
+    ['Feature のタグ', tags + '\n' + outline + examples, true],
+  ]) await t.test(name, () => {
+    fs.writeFileSync(file, content);
+    const result = check({ files: [feature], root, base, useCases, requirements });
+    assert.deepEqual({
+      covered: result.covered, ok: result.ok,
+      approval: Boolean(rs.scenarioApprove(run, feature).acceptance[rel]),
+      batch: tagSlugs(candidates, { scenariosOnly: true }).slugs.includes('configure'),
+      missing: countWithoutScenarios(layout, [[rel, content]], req),
+    }, { covered: expected ? ['SPEC-001-01-1'] : [], ok: expected, approval: expected,
+      batch: expected, missing: expected ? 0 : 1 });
+  });
+});
+
+test('既定の受入探索はリポ内ファイルへのリンクを含め、リポ外へのリンクは理由を示す', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-scenario-links-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  const dir = path.join(root, 'features/acceptance');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'shared.feature'), 'Feature: 共通\n  Scenario: 共通の例\n');
+  const rel = 'features/acceptance/shared.feature';
+  fs.symlinkSync('../../shared.feature', path.join(root, rel));
+  const layout = sc.loadScenarios(root);
+  assert.equal(layout.acceptance_first, false);
+  assert.deepEqual(sc.acceptanceFeatureFiles(root, layout), [rel]);
+  fs.writeFileSync(path.join(parent, 'outside.feature'), 'Feature: 外部\n');
+  fs.symlinkSync('../../../outside.feature', path.join(root, 'features/acceptance/outside.feature'));
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /リポの外.*features\/acceptance\/outside\.feature/);
+});
+
+test('受入のフォルダのリンクはリポ内を探索し、範囲外と循環を拒む', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'd2-acceptance-directory-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  const shared = path.join(root, 'shared');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.mkdirSync(path.join(root, 'features'));
+  fs.writeFileSync(path.join(shared, 'case.feature'), 'Feature: 共通\n');
+  const link = path.join(root, 'features/acceptance');
+  fs.symlinkSync('../shared', link);
+  const layout = sc.loadScenarios(root);
+  assert.equal(layout.acceptance_first, false);
+  assert.deepEqual(sc.acceptanceFeatureFiles(root, layout), ['features/acceptance/case.feature']);
+  fs.symlinkSync('.', path.join(shared, 'loop'));
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /循環.*features\/acceptance\/loop/);
+  fs.unlinkSync(link);
+  fs.symlinkSync('../..', link);
+  assert.throws(() => sc.acceptanceFeatureFiles(root, layout), /リポの外.*features\/acceptance/);
+});
 
 const USE_CASES = `use_cases:
   - business: 適用構成業務

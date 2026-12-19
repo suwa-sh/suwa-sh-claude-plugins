@@ -133,5 +133,6 @@ CSS 変数の未定義 (→ design-tokens.css に追加)、TypeScript 型エラ�
 - screens.yaml の `story` / `components` / `tokens.file` は **`src/` からの相対パス**
   (`validateScreens.js --app docs/design/storybook-app/src` が実在を検査する)。
   例: `tokens.file: tokens/tokens.json` は `src/tokens/tokens.json` を指す。
+- 旧版の画面一覧から移した画面は `original_name` と `original_route` に元の名前と経路を記録する。
 - `src/` を `packages/ui/` にコピーするため、取り込み後は `packages/ui/tokens/tokens.json` になり、
   同じ相対構造 (`tokens/tokens.json`) を保つ。

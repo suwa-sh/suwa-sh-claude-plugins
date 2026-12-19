@@ -27,6 +27,8 @@
 schema_version: distillery2.dataflow/v1
 
 stages:
+  - id: adoption
+    name: 旧版からの乗り換え
   - id: requirements
     name: ① 要求
   - id: decide
@@ -91,6 +93,17 @@ store_groups:
     name: 進行の記録 (引き継ぎ・決めたこと・レビュー)
 
 stores:
+  - id: legacy-adoption
+    name: 旧版の成果物と点検の控え
+    group: input
+    path: "<復旧用参照と仕様の置き場>"
+    origin: external
+  - id: adoption-issues
+    name: 乗り換えで登録する課題の下書き
+    group: requirements
+    path: "docs/requirements/adoption-issues.json"
+    origin: produced
+    terminal: true
   # ---- 外部入力・同梱 ----
   - id: request-text
     name: 要望テキスト
@@ -677,7 +690,7 @@ processes:
       - "`<tier-dir>/<contract-tests>` (この機能が足した・変えた契約の要素の契約テスト。中身を書いて保留にする)"
       - "`<tier-dir>/**` (テストが読み込む入口の最小スタブ。**新規ファイルだけ**。既存ファイルの変更・削除は不可)"
       - "`<run>/reports/**` (完了条件の `--expect-red unit` が書く。単独の段なので競合しない)"
-    reads: [feature, acceptance, steps, features-support, contract-slice, contract-tests, rules, conventions, config]
+    reads: [feature, acceptance, use-cases, req-usdm, steps, features-support, contract-slice, contract-tests, rules, conventions, config]
     writes: [steps, tier-src, contract-tests, reports]
     allowed_writes: [steps, tier-src, contract-tests, reports]
     scripts: [runGates.js]
@@ -698,7 +711,7 @@ processes:
       - "`<migrations>` (DB の移行ファイルを持つティアだけ。契約の DB の変更に追随する移行ファイルを足す。既にあるものは書き換えない)"
       - "`packages/ui/**` (画面のティアだけ。足りない部品を新しいファイルとして足す。既にあるファイルは変えない・消さない)"
       - "`<run>/attempt-<n>/assumptions.<tier>.yaml`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) と、試し回し (runGates.js の --trial) が書く `.distillery/logs/gate-trial-<slug>-<tier>/` (gitignore)"
-    reads: [rules, conventions, feature, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
+    reads: [rules, conventions, config, feature, acceptance, contract-slice, contract-tests, use-cases, req-usdm, req-rdra, design, ui, tier-src, findings]
     writes: [tier-src, assumptions, migrations, ui]
     allowed_writes: [tier-src, migrations, ui, assumptions]
     notes:
@@ -716,7 +729,7 @@ processes:
       - "`features/step_definitions/**`"
       - "`features/support/**`"
       - "`<run>/reports/**` (完了条件の runGates が書く。integrate は単独の段なので競合しない)"
-    reads: [feature, steps, features-support, rules, conventions, contract-slice, tier-src, use-cases, config]
+    reads: [feature, acceptance, steps, features-support, rules, conventions, contract-slice, tier-src, use-cases, req-usdm, config]
     writes: [steps, features-support, reports]
     allowed_writes: [steps, features-support, reports]
     scripts: [runGates.js]
@@ -749,7 +762,7 @@ processes:
     template_row: "④ verify"
     write_set:
       - "`<run>/attempt-<n>/findings.<tier>.yaml`"
-    reads: [reports, assumptions, feature, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
+    reads: [config, reports, assumptions, feature, acceptance, use-cases, req-usdm, req-rdra, rules, conventions, contract-slice, design, ui, tier-src, uc-index, asbuilt-system, skill-docs]
     writes: [findings]
     allowed_writes: [findings]
   - id: asbuilt
@@ -763,7 +776,7 @@ processes:
       - "`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)"
       - "`<run>/reports/**` (depcruise の結果と抽出の集計)"
       - "`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き)"
-    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system, depcruise-config, tier-src]
+    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, upstream-notes, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system, depcruise-config, tier-src]
     writes: [reports, asbuilt-uc, asbuilt-index, asbuilt-system, asbuilt-report, issues-asbuilt]
     allowed_writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
     notes:
@@ -775,7 +788,7 @@ processes:
     parent: asbuilt
     stage: asbuilt
     kind: script
-    reads: [depcruise-config, tier-src]
+    reads: [config, depcruise-config, tier-src]
     writes: [reports]
   - id: asbuilt.extract
     name: as-built の抽出
@@ -783,7 +796,7 @@ processes:
     stage: asbuilt
     kind: script
     scripts: [extractAsBuilt.js]
-    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system]
+    reads: [config, use-cases, req-usdm, adr, reports, assumptions, findings, run-events, issues, upstream-notes, contract-slice, uc-index, contracts-src, design, feature, asbuilt-uc, asbuilt-index, asbuilt-system]
     writes: [asbuilt-uc, asbuilt-index, asbuilt-system, asbuilt-report]
   - id: asbuilt.summarize
     name: 要約ブロックを埋める (LLM)
@@ -791,7 +804,7 @@ processes:
     stage: asbuilt
     kind: llm
     actor: d2-asbuilt
-    reads: [asbuilt-index, assumptions, tier-src]
+    reads: [asbuilt-index, assumptions, tier-src, upstream-notes]
     writes: [asbuilt-index, issues-asbuilt]
   - id: asbuilt.check
     name: 要約の書式の検査
@@ -801,6 +814,93 @@ processes:
     scripts: [checkAsBuilt.js]
     reads: [asbuilt-index]
     writes: []
+  # ================= 旧版からの乗り換え =================
+  - id: adopt.decide
+    name: 乗り換えの決定
+    skill: d2-decide
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 決定"
+    write_set:
+      - "`docs/adr/**`"
+      - "`docs/nfr/**`"
+    reads: [legacy-adoption, req-usdm, req-rdra, nfr]
+    writes: [adr, nfr]
+    allowed_writes: [adr-dir, nfr]
+  - id: adopt.requirements
+    name: 乗り換えの要求
+    skill: d2-requirements
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 要求"
+    write_set:
+      - "`docs/requirements/**`"
+    reads: [legacy-adoption, req-usdm, req-rdra, adr, contracts-src, use-cases]
+    writes: [use-cases, adoption-issues]
+    allowed_writes: [requirements-dir]
+  - id: adopt.contract
+    name: 乗り換えの契約
+    skill: d2-contract
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 契約"
+    write_set:
+      - "`contracts/**`"
+      - "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
+    reads: [legacy-adoption, adr, contracts-src, use-cases, feature, migrations]
+    writes: [contracts-src]
+    allowed_writes: [contracts-src]
+    notes:
+      - "正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore)"
+  - id: adopt.design
+    name: 乗り換えの画面
+    skill: d2-design
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 画面"
+    write_set:
+      - "`docs/design/**`"
+    reads: [legacy-adoption, req-rdra, adr, use-cases]
+    writes: [design]
+    allowed_writes: [design]
+  - id: adopt.foundation
+    name: 乗り換えの基盤
+    skill: d2-foundation
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 基盤"
+    write_set:
+      - "`<tier-dir>/<unit-tests>`"
+      - "`<tier-dir>/<contract-tests>`"
+      - "`features/**/*.feature`"
+      - "`features/step_definitions/**`"
+      - "`features/support/**`"
+      - "`.github/workflows/**`"
+      - "`.qlty/qlty.toml`"
+      - "`docs/foundation/conventions.md`"
+      - "`.gitignore`"
+      - "`docs/README.md`"
+      - "`<run>/reports/**`"
+      - "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    notes:
+      - "既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する"
+    reads: [legacy-adoption, adr, config, rules, check-script, githooks, contracts-src, feature, ci, design, reports]
+    writes: [steps, ci, qlty-config, conventions, gitignore, reports]
+    allowed_writes: [tier-src, contract-tests, feature, steps, features-support, ci, qlty-config, conventions, gitignore, docs-readme, reports]
+  - id: adopt.asbuilt
+    name: 乗り換えの実装の記録
+    skill: d2-asbuilt
+    stage: adoption
+    kind: subagent
+    template_row: "乗り換え 実装の記録"
+    write_set:
+      - "`docs/as-built/<業務>/<UC>/**`"
+      - "`docs/as-built/_system/**`"
+      - "`<run>/reports/**`"
+      - "`<run>/issues/<ts>_asbuilt_<slug>.md`"
+    reads: [legacy-adoption, config, use-cases, uc-index, contracts-src, tier-src, feature, reports]
+    writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
+    allowed_writes: [asbuilt-uc, asbuilt-system, reports, issues-asbuilt]
   # ================= d2-run の直接作業 =================
   # run_table_row = d2-run/references/direct-io.md「d2-run が直接読み書きするもの」の表の「処理」列 (その行の読む / 書くと照合する)
   # 親 (run.early / run.foundation / run.uc) は d2-run 自身が直接読み書きするものだけ。図では子 (スクリプト) を親に畳む
@@ -919,6 +1019,36 @@ processes:
     run_table_row: "④ の checkScenario.js"
     reads: [config, feature, acceptance, use-cases, req-usdm]
     writes: []
+  - id: run.uc.scenario-evidence
+    name: シナリオの提示内容の照合と承認
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [runState.js]
+    run_table_row: "④ の scenario-evidence と scenario-approve の提示内容の照合"
+    reads: [config, feature, acceptance, review-pages]
+    writes: [review-pages, run-events]
+  - id: run.uc.contract-config
+    name: 機能の契約が変わったときの実行設定の作り直し
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [genConfig.js]
+    run_table_row: "④ の契約の genConfig.js"
+    reads: [adr, contracts-catalog, contracts-src]
+    writes: [config]
+  - id: run.uc.contract-check
+    name: 機能の契約が変わったときの一括チェックの作り直し
+    parent: run.uc
+    stage: uc
+    kind: script
+    actor: d2-run
+    scripts: [genCheck.js]
+    run_table_row: "④ の契約の genCheck.js"
+    reads: [config]
+    writes: [check-script, githooks, plugin-lock]
   - id: run.uc.check-scaffold
     name: 足場の段の受理 (既にあるファイルのうち、単体テスト・step 定義・契約テスト以外が変わっていないこと)
     parent: run.uc
@@ -977,7 +1107,7 @@ processes:
     actor: d2-run
     scripts: [runGates.js]
     run_table_row: "④ の runGates.js"
-    reads: [config, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, reports]
+    reads: [config, use-cases, qlty-config, tier-src, contract-tests, migrations, feature, acceptance, steps, features-support, depcruise-config, reports]
     writes: [reports]
   - id: run.uc.check-migrations
     name: 移行ファイルを足すだけにしているか (tier の受理。機能の作業ブランチの土台にあった移行ファイルが、変わっても消えてもいないこと)

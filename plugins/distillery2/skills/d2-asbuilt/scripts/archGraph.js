@@ -11,10 +11,10 @@
  * 実行設定の検査のコマンド (commands.arch_test) が dependency-cruiser に `--ts-config` と `--exclude` を渡していれば、同じ値を渡す
  * (tsconfig の場所と、検査から外すフォルダは、決定の記録のコマンドが決める。検査と同じ範囲のグラフにする)。
  * dependency-cruiser の JSON の形 ({modules: [{source, dependencies: [{resolved}]}], summary}) を
- * --out に書く (extractAsBuilt.js --depcruise に渡す)。決定の記録のコマンド ({cmd}) で検査する構成は、グラフを書かない。
+ * --out に書く (extractAsBuilt.js --depcruise に渡す)。ほかの検査コマンドの結果は、抽出が static ゲートから読む。
  * 道具が違反で exit 1 を返しても、JSON が読めればグラフとして使う (違反は summary.violations に入る)。
- * 道具が 1 つも無い・どれも JSON を出さなかったときは --out を書かない (抽出は設定から「決定からの図」を描く)。
- * 終了コード: 0 = 書いた、または書くものが無い / 2 = 引数の誤り
+ * 道具が無い・JSON が得られないときは、古い結果を理由付きの空の記録で置き換える。
+ * 終了コード: 0 = 書いた / 2 = 引数の誤り
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -60,7 +60,10 @@ function safeJson(text) { try { return JSON.parse(text); } catch { return null; 
 function plan(cwd) {
   const tools = [];
   if (fs.existsSync(path.join(cwd, '.dependency-cruiser.cjs'))) {
-    const dirs = [...tierTopDirs(loadTiers(cwd)), 'packages'].filter((d, i, a) => a.indexOf(d) === i && fs.existsSync(path.join(cwd, d)));
+    const dirs = [...new Set([...tierTopDirs(loadTiers(cwd)), 'packages'])].filter(d => {
+      if (!d || d === '.' || d === '..' || d.startsWith('-') || d.includes('\\')) return false;
+      return fs.lstatSync(path.join(cwd, d), { throwIfNoEntry: false })?.isDirectory();
+    });
     if (dirs.length) tools.push({ name: 'dependency-cruiser', cmd: 'npx', args: ['depcruise', '--config', '.dependency-cruiser.cjs', ...passThroughArgs(archTestCommand(cwd)), '--output-type', 'json', ...dirs] });
   }
   return tools;
@@ -92,20 +95,41 @@ function main(argv) {
   }
   if (!o.out) { console.error('Usage: archGraph.js --out <run>/reports/depcruise.json [--cwd <repo>]'); return 2; }
   const tools = plan(o.cwd);
-  if (!tools.length) { console.log('archGraph: 依存の向きの検査の生成物 (.dependency-cruiser.cjs) が無い。グラフは書かない'); return 0; }
+  const outPath = path.resolve(o.cwd, o.out);
+  const relative = path.relative(o.cwd, outPath);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    console.error('archGraph: 出力先はリポの中に置く');
+    return 2;
+  }
+  let current = o.cwd;
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part);
+    if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      console.error('archGraph: 出力先の symlink は使えない');
+      return 2;
+    }
+  }
   const graphs = [];
+  const failures = [];
   for (const t of tools) {
     const r = spawnSync(t.cmd, t.args, { cwd: o.cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
     const g = safeJson(r.stdout || '');
     if (g && Array.isArray(g.modules)) graphs.push(g);
-    else console.log(`archGraph: ${t.name} は JSON を出さなかった (exit=${r.status})。${String(r.stderr || '').trim().split('\n').slice(-1)[0] || ''}`);
+    else {
+      failures.push(`${t.name} から依存を示す JSON が得られなかった (exit ${r.status ?? '不明'})`);
+      console.log(`archGraph: ${t.name} は JSON を出さなかった (exit=${r.status})。${String(r.stderr || '').trim().split('\n').slice(-1)[0] || ''}`);
+    }
   }
-  if (!graphs.length) { console.log('archGraph: どの道具からもグラフを取れなかった。グラフは書かない'); return 0; }
-  const outPath = path.resolve(o.cwd, o.out);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const merged = merge(graphs);
+  if (!merged.modules.length) {
+    merged.unavailable = failures.join('、') || (tools.length
+      ? '検査の JSON にソースが無かった'
+      : '依存グラフを出力する検査の設定か対象フォルダが無い');
+  }
   fs.writeFileSync(outPath, JSON.stringify(merged) + '\n');
-  console.log(`archGraph: ${tools.map((t) => t.name).join(' + ')} → ${o.out} (モジュール ${merged.modules.length}、違反 ${merged.summary.violations.length})`);
+  if (merged.unavailable) console.log(`archGraph: ${merged.unavailable}`);
+  else console.log(`archGraph: ${tools.map((t) => t.name).join(' + ')} → ${o.out} (モジュール ${merged.modules.length}、違反 ${merged.summary.violations.length})`);
   return 0;
 }
 

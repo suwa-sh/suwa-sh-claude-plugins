@@ -22,6 +22,8 @@ RDRA モデル、USDM、UC 一覧から、人が決めるべき 2 種類の成�
 
 ## 呼び出し
 
+旧版からの乗り換えでは [担当の手順](../d2-adopt/references/adopt-decide.md) を読む。
+
 進行役 (d2-run) が派遣する。
 
 | 呼ばれ方 | いつ | すること |
@@ -47,7 +49,7 @@ RDRA モデル、USDM、UC 一覧から、人が決めるべき 2 種類の成�
 basis は共有ライブラリで作る。
 
 ```bash
-node <skills>/d2-common/scripts/lib/basis.js stamp requirements=docs/requirements
+node <skills>/d2-common/scripts/lib/basis.js stamp requirements=docs/requirements --cwd .
 ```
 
 ## 手順
@@ -183,7 +185,7 @@ ADR を書き終えたら、検証、C4 図、索引を、この順で生成す�
 node <skills>/d2-decide/scripts/validateAdr.js docs/adr
 node <skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md \
   --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements
-node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements
+node <skills>/d2-decide/scripts/genAdrIndex.js docs/adr docs/adr/index.md requirements=docs/requirements --cwd .
 ```
 
 | スクリプト | すること |

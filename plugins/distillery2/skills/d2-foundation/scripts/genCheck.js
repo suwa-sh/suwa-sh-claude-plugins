@@ -15,6 +15,7 @@
  *          (基盤は見本のシナリオを必ず置くので、基盤ができた後にタグが 0 なのは、シナリオのファイルかタグが消えたとき。黙って通すと、シナリオを 1 本も回さない CI が通る)。
  *          取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていても落とす
  *          (見本のタグが残っていると「タグが 0」にならない)。
+ *          受入基準 0 件と明示した機能は、機能単位の受入を理由付きで対象外にする。対象が全件 0 件ならリポ全体の受入も回さない。
  *          設定にコマンドが無い観点は回さない (既定のコマンドは持たない)
  *   hook : コミットするファイルに関わるものだけ (変えたティアの format・lint・build・単体テスト、文書類の format・lint、生成物の鮮度、秘密情報)
  * generate が見るもの (0.5.0):
@@ -39,13 +40,15 @@
  * 固定の写しを使うときは、環境変数 D2_PLUGIN_COMMIT で、公開済みの commit (40 桁) を渡す。
  */
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseYaml } = require('../../d2-common/scripts/lib/yaml');
+const { hasAcceptanceIds, hasNoAcceptance, uniqueUseCasesBySlug } = require('../../d2-common/scripts/lib/acceptance');
 const { generatorsFor } = require('../../d2-common/scripts/lib/generators');
 const { tiersOf } = require('../../d2-common/scripts/lib/tierPaths');
-const { scenariosOf, templateGlob, staticRoot, globToRe } = require('../../d2-common/scripts/lib/scenarios');
+const { scenariosOf, templateGlob, staticRoot, globToRe, effectiveTags, listScenarioFiles } = require('../../d2-common/scripts/lib/scenarios');
 const { KINDS, DB_CONTRACT_TYPES } = require('../../d2-contract/scripts/lib/contractKinds');
 
 const SKILLS_ROOT = path.resolve(__dirname, '..', '..');
@@ -68,7 +71,7 @@ function parseArgs(argv) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * 設定のコマンドを一括チェック用に整える。一括チェックの判定は終了コードなので、レポートは読まない。
+ * 終了コードだけで判定するコマンドを一括チェック用に整える。
  *  - 標準出力をレポートへ書く形 (シェルの `>{report}`) は落とす (結果を画面に出す)
  *  - 残った {report} はそのまま残す。一括チェックが回すときに、管理外の置き場 (リポのルートの .distillery/logs/check/ の下の絶対パス) に置き換える。
  *    道具ごとの引数は読まない・落とさない・足さない (言語ごとの決まりをプラグインに持たない。0.5.0)。
@@ -128,7 +131,7 @@ function buildPlan(config) {
     tiers,
     repo: { generate: cmds.generate || null, format: cmds.format || null, lint: cmds.quality || null, arch_test: cmds.arch_test ? stripReport(cmds.arch_test) : null, secrets: cmds.secrets || null },
     test_db: testDb,
-    scenarios: { uc_bdd: cmds.uc_bdd ? stripReport(cmds.uc_bdd) : null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
+    scenarios: { use_cases: path.join(config.docs_root || 'docs', 'requirements', 'use-cases.yaml'), uc_bdd: cmds.uc_bdd?.trim() || null, uc_bdd_report: config.reports?.uc_bdd || null, acceptance, features, acceptance_places: layout.acceptance.map((g) => ({ place: g, root: staticRoot(g), include: globToRe(g).source, exclude: [] })) },
     // ティアのフォルダの外を変えたら全ティア (ここに当たるファイルを除く)
     all_tiers_except: allTiersExcept(config),
     generators: generatorsFor(tiersOf(config), scenariosOf(config)).map((g) => ({ id: g.id, inputs: g.inputs.map((r) => r.source), outputs: g.outputs.map((r) => r.source), needs: g.needs || null, required: Boolean(g.required), check: g.check })),
@@ -147,6 +150,22 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// 生成物は Node.js だけで動くように、共有 YAML パーサと UC の判定を埋め込む。
+const { parseYaml } = (() => {
+  const module = { exports: {} };
+${fs.readFileSync(require.resolve('../../d2-common/scripts/lib/yaml'), 'utf8').trimEnd()}
+  return module.exports;
+})();
+${hasAcceptanceIds.toString()}
+${hasNoAcceptance.toString()}
+${uniqueUseCasesBySlug.toString()}
+const { summarizeScenarioReport } = (() => {
+  const module = { exports: {} };
+${plan.scenarios.uc_bdd?.includes('{report}') ? fs.readFileSync(require.resolve('../../d2-common/scripts/lib/testReport'), 'utf8').trimEnd() : ''}
+  return module.exports;
+})();
 
 const PLAN = ${JSON.stringify(plan, null, 2)};
 const ASPECTS = ['generate', 'format', 'lint', 'build', 'test', 'security'];
@@ -158,12 +177,16 @@ const only = opt('--only');
 const noCodegen = args.includes('--no-codegen');
 if (!['ci', 'hook'].includes(mode)) { console.error('--mode は ci か hook'); process.exit(2); }
 if (only && !ASPECTS.includes(only)) { console.error(\`--only は \${ASPECTS.join(' / ')}\`); process.exit(2); }
-const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).stdout.trim() || process.cwd();
-process.chdir(root);
+const root = fs.realpathSync(process.cwd());
+const scriptRoot = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+if (scriptRoot !== root) {
+  console.error(\`一括チェックは対象リポのルートで実行してください: \${scriptRoot} (現在: \${root})。そのルートの node scripts/check.mjs --mode \${mode} を使ってください\`);
+  process.exit(2);
+}
 
 const q = (s) => \`'\${String(s).replace(/'/g, \`'\\\\''\`)}'\`;
 const results = [];
-// コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする (判定は終了コード。レポートは読まない)。
+// コマンドに残った {report} (レポートの出力先) は、管理外の置き場の絶対パスにする。
 // 絶対パスにするのは、コマンドが別のフォルダへ移って回っても、追跡されないファイルをティアの中に残さないため
 const reportDir = path.join(root, '.distillery', 'logs', 'check');
 const reportOf = (aspect, name) => path.join(reportDir, \`\${aspect}-\${name}\`.replace(/[^A-Za-z0-9._-]+/g, '-'));
@@ -173,18 +196,28 @@ function withReport(aspect, name, cmd) {
   fs.rmSync(reportOf(aspect, name), { force: true });
   return cmd.replace(/\\{report\\}/g, () => q(reportOf(aspect, name)));
 }
-function step(aspect, name, rawCmd, { skip = null, env = null } = {}) {
+function scenarioReportProblem(file) {
+  let summary;
+  try {
+    summary = summarizeScenarioReport(fs.readFileSync(file, 'utf8'), PLAN.scenarios.uc_bdd_report);
+  } catch {}
+  if (!summary) return '機能のシナリオのレポートが書かれていないか読めない';
+  if (summary.total === 0) return 'タグに当たる機能のシナリオが 0 本';
+  return summary.passed > 0 ? null : '通った機能のシナリオが 0 本 (保留とスキップは数えない)';
+}
+function step(aspect, name, rawCmd, { skip = null, env = null, countScenarios = false } = {}) {
   if (only && aspect !== only) return false;
   if (skip) { results.push({ aspect, name, status: 'skip', note: skip }); console.log(\`[\${aspect}] \${name}: skip (\${skip})\`); return false; }
   const cmd = withReport(aspect, name, rawCmd);
   console.log(\`[\${aspect}] \${name}: \${cmd}\`);
   const r = spawnSync(cmd, { shell: true, stdio: 'inherit', env: env ? { ...process.env, ...env } : process.env });
-  const ok = r.status === 0;
-  results.push({ aspect, name, status: ok ? 'pass' : 'fail' });
+  const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
+  const note = r.status === 0 && countScenarios && report ? scenarioReportProblem(report) : null;
+  const ok = r.status === 0 && note === null;
+  results.push({ aspect, name, status: ok ? 'pass' : 'fail', ...(note ? { note } : {}) });
   if (!ok) {
-    console.log(\`[\${aspect}] \${name}: FAIL (exit \${r.status})\`);
+    console.log(\`[\${aspect}] \${name}: FAIL (\${note || "exit " + r.status})\`);
     // レポートをファイルに書くコマンドは、画面に何も出さないことがある。落ちたときは、レポートの末尾を画面に出す
-    const report = rawCmd.includes('{report}') ? reportOf(aspect, name) : null;
     if (report && fs.existsSync(report) && fs.statSync(report).isFile()) console.log(\`[\${aspect}] \${name}: レポートの末尾 (\${report})\\n\${fs.readFileSync(report, 'utf8').slice(-4000)}\`);
   }
   return ok;
@@ -236,45 +269,69 @@ function deliveredSlugs() {
   try { names = fs.readdirSync(base); } catch { return []; }
   return names.filter((s) => fs.existsSync(path.join(base, s, 'stages', 'deliver.done.yaml'))).sort();
 }
+function acceptanceExemptions() {
+  const file = PLAN.scenarios.use_cases;
+  if (!fs.existsSync(file)) return new Map();
+  const doc = parseYaml(fs.readFileSync(file, 'utf8'));
+  const reasons = new Map();
+  for (const [slug, uc] of uniqueUseCasesBySlug(doc)) {
+    if (hasNoAcceptance(uc)) reasons.set(slug, uc.no_acceptance_reason.trim());
+  }
+  return reasons;
+}
 const featureSlugs = () => tagSlugs(PLAN.scenarios.features);
 // need: このタグを持つシナリオが属する機能だけを数える (機能のシナリオのファイルに置いた受入のシナリオ = @acceptance)。
-// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。need があるときは、シナリオの見出しでだけ数える
+// シナリオのタグ = Feature のタグ (最初のタグのかたまり) + そのシナリオの直前のタグのかたまり。
 // (Feature の見出しとタグだけが残ったファイルを、受入があると数えない)。見出しは、語の直後にコロン (英語と日本語)。
-// 見るのは見出しとタグまで (例の行が 0 件のアウトライン・コマンドのタグ式に当たる本数は見ない)
+// 取り込み済みの機能のシナリオを数えるときは、アウトラインに例のデータ行があることも確かめる。
 const SCENARIO_HEAD = /^(Scenario Outline|Scenario Template|Scenario|Example|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|シナリオ|テンプレ):/;
-function tagSlugs(f, need) {
+const OUTLINE_HEAD = /^(Scenario Outline|Scenario Template|シナリオアウトライン|シナリオテンプレート|シナリオテンプレ|テンプレ):/;
+const EXAMPLES_HEAD = /^(Examples|Scenarios|例|サンプル):/;
+${effectiveTags.toString()}
+${listScenarioFiles.toString()}
+function tagSlugs(f, { need, scenariosOnly = false } = {}) {
+  const includeLooseTags = !need && !scenariosOnly;
   const include = new RegExp(f.include);
   const exclude = f.exclude.map((s) => new RegExp(s));
   const found = new Set();
-  const walk = (rel) => {
-    let entries;
-    try { entries = fs.readdirSync(rel || '.', { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
-      const p = rel ? \`\${rel}/\${e.name}\` : e.name;
-      if (e.isDirectory()) { walk(p); continue; }
-      if (!include.test(p) || exclude.some((re) => re.test(p))) continue;
-      let doc = null;
-      let featureTags = null;
-      let pending = [];
-      const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
-      for (const raw of fs.readFileSync(p, 'utf8').split('\\n')) {
-        const line = raw.trim();
-        const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
-        if (doc) { if (fence === doc) doc = null; continue; }
-        if (fence) { doc = fence; continue; }
-        if (!line || line.startsWith('#')) continue;
-        // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
-        if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
-        if (featureTags === null) { featureTags = pending; if (!need) add(pending); pending = []; continue; }
-        if (SCENARIO_HEAD.test(line)) { const tags = [...featureTags, ...pending]; if (!need || tags.includes(need)) add(tags); pending = []; continue; }
-        // そのほかの見出し (Rule・Examples など) の前のタグ
-        if (pending.length) { if (!need) add(pending); pending = []; }
+  const files = listScenarioFiles(root, [f.root], p => include.test(p) && !exclude.some(re => re.test(p)));
+  for (const p of files) {
+    let doc = null;
+    let featureTags = null;
+    let pending = [];
+    let outlineTags = null;
+    let exampleRows = null;
+    const add = (tags) => { for (const t of tags) if (t.startsWith('@uc:')) found.add(t.slice(4)); };
+    for (const raw of fs.readFileSync(path.join(root, p), 'utf8').split('\\n')) {
+      const line = raw.trim();
+      const fence = DOC_FENCES.find((x) => line.startsWith(x)) || null;
+      if (doc) { if (fence === doc) doc = null; continue; }
+      if (fence) { doc = fence; continue; }
+      if (!line || line.startsWith('#')) continue;
+      // タグの行: 空白の後の # から後ろはコメント。空白なしで続けて書いたタグ (@a@b) も分ける
+      if (line.startsWith('@')) { pending.push(...line.replace(/\\s+#.*$/, '').split(/\\s+|(?=@)/).filter(Boolean)); continue; }
+      if (featureTags === null) { featureTags = pending; if (includeLooseTags) add(pending); pending = []; continue; }
+      if (SCENARIO_HEAD.test(line)) {
+        const tags = effectiveTags({ tags: featureTags }, { tags: pending });
+        outlineTags = scenariosOnly && OUTLINE_HEAD.test(line) ? tags : null;
+        exampleRows = null;
+        if (!outlineTags && (!need || tags.includes(need))) add(tags);
+        pending = [];
+        continue;
       }
-      if (!need) add(pending);
+      if (/^(Rule|Background|ルール|背景):/.test(line)) outlineTags = null;
+      if (EXAMPLES_HEAD.test(line)) {
+        exampleRows = outlineTags ? 0 : null;
+        pending = [];
+      }
+      if (outlineTags && exampleRows !== null && line.startsWith('|') && line.endsWith('|')) {
+        if (++exampleRows === 2 && (!need || outlineTags.includes(need))) add(outlineTags);
+      }
+      // そのほかの見出し (Rule など) の前のタグ
+      if (pending.length) { if (includeLooseTags) add(pending); pending = []; }
     }
-  };
-  walk(f.root);
+    if (includeLooseTags) add(pending);
+  }
   const all = [...found].sort();
   const valid = (s) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s);
   return { slugs: all.filter(valid), invalid: all.filter((s) => !valid(s)) };
@@ -385,9 +442,10 @@ if (mode === 'ci') {
   if (ready || (only && only !== 'test')) {
     for (const t of tiers) if (t.contract) step('test', \`\${t.id} contract\`, t.contract, { env });
     // シナリオと受入: ゲートと同じコマンドを、機能ごとに {slug} を入れて回す。設定にコマンドが無い観点は回さない
-    const runs = [['uc-bdd', PLAN.scenarios.uc_bdd], ...PLAN.scenarios.acceptance.map((a) => [a.name, a.cmd])].filter(([, c]) => c);
+    const runs = [{ name: 'uc-bdd', cmd: PLAN.scenarios.uc_bdd }, ...PLAN.scenarios.acceptance.map(a => ({ ...a, acceptance: true }))].filter(r => r.cmd);
     if (runs.length && (!only || only === 'test')) {
       const { slugs, invalid } = featureSlugs();
+      const exempt = acceptanceExemptions();
       for (const t of invalid) { results.push({ aspect: 'test', name: \`scenarios \${t}\`, status: 'fail', note: '機能のシナリオのタグ @uc:<slug> の slug が kebab-case でない' }); console.log(\`[test] scenarios: FAIL (slug が kebab-case でないタグ: @uc:\${t})\`); }
       // タグが 1 つも無ければ落とす (基盤は見本のシナリオを必ず置く。シナリオのコマンドがあるのに回すものが無いのは、ファイルかタグが消えたとき)
       if (!slugs.length && !invalid.length) {
@@ -395,12 +453,14 @@ if (mode === 'ci') {
         results.push({ aspect: 'test', name: 'scenarios', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
       }
-      // 取り込み済みの機能 (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml がある) のタグが欠けていたら落とす。
+      // 取り込み済みの機能には、その機能のタグを持つ機能のシナリオが少なくとも 1 本必要。
       // 見本のタグが残っていると、機能のシナリオを消しても「タグが 0」にならず、その機能のシナリオと受入を回さないまま通る。
       // 取り込み中の機能は、完了の記録と同じ作業ブランチにシナリオがある。開き直した機能は、run を退避するので完了の記録が無い
-      const missing = deliveredSlugs().filter((s) => !slugs.includes(s));
+      const delivered = deliveredSlugs();
+      const bdd = new Set(delivered.length ? tagSlugs(PLAN.scenarios.features, { scenariosOnly: true }).slugs : []);
+      const missing = delivered.filter((s) => !bdd.has(s));
       if (missing.length) {
-        const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> が無い。シナリオのファイルかタグが消えていないかを確かめる)\`;
+        const note = \`取り込み済みの機能のシナリオが無い: \${missing.join(', ')} (完了の記録 .distillery/runs/<slug>/stages/deliver.done.yaml があるのに、機能のシナリオの置き場 (\${PLAN.scenarios.features.place}) にタグ @uc:<slug> を持つシナリオの見出しが無い)\`;
         results.push({ aspect: 'test', name: 'scenarios delivered', status: 'fail', note });
         console.log(\`[test] scenarios: FAIL (\${note})\`);
       }
@@ -409,18 +469,29 @@ if (mode === 'ci') {
       // 機能で絞らない受入のコマンド ({slug} が無い) は、機能ごとに回らないので見ない
       if (PLAN.scenarios.acceptance.some((a) => a.cmd.includes('{slug}'))) {
         // 受入のシナリオは、機能のシナリオのファイルにも置ける (タグ @acceptance を持つファイル。lib/scenarios.js「機能のシナリオのファイルは常に含む」)
-        const acc = new Set([...PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p).slugs), ...tagSlugs(PLAN.scenarios.features, '@acceptance').slugs]);
-        const noAcc = deliveredSlugs().filter((s) => slugs.includes(s) && !acc.has(s));
+        const separate = PLAN.scenarios.acceptance_places.flatMap((p) => tagSlugs(p, { scenariosOnly: true }).slugs);
+        const inline = tagSlugs(PLAN.scenarios.features, { scenariosOnly: true, need: '@acceptance' }).slugs;
+        const acc = new Set([...separate, ...inline]);
+        const noAcc = delivered.filter((s) => bdd.has(s) && !acc.has(s) && !exempt.has(s));
         if (noAcc.length) {
-          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) にタグ @uc:<slug> が無く、機能のシナリオのファイルにもタグ @acceptance が無い。受入を 1 本も回せない。シナリオのファイルかタグが消えていないかを確かめる)\`;
+          const note = \`取り込み済みの機能の受入のシナリオが無い: \${noAcc.join(', ')} (受入のシナリオの置き場 (\${PLAN.scenarios.acceptance_places.map((p) => p.place).join(', ')}) に @uc:<slug> のシナリオを置くか、機能のシナリオの置き場で @uc:<slug> と @acceptance を付ける。アウトラインには例のデータ行も必要)\`;
           results.push({ aspect: 'test', name: 'acceptance delivered', status: 'fail', note });
           console.log(\`[test] scenarios: FAIL (\${note})\`);
         }
       }
-      for (const [name, c] of runs) {
+      for (const { name, cmd: c, acceptance } of runs) {
         // {slug} の無いコマンドは、機能で絞れないので 1 回だけ回す
-        if (!c.includes('{slug}')) { if (slugs.length) step('test', name, whole(c), { env }); continue; }
-        for (const slug of slugs) step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env });
+        if (!c.includes('{slug}')) {
+          if (slugs.length) {
+            const skip = acceptance && slugs.every(slug => exempt.has(slug)) ? '対象なし: すべての機能で受入基準が 0 件' : null;
+            step('test', name, whole(c), { env, skip, countScenarios: name === 'uc-bdd' && delivered.length > 0 });
+          }
+          continue;
+        }
+        for (const slug of slugs) {
+          const skip = acceptance && exempt.has(slug) ? \`対象なし: \${exempt.get(slug)}\` : null;
+          step('test', \`\${name} \${slug}\`, whole(c).replace(/\\{slug\\}/g, slug), { env, skip, countScenarios: name === 'uc-bdd' && delivered.includes(slug) });
+        }
       }
     }
   }
@@ -495,12 +566,11 @@ function run(o) {
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(o.cwd, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, text);
-    fs.chmodSync(f, 0o755);
+    replaceGeneratedFile(f, text, 0o755);
   }
   const lock = { repo: PLUGIN_REPO, path: PLUGIN_PATH, commit };
   fs.mkdirSync(path.join(o.cwd, '.distillery'), { recursive: true });
-  fs.writeFileSync(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
+  replaceGeneratedFile(path.join(o.cwd, '.distillery', 'distillery2.lock.json'), JSON.stringify(lock, null, 2) + '\n');
   // コミットのときの hook を入れる (必須。git のリポでなければ何もしない)
   const inGit = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: o.cwd }).status === 0;
   if (inGit) spawnSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: o.cwd });

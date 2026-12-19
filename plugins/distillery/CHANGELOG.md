@@ -3,6 +3,12 @@
 distillery プラグインの変更履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に準拠し、
 バージョンは semver（正本は `.claude-plugin/plugin.json`）。
 
+## [1.16.1] - 2026-12-16
+
+### Fixed
+
+- `dist-migre` の対応表を 1.16.1 まで更新し、インストール済みの版へ移行できるようにした。1.15.0 で導入された USDM 参照、RDB の列挙値、インフライベント ID の扱いを案内する
+
 ## [1.16.0] - 2026-11-12
 
 ### Changed

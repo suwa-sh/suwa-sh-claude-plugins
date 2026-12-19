@@ -21,31 +21,33 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 タグの決まりは、置き場が違っても同じである。
 
 - 機能に属するシナリオ = Feature か Scenario のタグに `@uc:<slug>` を持つシナリオ。1 つのシナリオに複数の `@uc:` を付けてよい (複数の機能に属する)
+- 所属と受入基準への対応は Feature と Scenario (Scenario Outline) のタグだけで決めるため、旧版の `@atdd_...` が `Examples` に付いている場合は、乗り換え前に Scenario の行に移す。
 - 受入のシナリオ = `@acceptance` と `@acceptance:<受入基準の ID>` を持つシナリオ
-- `acceptance_ids` の欄がある UC のシナリオは、その UC に割り当てた ID のタグだけを持つ。複数の `@uc:` を持つシナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
-  残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たないシナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)
+- `acceptance_ids` の欄がある UC の受入シナリオには、その UC に割り当てた ID のタグを付ける。複数の `@uc:` を持つ受入シナリオは、この UC に割り当てた ID を 1 つ以上持っていれば、
+  残りの ID は同じシナリオに付いたほかの UC に割り当てたものでよい。この UC に割り当てた ID を 1 つも持たない受入シナリオに `@uc:<slug>` を付けない (checkScenario がエラーにする)
+- 機能のシナリオには、受入基準のタグが無くても `@uc:<slug>` を付ける
 
 `checkScenario.js` と `runState.js scenario-approve` は、置き場を実行設定から引く (引数で渡さない)。
 `checkScenario.js` の結果の `files` にこの UC のシナリオがあるファイル、`layout` にこの UC の step 定義のファイル (`steps`・`acceptance_steps`) と `acceptance_first` が出る。
 
 ## 受入のシナリオが先にあるとき (`acceptance_first: true`)
 
-旧版から取り込んだプロジェクトなど、受入基準 1 件 = シナリオ 1 件の受入のシナリオが、受入のシナリオの置き場に先に全部あるときの手順である。
+旧版から取り込んだプロジェクトなど、受入のシナリオの一部または全部が受入の置き場に先にあるときの手順である。
 下の「書くもの」「規則」のうち、受入基準のシナリオを書く部分をこの手順に置き換える。
 
-1. UC に割り当てた受入基準のシナリオを新しく書かない。既存の受入のシナリオの本文 (名前・step・例) を変えない
+1. 置き場に既にある受入基準の分は既存のシナリオを使う。既存の受入のシナリオの本文 (名前・step・例) はそのまま残す
 2. 受入のシナリオの置き場から、UC に割り当てた受入基準ごとに、タグ `@acceptance:<受入基準の ID>` を持つ既存のシナリオを探す
 3. そのシナリオに `@uc:<slug>` が付いていなければ、タグの行に `@uc:<slug>` だけを足す (ほかの UC の `@uc:` は消さない)。`@acceptance` の印が無ければ同じ行に足す
 4. 機能のシナリオのファイル (設定の `uc`) は「書くもの」のとおりに書く。既にあれば残し、Feature に `@uc:<slug>` が付いていることを確かめる。
-   割り当てた受入基準の `@acceptance:` タグは、機能のシナリオのファイルには付けない (受入のシナリオの置き場のシナリオが持つ)
-5. 完了条件の `checkScenario.js` で、割り当てた受入基準がそろっていること (`missing` が空) と、割り当て外のタグが無いこと (`unassigned_tags` が空) を確かめる
-6. 割り当てた受入基準のシナリオが置き場に無いときは、新しく書かずに、引き継ぎファイルの `upstream_issues` に戻し先 `requirements` で書く
+   比較元の時点で機能のシナリオのファイルにある受入基準は引き続き数える。新しく付ける `@acceptance:` タグは、設定の `acceptance` の置き場のシナリオに付ける
+5. 先に完了条件の `checkScenario.js` で対応漏れ (`missing`) と割り当て外のタグ (`unassigned_tags`) を調べる
+6. 置き場に無い受入基準の分だけ、機能のシナリオの担当が設定の `acceptance` の置き場に新しいシナリオを書く。タグの行と既存のタグ規約 (旧版のタグを使う場合はその形も) を既存ファイルに合わせ、`@uc:<slug>`、`@acceptance`、`@acceptance:<受入基準の ID>` を付ける。再検査で `missing` と `unassigned_tags` が空であることを確かめ、新しいシナリオも通常のシナリオのレビューと人の承認に含める
 7. 受入のシナリオの step 定義が未実装でも、この段では実装しない。結合の段 (integrate.md) が、設定の `acceptance_steps` のファイルに実装する
 
 ## 読むもの
 
-- `docs/requirements/use-cases.yaml` の該当行 (業務 / BUC / UC / slug / spec_ids / actors)
-- `docs/requirements/requirements.yaml` の spec_ids に対応する要求・仕様・受入基準 (`acceptance_criteria[]`)
+- `docs/requirements/use-cases.yaml` の該当行 (業務 / BUC / UC / slug / spec_ids / acceptance_ids / no_acceptance_reason / actors)
+- `docs/requirements/requirements.yaml` の `spec_ids` に対応する要求・仕様と、この UC に割り当てた受入基準（下の「規則」）
 - `docs/requirements/rdra/` の該当行: `条件.tsv` (業務条件)、`状態.tsv` (状態遷移)、`情報.tsv` (扱う情報)、`BUC.tsv` (フロー内の前後 UC)
 - `docs/rules/testing.md` (Gherkin の書き方・タグ規約)
 - 既存の `features/**/*.feature` (用語と step 文言を揃えるため。同じ意味の step は同じ文にする)
@@ -57,6 +59,8 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
   やり直し (派遣文に網羅されていない受入基準が添えてある。0.1.35) では既存の feature を残し、その受入基準のシナリオを足す (文面が変わった受入基準は既存のシナリオを直す)
 - UC をまたぐ受入基準があるときだけ、`features/acceptance/<SPEC-ID>.feature` を作るか既存に追記する
   (そのシナリオにも `@uc:<slug>` を付ける。付いていないシナリオはこの UC の充足に数えない)。それ以外のファイルは書かない
+
+`acceptance_first: true` の受入の書き込みは、上の「受入のシナリオが先にあるとき」の 3 と 6 に従う。
 
 ```gherkin
 # basis: requirements@abc123...
@@ -82,12 +86,10 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 
 ## 規則
 
-1. **受入基準との対応**: UC の spec_ids が持つ `acceptance_criteria` の各項目を、少なくとも 1 つのシナリオに
+1. **受入基準との対応**: UC の `acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準を、それぞれ少なくとも 1 つのシナリオに
    `@acceptance:<SPEC-ID>-<連番>` タグで対応させる (受入基準の文言を意訳せず、シナリオの Then に反映する)。
-   use-cases.yaml の UC の行に `acceptance_ids` の欄があれば、UC の受入基準はその ID だけである
-   (その ID だけを対応させる。欄に無い ID の `@acceptance:` タグを付けると checkScenario がエラーにする)。
-   `acceptance_ids: []` と `no_acceptance_reason` がある UC は受入基準が 0 件で、`@acceptance` のタグを付けるシナリオは無い (UC のシナリオは書く)。
-   そのシナリオには印として **`@acceptance` も併記する** (Cucumber のタグ式にワイルドカードは無いので、受入ゲートは
+   `acceptance_ids: []` と `no_acceptance_reason` がある UC には、機能のシナリオだけを書く。
+   受入基準のタグを付けたシナリオには印として **`@acceptance` も併記する** (Cucumber のタグ式にワイルドカードは無いので、受入ゲートは
    `@uc:<slug> and @acceptance` で選ぶ。`@acceptance:` だけで `@acceptance` が無い、またはその逆は checkScenario がエラーにする)。
    UC をまたぐ受入基準 (この UC だけでは確かめられないもの) は `features/acceptance/<SPEC-ID>.feature` に書くか、
    既にあればそのシナリオに `@uc:<slug>` を追加する (`@uc:<slug>` が無いシナリオは対応として数えない)
@@ -101,8 +103,8 @@ UC 着手の最初に、その UC の Gherkin を `features/<業務>/<slug>.feat
 7. 要求に無い業務ルールを発明しない。要求が曖昧で書けない箇所は引き継ぎファイルの `upstream_issues` に戻し先 `requirements` で書き、
    シナリオ側には `# TODO(issue: <課題の id>)` を残す。
    受入基準が**他 UC の振る舞い** (登録 UC の仕様に編集・削除が混ざる など) を含み、この UC のシナリオで対応づけられないときも同じく引き継ぎファイルに戻し先 `requirements` の課題を書く
-   (対応づかない受入基準、どの UC の振る舞いか、決定の案は「仕様を UC 単位に分ける」)。報告に「他 UC の振る舞い」と明記する。この UC で覆わない。
-   プラグインや検査の仕組みを変える提案 (`acceptance_ids` のような欄の追加 など) は書かない (仕様を UC 単位に分けるのは要求の差分の仕事。進行役が要求の課題にして止める。0.1.32 J1・実走 P9)
+   (対応づかない受入基準、どの UC の振る舞いか、決定の案は「受入基準の割り当てを見直す」。`acceptance_ids` の欄が無い場合は「仕様を UC 単位に分ける」)。報告に「他 UC の振る舞い」と明記する。この UC で覆わない。
+   プラグインや検査の仕組みを変える提案は書かない。受入基準の割り当てや仕様を直すのは要求の差分の仕事である (0.1.32 J1・実走 P9)
 
 ## 完了条件
 

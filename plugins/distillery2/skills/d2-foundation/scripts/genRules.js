@@ -18,6 +18,7 @@
  * - --check: 書かずに、生成物が無いか古ければ exit 1 (basis の行も比べる。生成物を commit する前に回す)。
  */
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const { loadAdrs, isAccepted, collectTiers, collectDelivery, TIER_KINDS } = require('./adr');
 const { collectChecks, repoArchSelection } = require('./checks');
@@ -212,7 +213,7 @@ function run(o) {
       if (!fs.existsSync(outFile) || fs.readFileSync(outFile, 'utf8') !== content) stale.push(name);
       continue;
     }
-    fs.writeFileSync(outFile, content);
+    replaceGeneratedFile(outFile, content);
     written.push(name);
   }
   return { code: skipped.length || stale.length ? 1 : 0, written, skipped, stale, adrs: adrs.length, kinds };

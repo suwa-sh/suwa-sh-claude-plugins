@@ -156,3 +156,8 @@ Cloudflare Vulnerability Research Harnessの設計原則を、仕様駆動実装
 移行先の版は実行中pluginから取得し、移行元は生成記録等と現物を照合します。特定できなければ確認します。
 [変更ガイド](skills/dist-impl-migre/references/migration-catalog.md)に沿ってLLMが修正・検証します。spec側も移行する場合はdist-migreを先に実行します。
 移行完了とS0〜S9の完了は別に報告し、未実施のstageや承認を完了扱いにしません。
+
+## distillery2 への乗り換え
+
+distillery2 は既存の基盤を検査し、完了済みの機能の記録を引き継いで、未完了の機能へ進みます。
+前提と確認ページの流れは [distillery2 の README](../distillery2/README.md#旧版からの乗り換え)を参照してください。

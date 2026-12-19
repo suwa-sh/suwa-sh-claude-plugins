@@ -75,5 +75,7 @@ node <skills>/d2-decide/scripts/localTools.js --tool <名前>[@<決める版>[+]
 
 ## genAdrIndex.js が生成するもの
 
+`basis.js stamp` と `genAdrIndex.js` は、対象リポのルートで回す。作業フォルダを変えずに回すときは `--cwd <対象リポのルートの絶対パス>` を渡す。相対パスの入力・出力と Git 履歴は、その場所を基準にする。指定した入力の履歴が無ければ、理由を出して exit 2 で止まる。
+
 id 昇順で、決定論的に `index.md` を生成する。
 `architecture.md` があれば、その C4 図へのリンクを載せる。

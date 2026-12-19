@@ -25,6 +25,7 @@
  *     控えには、開いたときの branch (branch。nextAction.js が、控えが指す段を返すのに使う) と、開いた時点の決めたことの記録の行数 (log_lines) を持つ。答えに数えるのは、それより後の行だけ
  *     (時刻は秒の単位なので、同じ秒に開き直すと、開き直す前の答えを時刻では区別できない)。
  *     確認ページは .distillery/logs/reviews/ の下に置く (ほかの場所は拒む: 追跡される場所に置くと、次の段の commit に混ざる)
+ *     失われたページを開き直す `--replace-missing` は、同じ段と問いの新しいファイルに控えを移し、決定ログの起点を保つ。
  *   node decisionLog.js page-status --root <repo>     答え待ちの確認ページ (無ければ pending: null)
  *   node decisionLog.js page-close --root <repo> [--co-author "<attribution の値>"]
  *     控えた問いすべてに、控えた後の答えが記録されていれば控えを消す。足りなければ exit 1 (足りない問いの ID と、答えを書く記録を返す)。
@@ -57,6 +58,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--provisional') o.provisional = true;
     else if (a === '--findings') o.findings = true;
+    else if (a === '--replace-missing') o.replaceMissing = true;
     // --ask は page-open で並べられる (asks)。add は最後の 1 つ (ask) を使う
     else if (a === '--ask') { o.ask = argv[++i]; (o.asks = o.asks || []).push(o.ask); }
     // --handoff は page-open で並べられる (handoffs)。add は最後の 1 つ (handoff) を使う
@@ -282,6 +284,25 @@ function checkAskIds(asks, handoffFiles) {
   if (bad.length) throw new Fail(`記録が作らない問いの ID がある: ${bad.join(' / ')}${known.size ? `。渡された引き継ぎファイルの問いの ID: ${[...known].join(', ')}` : ''}`, 1);
 }
 
+function replaceMissingPage(root, prev, entry) {
+  if (!prev || prev.stage !== entry.stage || prev.branch !== entry.branch || prev.run !== entry.run
+    || prev.asks.length !== entry.asks.length || !entry.asks.every((id) => prev.asks.includes(id))) {
+    throw new Fail('開き直すページは答え待ちの控えと同じ段・問い・作業ブランチを指定してください', 1);
+  }
+  const reviews = `${REVIEWS_REL.split(path.sep).join('/')}/`;
+  if (!prev.file.startsWith(reviews) || prev.file.split('/').some((part) => part === '.' || part === '..')) {
+    throw new Fail('答え待ちの控えが確認ページの置き場を指していません', 1);
+  }
+  if (fs.lstatSync(path.join(root, prev.file), { throwIfNoEntry: false })) {
+    throw new Fail('以前の確認ページがまだ存在します', 1);
+  }
+  const file = path.join(fs.realpathSync(root), entry.file);
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() || fs.realpathSync(file) !== file) {
+    throw new Fail('開き直す確認ページは実在する通常ファイルを指定してください', 1);
+  }
+  return { ...prev, file: entry.file };
+}
+
 /** 人に返して止まる前に、答え待ちの確認ページを控える */
 function pageOpen(o) {
   if (!o.root) throw new Fail('--root が要る');
@@ -298,9 +319,13 @@ function pageOpen(o) {
   const run = o.run ? relPath(o.root, o.run) : null;
   const here = currentBranch(o.root);
   if (!run && here && /^feature\//.test(here)) throw new Fail(`feature の branch の上の確認ページは --run <run> を付けて控える (今は ${here}。答えは機能の記録に書く)`, 1);
-  const log_lines = Object.fromEntries(pendingLogs(o.root, run).map((l) => [l.rel, readLog(l.file, null).length]));
+  const page = { stage: o.stage, file: rel, asks, run, answers_to: pendingLogs(o.root, run)[0].rel, branch: here };
   // 開いたときの branch も控える (自動選択が、控えが指す段を返すのに使う: 同じ段の名前でも、最初の段か上流の直しかは branch で決まる)
-  const entry = { stage: o.stage, file: rel, asks, run, answers_to: pendingLogs(o.root, run)[0].rel, branch: here, opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), log_lines };
+  const entry = o.replaceMissing ? replaceMissingPage(o.root, prev, page) : {
+    ...page,
+    opened_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+    log_lines: Object.fromEntries(pendingLogs(o.root, run).map((l) => [l.rel, readLog(l.file, null).length])),
+  };
   fs.mkdirSync(path.dirname(pendingPath(o.root)), { recursive: true });
   const tmp = `${pendingPath(o.root)}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);

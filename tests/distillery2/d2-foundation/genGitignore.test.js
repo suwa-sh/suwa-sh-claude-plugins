@@ -66,7 +66,7 @@ test('genGitignore: 管理ブロックは終わりの印で閉じ、印の内側
 });
 
 test('genGitignore: 終わりの印が無い古い形の管理ブロックは、distillery2 が書いた行だけを置き換え、利用者が足した行を印の下に残す (外部レビュー 指摘 9)', () => {
-  const body = G.MANAGED.slice(0, -1);
+  const body = G.MANAGED.slice(0, -1).filter(line => !line.startsWith('# 生成中に強制終了') && !line.startsWith('.d2-write-'));
   // 0.4.0 までの形 (印が無い) のすぐ下に、利用者の行がある
   const old = ['dist/', '', ...body, '.distillery/private.env', '.qlty/my-notes', '', 'coverage/', ''].join('\n');
   assert.equal(G.withManaged(old), ['dist/', '', ...G.MANAGED, '.distillery/private.env', '.qlty/my-notes', '', 'coverage/', ''].join('\n'));

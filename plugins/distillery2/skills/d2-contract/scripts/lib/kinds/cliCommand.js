@@ -34,8 +34,12 @@ const json = v => JSON.stringify(v);
 /** コマンドの ID。`id` があればそれ、無ければ `name` */
 const idOf = cmd => (cmd.id !== undefined ? cmd.id : cmd.name);
 
-function read(file) {
-  assert(fs.existsSync(file) && !fs.lstatSync(file).isSymbolicLink(), `missing or symlink: ${file}`);
+function read(file, contractsDir) {
+  const rel = path.relative(contractsDir, file);
+  assert(!path.isAbsolute(rel) && !rel.split(path.sep).includes('..'), `契約の置き場の外です: ${file}`);
+  assert(fs.existsSync(file) && !fs.lstatSync(contractsDir).isSymbolicLink()
+    && fs.realpathSync(file) === path.join(fs.realpathSync(contractsDir), rel)
+    && fs.lstatSync(file).isFile(), `missing or symlink: ${file}`);
   return parseYaml(fs.readFileSync(file, 'utf8'));
 }
 
@@ -68,7 +72,7 @@ function validateCommands(commands) {
 function load(contractsDir, contract) {
   const entry = path.join(contractsDir, contract.source);
   C.requireThat(fs.existsSync(entry), `Missing cli-command source: ${contract.source}`);
-  const doc = read(entry);
+  const doc = read(entry, contractsDir);
   assert(object(doc) && doc.schema_version === ENTRY_VERSION, `unsupported cli-command entry (need schema_version: ${ENTRY_VERSION})`);
   const commands = [];
   const add = (list, where) => {
@@ -81,7 +85,7 @@ function load(contractsDir, contract) {
   assert(new Set(parts).size === parts.length, 'command_files に同じファイルが 2 回ある');
   for (const rel of parts) {
     assert(!path.isAbsolute(rel) && !rel.split(/[\\/]/).includes('..'), `command_files は入口のフォルダの中の相対パス: ${rel}`);
-    const part = read(path.join(path.dirname(entry), rel));
+    const part = read(path.join(path.dirname(entry), rel), contractsDir);
     // 分割ファイルのほかのキーは、まとめに入らずに黙って落ちるので誤りにする (規約などは入口に書く)
     assert(object(part) && Object.keys(part).every(k => k === 'commands'), `${rel}: 分割ファイルに書けるのは commands だけ`);
     add(part.commands, rel);
@@ -208,7 +212,10 @@ function tiers(contract, ids, { contractsDir }) {
  */
 function providerTiers(contract, { contractsDir }) {
   let bundle = null;
-  try { bundle = C.readBundle(contractsDir, BUNDLE) || load(contractsDir, contract); } catch { bundle = null; }
+  try {
+    const file = path.join(C.generatedDir(contractsDir), BUNDLE);
+    bundle = fs.existsSync(file) ? read(file, contractsDir) : load(contractsDir, contract);
+  } catch { bundle = null; }
   const tiers = [contract.provider, ...((bundle && bundle.commands) || []).map(c => c && c.tier)];
   return [...new Set(tiers.filter(text))];
 }

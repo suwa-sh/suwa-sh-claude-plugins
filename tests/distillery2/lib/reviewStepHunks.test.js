@@ -40,13 +40,13 @@ function repo() {
   w('docs/adr/0003-new.md', numbered(8));
   return cwd;
 }
-const result = (rows) => ['| # | 観点 | 判定 | 該当指摘 | 一言根拠 |', '|---|------|------|---------|---------|', '| P1 | 縦 | CONCERN | 指摘 1 | x |', '',
-  ...rows.flatMap(([n, target, sev = 'medium', rel = 'no']) => [`### 指摘 ${n}`, '- **perspective**: P1', `- **対象**: ${target}`, `- **severity**: ${sev}`, `- **diff_related**: ${rel}`, `- **claim**: 指摘 ${n}`, '']),
+const result = (rows) => ['| # | 観点 | 判定 | 該当指摘 | 一言根拠 |', '|---|------|------|---------|---------|', '| P1 | 縦 | CONCERN | 指摘 1 | x |', '| P2 | 横 | PASS | — | x |', '| P3 | 未決 | PASS | — | x |', '',
+  ...rows.flatMap(([n, target, sev = 'medium', rel = 'no']) => [`### 指摘 ${n}`, '- **perspective**: P1', `- **対象**: ${target}`, `- **severity**: ${sev}`, `- **diff_related**: ${rel}`, `- **claim**: 指摘 ${n}`, '- **evidence**: 事実', '- **why_raised**: 理由', '']),
   '(3) below-threshold', 'なし', ''].join('\n');
 function summarizeIn(cwd, rows) {
   const file = path.join(cwd, 'round1.md');
   fs.writeFileSync(file, result(rows));
-  const r = spawnSync(process.execPath, [SCRIPT, 'summarize', file, '--cwd', cwd, '--diff-base', 'main'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [SCRIPT, 'summarize', file, '--point', 'decide', '--cwd', cwd, '--diff-base', 'main'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   fs.rmSync(file);
   return JSON.parse(r.stdout.trim());
@@ -104,16 +104,15 @@ test('行を指さない指摘: 要約と作り直す生成物 (索引・開発�
   assert.deepEqual(out.postponed, ['指摘 1', '指摘 2', '指摘 3']);
 });
 
-test('重い指摘・重さの読めない指摘・レビュアーが関わると書いた指摘は、変わっていない行を指していても後回しにしない', () => {
+test('重い指摘・レビュアーが関わると書いた指摘は、変わっていない行を指していても後回しにしない', () => {
   const cwd = repo();
   const out = summarizeIn(cwd, [
     [1, '`docs/adr/_review-summary.md:15`', 'high'],
     [2, '`docs/adr/_review-summary.md:15`', 'critical'],
-    [3, '`docs/adr/_review-summary.md:15`', 'たぶん medium'],
-    [4, '`docs/adr/_review-summary.md:15`', 'medium', 'yes'],
-    [5, '`docs/adr/_review-summary.md:15`', 'low'],
+    [3, '`docs/adr/_review-summary.md:15`', 'medium', 'yes'],
+    [4, '`docs/adr/_review-summary.md:15`', 'low'],
   ]);
-  assert.deepEqual(out.postponed, ['指摘 5']);
+  assert.deepEqual(out.postponed, ['指摘 4']);
   assert.deepEqual(out.high_or_critical, ['指摘 1', '指摘 2']);
 });
 
@@ -121,9 +120,9 @@ test('依頼文: 対象をファイルと行で書くように頼む (--diff-bas
   const cwd = repo();
   fs.mkdirSync(path.join(cwd, '.distillery'), { recursive: true });
   const run = (args) => JSON.parse(spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim());
-  const withBase = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r1', '--cwd', cwd, '--diff-base', 'main']);
+  const withBase = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--cwd', cwd, '--diff-base', 'main']);
   assert.match(fs.readFileSync(path.join(cwd, withBase.prompt), 'utf8'), /指摘の「対象」には、ファイルと行を .*<パス>:<行>.* の形で書いてください/);
-  const plain = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--out', 'r2', '--cwd', cwd]);
+  const plain = run(['prompt', '--point', 'decide', '--target', 'docs/adr/', '--cwd', cwd]);
   assert.doesNotMatch(fs.readFileSync(path.join(cwd, plain.prompt), 'utf8'), /<パス>:<行>/);
 });
 

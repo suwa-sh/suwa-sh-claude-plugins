@@ -25,6 +25,12 @@ for (const selector of selectors.length ? selectors : ['']) {
 }
 const files = [...selected].sort();
 console.log(`Running ${files.length} test files (${selectors.join(', ') || 'all plugins and integration'})`);
-const result = spawnSync(process.execPath, ['--test', ...files], { cwd: root, stdio: 'inherit' });
+const env = { ...process.env };
+if (env.D2_YAML_MODULE === undefined) {
+  // 旧版 YAML の本番用探索を広げず、テスト側で解決した依存だけを子に渡す。
+  try { env.D2_YAML_MODULE = require.resolve('yaml'); }
+  catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+}
+const result = spawnSync(process.execPath, ['--test', ...files], { cwd: root, stdio: 'inherit', env });
 if (result.error) console.error(result.error.message);
 process.exit(result.status ?? 1);

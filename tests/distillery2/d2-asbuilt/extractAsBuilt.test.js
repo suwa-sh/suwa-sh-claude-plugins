@@ -45,6 +45,7 @@ use_cases:
     slug: "register-loan"
     spec_ids: ["SPEC-001-01"]
     actors: ["司書"]
+    tiers: [backend-api]
     status: "in_progress"
 `;
 
@@ -89,7 +90,7 @@ const UC_BDD = [
 const UNIT = { numTotalTests: 5, numPassedTests: 5, numFailedTests: 0, numPendingTests: 0, numTodoTests: 0, testResults: [] };
 const CONTRACT = { numTotalTests: 2, numPassedTests: 2, numFailedTests: 0, numPendingTests: 0, numTodoTests: 0, testResults: [] };
 
-const GATES = { uc: 'register-loan', started_at: 'x', finished_at: 'y', result: 'pass', gates: [{ name: 'static', status: 'pass' }, { name: 'unit', status: 'pass' }, { name: 'contract', status: 'pass' }, { name: 'uc-bdd', status: 'pass' }, { name: 'acceptance', status: 'skipped' }] };
+const GATES = { uc: 'register-loan', started_at: 'x', finished_at: 'y', result: 'pass', all_recorded: true, gates: [{ name: 'static', status: 'pass' }, { name: 'unit', status: 'pass' }, { name: 'contract', status: 'pass' }, { name: 'uc-bdd', status: 'pass' }, { name: 'acceptance', status: 'pass' }] };
 
 const ASSUMPTIONS = `schema_version: "2.0"
 uc: "register-loan"
@@ -372,6 +373,7 @@ test('部分実行 (missing ゲート) は総合を pass とせず部分実行�
   assert.doesNotMatch(md, /\| ゲート \| 5 段すべて pass \|/, '未完了なのに総合 pass と書かない');
   assert.match(md, /ゲート: static pass \/ unit pass \/ contract pass \/ uc-bdd pass \/ acceptance missing/);
   const idx = readCanonicalJson(path.join(repo.dir, 'docs/as-built/_system/traceability-index.json'));
+  assert.equal(idx.ucs['register-loan'].gates, 'partial');
   assert.equal(idx.ucs['register-loan'].gates_complete, false);
 });
 
@@ -556,9 +558,7 @@ test('dependency-graph は depcruise JSON があれば実態を描き違反を�
   const md = buildDependencyGraph({ depcruise, config });
   assert.match(md, /## 実態 \(dependency-cruiser\)/);
   // ノード宣言 + プレーンな辺 (ラベルはノード宣言側だけに書く)
-  assert.match(md, /n_apps_frontend_patron\["apps\/frontend-patron"\]/);
-  assert.match(md, /n_apps_backend_api\["apps\/backend-api"\]/);
-  assert.match(md, /n_apps_frontend_patron --> n_apps_backend_api/);
+  assert.ok(md.includes(`${diagramNode(md, 'apps/frontend-patron')} --> ${diagramNode(md, 'apps/backend-api')}`));
   assert.match(md, /no-cross-tier \| error/);
   assert.doesNotMatch(md, /決定からの図/);
 });
@@ -575,7 +575,7 @@ test('dependency-graph は実態でティア間の辺が無くても modules[].s
   const md = buildDependencyGraph({ depcruise, config: { tiers: [], contracts: [] } });
   assert.match(md, /## 実態 \(dependency-cruiser\)/);
   // 辺が無くてもティアはノードとして描かれる
-  assert.match(md, /n_apps_backend_api\["apps\/backend-api"\]/);
+  diagramNode(md, 'apps/backend-api');
   assert.doesNotMatch(md, /-->/); // ティア間の辺は無い
   assert.match(md, /違反なし。/);
 });
@@ -593,13 +593,12 @@ test('dependency-graph は depcruise JSON が無ければ config から決定の
     ],
   };
   const md = buildDependencyGraph({ depcruise: null, config });
-  assert.match(md, /## 決定からの図 \(dependency-cruiser 未実行\)/);
-  assert.match(md, /実態 .* は未取得/);
+  assert.match(md, /## 決定からの図/);
+  assert.match(md, /apps\/backend-api: 実態の図を作れなかった \(依存を示す抽出結果が無い\)/);
   // consumer → provider のラベル付き辺
-  assert.match(md, /n_apps_frontend_patron -->\|api\| n_apps_backend_api/);
-  assert.match(md, /n_apps_worker -->\|db\| n_apps_backend_api/);
-  // 全ティアがノードとして出る
-  assert.match(md, /n_apps_frontend_patron\["apps\/frontend-patron"\]/);
+  const backend = diagramNode(md, 'apps/backend-api');
+  assert.ok(md.includes(`${diagramNode(md, 'apps/frontend-patron')} -->|api| ${backend}`));
+  assert.ok(md.includes(`${diagramNode(md, 'apps/worker')} -->|db| ${backend}`));
 });
 
 function sortDeep(v) {
@@ -707,7 +706,7 @@ test('警告扱い (advisory) で通った検査を、結果のゲートの行�
   // 落ちた段や部分実行にも警告を添える
   const failed = JSON.parse(JSON.stringify(withAdvisory));
   failed.gates[1].status = 'fail'; failed.result = 'fail';
-  assert.equal(gatesSummary(failed), '**fail** (落ちた段: unit) (警告 3: generate exit 1、backend-api:security exit 2、quality 依存の脆弱性 3 件)');
+  assert.equal(gatesSummary(failed, null, null, 'register-loan'), '**fail** (落ちた段: unit) (警告 3: generate exit 1、backend-api:security exit 2、quality 依存の脆弱性 3 件)');
   // 要約ブロックの書式の検査は、抽出節の警告の行を違反にしない
   const { check } = require(path.join(SCRIPTS, 'checkAsBuilt'));
   assert.deepEqual(check(md).violations.filter((v) => !/R1/.test(v.rule)), []);
@@ -733,3 +732,79 @@ test('受入基準の対応: acceptance_ids がある UC は、割り当てた�
   assert.match(md, /\| 受入基準 \| なし \|/);
   assert.doesNotMatch(md, /受入基準の対応:/);
 });
+
+test('未決の課題に、この機能と上流共通の記憶の指摘を足す。片付いたものや二重登録を数えない', () => {
+  const repo = buildRepo();
+  const note = (id, title, status, uc = null) => W(repo.dir, `.agents/memory/upstream-notes/${id}.md`,
+    `---\nkind: requirement\ntitle: ${title}\nstatus: ${status}\nfrom_uc: ${uc || 'null'}\n---\n本文。\n`);
+  note('010_global', '共通ルールが未確定', 'open');
+  note('011_own', 'この機能で見つけた指摘', 'open', 'register-loan');
+  note('012_other', '別機能の指摘', 'open', 'register-return');
+  note('013_closed', '解決済みの指摘', 'closed');
+  note('001_limit', '同じ ID がすでに課題にある', 'open');
+  const result = run(opts(repo));
+  const md = fs.readFileSync(path.join(result.asBuiltDir, 'index.md'), 'utf8');
+  assert.match(md, /未決の課題 \| 3 件 \(要求 2、ルール 1、うち後回し 2\)/);
+  assert.match(md, /要求 \(後回し\) \| \[共通ルールが未確定\]\((?:\.\.\/)+\.agents\/memory\/upstream-notes\/010_global\.md\)/);
+  assert.match(md, /この機能で見つけた指摘/);
+  assert.doesNotMatch(md, /別機能の指摘|解決済みの指摘|同じ ID がすでに課題にある/);
+});
+
+test('単体と契約の証跡は関与ティアだけ読む。残っている別ティアのレポートは開かない', () => {
+  const repo = buildRepo();
+  W(repo.dir, '.distillery/config.yaml', CONFIG.replace('contracts:', '  - id: browser-ui\n    dir: ui\ncontracts:'));
+  const reports = '.distillery/runs/register-loan/reports';
+  W(repo.dir, `${reports}/unit.browser-ui.json`, { ...UNIT, numPassedTests: 80, numTotalTests: 80 });
+  fs.mkdirSync(path.join(repo.dir, reports, 'contract.browser-ui.json')); // 開こうとすれば readFileSync が失敗する
+  const gates = structuredClone(GATES);
+  gates.gates[0].jobs = [{ name: 'security', tier: 'browser-ui', advisory: { kind: 'security', exit: 2 } }];
+  W(repo.dir, `${reports}/gates.json`, gates);
+  const result = run(opts(repo));
+  const md = fs.readFileSync(path.join(result.asBuiltDir, 'index.md'), 'utf8');
+  assert.match(md, /\| backend-api \| 5\/5 \| 2\/2 \|/);
+  assert.doesNotMatch(md, /browser-ui|80\/80/);
+});
+
+test('依存を一部しか抽出できなくても全ティアの決定上の図と、実態の不足・検査結果を出す', () => {
+  const config = {
+    tiers: [{ id: 'web', dir: './ui/' }, { id: 'api', dir: 'services/api', lang: 'go' }],
+    contracts: [{ id: 'service', provider: 'api', consumers: ['web'] }],
+    commands: { arch_test: 'node scripts/arch-check.js' },
+  };
+  const depcruise = { modules: [{ source: 'ui/src/main.ts', dependencies: [] }], summary: { violations: [] } };
+  const gates = { gates: [{ name: 'static', jobs: [{ name: 'arch_test', status: 'fail', exit: 1 }] }] };
+  const partial = buildDependencyGraph({ config, depcruise, gates });
+  const planned = partial.split('## 決定からの図')[1];
+  assert.ok(planned.includes(`${diagramNode(planned, 'ui')} -->|service| ${diagramNode(planned, 'services/api')}`));
+  assert.match(partial, /services\/api: 実態の図を作れなかった \(抽出結果にこのフォルダのソースが無い\)/);
+  assert.doesNotMatch(partial, /- ui: 実態の図を作れなかった/);
+  assert.match(partial, /実態を抽出した範囲では違反なし/);
+  assert.match(partial, /依存の向きの検査 \(static\): fail \(exit 1\)/);
+  const full = buildDependencyGraph({ config, depcruise: { modules: [...depcruise.modules, { source: 'services/api/server.go', dependencies: [] }] } });
+  diagramNode(full, 'services/api');
+  assert.doesNotMatch(full, /図を作れなかった|決定からの図/);
+});
+
+test('依存図の別フォルダは、表示名が似ていても安定した別のノードにつながる', () => {
+  const tiers = [{ id: 'web', dir: 'services-api' }, { id: 'api', dir: 'services/api' }];
+  const contracts = [{ id: 'core', provider: 'api', consumers: ['web'] }];
+  const depcruise = { modules: [{ source: 'services-api/main.ts', dependencies: [] }] };
+  const graph = buildDependencyGraph({ config: { tiers, contracts }, depcruise });
+  const planned = graph.split('## 決定からの図')[1];
+  const web = diagramNode(planned, 'services-api');
+  const api = diagramNode(planned, 'services/api');
+  assert.notEqual(web, api);
+  assert.ok(planned.includes(`${web} -->|core| ${api}`));
+  assert.equal(diagramNode(graph.split('## 決定からの図')[0], 'services-api'), web);
+
+  const reordered = buildDependencyGraph({ config: { tiers: [...tiers].reverse(), contracts }, depcruise });
+  const reorderedPlan = reordered.split('## 決定からの図')[1];
+  assert.equal(diagramNode(reorderedPlan, 'services-api'), web);
+  assert.equal(diagramNode(reorderedPlan, 'services/api'), api);
+});
+
+function diagramNode(diagram, dir) {
+  const declaration = diagram.split('\n').find(line => line.endsWith(`["${dir}"]`));
+  assert.ok(declaration, `依存図に ${dir} が無い`);
+  return declaration.trim().split('[')[0];
+}

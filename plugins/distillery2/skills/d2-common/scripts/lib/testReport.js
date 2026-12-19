@@ -44,17 +44,21 @@ function fromVitest(rep) {
   };
 }
 
-function fromCucumber(rep) {
+function fromCucumber(rep, { scenariosOnly = false } = {}) {
   if (!Array.isArray(rep)) return null;
   const failedNames = [];
   const tests = [];
   let total = 0, skipped = 0;
   for (const f of rep) for (const el of (f && f.elements) || []) {
+    if (scenariosOnly && el.type === 'background') continue;
     total++;
     const name = `${f.name || '(feature)'} > ${el.name || '(scenario)'}`;
     const statuses = (el.steps || []).map((s) => s.result && s.result.status);
+    const incomplete = scenariosOnly
+      ? !statuses.length || statuses.some(s => s !== 'passed')
+      : statuses.some(s => ['pending', 'undefined', 'skipped'].includes(s));
     if (statuses.includes('failed')) { failedNames.push(name); tests.push({ name, status: 'failed' }); }
-    else if (statuses.some((s) => s === 'pending' || s === 'undefined' || s === 'skipped')) { skipped++; tests.push({ name, status: 'skipped' }); }
+    else if (incomplete) { skipped++; tests.push({ name, status: 'skipped' }); }
     else tests.push({ name, status: 'passed' });
   }
   return { format: 'cucumber-json', total, failed: failedNames.length, skipped, failedNames, tests };
@@ -161,6 +165,15 @@ function summarize(text, format = null) {
 /** 解析済みの JSON (vitest / cucumber) を要約する (0.4.0 までの呼び出し方) */
 function summarizeJson(rep) { return fromVitest(rep) || fromCucumber(rep); }
 
+/** 保留・スキップ・失敗を除いた、実際に通ったシナリオの数。 */
+function summarizeScenarioReport(text, format = null) {
+  const json = isNativeJson(format);
+  const report = json ? safeJson(text) : null;
+  const summary = json ? fromVitest(report) || fromCucumber(report, { scenariosOnly: true }) : summarize(text, format);
+  if (!summary) return null;
+  return { total: summary.total, passed: Math.max(0, summary.total - summary.failed - summary.skipped) };
+}
+
 /** 要約を vitest の JSON の最小の形にする (numTotalTests / numFailedTests / numPassedTests / numPendingTests / testResults[].assertionResults[]) */
 function toVitestJson(summary) {
   return {
@@ -180,4 +193,4 @@ function reportExt(format) { return REPORT_EXT[format] || 'json'; }
 /** JSON でそのまま後ろの読み手が読める形か (vitest / cucumber) */
 const isNativeJson = (format) => !format || format === 'vitest-json' || format === 'cucumber-json';
 
-module.exports = { summarize, summarizeJson, toVitestJson, reportExt, isNativeJson, REPORT_EXT, PARSERS };
+module.exports = { summarize, summarizeJson, summarizeScenarioReport, toVitestJson, reportExt, isNativeJson, REPORT_EXT, PARSERS };

@@ -62,6 +62,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 | `scope` | ✓ | `system` / `app` / `data` / `infra` / `ui` / `testing` から 1 つ以上 |
 | `confidence` | | `high` / `medium` / `low`。auto-adopt で推奨案を採ったものは `low` を付け、レビューで人が確認する |
 | `rules` | | 機械可読ルール配列。下記 |
+| `legacy_decision_ids` | | 旧版から移した元の決定 ID の配列。元 ID を持つ ADR に記録する |
 
 ## rules[] の形
 
@@ -69,6 +70,7 @@ rules:                      # 機械可読。段階③ (d2-foundation) の rules
 
 - `scope`: `common` (全ティア) / `testing` / `tier:<kind>` (`tier:frontend` `tier:backend` `tier:worker` 等)。
 - `text`: `docs/rules/*.md` に転記される 1 文。
+- `legacy_rule_ids`: 旧版から移した元の規則 ID の配列。元 ID を持つ規則に記録する。
 - `arch_test` (任意): `from` / `to` (glob。書き方は下の「glob の書き方」) と `effect` (`forbid` / `allow`) と `level` (`tier` / `layer`)。依存方向のアーキテストになる。
   - `level`: `arch_test` があるとき**必須**。`tier` = ティア間の依存方向規則 (例: frontend → backend-api の内部)、
     `layer` = ティア内のレイヤ依存規則 (例: domain → infrastructure)。段階③の `genArchTests` は `level` を読まない
@@ -228,7 +230,7 @@ front matter に `contexts: [{id, name, owner_tier?, relations: [{to, kind}]}]` 
   シナリオが対象を動かす口は決定の本文と rules に、テスト用の DB は機械チェックの ADR の `checks.test_db` に書く)。
   `scenarios` (シナリオの置き場) の欄は `uc` / `acceptance` / `steps` / `acceptance_steps` / `support` / `acceptance_first` で、
   ひな形 (`uc`・`steps`・`acceptance_steps`) に `<slug>` が無い・glob に置き換えがある・リポの外を指すパスは誤りになる。値の種類と既定は
-  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。
+  [decision-candidates/testing-stack.md](decision-candidates/testing-stack.md) の「テストの土台の欄」にある。`acceptance_first: true` では、機能のシナリオの段が既存の受入のシナリオの本文を保ち、不足分だけ `acceptance` に足す。
 - `tiers[]` の `profile` / `packages` / `dev_packages` は 0.5.0 で外した (書くと誤りになる)。使う枠組み・ライブラリは決定の本文と rules に書く。
 
 ## rules[] のカバレッジ (validateAdr が検査)

@@ -2,13 +2,29 @@
 
 d2-run の本体 (SKILL.md) の「起動シーケンス」の手順 0 と 2〜5 の細目である。
 
+## 乗り換えの判定
+
+起動して最初に `node <skills>/d2-adopt/scripts/adoptionState.js detect --repo .` を回す (読むだけ。JSON 1 行)。
+起動の引数に `source=<仕様の置き場>` があれば、その値を `--source` に渡す。
+
+| 結果の `action` | すること |
+|---|---|
+| `normal` | 手順 0 を行う |
+| `adopt` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、手順 1 から始める |
+| `resume` | [d2-adopt](../../d2-adopt/SKILL.md) に判定結果を渡し、`next` が示す続きへ進む。取りやめの途中は `node <skills>/d2-adopt/scripts/adoptionState.js abort --repo .` を再実行する |
+| `stop` (exit 1) | 旧版の YAML ライブラリが見つからない場合は [乗り換えの手順 1](../../d2-adopt/references/flow.md#1-点検と範囲の確認) の導入と再判定を行う。ほかの場合は `errors` の理由を示して止まる |
+
+乗り換えでは `normal` 用の手順 0 へ入らず、確認ページ 1 の承認を待つ。
+書き込み先を絞って起動する場合は、対象リポと同じ親ディレクトリに `adoptionState.js workspace` が用意する [リポ外の作業用の置き場](../../d2-adopt/references/scripts.md#起動と進行の記録) への書き込みを許可する。
+前提の道具は乗り換えの作業ブランチで展開する。
+
 ## 手順 0: 前提の確認
 
-起動のたびに、ほかの何よりも先に `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
+`normal` を受けて `node <skills>/d2-common/scripts/prereq.js .` を回す (読むだけ。JSON 1 行)。
 
 | 結果の `next` | すること |
 |---|---|
-| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` でも止めない (別系統のモデルのレビューが回せず、同じモデルで代わりにレビューする。完了報告に書く) |
+| `ok` (exit 0) | 手順 1 へ進む。`skills` の `review-refute-loop` が `found: null` の場合のレビュー方法は [routing.md](routing.md)「別系統のレビューを回せないとき」に従う |
 | `install-skills` | 止まって報告する。`skills` のうち `required: true` で `found: null` のもの (`human-html-review`・`mid-harness`) を挙げ、入れ方を示す: toolbox プラグイン (`claude plugin install toolbox@suwa-sh-claude-plugins`) か、`~/.agents/skills/` への平置き。入れた後に同じ引数で起動し直す |
 | `mid-harness-init` | リポに中ハーネスを展開してから、もう一度 `prereq.js` を回す (下の「中ハーネスの展開」)。`harness.missing` は足りないファイル、`harness.untracked` は在るが commit していないファイル (前の起動が展開の途中で切れた。下の手順を 1 からやり直す: 展開のスクリプトは在るファイルを飛ばすので、続きから進む) |
 
@@ -82,3 +98,8 @@ headless の起動では、`python3` の実行の許可が要る (許可が無�
 ### 再開のときの例外
 
 ④ の再開では、対象の変更がすべて `runState.js status` の `next_stage` の派遣の書き込み範囲 (派遣表) の中なら、止まった段の成果物なので整理を依頼せず、その段の受理の検査からやり直す (範囲の外が 1 つでもあれば止まる。引き継ぎファイル `<run>/handoff/**` は範囲の外でも数えない)。
+
+例外として、`next_stage` が `contract` で契約の段が未完了、入力の commit が確定済みで、範囲外の変更が [基盤のスクリプト一覧](../../d2-foundation/references/scripts.md#スクリプトと生成物) にある `genConfig.js` と `genCheck.js` の再生成の出力だけなら、整理を依頼せず [契約の再生成](stage-uc.md#契約の再生成) から再開する。
+この例外では、範囲外の変更を数える前に、同じ機能の `<run>/reviews/contract/<n>/` にある正規のレビュー記録 ([ファイル名の決まり](run-state.md#確認ページの回答待ちで残る記録)) のうち未追跡の通常ファイルだけを除く。`pending_page` がなくても適用し、ほかの段や機能のレビューと追跡済みの変更は数える。
+
+④ の再開で `pending_page` があるときは、`implPaths.js dirty --cwd . --resume-pending` で判定する。同じ feature の run にある正規の未追跡記録だけを判定から外す ([run-state.md「確認ページの回答待ちで残る記録」](run-state.md#確認ページの回答待ちで残る記録))。run の追跡済みファイルに変更があれば、引き継ぎファイルも含めて止まり、整理を依頼する。run の外の段の成果物には上の派遣の書き込み範囲の判定を適用し、通ったら routing.md「確認ページの置き場と、止まった後の再開」に従う。

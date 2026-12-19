@@ -45,6 +45,16 @@
           "pattern": "^/",
           "description": "/ 始まりのルート。screens 内で一意"
         },
+        "original_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "旧版の画面一覧にある名前"
+        },
+        "original_route": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "旧版の画面一覧にある経路"
+        },
         "uc_slugs": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },

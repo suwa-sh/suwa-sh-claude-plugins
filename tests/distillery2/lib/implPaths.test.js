@@ -108,3 +108,138 @@ test('implPaths: エージェントの記憶 (.agents/memory) を、機能と上
   assert.equal(run(root, 'add-upstream').status, 0);
   assert.deepEqual(staged(), ['.agents/memory/index.md', '.agents/memory/upstream-notes/n1.md']);
 });
+
+function openPage(root, runDir, stage, ask = `page:${stage}:approve`) {
+  const file = path.join(root, '.distillery/logs/reviews/page.html');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '確認');
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'decisionLog.js'), 'page-open', '--root', root,
+    '--run', path.join(root, runDir), '--stage', stage, '--file', file, '--ask', ask], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+}
+
+test('implPaths dirty --resume-pending: シナリオ・契約の確認までに正規のコマンドが作る未追跡の記録を除く', () => {
+  const { root, git, write } = repo(null);
+  write('README.md');
+  git('add', 'README.md');
+  git('commit', '-qm', '起点');
+  const dir = '.distillery/runs/book-room';
+  const start = spawnSync(process.execPath, [path.join(SCRIPTS, 'startFeature.js'), root, 'book-room'], { encoding: 'utf8' });
+  assert.equal(start.status, 0, start.stderr);
+  for (const stage of ['scenario', 'contract']) {
+    const prompt = spawnSync(process.execPath, [path.join(SCRIPTS, 'reviewStep.js'), 'prompt',
+      '--cwd', root, '--point', stage, '--target', 'README.md', '--run', dir], { encoding: 'utf8' });
+    assert.equal(prompt.status, 0, prompt.stdout);
+    openPage(root, dir, stage, `page:review-unavailable:${stage}`);
+    const d = JSON.parse(run(root, 'dirty', '--resume-pending').stdout);
+    assert.equal(d.clean, true, JSON.stringify(d));
+    assert.ok(d.ignored.includes(JSON.parse(prompt.stdout).prompt));
+    if (stage === 'scenario') {
+      assert.ok(d.ignored.includes(`${dir}/events.jsonl`));
+      assert.equal(git('rev-list', '--count', 'HEAD').trim(), '1', 'シナリオの commit より前');
+      git('add', '--', dir);
+      git('commit', '-qm', 'シナリオを確定');
+    }
+  }
+});
+
+test('implPaths dirty --resume-pending: 点検の下書きと決定を許し、run 外の記憶は確定してから再開する', () => {
+  const { root, git, write } = repo(null);
+  write('.agents/memory/index.md', '# 記憶\n');
+  git('add', '.agents/memory/index.md');
+  git('commit', '-qm', '起点');
+  const dir = '.distillery/runs/book-room';
+  const d2 = (name, ...args) => JSON.parse(execFileSync(process.execPath, [path.join(SCRIPTS, name), ...args], { cwd: root, encoding: 'utf8' }));
+  d2('startFeature.js', root, 'book-room');
+  const handoff = '.distillery/logs/precheck-book-room/api.handoff.json';
+  write(handoff, JSON.stringify({
+    schema_version: 'distillery2.handoff/v1',
+    step: 'precheck',
+    asks: [],
+    upstream_issues: [
+      { id: 'U1', target_step: 'decide', title: '時刻の丸め', detail: '詳細', evidence: '根拠', recommended_fix: '修正案', blocking: false, assumption: '分単位' },
+      { id: 'U2', target_step: 'plugin', title: '検査の入口', detail: '詳細', evidence: '根拠', recommended_fix: '修正案', workaround: '既存の検査を使う' },
+    ],
+  }));
+  const { written, notes } = d2('handoff.js', 'file-drafts', path.join(root, handoff), '--run', path.join(root, dir));
+  const drafts = written.filter((file) => !notes.includes(file));
+  assert.equal(drafts.length, 1);
+  assert.equal(notes.length, 1);
+  d2('decisionLog.js', 'add', '--run', path.join(root, dir), '--page', 'page:precheck:precision',
+    '--question', '時刻の単位は何か', '--answer', '分単位', '--by', 'rule');
+  openPage(root, dir, 'scenario', 'page:review-unavailable:scenario');
+  const dirty = () => JSON.parse(run(root, 'dirty', '--resume-pending').stdout);
+  assert.deepEqual(dirty().targets.sort(), ['.agents/memory/index.md', path.relative(root, notes[0])]);
+  git('add', '--', '.agents/memory');
+  git('commit', '--only', '-qm', 'impl(book-room): records', '--', '.agents/memory');
+  const resumed = dirty();
+  assert.equal(resumed.clean, true);
+  assert.ok(resumed.ignored.includes(path.relative(root, drafts[0])));
+  assert.ok(resumed.ignored.includes(`${dir}/decisions.jsonl`));
+});
+
+test('implPaths dirty --resume-pending: 正規のファイルでも追跡済みの変更を止める', () => {
+  const { root, git, write } = repo(null);
+  const dir = '.distillery/runs/book-room';
+  const decision = `${dir}/decisions.jsonl`;
+  const review = `${dir}/reviews/contract/1/round1.md`;
+  const prompt = `${dir}/reviews/contract/1/prompt-round2.md`;
+  const dirty = (...args) => {
+    const r = run(root, 'dirty', ...args);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const opts = ['--resume-pending'];
+  write(decision, '{}\n');
+  write(review);
+  git('add', '--', decision, review);
+  git('commit', '-qm', '記録');
+  git('switch', '-qc', 'feature/book-room');
+  write(decision, '{}\n{}\n');
+  write(review, '書き換え\n');
+  write(prompt);
+  assert.deepEqual(dirty(...opts).targets, [decision, review, prompt], '控えがなければ除外しない');
+  openPage(root, dir, 'contract');
+  assert.deepEqual(dirty(...opts).targets, [decision, review]);
+  git('add', '--', decision, review);
+  assert.deepEqual(dirty(...opts).targets, [decision, review], 'ステージ済みの変更も止める');
+  git('commit', '-qm', '記録を確定');
+  assert.equal(dirty(...opts).clean, true);
+  assert.deepEqual(dirty().targets, [prompt], '通常の clean 判定には例外を適用しない');
+  git('switch', '-qc', 'feature/cancel-booking');
+  assert.deepEqual(dirty(...opts).targets, [prompt], '開いた branch が違えば除外しない');
+});
+
+test('implPaths dirty --resume-pending: 各段の記録を許し、正規の名前のリンクやほかの機能・任意のファイルを止める', () => {
+  const { root, git, write } = repo(null);
+  write('README.md');
+  git('add', 'README.md');
+  git('commit', '-qm', '起点');
+  git('switch', '-qc', 'feature/book-room');
+  const dir = '.distillery/runs/book-room';
+  for (const [stage, files] of [
+    ['scenario', ['events.jsonl', 'handoff/scenario-20261216T013000Z.yaml', 'issues/20261216T013000Z_contract_fix-schema.md']],
+    ['contract', ['reviews/contract/1/prompt-round2.md', 'reviews/contract/1/round2.failed-2.md']],
+    ['scaffold', ['reports/gates.json', 'reports/unit.api.json']],
+    ['tier', ['attempt-1/attempt.json', 'attempt-1/assumptions.api.yaml']],
+    ['contract-gate', ['reports/contract.api.json']],
+    ['integrate', ['reports/uc-bdd.json', 'reports/acceptance-api.json']],
+    ['verify', ['attempt-1/findings.api.yaml', 'reviews/implementation-api/2/round1.late.md']],
+    ['review', ['reports/gates.failed-2.json']],
+    ['asbuilt', ['reviews/asbuilt/1/round1.md', 'reports/asbuilt.json', 'reports/depcruise.json']],
+    ['deliver', ['reports/gates.prev.json', 'stages/deliver.done.yaml']],
+  ]) {
+    for (const file of files) write(`${dir}/${file}`);
+    openPage(root, dir, stage);
+    const d = JSON.parse(run(root, 'dirty', '--resume-pending').stdout);
+    assert.equal(d.clean, true, `${stage}: ${JSON.stringify(d)}`);
+    for (const file of files) assert.ok(d.ignored.includes(`${dir}/${file}`));
+  }
+  const outside = [`${dir}/notes.md`, `${dir}/reviews/asbuilt/1/notes.md`,
+    `${dir}/reviews/asbuilt/1/round2.md.invalid.md`, '.distillery/runs/cancel-booking/decisions.jsonl', 'docs/README.md'];
+  for (const file of outside) write(file);
+  const link = `${dir}/reviews/asbuilt/1/round3.md`;
+  fs.symlinkSync(path.join(root, 'README.md'), path.join(root, link));
+  const d = JSON.parse(run(root, 'dirty', '--resume-pending').stdout);
+  assert.deepEqual(d.targets.sort(), [...outside, link].sort());
+});

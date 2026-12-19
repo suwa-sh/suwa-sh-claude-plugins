@@ -32,10 +32,15 @@ test('relative markdown links resolve', () => {
 
 test('no references to v1-only artifacts remain in skill docs', () => {
   const offenders = [];
+  const legacyInputs = new Map([
+    ['skills/d2-adopt/references/adopt-decide.md', 'docs/impl/'],
+    ['skills/d2-adopt/references/adopt-requirements.md', 'specs/latest'],
+  ]);
   for (const file of walk(plugin)) {
     const text = fs.readFileSync(file, 'utf8');
+    const relative = path.relative(plugin, file);
     for (const s of ['docs/impl/', 'specs/latest', '_api-summary.yaml', '_model-summary.yaml', 'docs/usdm/latest', 'docs/rdra/latest']) {
-      if (text.includes(s)) offenders.push(`${path.relative(plugin, file)}: ${s}`);
+      if (text.includes(s) && legacyInputs.get(relative) !== s) offenders.push(`${relative}: ${s}`);
     }
   }
   assert.deepEqual(offenders, []);

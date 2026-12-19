@@ -3,12 +3,13 @@
  * reviewStep.js — 成果物の縦・横レビューを別系統のモデル (Codex) に 1 ラウンド回す。起動・待ち・回収までを 1 回の呼び出しで行う
  *
  * Usage:
- *   node reviewStep.js run --point <場所> --target <パス> [--target ...] --out <場所の置き場> [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
- *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
- *   node reviewStep.js prompt --point <場所> --target <パス> ... --out <場所の置き場> [--round ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
- *   node reviewStep.js summarize <round<k>.md> [--cwd <repo>] [--diff-base <rev>]               # 結果の md を読んで、run と同じ集計を出す (同じモデルで代わりにレビューした結果を集計するとき)
+ *   node reviewStep.js run --point <場所> --target <パス> [--target ...] [--run <機能の run>] [--cwd <repo>] [--round <n> --previous <前のラウンドの md>]
+ *                       [--known <課題ファイル> ...] [--known-note <文> ...] [--recheck <観点 ID> ...] [--runner <codex-review-job.sh>] [--deadline <秒。既定 540>] [--poll <秒。既定 30>]
+ *   node reviewStep.js prompt --point <場所> --target <パス> ... [--run <機能の run>] [--round ...] [--recheck <観点 ID> ...]   # 依頼文だけを書く (同じモデルで代わりにレビューするとき)
+ *   node reviewStep.js summarize <round<k>.md> --point <場所> [--cwd <repo>] [--diff-base <rev>]   # 同じモデルで代わりにレビューした結果を、run と同じ基準で確かめて集計する
  *
  * 置き場は <場所の置き場>/<n>/ (0.3.0)。1 ラウンド目は新しい <n> (今ある最大 + 1 を排他的に作る)、2 ラウンド目からは --previous (前のラウンドの結果) の <n> に書く (前の結果を上書きしない)。
+ * 上流は .distillery/reviews/<場所>。機能のレビューには --run <run> を渡し、<run>/reviews/<場所>[-<tier>] を使う。--out を渡した場合は正規の置き場と一致する必要がある。
  * --targets-file <一覧> [--prefix <前方一致>]: 対象を一覧のファイルから読む (1 行に 1 パス。最初の空行まで)。--prefix があれば、それで始まるパスだけを対象にする。
  *   実装のレビューで、検証役に渡す変更ファイルの一覧 (runState.js verify-list) からそのティアの分を対象にするために使う。--target と併用できる
  * --tier <ティアの id>: --prefix の代わり。そのティアのフォルダ (実行設定の tiers[].dir。設定が無ければ apps/<id>) で始まるパスだけを対象にする (0.5.0)。
@@ -29,7 +30,8 @@
  * runner は toolbox プラグインの review-refute-loop の codex-review-job.sh (既定は ~/.claude/plugins/cache/ の最新版。--runner か D2_REVIEW_RUNNER で上書き)。
  * 進行役は Bash の timeout を 600000 ms にして呼ぶ。このスクリプトは --deadline (既定 540 秒) で切り上げて cancel する。
  *
- * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result, perspectives{P1: PASS|CONCERN|FAIL|UNCHECKED}, findings, in_scope, postponed[], high_or_critical[], has_fail, diff_base?, waited_for_lock?, reason?}
+ * 出力 (JSON 1 行): {status: reviewed|unavailable|timed_out|failed, point, round, dir, prompt, result_path, result?, perspectives{P1: PASS|CONCERN|FAIL}, findings, in_scope, postponed[], high_or_critical[], has_fail, unchecked?, diff_base?, waited_for_lock?, reason?}
+ * result_path は正規の結果の置き場。result は実際に回収したファイル (形が崩れた場合は退避先)。
  *   in_scope: この中で扱う指摘の数 (findings - postponed)。postponed: 後回しにする指摘 (「指摘 N」。--diff-base が無ければ空)
  * 終了コード: 0 = reviewed / 4 = 未レビュー (unavailable・timed_out・failed) / 2 = 引数の誤り
  */
@@ -44,6 +46,7 @@ const { loadTiers } = require('./lib/tierPaths');
 const { isOutput } = require('./lib/generators');
 
 const POINTS_DOC = path.join(__dirname, '..', 'references', 'review-points.md');
+const FEATURE_POINTS = new Set(['scenario', 'contract', 'implementation', 'asbuilt']);
 
 class Fail extends Error { constructor(msg, code = 2) { super(msg); this.code = code; } }
 
@@ -51,6 +54,13 @@ function loadPoints(doc = POINTS_DOC) {
   const m = fs.readFileSync(doc, 'utf8').match(/## 観点の定義\n+```yaml\n([\s\S]*?)\n```/);
   if (!m) throw new Fail(`観点の定義が無い: ${doc}`);
   return parseYaml(m[1]);
+}
+
+function perspectivesFor(point) {
+  const points = loadPoints();
+  const perspectives = points[point];
+  if (!Array.isArray(perspectives) || !perspectives.length) throw new Fail(`場所の定義が無い: ${point} (${Object.keys(points).join(', ')})`);
+  return perspectives;
 }
 
 /** ティアの種類 (実行設定の tiers[].kind)。設定が無い・読めない・ティアが無ければ null */
@@ -63,7 +73,7 @@ function tierKind(cwd, id) {
 }
 
 function parseArgs(argv) {
-  const o = { targets: [], known: [], knownNotes: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
+  const o = { targets: [], known: [], knownNotes: [], recheck: [], cwd: process.cwd(), round: 1, deadline: 540, poll: 30 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => { if (argv[i + 1] == null) throw new Fail(`${a} に値が要る`); return argv[++i]; };
@@ -74,6 +84,8 @@ function parseArgs(argv) {
     else if (a === '--tier') o.tier = v();
     else if (a === '--known') o.known.push(v());
     else if (a === '--known-note') o.knownNotes.push(v());
+    else if (a === '--recheck') o.recheck.push(v());
+    else if (a === '--run') o.runDir = v();
     else if (a === '--out') o.out = v();
     else if (a === '--cwd') o.cwd = path.resolve(v());
     else if (a === '--round') o.round = Number(v());
@@ -101,7 +113,7 @@ function parseArgs(argv) {
     for (const t of listed) if (!o.targets.includes(t)) o.targets.push(t);
   }
   if (o.diffBase) { o.changed = changedFiles(o.cwd, o.diffBase); o.hunks = changedHunks(o.cwd, o.diffBase, o.changed); }
-  if (!o.point || !o.out || !o.targets.length) throw new Fail('--point と --target (か --targets-file) と --out が要る');
+  if (!o.point || !o.targets.length) throw new Fail('--point と --target (か --targets-file) が要る');
   if (!(Number.isFinite(o.deadline) && o.deadline > 0) || !(Number.isFinite(o.poll) && o.poll > 0)) throw new Fail(`--deadline と --poll は正の数 (秒): ${o.deadline} / ${o.poll}`);
   if (!(Number.isInteger(o.round) && o.round >= 1)) throw new Fail(`--round は 1 以上の整数: ${o.round}`);
   if (o.round > 1 && !o.previous) throw new Fail('2 ラウンド目には --previous が要る');
@@ -183,8 +195,10 @@ function touchesDiff(target, changed, hunks = null) {
 }
 
 /** review-refute-loop の依頼文の形 (出力の形を変えると runner の結果の検査に落ちる) */
-function buildPrompt(o, perspectives) {
+function buildPrompt(o, perspectives, fallbackResult = null) {
   const table = ['| # | 観点 | 何を見るか | 報告閾値 |', '|---|------|-----------|---------|', ...perspectives.map((p) => `| ${p.id} | ${p.name} | ${p.look} | medium 以上 |`)].join('\n');
+  const recheck = [...new Set(o.recheck)];
+  const priority = recheck.length ? `- この観点を優先して確かめる: ${recheck.join(', ')}\n` : '';
   const prev = o.round > 1
     ? `\n【前回の指摘】\n前回 (${o.round - 1} ラウンド目) の結果は ${o.previous}。担当が反証して直した。(a) 直しが足りず残っている指摘 (b) 直しで新たに生じた問題 だけを出してください。重複指摘は不要。観点と閾値は前回と同一。\n`
     : '';
@@ -205,6 +219,12 @@ function buildPrompt(o, perspectives) {
     : '';
   const diffField = o.changed ? '\n- **diff_related**: yes | no (上の【この直しの差分】の基準)' : '';
   const knownBlock = known.length ? `\n【既知 (報告不要)】\n次は課題として記録済みで、別の手順で直す。同じ問題を指摘として出さないでください (観点の判定にも数えない):\n${known.join('\n')}\n` : '';
+  const outputPermission = fallbackResult
+    ? `- 書き込みは結果ファイル \`${fallbackResult}\` の新規作成だけを許可します。すでにあれば上書きせず止まってください。ほかのファイルの追記・編集・削除は禁止です。`
+    : '- ただし **ファイルの追記・編集・削除は禁止**。指摘のみ。';
+  const outputInstruction = fallbackResult
+    ? `必ず【出力形式】どおりの Markdown 全文を結果ファイル \`${fallbackResult}\` に書き出してください。書き出したら、そのパスを報告して終了すること。`
+    : '必ず【出力形式】で直接出力して終了すること。';
   return `あなたはシニアレビュアー。以下の対象を第三者視点でレビューしてください。
 
 【対象】
@@ -216,12 +236,12 @@ ${prev}${diffBlock}${knownBlock}
 ${table}
 
 - 上の表の観点だけを見てください。観点は追加も変更もしないでください。
-- 各観点の閾値**未満**の気づきは本体の指摘に混ぜず、末尾の「below-threshold」に 1 行で書いてください。
+${priority}- 各観点の閾値**未満**の気づきは本体の指摘に混ぜず、末尾の「below-threshold」に 1 行で書いてください。
 - 例外: **severity が critical のものは、表に無い観点でも報告してください**。その場合 perspective は \`OUT_OF_CONTRACT\` とします。
 
 【あなたの権限】
 - シェルあり。\`rg\` / \`git log\` / \`sed -n\` で一次情報まで確認してよい
-- ただし **ファイルの追記・編集・削除は禁止**。指摘のみ。
+${outputPermission}
 
 【出力形式 (厳守)】
 Markdown で、次の 3 ブロックをこの順に出力してください。
@@ -252,9 +272,48 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
 
 【重要な制約】
 - あなた自身がレビューを完結させること。**サブエージェント・別セッション・スキル (review-refute-loop 等) によるクロスレビューの起動は禁止**。
-- 調査は **7 分以内**で切り上げ、その時点の指摘を必ず【出力形式】で直接出力して終了すること。
+- 調査は **7 分以内**で切り上げること。${outputInstruction}
 `;
 }
+
+/** 構造を探す間だけフェンスを隠す。元の本文を切り出せるよう、改行と各行の長さは保つ。 */
+function outsideFences(md) {
+  let fence = null;
+  return md.split('\n').map((line) => {
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/.exec(line);
+      if (close?.[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/.exec(line);
+      if (!open || (open[1][0] === '`' && open[2].includes('`'))) return line;
+      fence = open[1];
+    }
+    return ' '.repeat(line.length);
+  }).join('\n');
+}
+
+function findingBlocks(md, structure) {
+  const end = structure.search(/^(?:#{1,2}[ \t]+(?:\(3\)[ \t]*)?below-threshold\b|\(3\)[ \t]+below-threshold\b)/mi);
+  const top = end < 0 ? md.length : end;
+  const headings = [...structure.slice(0, top).matchAll(/^ {0,3}### 指摘 /gm)];
+  return headings.map((heading, i) => {
+    const start = heading.index + heading[0].length;
+    const end = headings[i + 1]?.index ?? top;
+    return { body: md.slice(start, end), structure: structure.slice(start, end) };
+  });
+}
+
+/** 欄の見出しから次の欄・指摘・節の手前までを値として読む。 */
+function findingFields({ body, structure }) {
+  const heading = structure.search(/^ {0,3}#{1,6}[ \t]+/m);
+  const end = heading < 0 ? body.length : heading;
+  const labels = [...structure.slice(0, end).matchAll(/^-[ \t]+\*\*([^*\r\n]+)\*\*:[ \t]*/gm)];
+  return Object.fromEntries(labels.map((m, i) => [
+    m[1], body.slice(m.index + m[0].length, labels[i + 1]?.index ?? end).trim(),
+  ]));
+}
+
+const SEVERITY = /^(critical|high|medium|low|nit)$/;
 
 /**
  * 結果の md から観点の判定・指摘の数・high / critical の指摘番号を読む。
@@ -262,30 +321,61 @@ Markdown で、次の 3 ブロックをこの順に出力してください。
  * レビュアーが diff_related: no と書き、対象が変わった箇所を指さず (touchesDiff。hunks を渡すと行で見る)、重さが medium / low / nit と読めた指摘。
  * 欄が無い指摘と、どちらか分からない指摘は、この直しの中で扱う側に倒す。has_fail は、後回しの指摘だけによる FAIL を数えない
  */
-function summarize(md, { changed = null, hunks = null } = {}) {
+function summarize(md, diff = {}) {
+  const structure = outsideFences(md);
+  return summarizeResult(structure, findingBlocks(md, structure), diff);
+}
+
+function summarizeResult(structure, blocks, { changed, hunks }) {
   const perspectives = {};
-  for (const m of md.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) perspectives[m[1]] = m[2];
-  const blocks = md.split(/^### 指摘 /m).slice(1);
+  for (const [, id, verdict] of structure.matchAll(/^\|\s*(P\d+)\s*\|[^|]*\|\s*(PASS|CONCERN|FAIL|UNCHECKED)\s*\|/gm)) {
+    // 観点の行が重複しても、後の行で未確認の判定を消さない。
+    if (perspectives[id] !== 'UNCHECKED') perspectives[id] = verdict;
+  }
   const highOrCritical = [];
   const postponed = [];
   const byPerspective = {};
   for (const b of blocks) {
-    const n = b.match(/^(\d+)/);
-    const sev = b.match(/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/);
-    const heavy = Boolean(sev && (sev[1] === 'high' || sev[1] === 'critical'));
+    const n = b.body.match(/^(\d+)/);
+    const fields = findingFields(b);
+    const sev = fields.severity;
+    const heavy = sev === 'high' || sev === 'critical';
     if (n && heavy) highOrCritical.push(`指摘 ${n[1]}`);
-    const related = (b.match(/\*\*diff_related\*\*:\s*(yes|no)\b/) || [])[1];
-    const target = (b.match(/\*\*対象\*\*:\s*([^\n]*)/) || [, ''])[1];
+    const related = (fields.diff_related?.match(/^(yes|no)\b/) || [])[1];
+    const target = fields['対象'] || '';
     const touches = Boolean(changed) && touchesDiff(target, changed, hunks);
     // 重さが読めない指摘は、後回しにしない (handoff.js の --postponed が拒むのと同じ線。集計が後回しと言った番号は、そのまま起票できる)
-    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && Boolean(sev) && !heavy;
+    const later = Boolean(changed) && Boolean(n) && related === 'no' && !touches && SEVERITY.test(sev) && !heavy;
     if (later) postponed.push(`指摘 ${n[1]}`);
-    const p = (b.match(/\*\*perspective\*\*:\s*(P\d+)/) || [])[1];
+    const p = (fields.perspective?.match(/^(P\d+)/) || [])[1];
     if (p) (byPerspective[p] = byPerspective[p] || []).push(later);
   }
   // FAIL の観点のうち、その観点の指摘がすべて後回しのものは数えない (指摘の無い FAIL は数える)
   const hasFail = Object.entries(perspectives).some(([id, v]) => v === 'FAIL' && !((byPerspective[id] || []).length && byPerspective[id].every(Boolean)));
   return { perspectives, findings: blocks.length, in_scope: blocks.length - postponed.length, postponed, high_or_critical: highOrCritical, has_fail: hasFail };
+}
+
+function validateResult(md, perspectives, diff) {
+  const structure = outsideFences(md);
+  const blocks = findingBlocks(md, structure);
+  const sum = summarizeResult(structure, blocks, diff);
+  const missing = perspectives.map((p) => p.id).filter((id) => !sum.perspectives[id]);
+  const unchecked = perspectives.map((p) => p.id).filter((id) => sum.perspectives[id] === 'UNCHECKED');
+  if (unchecked.length) return { status: 'failed', unchecked, reason: `確かめていない観点: ${unchecked.join(', ')}` };
+  // 欄が途中で切れたり、値が空だったりする指摘を受理しない。
+  const required = ['perspective', '対象', 'claim', 'evidence', 'why_raised'];
+  const broken = blocks
+    .filter((block) => {
+      const fields = findingFields(block);
+      return !/^\d+\b/.test(block.body) || !SEVERITY.test(fields.severity) || required.some((name) => !fields[name]);
+    })
+    .map((block) => `指摘 ${(block.body.match(/^(\d+)/) || [, '?'])[1]}`);
+  if (broken.length) return { status: 'failed', reason: `指摘の欄が足りない: ${broken.join(', ')}` };
+  const hasFindingsSection = sum.findings > 0 || /^[ \t]*No findings\.[ \t]*\r?$/m.test(structure);
+  if (missing.length || !hasFindingsSection) {
+    return { status: 'failed', reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${hasFindingsSection ? 'あり' : 'なし'})` };
+  }
+  return { status: 'reviewed', ...sum };
 }
 
 function versionKey(p) { return (p.match(/toolbox\/([^/]+)\//) || [, '0'])[1].split('.').map((x) => x.padStart(6, '0')).join('.'); }
@@ -320,45 +410,117 @@ function call(runner, args, env) {
   return spawnSync(runner, args, { encoding: 'utf8', env: { ...process.env, ...env } });
 }
 
-/** 置き場 <場所の置き場>/<n>/: 1 ラウンド目は新しい n、2 ラウンド目からは最後の n */
+function reviewBase(o) {
+  if (o.tier != null && (o.point !== 'implementation' || !/^[^/\\\0\r\n]+$/.test(o.tier))) {
+    throw new Fail(`--tier は実装のレビューのティア ID を指定する: ${o.tier}`);
+  }
+  let root = '.distillery';
+  if (FEATURE_POINTS.has(o.point)) {
+    root = o.runDir ? path.relative(o.cwd, path.resolve(o.cwd, o.runDir)) : '';
+    if (!/^\.distillery\/runs\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(root)) throw new Fail('--run .distillery/runs/<slug> が要る (機能のレビュー)');
+  } else if (o.runDir != null) {
+    throw new Fail('--run は機能のレビューだけに指定する');
+  }
+  const relative = path.join(root, 'reviews', o.tier ? `${o.point}-${o.tier}` : o.point);
+  const base = path.resolve(o.cwd, relative);
+  if (o.out != null && path.resolve(o.cwd, o.out) !== base) throw new Fail(`--out を省くか、--out ${relative} を指定する: ${o.out}`);
+  let dir = o.cwd;
+  for (const part of relative.split(path.sep)) {
+    dir = path.join(dir, part);
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw new Fail(`レビューの置き場が通常のディレクトリでない: ${dir}`);
+  }
+  return base;
+}
+
+/** 置き場 <場所の置き場>/<n>/: 1 ラウンド目は新しい n、2 ラウンド目からは --previous と同じ n */
 function roundDir(o) {
-  const base = path.resolve(o.cwd, o.out);
-  const nums = fs.existsSync(base) ? fs.readdirSync(base).filter((x) => /^\d+$/.test(x) && fs.statSync(path.join(base, x)).isDirectory()).map(Number) : [];
-  const last = nums.length ? Math.max(...nums) : 0;
+  const base = reviewBase(o);
   if (o.round > 1) {
     // 2 ラウンド目からは --previous の置き場 (別の 1 ラウンド目が後から入っても取り違えない)
     const prevDir = path.dirname(path.resolve(o.cwd, o.previous));
-    if (path.dirname(prevDir) !== base || !/^\d+$/.test(path.basename(prevDir))) throw new Fail(`--previous は ${o.out}/<n>/round<k>.md (同じ場所の前のラウンドの結果): ${o.previous}`);
-    if (!fs.existsSync(path.resolve(o.cwd, o.previous))) throw new Fail(`--previous が無い: ${o.previous}`);
+    if (path.dirname(prevDir) !== base || !/^\d+$/.test(path.basename(prevDir))) throw new Fail(`--previous は ${path.relative(o.cwd, base)}/<n>/round<k>.md (同じ場所の前のラウンドの結果): ${o.previous}`);
+    if (!fs.lstatSync(prevDir, { throwIfNoEntry: false })?.isDirectory() || !fs.lstatSync(path.resolve(o.cwd, o.previous), { throwIfNoEntry: false })?.isFile()) throw new Fail(`--previous は通常のファイルを指定する: ${o.previous}`);
     if (path.basename(o.previous) !== `round${o.round - 1}.md`) throw new Fail(`--previous は前のラウンドの結果 round${o.round - 1}.md: ${o.previous}`);
-    if (fs.existsSync(path.join(prevDir, `round${o.round}.md`))) throw new Fail(`${o.round} ラウンド目の結果が既にある (上書きしない): ${path.join(path.relative(o.cwd, prevDir), `round${o.round}.md`)}`);
+    if (fs.lstatSync(path.join(prevDir, `round${o.round}.md`), { throwIfNoEntry: false })) throw new Fail(`${o.round} ラウンド目の結果が既にある (上書きしない): ${path.join(path.relative(o.cwd, prevDir), `round${o.round}.md`)}`);
     return prevDir;
   }
   // 同時に起動した 2 つが同じ <n> を取らないよう、ディレクトリを排他的に作って番号を確保する
   fs.mkdirSync(base, { recursive: true });
+  const nums = fs.readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name)).map((entry) => Number(entry.name));
+  const last = nums.length ? Math.max(...nums) : 0;
   for (let n = last + 1; ; n++) {
     const d = path.join(base, String(n));
     try { fs.mkdirSync(d); return d; } catch (e) { if (e.code !== 'EEXIST') throw e; }
   }
 }
 
-function writePrompt(o) {
-  const points = loadPoints();
-  const perspectives = points[o.point];
-  if (!Array.isArray(perspectives) || !perspectives.length) throw new Fail(`場所の定義が無い: ${o.point} (${Object.keys(points).join(', ')})`);
+function writePrompt(o, fallback = false) {
+  const perspectives = perspectivesFor(o.point);
+  // 引数の誤りは置き場を確保する前に返す。代替の依頼文だけが結果のパスを必要とする。
+  const unknown = (o.recheck || []).filter((id) => !perspectives.some((p) => p.id === id));
+  if (unknown.length) throw new Fail(`--recheck は ${o.point} の観点 ID を指定する: ${unknown.join(', ')}`);
   const out = roundDir(o);
-  fs.mkdirSync(out, { recursive: true });
   const prompt = path.join(out, `prompt-round${o.round}.md`);
+  const resultFile = path.join(out, `round${o.round}.md`);
   // 既にある依頼文は上書きしない (同じラウンドを 2 度書かない)。
   // ただし 2 ラウンド目からは、結果が無いときだけ来る (結果があれば roundDir が拒む) = 失敗したラウンドの回し直しなので、書き直す
-  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives), { flag: o.round > 1 ? 'w' : 'wx' }); }
+  // 再試行で依頼文を書き直す場合も、シンボリックリンクはたどらない。
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | (o.round > 1 ? fs.constants.O_TRUNC : fs.constants.O_EXCL);
+  try { fs.writeFileSync(prompt, buildPrompt(o, perspectives, fallback ? resultFile : null), { flag: flags }); }
   catch (e) { if (e.code === 'EEXIST') throw new Fail(`依頼文が既にある (上書きしない): ${path.relative(o.cwd, prompt)}`); throw e; }
-  return { out, prompt };
+  return { out, prompt, resultFile };
+}
+
+/** 集計に任意のファイルを渡せるが、退避は正規の置き場にある通常の結果ファイルに限る。 */
+function isReviewResult(o, file) {
+  const relative = path.relative(o.cwd, file);
+  const match = /^\.distillery\/(?:(runs\/[a-z0-9]+(?:-[a-z0-9]+)*)\/)?reviews\/([^/]+)\/(\d+)\/round[1-9]\d*\.md$/.exec(relative);
+  if (!match) return false;
+  const [, run, place] = match;
+  const tier = o.point === 'implementation' && place.startsWith('implementation-') ? place.slice('implementation-'.length) : null;
+  if (place !== o.point && !tier) return false;
+  try {
+    const base = reviewBase({ ...o, runDir: run && `.distillery/${run}`, tier });
+    const dir = path.dirname(file);
+    return path.dirname(dir) === base && fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
+      && fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
+  } catch (e) {
+    if (e instanceof Fail) return false;
+    throw e;
+  }
+}
+
+function isRegularFile(file) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile();
+}
+
+function moveWithoutOverwrite(from, to) {
+  fs.linkSync(from, to);
+  fs.unlinkSync(from);
+}
+
+function setAside(cwd, file, canonical = file) {
+  const stem = canonical.slice(0, -'.md'.length);
+  for (let n = 1; ; n++) {
+    const failed = `${stem}.failed${n === 1 ? '' : `-${n}`}.md`;
+    try { moveWithoutOverwrite(file, failed); return path.relative(cwd, failed); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+}
+
+/** toolbox は形式不一致の場合だけ <出力>.invalid.md を残し、置き場を stderr に報告する。 */
+function runnerInvalidResult(callResult, output) {
+  const invalid = `${output}.invalid.md`;
+  if (callResult.status !== 1 || !isRegularFile(invalid)) return null;
+  // runner は出力先の親を pwd -P で正規化してから報告する (/var などを含むパスでも照合する)。
+  const reported = path.join(fs.realpathSync(path.dirname(invalid)), path.basename(invalid));
+  return (callResult.stderr || '').split(/\r?\n/).includes(`Invalid result preserved at: ${reported}`) ? invalid : null;
 }
 
 function run(o) {
-  const { out, prompt } = writePrompt(o);
-  const base = { point: o.point, round: o.round, dir: path.relative(o.cwd, out), prompt: path.relative(o.cwd, prompt) };
+  const { out, prompt, resultFile } = writePrompt(o);
+  const base = { point: o.point, round: o.round, dir: path.relative(o.cwd, out), prompt: path.relative(o.cwd, prompt), result_path: path.relative(o.cwd, resultFile) };
   const runner = findRunner(o);
   if (!runner) return { ...base, status: 'unavailable', reason: 'review-refute-loop の runner (toolbox プラグイン) が見つからない' };
   // 締め切りは待ちとレビューを合わせて 1 つ (進行役の Bash の timeout より先に切り上げて cancel する)
@@ -393,47 +555,69 @@ function run(o) {
       if (c.status === 3) {
         if (left() >= 0) break; // 締め切りの内なら、完了として下で回収する (終わり際の「stuck」の誤判定を含む)
         // 締め切りを過ぎた完了は受理しないが、ロックを外すために別名へ回収する
-        const late = call(runner, ['result', job, path.join(out, `round${o.round}.late.md`), o.cwd], env);
+        const lateFile = path.join(out, `round${o.round}.late.md`);
+        const late = call(runner, ['result', job, lateFile, o.cwd], env);
+        const invalid = runnerInvalidResult(late, lateFile);
+        if (invalid) {
+          // 形式不一致なら runner はロックを解放済み。締め切り後の応答は形式によらず退ける。
+          return { ...base, status: 'timed_out', job, result: setAside(o.cwd, invalid, resultFile), reason: '締め切り後の結果を退避した' };
+        }
         if (late.status !== 0) return { ...base, status: 'timed_out', job, lock_may_remain: true, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒。完了したジョブを回収できず、workspace のロックが残っているおそれがある: ${(late.stderr || late.stdout || '').trim().split('\n').pop()}` };
       }
       return { ...base, status: verdict === 'failed' ? 'failed' : 'timed_out', job, reason: `verdict ${verdict}、経過 ${Math.round(elapsed)} 秒` };
     }
   }
-  const resultFile = path.join(out, `round${o.round}.md`);
   const r = call(runner, ['result', job, resultFile, o.cwd], env);
-  if (r.status !== 0 || !fs.existsSync(resultFile)) return { ...base, status: 'failed', job, reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
-  const md = fs.readFileSync(resultFile, 'utf8');
+  const invalid = runnerInvalidResult(r, resultFile);
+  const recovered = invalid || (r.status === 0 && isRegularFile(resultFile) ? resultFile : null);
+  // 回収が途中で失敗した場合にも、回し直しを妨げる未完成の結果を退ける。
+  if (!recovered) return { ...base, status: 'failed', job, ...(isRegularFile(resultFile) ? { result: setAside(o.cwd, resultFile) } : {}), reason: `回収できない: ${(r.stderr || r.stdout || '').trim().split('\n').pop()}` };
+  const md = fs.readFileSync(recovered, 'utf8');
   // 形の崩れた結果は別名に退ける (同じラウンドを回し直せるように。round<k>.md が残ると、2 ラウンド目からは「結果が既にある」で回し直しを拒む)
-  const setAside = () => { const f = path.join(out, `round${o.round}.failed.md`); fs.renameSync(resultFile, f); return path.relative(o.cwd, f); };
-  const sum = summarize(md, { changed: o.changed || null, hunks: o.hunks || null });
-  const want = (loadPoints()[o.point] || []).map((p) => p.id);
-  const missing = want.filter((id) => !sum.perspectives[id]);
-  // 指摘ごとに perspective・severity・claim が要る (途中で切れた結果を、読めない指摘のまま受理しない)
-  const broken = md.split(/^### 指摘 /m).slice(1).filter((b) => !/\*\*perspective\*\*:/.test(b) || !/\*\*severity\*\*:\s*(critical|high|medium|low|nit)/.test(b) || !/\*\*claim\*\*:\s*\S/.test(b)).map((b) => `指摘 ${(b.match(/^(\d+)/) || [, '?'])[1]}`);
-  if (broken.length) return { ...base, status: 'failed', job, result: setAside(), reason: `指摘の欄が足りない: ${broken.join(', ')}` };
-  if (missing.length || !(/^### 指摘 \d+/m.test(md) || /No findings\./.test(md))) {
-    return { ...base, status: 'failed', job, result: setAside(), reason: `結果の形が足りない (判定の無い観点: ${missing.join(', ') || 'なし'}、指摘の節: ${/^### 指摘 \d+/m.test(md) || /No findings\./.test(md) ? 'あり' : 'なし'})` };
-  }
-  return { ...base, status: 'reviewed', job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
+  const sum = validateResult(md, perspectivesFor(o.point), { changed: o.changed, hunks: o.hunks });
+  if (sum.status === 'failed') return { ...base, job, result: setAside(o.cwd, recovered, resultFile), ...sum };
+  if (invalid) moveWithoutOverwrite(invalid, resultFile);
+  return { ...base, job, result: path.relative(o.cwd, resultFile), ...(waited ? { waited_for_lock: waited } : {}), ...sum, ...(o.diffBase ? { diff_base: o.diffBase } : {}) };
 }
 
 function main(argv) {
   const [cmd, ...rest] = argv;
   if (cmd === 'summarize') {
-    // 結果の md を集計するだけ (同じモデルで代わりにレビューした round<k>.md にも、run と同じ分け方を使う)
-    const s = { cwd: process.cwd(), file: null, diffBase: null };
+    // 代わりのレビューにも run と同じ検査・集計を使い、不完全な正規の結果は退ける。
+    const s = { cwd: process.cwd() };
     for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === '--cwd') s.cwd = path.resolve(rest[++i]);
-      else if (rest[i] === '--diff-base') s.diffBase = rest[++i];
-      else if (rest[i].startsWith('--')) throw new Fail(`不明な引数: ${rest[i]}`);
-      else s.file = rest[i];
+      const arg = rest[i];
+      const v = () => {
+        if (!rest[i + 1] || rest[i + 1].startsWith('--')) throw new Fail(`${arg} に値が要る`);
+        return rest[++i];
+      };
+      if (arg === '--cwd') s.cwd = path.resolve(v());
+      else if (arg === '--diff-base') s.diffBase = v();
+      else if (arg === '--point') s.point = v();
+      else if (arg.startsWith('--') || s.file) throw new Fail(`不明な引数: ${arg}`);
+      else s.file = arg;
     }
-    if (!s.file || !fs.existsSync(path.resolve(s.cwd, s.file))) throw new Fail(`レビューの結果が無い: ${s.file}`);
-    const md = fs.readFileSync(path.resolve(s.cwd, s.file), 'utf8');
-    return { out: { status: 'reviewed', result: path.relative(s.cwd, path.resolve(s.cwd, s.file)), ...summarize(md, s.diffBase ? { changed: changedFiles(s.cwd, s.diffBase), hunks: changedHunks(s.cwd, s.diffBase) } : {}), ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
+    if (!s.point || !s.file) throw new Fail('summarize には結果ファイルと --point が要る');
+    const perspectives = perspectivesFor(s.point);
+    const file = path.resolve(s.cwd, s.file);
+    const result_path = path.relative(s.cwd, file);
+    let md;
+    try { md = fs.readFileSync(file, 'utf8'); }
+    catch (err) { return { out: { status: 'failed', result_path, reason: `レビューの結果を読めない: ${result_path} (${err.code})` }, code: 4 }; }
+    const changed = s.diffBase ? changedFiles(s.cwd, s.diffBase) : null;
+    const hunks = s.diffBase ? changedHunks(s.cwd, s.diffBase, changed) : null;
+    const sum = validateResult(md, perspectives, { changed, hunks });
+    if (sum.status === 'failed') {
+      const result = isReviewResult(s, file) ? setAside(s.cwd, file) : undefined;
+      return { out: { ...sum, result_path, ...(result ? { result } : {}) }, code: 4 };
+    }
+    return { out: { ...sum, result_path, result: result_path, ...(s.diffBase ? { diff_base: s.diffBase } : {}) }, code: 0 };
   }
   const o = parseArgs(rest);
-  if (cmd === 'prompt') { const { prompt } = writePrompt(o); return { out: { prompt: path.relative(o.cwd, prompt) }, code: 0 }; }
+  if (cmd === 'prompt') {
+    const { prompt, resultFile } = writePrompt(o, true);
+    return { out: { prompt: path.relative(o.cwd, prompt), result_path: path.relative(o.cwd, resultFile) }, code: 0 };
+  }
   if (cmd !== 'run') throw new Fail('reviewStep.js run|prompt|summarize ...');
   const res = run(o);
   return { out: res, code: res.status === 'reviewed' ? 0 : 4 };

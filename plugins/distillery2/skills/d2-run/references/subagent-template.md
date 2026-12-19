@@ -14,7 +14,7 @@
 スキルの指示に従い、全ステップを完了してください。
 制約:
 - 作業を始める前に、記憶の入口 .agents/memory/index.md と、そこから辿る「まだ直していない前の段への指摘」(.agents/memory/upstream-notes/) を読んでください。そこに書かれた前提のまま作り、同じ指摘をもう一度課題にしないでください (検証役 (④ verify) への派遣文には、この 1 行を入れない: 検証役は、決められた範囲だけを読んで独立に確かめる。検証役が既にある指摘と同じことを課題に書いたら、進行役の `file-drafts` が題名の重なりで捨てる)
-- 前の段 (要求・決定・基盤) への課題には、直さないと今の段の作業を終えられないか (blocking) を必ず書いてください。前提を置けば終えられるなら false にして、置いた前提 (assumption) を書いて作業を続けてください。迷ったら false です (線は handoff.md「止める課題と、記憶に置く指摘」)
+- 前の段 (要求・決定・基盤) への課題は、handoff.md「止める課題と、記憶に置く指摘」に従って `blocking` を判定し、理由か前提を書いてください
 - AskUserQuestion を使わないでください。人に聞きたいことと前のステップの問題は、引き継ぎファイル {handoff} に書いてください (書き方は <skills>/d2-common/references/handoff.md の絶対パス)。推奨は条件を付けずに 1 つ書いてください。報告の本文に書いただけでは扱われません
 - 人が読む文章 (説明の欄・題・要約・確認材料・課題) は <skills>/d2-common/references/writing.md の決まりで書いてください (絶対パスで渡す。結論を先に、一文に 1 つのこと、書き足したら全体を整え直す)
 - git コマンド (add / commit / push / switch 等) を実行しないでください。コミットはオーケストレータが行います。
@@ -26,7 +26,7 @@
 - 報告は日本語で書いてください (コード・コマンド・ファイル名はそのまま)。報告の見出しは `## 生成・更新したファイル`、`## 結果の要点`、`## 決めたこと` の 3 つを、この名前のまま、この順で使ってください (スキルが求めるほかの項目は、その後ろに日本語の見出しで足す)。「決めたこと」の見出しが無い報告は受理されません
 - コマンドの前に環境変数を置く書き方 (`VAR=値 コマンド`) を使わないでください (許可の検査で止まります)。環境変数の要るコマンドは、手順書が示すスクリプトで回してください
 - シェルの変数を使わないでください (`D=<パス>` と置いて `node $D/...` と書く、日時を `$(date ...)` や変数で渡す、など。許可の検査で止まります)。パスと値は、コマンドに直書きしてください。日時が要るときは、先に `date -u +%Y%m%dT%H%M%SZ` を単独で回し、出た値を直書きしてください
-- コマンドを `cd <フォルダ> && ...` や `;` でつながないでください。終了コードを見るための `; echo exit=$?` も付けないでください (どちらも許可の検査で止まります)。コマンドは 1 つずつ、リポのルートで回し、終了コードはツールの結果で見てください (実行設定 `.distillery/config.yaml` のコマンドは、どれもリポのルートで回る形に書かれています)
+- コマンドを `cd <フォルダ> && ...` や `;` でつながないでください。終了コードを見るための `; echo exit=$?` も付けないでください (どちらも許可の検査で止まります)。一括チェック (`node scripts/check.mjs --mode ci`) を含め、コマンドは 1 つずつ、対象リポのルートで回し、終了コードはツールの結果で見てください (実行設定 `.distillery/config.yaml` のコマンドは、どれもリポのルートで回る形に書かれています)
 {additional_instructions}
 完了後、生成・更新したファイル一覧と結果の要点を報告してください。自分で決めたことは、報告の「決めたこと」の見出しの下に 1 行ずつ `D<n> <要点>` で書き、引き継ぎファイルの `decisions` にも同じ `D<n>` で書いてください (ID の無い判断は受理されません)。決めたことが無ければ、見出しの下に「なし」と 1 行だけ書き、`decisions` は空の配列にしてください。
 ```
@@ -62,6 +62,15 @@
 | ① 要求の差分 (画面部品) | 画面の見本の修正役 | `d2-design` `mode=feedback items=<直すファイル (docs/design/storybook-app/src/<相対パス>。stories も部品も) と直す内容を 1 行ずつ>` | 既定 | 要求の差分の「残った作業」で人が「対応する」と選んだ `design` の項目だけ (stage-requirements.md「要求の差分」の手順 4)。③ の全生成はしない。報告に変えた / 消したファイルと項目ごとの「直した / 直せない (理由)」、項目が部品なら「影響する Story」(その部品から import を Story まで辿った一覧。0.1.32 実走 P11)、項目の外のファイルを変えたか消したら「項目の外の変更」(ファイルごとに、どの項目のための依存か。消したならどの項目で使われなくなったか。0.1.34 Q17)。取り込み直し (`importUi.js`) は d2-run が行う (0.1.32 J2) |
 | ② 決定の差分 (ADR) | ルールの穴の記録役 | `d2-decide` `mode=feedback issue=<課題> result=<結果ファイル>` | 既定 | 本体の作業ツリー (clean な main) で派遣する (worktree は使わない。routing.md「決定の差分」)。`課題: <docs/feedback/<issue>.md の絶対パス>`、`結果ファイル: <.distillery/logs/decide-<issue>.result.json の絶対パス>`、`直しを始める前の commit: <この差分の branch を切ったときの main の commit>`、`この直しで足した決定の記録: <この差分の、前の課題の結果ファイルの targets のうち足した ADR の一覧。無ければ「なし」>` を追記。「② 決定」の行の `このプラグインの中のスクリプト・テスト・見本を…` も、同じ文のまま追記する |
 | 反証して直す | レビューした場所の担当 (元の派遣と同じ役) | 元の派遣と同じ skill_name / skill_args | 元の派遣と同じ | レビューの指摘を受けて、同じ担当を派遣し直す (routing.md「縦・横レビュー」の 2)。上流の直しのレビューで記憶に置いた指摘があるときは `扱わない指摘 (記憶に置いた): 指摘 <番号>, ...` も足し、`refutations` は残りの全件で受理する (routing.md「記憶に置く指摘」)。元の派遣の additional_instructions に `レビューの指摘: <reviews の置き場の round<n>.md の絶対パス>。指摘を 1 件ずつ反証し、直すものは直して、引き継ぎファイルの refutations に全件を書く (書き方は handoff.md の「反証して直す派遣のとき」)。引き継ぎファイルの step は refute と書く (元の派遣の段の名前にしない)` を足す。write-set は元の派遣の行をそのまま貼り、受理の write-set の検査も元の派遣の行で行う |
+| 乗り換え 決定 | 乗り換えの決定担当 | `d2-decide` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-decide.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 要求 | 乗り換えの要求担当 | `d2-requirements` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-requirements.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 契約 | 乗り換えの契約担当 | `d2-contract` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-contract.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 画面 | 乗り換えの画面担当 | `d2-design` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-design.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 基盤 | 乗り換えの基盤担当 | `d2-foundation` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-foundation.md`。手順書の入力と作業範囲を渡す |
+| 乗り換え 実装の記録 | 乗り換えの実装の記録担当 | `d2-asbuilt` | 既定 | 固定指示は `<skills>/d2-adopt/references/adopt-asbuilt.md`。手順書の入力と作業範囲を渡す |
+
+乗り換えの派遣では各行の固定指示を渡し、通常の段の生成は行わない。
+引き継ぎ先は `.distillery/logs/adoption/handoff/<担当>-<ts>.yaml` とし、手順書が指定する入力と点検の範囲を添える。
 
 ## 派遣ごとの write-set (正本から生成。手で書かない)
 
@@ -85,6 +94,12 @@
 | ④ follow | `<tier-dir>/**` (落ちたテストと、そのテストが確かめるコードを、変わった共通のものに合わせる所だけ)、`features/step_definitions/**`、`features/support/**`。例外: ゲートの `{report}` の置き換え先 `<リポのルートの絶対パス>/.distillery/logs/gate-<slug>-<tier>-<コマンド名>.json` (gitignore。絶対パスで渡す。回すたびに上書きし、消さない) |
 | ④ verify | `<run>/attempt-<n>/findings.<tier>.yaml` |
 | ④ asbuilt | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**` (スクリプトの生成物。LLM が手で書くのは index.md の要約ブロックの中だけ)、`<run>/reports/**` (depcruise の結果と抽出の集計)、`<run>/issues/<ts>_asbuilt_<slug>.md` (要約の課題のうち、人レビューに載っていないものの下書き) |
+| 乗り換え 決定 | `docs/adr/**`、`docs/nfr/**` |
+| 乗り換え 要求 | `docs/requirements/**` |
+| 乗り換え 契約 | `contracts/**`、正本に移す OpenAPI または AsyncAPI の契約があり、まとめの道具が足りない場合は、ページ 1 で承認済みのリポ直下の依存一覧と lockfile。例外: 依存の導入が作るフォルダ (gitignore) |
+| 乗り換え 画面 | `docs/design/**` |
+| 乗り換え 基盤 | `<tier-dir>/<unit-tests>`、`<tier-dir>/<contract-tests>`、`features/**/*.feature`、`features/step_definitions/**`、`features/support/**`、`.github/workflows/**`、`.qlty/qlty.toml`、`docs/foundation/conventions.md`、`.gitignore`、`docs/README.md`、`<run>/reports/**`、既存ファイルの編集は承認済み設定だけ。新規ファイルは単体テスト・契約テスト・見本とその土台、道具と CI の設定・補助スクリプトに限る。step 定義は準備までの見本用の新規ファイルだけ。本番コード・既存のテスト・既存の step 定義・移行ファイルは保護する |
+| 乗り換え 実装の記録 | `docs/as-built/<業務>/<UC>/**`、`docs/as-built/_system/**`、`<run>/reports/**`、`<run>/issues/<ts>_asbuilt_<slug>.md` |
 | ① 要求の差分 (画面部品) | `docs/design/**`、`.distillery/logs/storybook-static/**` |
 | ② 決定の差分 (ADR) | `docs/adr/**`、`docs/nfr/**`、`.distillery/logs/decide-<issue>.result.json` |
 | 反証して直す | レビューした場所の派遣の行と同じ (その行をそのまま貼る) |

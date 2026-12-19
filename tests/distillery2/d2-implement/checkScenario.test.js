@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { check } = require('../../../plugins/distillery2/skills/d2-implement/scripts/checkScenario');
 
 function setup(featureText) {
@@ -66,6 +67,137 @@ test('acceptance scenarios of another UC do not count as coverage', () => {
   const r = check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements, acceptanceDir: accDir });
   assert.equal(r.ok, false);
   assert.deepEqual(r.missing.map(m => m.tag), ['@acceptance:SPEC-002-01-2']);
+});
+
+test('受入が先にあるとき、設定の置き場に不足分を足せるが既存の本文は変えられない', (t) => {
+  const s = setup('@uc:register-loan\nFeature: 貸出\n  Scenario: 貸し出す\n    Then 記録される\n');
+  t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: s.dir, encoding: 'utf8' }).trim();
+  const config = path.join(s.dir, '.distillery/config.yaml');
+  fs.mkdirSync(path.dirname(config));
+  fs.writeFileSync(config, 'testing:\n  scenarios:\n    acceptance_first: true\n    acceptance: ["spec/atdd/**/*.feature"]\n');
+  const acceptance = path.join(s.dir, 'spec/atdd/loans.feature');
+  fs.mkdirSync(path.dirname(acceptance), { recursive: true });
+  const before = 'Feature: 受入\n  @acceptance:SPEC-002-01-1\n  Scenario: 記録を残す\n    日付と品名を残す\n    Then 記録される\n';
+  fs.writeFileSync(acceptance, before);
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '引き継いだシナリオ');
+  const base = git('rev-parse', 'HEAD');
+  const cli = path.resolve(__dirname, '../../../plugins/distillery2/skills/d2-implement/scripts/checkScenario.js');
+  const run = () => {
+    const result = spawnSync(process.execPath, [cli, s.feature, '--use-cases', s.useCases, '--requirements', s.requirements,
+      '--root', s.dir, '--uc', 'register-loan', '--base', base], { encoding: 'utf8' });
+    assert.ok(result.stdout, result.stderr);
+    return { code: result.status, ...JSON.parse(result.stdout) };
+  };
+  const tagged = before.replace('  @acceptance:', '  @uc:register-loan @acceptance @acceptance:');
+  const missing = '  @uc:register-loan @acceptance @acceptance:SPEC-002-01-2\n  Scenario: 上限を越えない\n    Then 拒否される\n';
+  fs.writeFileSync(acceptance, tagged);
+  assert.deepEqual(run().missing.map(({ tag }) => tag), ['@acceptance:SPEC-002-01-2']);
+  fs.writeFileSync(acceptance, tagged + missing);
+  assert.equal(run().code, 0);
+  const extraCases = [
+    ['他機能', '  @uc:return-book @acceptance @acceptance:SPEC-002-01-2\n  Scenario: 他機能\n    Then 返却される\n', /@uc:register-loan がありません/],
+    ['既に充足', missing.replace('SPEC-002-01-2', 'SPEC-002-01-1').replace('上限を越えない', '既に充足'), /比較元で不足していない/],
+    ['新旧混在', missing.replace('SPEC-002-01-2', 'SPEC-002-01-2 @acceptance:SPEC-002-01-1').replace('上限を越えない', '新旧混在'), /比較元で不足していない/],
+    ['タグなし', '  @uc:register-loan\n  Scenario: タグなし\n    Then 記録される\n', /受入基準のタグがありません/],
+    ['割り当て外', missing.replace('SPEC-002-01-2', 'SPEC-003-01-1').replace('上限を越えない', '割り当て外'), /割り当て外の受入基準/],
+  ];
+  for (const [name, extra, reason] of extraCases) {
+    fs.writeFileSync(acceptance, tagged + missing + extra);
+    const result = run();
+    assert.equal(result.code, 1, name);
+    const error = result.errors.find(error => error.includes('spec/atdd/loans.feature') && error.includes(name));
+    assert.match(error ?? '', reason);
+  }
+  for (const modified of [tagged.replace('Then 記録される', 'Then 記録を破棄する') + missing,
+    tagged.replace('Scenario: 記録を残す', 'Scenario: 古い記録を捨てる') + missing,
+    tagged.replace('日付と品名を残す', '日付だけを残す') + missing,
+    tagged.replace('@acceptance:SPEC-002-01-1', '@acceptance:SPEC-002-01-2') + missing]) {
+    fs.writeFileSync(acceptance, modified);
+    const result = run();
+    assert.equal(result.code, 1);
+    assert.match(result.errors.join('\n'), /既存の受入のシナリオ.*spec\/atdd\/loans.feature/);
+  }
+  fs.writeFileSync(acceptance, tagged);
+  const added = path.join(s.dir, 'spec/atdd/limit.feature');
+  fs.writeFileSync(added, 'Feature: 上限\n' + missing);
+  assert.equal(run().code, 0);
+  for (const staged of [false, true]) {
+    fs.writeFileSync(added, 'Feature: 上限\n' + missing + extraCases[0][1]);
+    if (staged) git('add', '--', added);
+    const result = run();
+    assert.equal(result.code, 1, staged ? 'ステージ済みの新規ファイル' : '未追跡ファイル');
+    assert.match(result.errors.join('\n'), /spec\/atdd\/limit.feature.*他機能/);
+  }
+  fs.writeFileSync(added, 'Feature: 上限\n' + missing);
+  assert.equal(run().code, 0);
+  fs.unlinkSync(acceptance);
+  assert.match(run().errors.join('\n'), /既存の受入のシナリオ.*spec\/atdd\/loans.feature/);
+});
+
+test('受入が先にあるとき、比較元にない受入基準タグを機能ファイルに足せない', async (t) => {
+  for (const [name, separate] of [['受入の置き場は空', false], ['受入の置き場に同じ基準がある', true]]) await t.test(name, () => {
+    const oldInline = FULL.slice(0, FULL.indexOf('  @acceptance @acceptance:SPEC-002-01-2'));
+    const added = FULL.slice(oldInline.length).replace(' @browser', '');
+    const s = setup(oldInline + '  シナリオ: 上限に達している\n    ならば 拒否される\n');
+    t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { cwd: s.dir, encoding: 'utf8' }).trim();
+    fs.mkdirSync(path.join(s.dir, '.distillery'));
+    fs.writeFileSync(path.join(s.dir, '.distillery/config.yaml'),
+      'testing:\n  scenarios:\n    acceptance_first: true\n    acceptance: ["spec/atdd/**/*.feature"]\n');
+    const acceptance = path.join(s.dir, 'spec/atdd/limit.feature');
+    fs.mkdirSync(path.dirname(acceptance), { recursive: true });
+    const external = '# language: ja\n@uc:register-loan\n機能: 上限\n' + added;
+    if (separate) fs.writeFileSync(acceptance, external);
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '比較元');
+    const base = git('rev-parse', 'HEAD');
+    const run = () => check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements, root: s.dir, base });
+    for (const wrongPlace of [oldInline + added, oldInline + added.replace('上限に達している', '上限を越える')]) {
+      fs.writeFileSync(s.feature, wrongPlace);
+      const rejected = run();
+      assert.equal(rejected.ok, false, JSON.stringify(rejected));
+      assert.match(rejected.errors.join('\n'), /register-loan\.feature.*@acceptance:SPEC-002-01-2.*spec\/atdd\/\*\*\/\*\.feature/);
+      assert.deepEqual(rejected.covered, separate ? ['SPEC-002-01-1', 'SPEC-002-01-2'] : ['SPEC-002-01-1']);
+    }
+    fs.writeFileSync(s.feature, oldInline);
+    assert.equal(run().ok, separate);
+    fs.writeFileSync(acceptance, external);
+    const passed = run();
+    assert.equal(passed.ok, true, JSON.stringify(passed));
+    assert.deepEqual(passed.covered, ['SPEC-002-01-1', 'SPEC-002-01-2']);
+  });
+});
+
+test('受入の置き場がディレクトリへのリンクでも比較元のシナリオを保護する', (t) => {
+  const main = FULL.replace(/  @acceptance[^\n]*\n/g, '');
+  const s = setup(main);
+  t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: s.dir, encoding: 'utf8' }).trim();
+  fs.mkdirSync(path.join(s.dir, '.distillery'));
+  fs.writeFileSync(path.join(s.dir, '.distillery/config.yaml'), 'testing:\n  scenarios:\n    acceptance_first: true\n');
+  fs.mkdirSync(path.join(s.dir, 'shared'));
+  fs.mkdirSync(path.join(s.dir, 'features'));
+  const link = path.join(s.dir, 'features/acceptance');
+  fs.symlinkSync('../shared', link);
+  const end = FULL.indexOf('  @acceptance @acceptance:SPEC-002-01-2');
+  const existing = FULL.slice(0, end);
+  const file = path.join(link, 'record.feature');
+  fs.writeFileSync(file, existing);
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', '比較元');
+  const base = git('rev-parse', 'HEAD');
+  const run = () => check({ files: [s.feature], useCases: s.useCases, requirements: s.requirements, root: s.dir, base });
+  fs.writeFileSync(path.join(link, 'limit.feature'), FULL.slice(0, FULL.indexOf('  @acceptance')) + FULL.slice(end));
+  assert.equal(run().ok, true);
+  fs.writeFileSync(file, existing.replace('ならば 記録される', 'ならば 保存されない'));
+  assert.match(run().errors.join('\n'), /既存の受入のシナリオの本文.*features\/acceptance\/record\.feature/);
+  fs.unlinkSync(file);
+  assert.match(run().errors.join('\n'), /既存の受入のシナリオを読めない.*features\/acceptance\/record\.feature/);
 });
 
 test('marker tag @acceptance and criteria tags must appear together', () => {

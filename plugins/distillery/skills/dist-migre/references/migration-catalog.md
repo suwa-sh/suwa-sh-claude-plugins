@@ -21,6 +21,12 @@
 | 1.13.7 | REPO-ONLY | 開発用plans・testsの整理。利用者の出力への一律変更なし | この表のみ |
 | 1.14.0 | MIGRATION-GUIDE | dist-migre追加。出力契約は1.13.7と同じ | この表のみ |
 | 1.14.1 | INSTALLED-TARGET | インストール済み版への移行とdist-impl-migreへの引継ぎを明記。出力契約の変更なし | この表のみ |
+| 1.15.0 | USDM-REFS | `spec-event.yaml`にUCごとのUSDM参照を追加 | [仕様本文](spec-writing.md)のUSDM-REFS |
+| 1.15.0 | RDB-ENUM | 列挙列の値をRDB正本の`columns[].enum`に記録 | [契約](contracts.md)のRDB-ENUM |
+| 1.15.0 | INFRA-EVENT-ID | インフライベントIDの受理形式を追加 | [実行と記録](execution-and-records.md)のINFRA-EVENT-ID |
+| 1.15.1 | FEEDBACK-VALIDATION-DOC | 既存のfeedback検証条件を手引きに明記。出力契約の変更なし | この表のみ |
+| 1.16.0 | SKILL-NAMES | スキル名からコロンを除去。出力契約の変更なし | この表のみ |
+| 1.16.1 | MIGRATION-CATALOG | 対応表と移行ガイドを更新。出力契約の変更なし | この表のみ |
 
 ## 選び方
 
@@ -28,7 +34,7 @@
 - 上流や一部UCだけ既に新形式なら、その範囲は適合済みとして証拠を残す。版だけで全域を作り直さない。
 - 移行元と移行先が同じ場合は修正を予定せず、現物との整合確認だけ行う。
 - 1.13.5 → 1.14.0ならAPI-DIRECTORIESを判断し、REPO-ONLYとMIGRATION-GUIDEは出力変更なしと記録する。
-- 1.9.4 → 1.14.0なら全行を検討する。API型・制約の正本化を確認してから本文の重複を削除する。
+- 1.9.4 → 1.14.0なら1.14.0までの行を検討する。API型・制約の正本化を確認してから本文の重複を削除する。
 - この表の変更なし行を理由に利用者の`plans/`や`tests/`を削除しない。公開サンプルを利用者固有の成果物へコピーしない。
 
 ## 中間版を移行先にする場合

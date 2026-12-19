@@ -8,7 +8,7 @@
 ## 読むもの (read-set)
 
 - `.distillery/config.yaml` (ティアと能力)
-- `docs/requirements/use-cases.yaml` の UC の行 (`spec_ids`・`tiers`・`tiers_hint`。点検するティアは派遣文の `tier=` が正である。`tiers_hint` は要求の段の推定で、ティアの種類 (frontend / backend / worker) を書く。実行設定のティアの種類と合わないことがある (進行役が読み替えて、`tier=` で渡す)。`tiers` は契約から決めたティアの id で、開き直した UC などに付く)、`docs/requirements/requirements.yaml` の該当する仕様と受入基準、`docs/requirements/rdra/**` (情報・状態・条件)
+- `docs/requirements/use-cases.yaml` の UC の行 (`spec_ids`・`acceptance_ids`・`no_acceptance_reason`・`tiers`・`tiers_hint`。点検するティアは派遣文の `tier=` が正である。`tiers_hint` は要求の段の推定で、ティアの種類 (frontend / backend / worker) を書く。実行設定のティアの種類と合わないことがある (進行役が読み替えて、`tier=` で渡す)。`tiers` は契約から決めたティアの id で、開き直した UC などに付く)、`docs/requirements/requirements.yaml` の `spec_ids` に対応する仕様と、この UC に割り当てた受入基準（[scenario.md](scenario.md) の「規則」）、`docs/requirements/rdra/**` (情報・状態・条件)
 - `docs/adr/*.md` (決定と front matter の rules)、`docs/rules/**` (開発ルール)、`docs/foundation/conventions.md` (基盤の決めごと。基盤の担当が、決定の記録に無い細部を決めて作ったことの記録)
 - `contracts/**` (骨格: 共通のコンポーネント・エラーの型・既にある operation)
 - 手順書: `<skills>/d2-common/references/handoff.md` (引き継ぎファイルの書き方と「前のステップの課題にする線」)
@@ -44,6 +44,7 @@
 5. 推奨の直し方 (`recommended_fix`) は、この UC だけでなく後の UC でも使える形で書く
 6. 線に当たらない仕様の空白 (機能の中で決めて前提の記録 (AssumptionRecord) に残せるもの) は課題にしない。線は handoff.md の 1 か所だけを正本にする (ここに写さない)
 7. 機能の中で先に足してよいものは課題にしない: 画面の土台に無い横断の結線 (ADR で決めたサインイン・戻り先・API の宛先・開発時の中継。`docs/rules/tier-frontend.md`) は、最初に要る画面の機能が足す。
+   `acceptance_first: true` で受入基準の割り当てと文面が確定済みなら、足りない受入のシナリオは [シナリオの段](scenario.md#受入のシナリオが先にあるとき-acceptance_first-true) が足す。シナリオの不足だけを上流の課題にしない。
    ADR がその結線の方式を決めていないときだけ、戻し先 `decide` の課題にする。
    **足りない画面部品** (この UC の画面を組むのに要る部品・variant が `packages/ui/**` に無い) も課題にしない。画面のティアの担当が、機能の中で新しいファイルとして足す。
    課題 (戻し先 `foundation`) にするのは、**既にある部品**のふるまい・見た目・引数が受入基準と食い違い、その部品を変えないと解けないときだけである (進め方 2)

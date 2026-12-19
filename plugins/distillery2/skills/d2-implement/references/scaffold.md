@@ -9,7 +9,8 @@ v1 の 4 段 red baseline を「上位段は静的確認、実行して落とす
 
 ## 読むもの
 
-- `features/<業務>/<slug>.feature` (と関係する `features/acceptance/*.feature`)
+- `features/<業務>/<slug>.feature` と `features/acceptance/**` のうち `@uc:<slug>` を持つ受入のシナリオ
+- `docs/requirements/use-cases.yaml` の該当行と、`docs/requirements/requirements.yaml` の `acceptance_ids` が指す受入基準の本文 (`acceptance_ids` が無ければ `spec_ids` の受入基準)
 - 既存の `features/step_definitions/**` と `features/support/**` (基盤が置いた、step から使う部品)
 - `.distillery/config.yaml` の `testing.scenarios` (シナリオと step 定義の置き場。この手順書のシナリオと step 定義のパスは既定の置き場の表記で、読み替えは scenario.md の「置き場とタグの決まり」)
 - `contracts/generated/slices/<slug>/contract-slice.json`、`rdb-slice.yaml`

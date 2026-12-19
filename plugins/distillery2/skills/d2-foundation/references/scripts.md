@@ -11,13 +11,15 @@
 |---|---|---|---|
 | `genRules.js --adr docs/adr --out docs/rules --cwd <repo>` | `docs/adr/*.md` (`rules[]`・`tiers[]`・機械チェックの `checks.repo.arch`)、`references/rule-templates/` | `docs/rules/{index,common,testing,tier-<kind>}.md` | ある |
 | `genArchTests.js --adr docs/adr --out .dependency-cruiser.cjs --cwd <repo>` | `docs/adr/*.md` (`rules[].arch_test`・`checks.repo.arch`) | `.dependency-cruiser.cjs` (`dependency-cruiser` を選んだときだけ) | ある |
-| `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json` | `.distillery/config.yaml` | 無い |
+| `genConfig.js --adr docs/adr --contracts contracts/contracts.json --out .distillery/config.yaml --cwd <repo>` | `docs/adr/*.md` (`tiers[]`・`checks`・`delivery`・`testing`)、`contracts/contracts.json`、`contracts/**` (CLI 契約の提供ティアをまとめから読み、まとめが無ければ正本から読む) | `.distillery/config.yaml` | 無い |
 | `configDrift.js --cwd <repo> [--file-issue [--chain-from <課題ファイル>]]` (決定の差分の終わりに回す) | `docs/adr/*.md`、`contracts/contracts.json`、`.distillery/config.yaml` | 実行設定は書かない (一時の出力は `.distillery/logs/config-drift/`。git 管理外)。`--file-issue` で差があるときだけ、基盤への課題 `docs/feedback/<ts>_decide_config-drift_config-drift.md` (既にあれば書かずに、その課題を結果の `issue` に返す) | 無い |
 | `genCheck.js --cwd <repo>` | `.distillery/config.yaml` | `scripts/check.mjs`、`.githooks/commit-msg`、`.distillery/distillery2.lock.json`。`git config core.hooksPath .githooks` も入れる | ある |
 | `genGitignore.js --cwd <repo>` | `.gitignore` | `.gitignore` の管理ブロック (ほかの行は変えない) | ある |
 | `<skills>/d2-decide/scripts/genArchitectureDoc.js docs/adr docs/adr/architecture.md --contracts contracts/contracts.json --rdra docs/requirements/rdra requirements=docs/requirements contracts=contracts --cwd <repo>` | `docs/adr/*.md`、`contracts/contracts.json`、`docs/requirements/rdra/**` | `docs/adr/architecture.md` (構成図) | 無い |
 | `importUi.js --from docs/design/storybook-app --cwd <repo>` | `docs/design/storybook-app/src/` (d2-design の出力) | `packages/ui/**`、`packages/ui/.imported.yaml`、`packages/ui/entry.css` | 無い |
 | `<skills>/d2-common/scripts/genDocsReadme.js --cwd <repo>` | 要求・決定・契約・シナリオ・課題の一覧 | `docs/README.md`、`docs/feedback/README.md` | ある |
+
+`genConfig.js` と `genCheck.js` は、各出力を同じフォルダの一時ファイルに書き切ってから置き換える。書き込みや置き換えに失敗したら一時ファイルを消し、強制終了で残った一時ファイルは同じ生成器の再実行で片付ける。
 
 基盤の担当が回すスクリプトは、受理の検査 (`checkFoundation.js`)・入口の文書 (`genDocsReadme.js`) と、壊して確かめる写しを作る `breakCopy.js --name <名前> --cwd <repo>` (読む: 作業ツリー。書く: `.distillery/logs/break-check/<名前>/`。git 管理外) である。
 
@@ -67,9 +69,10 @@ JS/TS 以外の言語は、その言語の道具を `{cmd: "..."}` で書く。
 - ci は、機能のシナリオと受入を、ゲートと同じコマンド (実行設定の `commands.uc_bdd`・`commands.acceptance_api`・`commands.acceptance_browser`) のまま、機能ごとに `{slug}` を入れて回す。道具ごとの引数は読み替えない。
   - 機能の一覧は、機能のシナリオの置き場 (実行設定の `testing.scenarios.uc`) にあるファイルの、タグ `@uc:<slug>` から取る。基盤の見本のシナリオも同じ置き場にあるので、機能と同じに回る。受入のシナリオの置き場だけにあるタグは数えない
   - タグが 1 つも無ければ、落とす (`FAIL [test] scenarios`。置き場を理由に出す)。基盤は見本のシナリオを必ず置くので、基盤ができた後にタグが 0 なのは、シナリオのファイルかタグが消えたときである。基盤の担当は、見本のシナリオ (作るものの 4) を置いてから、一括チェックを絞らずに回す (受理の検査が回す)
-  - 取り込み済みの機能のタグが欠けていても、落とす (FAIL [test] scenarios delivered)。取り込み済みの機能は、完了の記録 (.distillery/runs/<slug>/stages/deliver.done.yaml) があるものである。見本のタグが残っていると「タグが 0」にはならないので、機能ごとに照合する。取り込み中の機能は、完了の記録と同じ作業ブランチにシナリオがあるので落ちない。開き直した機能は、run を退避するので数えない
+  - 取り込み済みの機能には、その機能のタグを持つ機能のシナリオが 1 本以上必要 (無ければ FAIL [test] scenarios delivered)。取り込み済みの機能は、完了の記録 (.distillery/runs/<slug>/stages/deliver.done.yaml) があるものである。見本のタグが残っていると「タグが 0」にはならないので、機能ごとに照合する。取り込み中の機能は、完了の記録と同じ作業ブランチにシナリオがあるので落ちない。開き直した機能は、run を退避するので数えない
+  - 機能の一覧で、slug が一意で、その機能に受入基準 0 件と理由 (acceptance_ids: [] と no_acceptance_reason) が記録されていれば、その機能の受入を省く。機能で絞れない受入は、回す機能がすべて対象外のときだけ省く。機能のシナリオの確認と実行は省かない。
   - 実行設定にコマンドが無い観点は回さない (ブラウザの受入 `acceptance_browser` を `none` にしたとき。機能のシナリオと受入は `none` にできない)
-- コマンドの `{report}` は、管理外の置き場 (`.distillery/logs/check/` の下の絶対パス) に置き換える。標準出力をレポートへ書く形 (`>{report}`) は外して、結果を画面に出す。コマンドが落ちたときは、レポートの末尾を画面に出す。
+- コマンドの `{report}` は、管理外の置き場 (`.distillery/logs/check/` の下の絶対パス) に置き換える。機能のシナリオ (`uc_bdd`) は標準出力のリダイレクト (`>{report}`) も保持する。取り込み済みの機能ではレポートを読み、通ったシナリオが 1 本以上あることを確かめる。`{report}` が無ければ、機能のシナリオのファイルで確認する。終了コードで判定する他のコマンドは `>{report}` を外して結果を画面に出す。残ったレポートは、落ちたときに末尾を画面に出す。
 - hook でコミットするファイルだけを見るのは、コマンドに `{files}` があるとき (そこにファイルを入れる) と、名前で選べる qlty の形 (`qlty` で始まり `--all` が付く。`--all` を外してファイルを渡す) だけである。どちらでもないコマンドには引数を足さない: 整形と lint は hook で飛ばし (ci とゲートが全体で回す)、秘密情報の検出は全体で回す。
 - 「生成」の観点は、distillery2 のスクリプトが要る。探す順は、環境変数 `D2_SKILLS` (明示したものが最優先。ゲートと基盤の受理の検査は、自分の版を渡す) → 入っているプラグイン (その commit が `.distillery/distillery2.lock.json` の commit と同じときだけ) → lock の commit の写し (`.distillery/logs/d2-plugin/<commit>/`。無ければ、ci のときだけプラグインのリポから取る)。入っているプラグインの版が lock と違うときは使わない (別の版の生成器で比べると、生成物が古くなくても落ちる): ci は lock の commit を取り、hook は「確かめられない」と出して通す。CI では `.distillery/distillery2.lock.json` に書いたプラグインの commit を取る。対象リポの CI から、その commit を取れること (push 済みであること) が前提になる。プラグインの commit を決められないとき (プラグインが git の写しでもインストール済みでもない場所にある) は、`genCheck.js` は何も書かずに exit 2 で止まる。固定の写しを使うときは、環境変数 `D2_PLUGIN_COMMIT` に公開済みの commit (40 桁) を渡す。
 - hook は、進行役の commit (件名が `impl(` `req(` `req: ` `decide: ` `foundation: ` `precheck(` `feedback` で始まるもの、機能をまとめた commit) では回さない。進行役は、ゲートを記録付きで回すためである。

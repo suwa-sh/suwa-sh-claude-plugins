@@ -95,12 +95,12 @@ function validate(data) {
     seen.add(`issue:${u.id}`);
     if (u.workaround !== undefined && !String(u.workaround).trim()) errors.push(`$.upstream_issues[${i}].workaround: 空白だけの回避は書かない (回避できないなら workaround を書かない)`);
     if (u.workaround && u.target_step !== 'plugin') errors.push(`$.upstream_issues[${i}].workaround: 戻し先が plugin の課題だけに書く (${u.target_step})`);
-    // blocking: 直さないと今の段の作業を終えられないか。前の段 (要求・決定・基盤) への課題には必ず書く (迷ったら false)
+    // 判定は handoff.md「止める課題と、記憶に置く指摘」。ここでは欄の有無を確かめる。
     if (u.postponed !== undefined) errors.push(`$.upstream_issues[${i}].postponed: 担当は書かない (記憶に置くかどうかは blocking で書く)`);
     if (UPSTREAM.has(u.target_step)) {
-      if (typeof u.blocking !== 'boolean') errors.push(`$.upstream_issues[${i}].blocking: 戻し先が ${u.target_step} の課題には要る (直さないと今の段の作業を終えられないなら true。終えられるなら false。迷ったら false)`);
+      if (typeof u.blocking !== 'boolean') errors.push(`$.upstream_issues[${i}].blocking: 戻し先が ${u.target_step} の課題には要る (判定は handoff.md「止める課題と、記憶に置く指摘」)`);
       else if (u.blocking === false && !String(u.assumption || '').trim()) errors.push(`$.upstream_issues[${i}].assumption: blocking が false なら要る (直さずに進めるために置いた前提)`);
-      else if (u.blocking === true && !String(u.blocking_reason || '').trim()) errors.push(`$.upstream_issues[${i}].blocking_reason: blocking が true なら要る (直さないと、今の段の何が作れないか)`);
+      else if (u.blocking === true && !String(u.blocking_reason || '').trim()) errors.push(`$.upstream_issues[${i}].blocking_reason: blocking が true なら要る (直さないと満たせない完了条件と、その理由)`);
     } else if (u.blocking !== undefined) errors.push(`$.upstream_issues[${i}].blocking: 戻し先が要求・決定・基盤の課題だけに書く (${u.target_step})`);
   }
   return errors;

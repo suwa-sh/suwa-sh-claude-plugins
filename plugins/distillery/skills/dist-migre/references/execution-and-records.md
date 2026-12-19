@@ -65,6 +65,16 @@ unresolved: []
 生成物のメタデータはそのdomainのschemaに従う。migration recordの版とイベントschemaの版を混同しない。
 検証済みの新イベントからlatestを更新し、過去のイベント本文を上書きしない。
 
+## INFRA-EVENT-ID — 1.15.0
+
+| 観点 | ガイド |
+|---|---|
+| 判断 | インフラ出力がある場合、`infra-event.yaml`の`event_id`を実行モードおよび既存のイベント参照と照合する |
+| 修正 | 有効な既存IDを保持する。新規に記録する通常イベントには`{YYYYMMDD_HHMMSS}_infra_product_design`（重複時は`_2`以降）、feedbackイベントにはcontrollerが渡した`{YYYYMMDD_HHMMSS}_feedback_{feedback_id}`を使う |
+| 確認 | `validateInfraEvent.js`で検証する。旧IDが規約外、または参照と食い違う場合は実行記録を照合し、対応を確定できるまで要確認とする |
+
+## 完了と引継ぎ
+
 上流への提案が必要なら、具体的な差分と完了条件を現在のfeedback request形式で記録する。
 既に許可された範囲でpipelineへ還流できる場合は実行し、戻ったlatestと再照合する。未採用・未解消の項目は`unresolved`へ残す。
 アプリの実装・デプロイ・Gitマージ・公開は、別途依頼されている場合に実施する。

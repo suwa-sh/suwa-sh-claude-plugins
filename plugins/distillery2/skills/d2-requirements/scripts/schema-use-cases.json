@@ -35,12 +35,12 @@
         "spec_ids": {
           "type": "array",
           "items": { "type": "string", "pattern": "^SPEC-[0-9]{3}-[0-9]{2}$" },
-          "description": "UC が実現する SPEC。原則 1 件以上 (validateUseCases が意味検証する)。対応 SPEC が無い UC は no_spec_reason を書き status: blocked にすると空を許す"
+          "description": "UC が実現する SPEC。原則 1 件以上 (validateUseCases が意味検証する)。受入基準が 0 件と確定した UC、または no_spec_reason があり status: blocked の UC は空を許す"
         },
         "no_spec_reason": {
           "type": "string",
           "minLength": 1,
-          "description": "spec_ids を空にする理由。書くと spec_ids が空でも許され、その UC は status: blocked でなければならない (validateUseCases が両方を強制する)"
+          "description": "受入基準 0 件と確定した UC 以外で、対応する仕様が無い理由。spec_ids を空にして status: blocked にする"
         },
         "spec_ids_added": {
           "type": "array",
@@ -55,7 +55,7 @@
         "acceptance_ids": {
           "type": "array",
           "items": { "type": "string", "pattern": "^SPEC-[0-9]{3}-[0-9]{2}-[1-9][0-9]*$" },
-          "description": "受入基準の単位の割り当て (任意)。ID は <SPEC-ID>-<連番> (連番は requirements.yaml の acceptance_criteria の並びの 1 始まり。シナリオの @acceptance: タグと同じ)。欄があると、この UC の受入基準はこの ID だけになる (無ければ spec_ids の仕様の全受入基準)。同じ ID を複数の UC に付けてよい。旧版から取り込んだプロジェクトなど、受入基準の単位で割り当て済みのときに使う。再生成では uc_id で引き継ぐ"
+          "description": "受入基準の単位の割り当て (任意)。ID は <SPEC-ID>-<連番> (連番は requirements.yaml の acceptance_criteria の並びの 1 始まり。シナリオの @acceptance: タグと同じ)。欄があると、この UC の受入基準はこの ID だけになる (無ければ spec_ids の仕様の全受入基準)。各 ID は requirements.yaml に実在し、同じ UC の中で重複しないこと。spec_ids に無い仕様の ID も割り当てられる。同じ ID を複数の UC に付けてよい。旧版から取り込んだプロジェクトなど、受入基準の単位で割り当て済みのときに使う。再生成では uc_id で引き継ぐ"
         },
         "no_acceptance_reason": {
           "type": "string",

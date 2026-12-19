@@ -5,7 +5,7 @@
  * docs/adr/ の ADR 群から index.md を決定論的に生成する (id 昇順)。
  *
  * Usage:
- *   node genAdrIndex.js <adr-dir> [output-md] [requirements=<dir>] [--check]
+ *   node genAdrIndex.js <adr-dir> [output-md] [requirements=<dir>] [--cwd <repo>] [--check]
  *   --check: 書かずに、今の ADR から作った索引と違えば exit 1 (生成物の鮮度。一括チェックの generate と写し直しが使う。0.3.0)
  *
  * requirements=<dir> を渡すと basis: requirements@<sha> を front matter に付ける。
@@ -14,6 +14,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('../../d2-common/scripts/lib/replaceGeneratedFile');
 const path = require('node:path');
 const { loadAdrDir } = require('./validateAdr');
 const basisLib = require('../../d2-common/scripts/lib/basis');
@@ -45,31 +46,35 @@ function renderIndex(adrs, basisLine = null, opts = {}) {
 }
 
 function main(argv) {
-  const dirs = {};
-  const rest = [];
   const check = argv.includes('--check');
-  for (const a of argv.filter((x) => x !== '--check')) { const m = a.match(/^([A-Za-z0-9_-]+)=(.+)$/); if (m) dirs[m[1]] = m[2]; else rest.push(a); }
-  if (!rest.length) { console.error('Usage: node genAdrIndex.js <adr-dir> [output-md] [requirements=<dir>]'); return 2; }
-  const dir = path.resolve(rest[0]);
+  const { cwd, dirs, rest } = basisLib.parseDirArgs(argv.filter((x) => x !== '--check'));
+  if (!rest.length || rest.length > 2 || rest.some((a) => a.startsWith('--'))) {
+    console.error('Usage: node genAdrIndex.js <adr-dir> [output-md] [requirements=<dir>] [--cwd <repo>] [--check]');
+    return 2;
+  }
+  const dir = path.resolve(cwd, rest[0]);
   if (!fs.existsSync(dir)) { console.error(`Directory not found: ${dir}`); return 2; }
-  const output = rest[1] ? path.resolve(rest[1]) : path.join(dir, 'index.md');
+  const output = rest[1] ? path.resolve(cwd, rest[1]) : path.join(dir, 'index.md');
   const { adrs } = loadAdrDir(dir);
   let basisLine = null;
-  if (Object.keys(dirs).length) basisLine = basisLib.headerLine(basisLib.stamp(dirs));
+  if (Object.keys(dirs).length) basisLine = basisLib.stampLine(dirs, cwd);
   // architecture.md が同ディレクトリにあるときだけリンクを載せる (dangling を避ける)。
   const opts = fs.existsSync(path.join(dir, 'architecture.md')) ? { architecture: 'architecture.md' } : {};
   const text = renderIndex(adrs, basisLine, opts);
   if (check) {
     const same = fs.existsSync(output) && fs.readFileSync(output, 'utf8') === text;
     console.log(`genAdrIndex --check: ${same ? 'up to date' : `STALE ${output}`}`);
-    if (!same && basisLine && basisLib.isShallow()) console.log(`genAdrIndex --check: ${basisLib.SHALLOW_NOTE}`);
+    if (!same && basisLine && basisLib.isShallow(cwd)) console.log(`genAdrIndex --check: ${basisLib.SHALLOW_NOTE}`);
     return same ? 0 : 1;
   }
-  fs.writeFileSync(output, text, 'utf8');
+  replaceGeneratedFile(output, text);
   console.log(`Generated: ${output} (${adrs.length} ADRs)`);
   return 0;
 }
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
+if (require.main === module) {
+  try { process.exit(main(process.argv.slice(2))); }
+  catch (e) { console.error(e.message); process.exit(2); }
+}
 
 module.exports = { renderIndex };

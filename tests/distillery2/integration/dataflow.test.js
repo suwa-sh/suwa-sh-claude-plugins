@@ -117,7 +117,7 @@ test('(d) 派遣ごとの write-set は正本の write_set から生成 (--check
   // 派遣表の表 (手書き) に write-set の列が無く、全行が正本に載っている
   const header = tmpl.find(l => l.startsWith('| 段階 | role |'));
   assert.ok(header && !header.includes('write-set'), '派遣表の表に write-set の列は置かない (正本から生成する)');
-  const rows = tmpl.filter(l => /^\| (?:[①②③④]|反証して直す)/.test(l) && !tmplText.slice(tmplText.indexOf(G.WS_BEGIN), tmplText.indexOf(G.WS_END)).includes(l)).map(l => cells(l)[0]);
+  const rows = tmpl.filter(l => /^\| (?:[①②③④]|反証して直す|乗り換え )/.test(l) && !tmplText.slice(tmplText.indexOf(G.WS_BEGIN), tmplText.indexOf(G.WS_END)).includes(l)).map(l => cells(l)[0]);
   for (const r of rows) if (!subagents.some(p => r === p.template_row || r.startsWith(p.template_row + ' '))) problems.push(`派遣表の行 ${r} が正本に無い`);
   // 逆向き: 正本の各派遣に手書きの行がちょうど 1 つある (行を落とすと d2-run が role・skill・指示を得られない。差分レビュー 3 ラウンド目)
   for (const p of subagents) {
@@ -205,7 +205,10 @@ test('(e) 各スキルの読む / 書くの節・d2-run の表と一致する', 
   }
   // 基盤の phase (スクリプトを派遣で回す形) は 0.5.0 で無くした: 言語に依存しないスクリプトは進行役が回し (d2-run の表)、残りは基盤の担当が作る
   assert.deepEqual(df.processes.filter(x => x.phase).map(x => x.id), []);
-  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [['foundation', 'subagent', '③ 基盤']]);
+  assert.deepEqual(df.processes.filter(x => x.skill === 'd2-foundation').map(x => [x.id, x.kind, x.template_row]), [
+    ['foundation', 'subagent', '③ 基盤'],
+    ['adopt.foundation', 'subagent', '乗り換え 基盤'],
+  ]);
   // d2-run の表: 処理ごとに 1 行。行の「処理」列 = run_table_row
   const run = section('skills/d2-run/references/direct-io.md', /^# d2-run が直接読み書きするもの/).split('\n');
   const runProcs = df.processes.filter(p => p.run_table_row);
@@ -256,8 +259,51 @@ test('(e3) 反証して直す派遣は 1 つの行で、write-set は元の派�
   assert.match(tmpl, /write-set の逸脱[^\n]*引き継ぎファイル/, '受理の write-set の検査は引き継ぎファイルを除く');
 });
 
+test('受入のシナリオの追加はシナリオ担当が行い、受理の検査は設定の置き場と派遣前の本文を使う', () => {
+  const scenario = procs.get('implement.scenario');
+  assert.ok(scenario.allowed_writes.includes('acceptance'));
+  assert.ok(!procs.get('implement.integrate').allowed_writes.includes('acceptance'));
+  const guide = read('skills/d2-run/references/stage-uc.md');
+  assert.match(guide, /書き込み範囲は実行設定の `testing.scenarios.acceptance` で照合/);
+  assert.match(guide, /checkScenario\.js[^\n]+--base <派遣前の commit>/);
+  assert.match(guide, /追加した受入のシナリオも含める/);
+});
+
+test('足場・実装・結合・検証は、当該機能の受入シナリオと割り当てた受入基準の本文を読める', () => {
+  for (const [id, file, heading] of [
+    ['implement.scaffold', 'skills/d2-implement/references/scaffold.md', /^## 読むもの/],
+    ['implement.tier', 'skills/d2-implement/references/tier-impl.md', /^## 読むもの/],
+    ['implement.integrate', 'skills/d2-implement/references/integrate.md', /^## 読むもの/],
+    ['verify', 'skills/d2-verify/SKILL.md', /^## 読んでよいもの/],
+  ]) {
+    const readSet = section(file, heading);
+    const process = procs.get(id);
+    for (const input of ['config', 'use-cases', 'acceptance', 'req-usdm']) assert.ok(process.reads.includes(input), `${id}: ${input}`);
+    assert.match(readSet, /features\/acceptance\/\*\*.*@uc:<slug>/, id);
+    assert.match(readSet, /requirements\.yaml.*acceptance_ids.*本文/, id);
+  }
+});
+
+test('実装記録の要約は、抽出済みの後回しの指摘だけを読んで根拠につなげられる', () => {
+  const file = 'skills/d2-asbuilt/SKILL.md';
+  const readSet = section(file, /^## 読んでよいもの/);
+  assert.ok(procs.get('asbuilt.summarize').reads.includes('upstream-notes'));
+  assert.match(readSet, /upstream-notes\/\*\*.*抽出.*指摘のファイルだけ/);
+  assert.match(read(file), /後回し.*抽出節.*元の指摘.*根拠/);
+});
+
 test('(f) dataflow.md が最新 (genDataflow.js --check)', () => {
   execFileSync('node', [path.join(PLUGIN, 'skills/d2-common/scripts/genDataflow.js'), '--check'], { stdio: 'pipe' });
+});
+
+test('runGates.js が受入の対象を判定するために読む機能の一覧を入出力表に載せる', () => {
+  assert.ok(procs.get('run.uc.gates').reads.includes('use-cases'));
+  const doc = read('skills/d2-run/references/direct-io.md');
+  const row = doc.split('\n').find(line => line.startsWith('| ④ の runGates.js |'));
+  assert.ok(row);
+  const [, inputs, outputs] = cells(row);
+  assert.match(inputs, /docs\/requirements\/use-cases\.yaml/);
+  assert.doesNotMatch(outputs, /use-cases\.yaml/);
 });
 
 test('(f2) DFD の各図が読める大きさ (箱 10 以下・矢印 12 以下) で、全ファイル群に所属がある', () => {

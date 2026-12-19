@@ -2,6 +2,7 @@
 
 UC の変更を 1 commit に squash して、main へ取り込む段階である。
 手順の git の約束は [git-delivery.md](git-delivery.md)。
+一括チェック (`node scripts/check.mjs --mode ci`) の作業フォルダは対象リポのルートである。手元では対象リポのルートで、PR の CI ではそのリポを取り出したルートで回す。
 
 取り込み方は、実行設定の `delivery` で決まる (`node <skills>/d2-common/scripts/deliverPr.js mode <リポのルート>` の `delivery`。remote の有無では決めない)。
 手順 1〜4 は同じで、手順 5〜8 が分かれる。
@@ -68,7 +69,7 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
 
 ### 1 の 3: 条件の確認
 
-3. **条件の確認**: `review_approved` が有効 (= `runState.js status` で review が done、かつ events で最後の `review_approved` より後に `stage_invalidated {stage: review}` も `review_rejected` も無い)、`reports/gates.json` が `all_recorded: true` で全段 pass、findings の open blocker 0。
+3. **条件の確認**: `review_approved` が有効 (= `runState.js status` で review が done、かつ events で最後の `review_approved` より後に `stage_invalidated {stage: review}` も `review_rejected` も無い)、`runGates.js --uc <slug> --check-record` が exit 0、findings の open blocker 0。
 
 次に、UC の課題を課題ファイルにする。
 
@@ -94,7 +95,7 @@ main で直して feature を rebase しない (`base_head` は開始時の記�
 6. main の上で、④ の冒頭で遅らせた場合だけ `models_resolved` を記録し (遅らせた = run の events に解決済み ID の `models_resolved` が無い。冒頭で記録済みなら記録しない)、`genDocsReadme.js` で `docs/README.md` を更新し (UC 一覧の状態列が `status: done` を見て「main マージ済み」になる)、
    `node runState.js done <run> deliver '{"squash":"<squash commit のフル sha (git rev-parse HEAD)>","base_head":"<base_head>"}'` を実行して、`git add -A -- docs .distillery/runs/<slug>` (main マージの done・events・README・課題一覧の README。新規と削除を含む。`docs/feedback/` は無いことがあるので名指ししない) してから
    まとめて `impl(<slug>): delivered` で commit する (main マージ済みの正は `stages/deliver.done.yaml`)
-7. remote `origin` があれば `git push origin main` と `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref)。拒否されたら止まって報告する (force push はしない。再開すると起動シーケンス 4 でやり直す)
+7. remote `origin` があれば `git push origin main` と `git push origin 'refs/distillery2/*:refs/distillery2/*'` (控えの ref)。拒否されたら止まって報告する (force push はしない。再開は下の「取り込み後の片付け」)
 8. `git branch -d feature/<slug>`
 
 手順 3 の補足: `review_approved` に `carry_over.carry` が残る run (0.1.30 形式) でも読まずに main マージし、完了報告に「持ち越し N 件は次の起動で要求の差分に載る」と書く。
@@ -102,6 +103,12 @@ main マージ後の起動の自動選択 3 の 4 が `carry_over_pending` で�
 
 再開 (main マージの done が無いとき): feature が `base_head` から 1 commit で、その commit が main に含まれていなければ 4 から (squash 済み)。含まれていれば 6 から。
 `delivery: pr` の再開は pr-delivery.md「機能の取り込み」の表のとおり。
+
+## 取り込み後の片付け
+
+`local` の手順 7 で push が失敗した後の再開では、自動選択が `cleanup` を返したら、対象の feature を消す前に手順 7 の 2 つの push をやり直す。自動選択は `push` より先に `cleanup` を返すことがあり、main だけ push 済みなら `push` は返らない。両方が通ったら feature を消し、次の片付けに進む。
+
+`local` の手順 8 (自動選択の `cleanup` での再開を含む) または `pr` の手順 8 (取り込み待ちの PR の再開を含む) が終わったら、完了報告の前に、取り込んだ機能の `.distillery/logs/precheck-<slug>/` だけを対象リポのルートから消す。無ければ片付け済みとする。点検から機能の作業へ進んだときのログを消す場所はここである。機能を取り込んだら「完了報告」で終了する。
 
 ## 旧形式の run
 

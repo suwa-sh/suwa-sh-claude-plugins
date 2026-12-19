@@ -15,9 +15,10 @@ Claude Code で以下を実行:
 | プラグイン | 説明 | インストール |
 |-----------|------|-------------|
 | [cc](./plugins/cc/) | Claude Code 運用支援。セッション間コンテキスト自動引き継ぎ（`cc-handover`）と、ghq管理リポジトリでGhosttyスプリットにClaude Codeセッションを起動（`cc-launch-claude`）の2スキル | `/plugin install cc@suwa-sh-claude-plugins` |
-| [distillery](./plugins/distillery/) | 要望テキストから要件定義・アーキ・インフラ・デザインシステム・仕様までを蒸留生成（RDRA/USDM/NFR パイプライン）。[出力サンプル](samples/distillery) | `/plugin install distillery@suwa-sh-claude-plugins` |
+| [distillery](./plugins/distillery/) | 要望テキストから要件定義・アーキ・インフラ・デザインシステム・仕様までを蒸留生成（RDRA/USDM/NFR パイプライン）。[出力サンプル](samples/distillery)。[distillery2 への乗り換え](plugins/distillery/README.md#distillery2-への乗り換え) | `/plugin install distillery@suwa-sh-claude-plugins` |
 | [ddd](./plugins/ddd/) | ドメイン駆動設計の実装常用（値オブジェクト/振る舞いを持ったenum/集約/貧血回避）とアーキ設計（境界づけられたコンテキスト/サブドメイン/コンテキストマップ）の2スキル。増田亨・little_hands・Fowler ベース | `/plugin install ddd@suwa-sh-claude-plugins` |
-| [distillery-impl](./plugins/distillery-impl/) | distillery の仕様書を入力に実装を回す実装ハーネス。契約駆動 codegen + 4 段テスト先行（ATDD/UC BDD/tier BDD/TDD）+ tier 並走実装 + 別モデル Verifier の反証 + ファイル駆動の冪等再開 | `/plugin install distillery-impl@suwa-sh-claude-plugins` |
+| [distillery-impl](./plugins/distillery-impl/) | distillery の仕様書を入力に実装を回す実装ハーネス。契約駆動 codegen + 4 段テスト先行（ATDD/UC BDD/tier BDD/TDD）+ tier 並走実装 + 別モデル Verifier の反証 + ファイル駆動の冪等再開。[distillery2 への乗り換え](plugins/distillery-impl/README.md#distillery2-への乗り換え) | `/plugin install distillery-impl@suwa-sh-claude-plugins` |
+| [distillery2](./plugins/distillery2/) | 要求、決定、基盤、機能の実装を 1 つのプラグインで進める。distillery や distillery-impl のプロジェクトは、成果物を引き継いで乗り換えられます。[乗り換えの前提と手順](plugins/distillery2/README.md#旧版からの乗り換え) | `/plugin install distillery2@suwa-sh-claude-plugins` |
 | [toolbox](./plugins/toolbox/) | 汎用ワークフロースキル集。クロスモデル外部レビュー収束ループ（`review-refute-loop`）、ヒトの判断待ちページを図と表で作る（`human-html-review`）、Codex → Grok → AGY の画像生成/編集（`codex-imagen`）、中ハーネス = portable core + 製品別 adapter の展開・適用・検査（`mid-harness`）。今後も汎用スキルを追加予定 | `/plugin install toolbox@suwa-sh-claude-plugins` |
 
 ## npx skills でのインストール（Claude Code 以外のエージェントにも）

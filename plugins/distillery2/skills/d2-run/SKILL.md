@@ -1,17 +1,14 @@
 ---
 name: d2-run
 description: >-
-  distillery2 のオーケストレータ。要求→決定→基盤→UC 縦切りの段階を振り分け、サブエージェントを派遣し、
-  ゲートを安い順に実行し、人の判断が要る場面だけ確認ページ (human-html-review) を出す。
-  UC 単位で 1 commit に squash して、PR で main へ取り込む (GitHub に置かないリポは手元で取り込む。issue は使わず、課題はファイルにする)。通常はこのスキルだけ呼べばよい。
+  distillery2 の進行役。要求・決定・基盤・UC の実装を派遣し、検査と確認を経て、UC ごとに 1 commit にまとめて main へ取り込む。
   「要求から実装まで回して」「次の UC を実装して」「<UC 名> を実装して」などで発動。
 ---
 
 # d2-run
 
-distillery2 の進行役である。
-要求から main マージまでを、段階ごとの担当 (サブエージェント) に派遣して進める。
-自分は、派遣、受理の検査、ゲート、git の操作、人への確認だけを行う。
+要求から main マージまでを進める。
+各段階の担当を派遣し、受理の検査、ゲート、git の操作、人への確認を行う。
 
 main へは PR で取り込む (実行設定の `delivery: pr`。既定。GitHub flow)。
 GitHub に置かないリポは `delivery: local` にして、手元で取り込む。
@@ -59,11 +56,11 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 ## 自動選択
 
 自動選択 (起動時に作業 branch と段階を決める): `node <skills>/d2-common/scripts/nextAction.js <リポのルート> [--uc <slug>] [--stage <段>] [--fix-notes]` を呼ぶ (読むだけ。JSON 1 行の `action`)。
-下の表の手順を行ったら、**起動を終えずにもう一度呼ぶ** (上流の差分・写し直しの後も同じ起動で続ける)。
+表の手順の後は**もう一度呼ぶ** (上流の差分・写し直しの後も続ける)。機能を取り込んだら「完了報告」で終了する。
 名指し (`uc=` / `stage=`) は片付けの後に、進行中・途中・写し直し待ちのものが別にあれば `refuse` になる。
 名指しで起動したときは、もう一度呼ぶときも**同じ名指しを付けて**呼ぶ。
 `uc=` の名指しでは、その UC の点検や作業が生んだ上流の直し (`continue-upstream`・上流の差分) が先に選ばれ、直した後に同じ UC へ戻る。
-止まるのは `refuse`・`none`・人に返す場面だけ。
+ほかに止まるのは `refuse`・`none`・人に返す場面。
 
 | action | すること |
 |---|---|
@@ -135,17 +132,18 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 ## 起動シーケンス
 
+[startup.md](references/startup.md) の `adoptionState.js detect` を最初に回す。
+`normal` は手順 0、`adopt` は [d2-adopt](../d2-adopt/SKILL.md) の手順 1、`resume` は同スキルの `next` へ。
+`stop` は起動の判定表に従う。取りやめの途中は `abort` を再実行する。
+
 | 順 | すること |
 |---|---|
-| 0 | 前提 (使うスキルと、リポの中ハーネス) を確かめる: `node <skills>/d2-common/scripts/prereq.js .`。exit 0 でなければ、結果の `next` のとおりにする (startup.md「手順 0」) |
+| 0 | 前提の確認と中ハーネスの展開は startup.md「手順 0」に従う |
 | 1 | 引数を解釈し、上の自動選択で段階を決める (`uc=` / `stage=` の名指しも `nextAction.js` に渡す) |
 | 2 | `.distillery/config.yaml` があれば読み、`models.implementer` と `models.verifier` を解決する |
 | 3 | ④ なら UC を解決する |
 | 4 | ④ の再開で、旧形式の run なら「旧形式の run」に従う |
 | 5 | 作業ツリーの clean 判定をする (④ と上流の差分の開始時) |
-
-手順 0 と 2〜5 の細目は [references/startup.md](references/startup.md) にある。
-起動のたびに、手順 0 を行う前に読む。
 
 ## 完了報告
 
@@ -169,20 +167,20 @@ review の手順は [references/review.md](references/review.md)、deliver の�
 
 | 文書 | 読むとき | 内容 |
 |---|---|---|
-| [references/startup.md](references/startup.md) | 起動のたび (起動シーケンスの手順 2 の前) | モデルの解決、UC の解決、作業ツリーの clean 判定 (④ と上流の差分の開始時) |
+| [references/startup.md](references/startup.md) | 起動時 | 乗り換えの判定、前提の確認、モデルと UC の解決、作業ツリーの確認 |
 | [references/stage-requirements.md](references/stage-requirements.md) | ① 要求、要求の差分、やり直しの前 | 要求の段階の手順 |
 | [references/stage-decide.md](references/stage-decide.md) | ② 決定の前 | 決定の段階の手順 |
-| [references/stage-foundation.md](references/stage-foundation.md) | ③ 基盤の前 | 基盤の段階の手順 (進行役のスクリプト・派遣の順) と、基盤の受理の検査 |
-| [references/stage-uc.md](references/stage-uc.md) | ④ UC の縦切りの前 | 段階ごとの派遣、受理の検査、done の条件。ゲートの回し直し、関与ティアの決め方 |
+| [references/stage-foundation.md](references/stage-foundation.md) | ③ 基盤の前 | 派遣と受理 |
+| [references/stage-uc.md](references/stage-uc.md) | ④ UC の縦切りの前 | 派遣・受理・完了条件、ゲート、関与ティア |
 | [references/review.md](references/review.md) | review 段階の前 | 人レビューの材料、問いの順、回答の扱い |
-| [references/main-merge.md](references/main-merge.md) | deliver 段階の前 | main マージの手順、再開、旧形式の run |
-| [references/issues.md](references/issues.md) | 課題ファイルを扱うとき | 課題ファイルの置き場所、形、消し方 |
-| [references/routing.md](references/routing.md) | 人に返すか迷うとき、担当を受理するとき、課題を振り分けるとき | モード・人に返すとき・引き継ぎファイル・課題・上流の差分・縦横レビュー |
+| [references/main-merge.md](references/main-merge.md) | deliver 段階の前、取り込み済み機能の `cleanup` の前 | 取り込み・再開・片付け、旧形式の run |
+| [references/issues.md](references/issues.md) | 課題ファイルを扱うとき | 置き場所・形・消し方 |
+| [references/routing.md](references/routing.md) | 判断・受理・レビューの前 | モード・人への確認・引き継ぎ・課題・上流差分・縦横レビュー |
 | [references/subagent-template.md](references/subagent-template.md) | 派遣する前 | 派遣の変数と write-set |
 | [references/run-state.md](references/run-state.md) | 実行状態を読み書きするとき | events / done / attempt |
 | [references/git-delivery.md](references/git-delivery.md) | git を操作する前 | branch / squash / main への取り込み / worktree / trailer |
-| [references/pr-delivery.md](references/pr-delivery.md) | main へ取り込む前、自動選択が `pr` を返したとき | PR での取り込み (`delivery: pr`)、CI の待ち、main が進んだときの載せ直し、`local` との違い |
-| [references/direct-io.md](references/direct-io.md) | 入出力を確かめるとき | d2-run が直接読み書きするもの (処理ごと) |
+| [references/pr-delivery.md](references/pr-delivery.md) | 取り込み前、自動選択が `pr` を返したとき | PR・CI・載せ直し |
+| [references/direct-io.md](references/direct-io.md) | 入出力を確かめるとき | d2-run の直接の入出力 |
 | [references/troubleshooting.md](references/troubleshooting.md) | 詰まったとき | 実行環境で踏んだ問題と回避策 |
 | [../d2-common/references/config-schema.md](../d2-common/references/config-schema.md) | 実行設定を読むとき | `.distillery/config.yaml` |
 

@@ -150,7 +150,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 ## やり直し (main マージ済みの UC に新しい受入基準が付いたとき)
 
-`FB scan` の `uncovered_done` は、`status: done` の UC のうち、シナリオ (`features/**/<slug>.feature`) が UC の仕様の受入基準を網羅しないもの (`checkScenario.js` の `missing`) と、
+`FB scan` の `uncovered_done` は、`status: done` の UC のうち、シナリオ (`features/**/<slug>.feature`) が UC に割り当てた受入基準 (`acceptance_ids` がある場合はその ID、無い場合は `spec_ids` の全受入基準) を網羅しないもの (`checkScenario.js` の `missing`) と、
 受入基準の文面が main マージの時点から変わったもの (`acceptance_changed: true`。main マージの done の受入基準の指紋と比べる。0.1.34 までに main マージした UC は指紋が無いので、番号が増えたときだけ出る)。
 `error` 付きの UC は feature が無いか検査が落ちた UC で、やり直さずに報告する。
 
@@ -168,7 +168,7 @@ trailer は反映した課題ごとに `Feedback-Consumed: docs/feedback/<issue>
 
 手順 3 で、段ごとに変わること:
 
-- scenario: 既存の feature に、網羅されていない受入基準のシナリオを足す (`acceptance_changed` なら、UC の受入基準をすべて既存のシナリオと照らし合わせ、文面が変わった受入基準のシナリオを直す。網羅の検査は番号しか見ないので、照らし合わせた結果を報告に書く)
+- scenario: 網羅されていない受入基準のシナリオを足す。受入が先にある構成では [不足分を足す手順](../../d2-implement/references/scenario.md#受入のシナリオが先にあるとき-acceptance_first-true) に従う。`acceptance_changed` なら UC の受入基準をすべて既存のシナリオと照らし合わせる。文面の変更に伴う既存シナリオの修正は、通常の構成ならこの段で行い、受入が先にある構成なら修正が必要な受入基準とシナリオを報告して判断を求める。網羅の検査は番号で判断するため、照らし合わせた結果を報告に書く
 - contract: 既存の operation も直してよい (d2-contract の UC モード)
 - scaffold: 既存の step 定義のファイル (`<slug>.steps.<ext>`) は残し、足りない step だけ pending で足す。red は新しい受入基準を実装するティアだけに求め、`runGates.js --uc <slug> --only unit --expect-red unit --tiers <そのティア>` で確かめる (scaffold の報告のティア)
 - tier 以降: 新しい UC と同じ

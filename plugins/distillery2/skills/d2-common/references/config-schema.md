@@ -106,6 +106,12 @@ models:
 
 `pre_merge` (取り込む前のコマンド) は 0.5.0 で外した。PR の CI が同じ役割を果たす。
 
+## 基盤の見本 `foundation_sample`
+
+基盤の受理と再検査で使うタグ `@uc:<slug>` の slug を kebab-case で控える。
+`genConfig.js --sample <slug>` で設定し、再生成でも引き継ぐ。
+`checkFoundation.js` は `--sample`、この欄、`foundation-sample` の順で使う。
+
 ## step 定義の言語とシナリオの置き場 `testing`
 
 欄は `steps` (step の言語) と `scenarios` (シナリオの置き場) の 2 つである。
@@ -135,7 +141,7 @@ step 定義の置き場 (`steps` か `scenarios.steps`) が決定の記録に無
 | `steps` | ひな形 (文字列) | `features/step_definitions/<slug>.steps.<拡張子>` (拡張子は `testing.steps` が typescript なら `ts`、javascript なら `js`) | 機能のシナリオの step 定義のファイル。`<slug>` は必須 |
 | `acceptance_steps` | ひな形 (文字列) | `steps` と同じ | 受入のシナリオの置き場にあるシナリオの step 定義のファイル。`<slug>` は必須 |
 | `support` | glob の配列 | `["features/support/**"]` | World・hooks・ドライバの置き場 |
-| `acceptance_first` | 真偽値 | `false` | 受入のシナリオが先にある。true のとき、シナリオの段は割り当て済みの受入基準のシナリオを新しく書かず、既存のシナリオ (`@acceptance:<ID>` のタグで探す) を使う |
+| `acceptance_first` | 真偽値 | `false` | 受入のシナリオが先にある。true のとき、シナリオの段は割り当て済みの受入基準について既存のシナリオ (`@acceptance:<ID>` のタグで探す) を本文を変えずに使い、不足分だけ `acceptance` の置き場に足す |
 
 - パスはリポのルートからの相対で書く (先頭の `/` と `..` は使えない)。glob の `**` はフォルダをまたぎ、`*` は 1 つの名前の中に当たる
 - 設定には既定と違う欄だけが出る。読む側は `lib/scenarios.js` の `scenariosOf(config)` (設定のオブジェクトから) か `loadScenarios(root)` (リポのルートから) で既定を補う
@@ -150,9 +156,9 @@ step 定義の置き場 (`steps` か `scenarios.steps`) が決定の記録に無
 |---|---|---|
 | static | 最初に `commands.generate` (あれば。回した後に作業ツリーに差分が出たら落とす)。続けて、各ティアの `format_check` / `lint` / `build` (無い古い config は `typecheck`) / `security` (落ちても advisory) と `commands.arch_test`、リポ全体の `commands.format`・`commands.quality` (qlty)・`commands.secrets`、distillery2 の生成物の鮮度 (`scripts/check.mjs --only generate --no-codegen`。あるときだけ。落ちても advisory) | ティア並列 |
 | unit | 各ティアの `unit` | ティア並列 |
-| contract | 契約の提供側ティア (`contracts[].provider` / `tiers[].provides`) の `contract` だけ。消費側は skipped (not a provider)。提供側が無ければ pass (検査対象なし)。回した後に、契約の要素と契約テストを照合する (下)。照合するのは機能が使う要素のすべてで、--tiers で絞っても変わらない。試し回し (--trial) で --tiers を付けたときだけ、そのティアが提供する要素に絞る | ティア並列 |
-| uc-bdd | `commands.uc_bdd`。タグに当たるシナリオが 0 本なら落とす | 単発 |
-| acceptance | `commands.acceptance_api`、`capabilities.browser` が true なら続けて `commands.acceptance_browser`。合わせて 0 本なら落とす | 順次 |
+| contract | `contracts` に載る契約の提供側 (`contracts[].provider` と CLI 契約のコマンドごとの `tier`) の `contract` だけ。消費側は skipped (not a provider)。提供側が無ければ pass (検査対象なし)。回した後に、契約の要素と契約テストを照合する (下)。照合するのは機能が使う要素のすべてで、--tiers で絞っても変わらない。試し回し (--trial) で --tiers を付けたときだけ、そのティアが提供する要素に絞る | ティア並列 |
+| uc-bdd | `commands.uc_bdd`。レポートで通ったシナリオが 1 本以上必要 | 単発 |
+| acceptance | `commands.acceptance_api`、`capabilities.browser` が true なら続けて `commands.acceptance_browser`。両方のレポートを合わせて通ったシナリオが 1 本以上必要。機能の一覧で `acceptance_ids: []` と空白以外を含む理由 `no_acceptance_reason` を持つ機能は、受入を実行せず理由付きの `not_applicable` とする | 順次 |
 
 無いコマンドは skip として記録する (失敗にはしない)。判定は終了コードと、テストのレポートである。
 

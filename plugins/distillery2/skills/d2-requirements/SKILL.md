@@ -19,6 +19,8 @@ UC 単位のシナリオは、ここでは書かない。
 
 ## 呼び出し
 
+旧版からの乗り換えでは [担当の手順](../d2-adopt/references/adopt-requirements.md) を読む。
+
 進行役 (d2-run) が派遣する。
 `docs/requirements/` の状態で、することが分かれる。
 
@@ -133,8 +135,8 @@ node <skills>/d2-requirements/scripts/generateRdraMd.js docs/requirements/rdra
 | 3 | 各 UC の `spec_ids` を、その UC が実現する SPEC に絞り込む。外した SPEC は `spec_ids_rejected` へ移す |
 | 4 | `node <skills>/d2-requirements/scripts/validateUseCases.js docs/requirements/use-cases.yaml` で検証する |
 
-**`spec_ids` が空の UC を残さない**。
-対応する SPEC が本当に無いなら、`no_spec_reason` に理由を書いて `status: blocked` にする。
+`acceptance_ids: []` と `no_acceptance_reason` で受入基準が 0 件と確定した UC は、`spec_ids` が空でも実装に進める。
+それ以外で `spec_ids` が空なら、対応する SPEC を書く。対応する SPEC が無い場合は `no_spec_reason` に理由を書いて `status: blocked` にする。
 
 各フィールドの出どころと、編集の決まりは [references/use-cases.md](references/use-cases.md) にある。
 手順 2 の前に読む。

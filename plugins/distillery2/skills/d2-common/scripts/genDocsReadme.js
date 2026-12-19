@@ -23,6 +23,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { replaceGeneratedFile } = require('./lib/replaceGeneratedFile');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseYaml } = require('./lib/yaml');
@@ -507,25 +508,25 @@ function run(opts) {
   const fbExisting = readText(fbPath);
   const fbChanged = (fbNext || null) !== (fbExisting || null);
   if (!opts.check && fbChanged) {
-    if (fbNext) { fs.mkdirSync(path.dirname(fbPath), { recursive: true }); fs.writeFileSync(fbPath, fbNext); } else fs.rmSync(fbPath, { force: true });
+    if (fbNext) { fs.mkdirSync(path.dirname(fbPath), { recursive: true }); replaceGeneratedFile(fbPath, fbNext); } else fs.rmSync(fbPath, { force: true });
   }
   const { block, links, readmePath } = build(ctx);
   // --check で一覧がまだ無いときは、一覧へのリンクを壊れたリンクと数えない (ドリフトとして報告する)
   const broken = links.filter((l) => !(opts.check && fbNext && l.abs === fbPath) && (!fs.existsSync(l.abs) || isIgnored(l.abs))).map((l) => l.rel);
   if (broken.length) {
     // README を書かずに止まるので、先に書いた一覧も元に戻す (中途半端な状態を残さない)
-    if (!opts.check && fbChanged) { if (fbExisting != null) fs.writeFileSync(fbPath, fbExisting); else fs.rmSync(fbPath, { force: true }); }
+    if (!opts.check && fbChanged) { if (fbExisting != null) replaceGeneratedFile(fbPath, fbExisting); else fs.rmSync(fbPath, { force: true }); }
     return { code: 1, readmePath, broken, changed: false };
   }
   const existing = readText(readmePath);
   let next;
   try { next = merge(existing, block); } catch (e) {
-    if (!opts.check && fbChanged) { if (fbExisting != null) fs.writeFileSync(fbPath, fbExisting); else fs.rmSync(fbPath, { force: true }); }
+    if (!opts.check && fbChanged) { if (fbExisting != null) replaceGeneratedFile(fbPath, fbExisting); else fs.rmSync(fbPath, { force: true }); }
     return { code: 1, readmePath, broken: [], changed: false, error: e.message };
   }
   const changed = existing !== next || fbChanged;
   if (opts.check) return { code: changed ? 1 : 0, readmePath, broken: [], changed };
-  if (existing !== next) { fs.mkdirSync(path.dirname(readmePath), { recursive: true }); fs.writeFileSync(readmePath, next); }
+  if (existing !== next) { fs.mkdirSync(path.dirname(readmePath), { recursive: true }); replaceGeneratedFile(readmePath, next); }
   return { code: 0, readmePath, broken: [], changed };
 }
 
